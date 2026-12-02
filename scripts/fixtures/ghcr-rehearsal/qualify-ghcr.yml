@@ -31,6 +31,7 @@ jobs:
         id: fixture
         env:
           REHEARSAL_TOKEN: ${{ github.token }}
+          BUILDX_GIT_LABELS: '0'
         shell: bash
         run: |
           tag=$(node qualify.mjs tag)
@@ -45,7 +46,6 @@ jobs:
           unset REHEARSAL_TOKEN
           docker buildx build --platform linux/amd64 --network none --provenance=false --sbom=false \
             --output type=image,push=true,oci-mediatypes=true \
-            --label org.opencontainers.image.source=https://github.com/cloudbyday90/classifarr-release-rehearsal \
             --tag "$fixture_package:$tag" \
             --metadata-file "$scratch/metadata.json" "$scratch/context"
           node qualify.mjs record-push "$scratch/metadata.json"

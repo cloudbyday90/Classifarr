@@ -97,6 +97,12 @@ test('requires the exact owner, repository, workflow revision and main dispatch'
   }
 });
 
+test('the fixture writer supplies no repository-linking metadata', () => {
+  const template = workflow.toString('utf8');
+  assert.doesNotMatch(template, /org\.opencontainers\.image\.source/u);
+  assert.match(template, /^\s*BUILDX_GIT_LABELS: '0'\s*$/mu);
+});
+
 test('requires current production grants bound to the exact workflow bytes and an existing private fixture', () => {
   assert.deepEqual(verifyProductionGrant(review, workflow, observed + 1),
     { observedAt: review.observedAt, fixturePackage, fixtureDigest: digest });

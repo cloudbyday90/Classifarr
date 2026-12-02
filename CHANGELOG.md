@@ -76,6 +76,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **GHCR rehearsal linking** — Omit repository-linking image metadata so
+  the synthetic writer follows the unlinked package policy.
 - **GHCR fixture grants** — Require an explicit fixture-only Write grant
   for the rehearsal repository before qualifying its writer and reader.
 - **GHCR rehearsal target** — Bind the writer and reader to the same reviewed
