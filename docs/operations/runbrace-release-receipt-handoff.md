@@ -57,15 +57,19 @@ until configured explicitly.
 
 The contract defines three linked phases: intent, write started, and result.
 The operation ID is deterministic across retries and derived from the
-canonical release identity, target and intended digest, not the runner
-attempt. A separately bound attempt ID identifies the winning writer.
+immutable release ID, publisher repository and logical operation/target,
+not from a requested digest, source revision or runner attempt. Bind those
+values inside the signed record so conflicting digests contend for the
+same claim. A separately bound attempt ID identifies the winning writer.
 Persist intent and the exact write-started record before the side effect.
 Only the attempt that won creation and confirmed readback may write. On a
 lost acknowledgement, read the exact ref back; only equal bytes settle
 success. A different object or uncertain result stays held. No force update,
 delete, lease takeover, or blind promotion replay. Do not block emergency
 manual release recovery: use an explicit, audited break-glass procedure that
-records the observability gap and does not manufacture a receipt.
+records the observability gap and does not manufacture a receipt. A later
+intentional correction needs a separately authorized operation identity,
+not a retry with a new key.
 
 The contract must nail down:
 
@@ -81,6 +85,7 @@ The contract must nail down:
   pre-write and alias/graph verification boundaries; keep the native pull
   check and its final recheck intact. Add no extra image pull for sampling.
   Existing verification pulls may contribute to the cumulative counter.
+  Use a bounded transition window when an exact transition time is unknown.
   Keep measurement times distinct from artifact publication and collector arrival times. Preserve
   verified Docker Hub evidence if GHCR later fails; keep the overall release
   workflow's original failure visible. An unchanged digest yields no
@@ -149,7 +154,8 @@ setting). It identifies discrepancies, not intermediate measurements.
   existing dashboard queries and notifier conditions. Make missing evidence
   visible rather than hiding it behind a successful poll.
 - [ ] Record the deployment baseline and rollback procedure. Switch off the
-  minute watcher only after approval, known writer coverage, shadow parity,
+  minute watcher only for routes with independently verified coverage,
+  after approval, shadow parity,
   and an operator-reviewed recovery drill. Restore the watcher if needed
   without deleting history, replaying old captures, or changing the
   four-hour baseline. The Dagu upgrade is a separate decision.
