@@ -47,11 +47,11 @@ export function publishDockerHubAlias({ binding, beforeDigest, store, signingKey
   const trust = () => ({ expectedBinding: binding, publicKey, notBefore, notAfter, now: clock() });
   const prior = loadPriorChain(store, operationId);
   if (prior.length > 0) {
-    const { disposition } = verifyReleaseReceiptSequence(prior, trust());
+    const { disposition, hashes } = verifyReleaseReceiptSequence(prior, trust());
     requireReceipt(prior.length === receiptPhases.length && disposition !== 'unknown'
       && beforeDigest === binding.requested.index, 'Saved alias operation requires reconciliation.');
     runRegistryStep(verifyAlias);
-    return;
+    return { operationId, resultHash: hashes.at(-1), replayed: true };
   }
 
   const common = { ...binding, schema: receiptSchema, operationId, attemptId: randomUUID() };
@@ -84,4 +84,5 @@ export function publishDockerHubAlias({ binding, beforeDigest, store, signingKey
   const after = changed ? observeCount(readPullCount, clock) : null;
   append('result', { outcome: changed ? 'verified' : 'unchanged', reason: changed ? null : 'no_digest_change',
     observedDigest: binding.requested.index, after });
+  return { operationId, resultHash: predecessor, replayed: false };
 }

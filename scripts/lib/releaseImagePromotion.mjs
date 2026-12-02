@@ -5,6 +5,7 @@ import { PUBLISHED_IMAGE_REPOSITORIES, EXPECTED_RELEASE_REPOSITORY, EXPECTED_SIG
 import { inspectRegistryReference, readRegistryDigest, verifyPromotionGraph } from './releaseRegistryInspection.mjs';
 import { ROUTING_PLATFORMS } from './publishedRoutingSubject.mjs';
 import { publishDockerHubAlias } from './dockerHubAliasReceiptPublisher.mjs';
+import { acquireReleaseAliasAdmission } from './releaseAliasAdmission.mjs';
 export { verifyPromotionGraph } from './releaseRegistryInspection.mjs';
 
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
@@ -32,7 +33,17 @@ function assertForwardPromotion(command, repository, current, subject) {
   command('git', ['merge-base', '--is-ancestor', revision, subject.sourceRevision]);
 }
 
-/** Both registries preflight before writing; retry safely after a partial promotion. */
+function dockerHubReceiptBinding(subject, evidence) {
+  const platforms = Object.fromEntries(subject.routingSubjects.map(({ platform, manifestDigest }) =>
+    [platform.split('/')[1], manifestDigest]));
+  return { publisherRepository: EXPECTED_RELEASE_REPOSITORY.toLowerCase(),
+    publisherRepositoryId: evidence.publisherRepositoryId, releaseId: String(subject.releaseId),
+    sourceRevision: subject.sourceRevision, operation: 'promote_alias',
+    target: { registry: 'docker.io', repository: dockerHubRepository.slice('docker.io/'.length), tag: 'latest' },
+    requested: { index: subject.digest, ...platforms } };
+}
+
+/** Both registries preflight before writing. Opt-in evidence requires durable admission. */
 export function promoteReleaseImages({ subject, command, write = false, record = () => {}, dockerHubEvidence }) {
   assertSourceRevision(subject.sourceRevision);
   assert.match(subject.digest, digestPattern);
@@ -50,6 +61,7 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       assert.deepEqual(routingSubjects.map(entry => entry.platform).sort(), ROUTING_PLATFORMS);
       assert.ok(typeof subject.releaseId === 'string' || Number.isSafeInteger(subject.releaseId));
     }
+    const binding = publishEvidence ? dockerHubReceiptBinding(subject, dockerHubEvidence) : null;
     for (const repository of PUBLISHED_IMAGE_REPOSITORIES) {
       const image = `${repository}@${subject.digest}`;
       phase('candidate_provenance', repository);
@@ -62,6 +74,11 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       assertForwardPromotion(command, repository, current, subject);
       receipt.registries.push({ repository, previousDigest: current, status: 'preflight_passed' });
     }
+    let settleAdmission;
+    if (publishEvidence) {
+      phase('alias_admission', dockerHubRepository);
+      settleAdmission = acquireReleaseAliasAdmission(binding, dockerHubEvidence.admissionStore);
+    }
     // Recheck the pair before the first mutation; all workflow writers share one lock.
     for (const registry of receipt.registries) {
       phase('alias_recheck', registry.repository);
@@ -72,6 +89,7 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       phase('complete', null);
       return receipt;
     }
+    let hubResult;
     for (const registry of receipt.registries) {
       phase('alias_recheck', registry.repository);
       assert.equal(currentDigest(command, registry.repository), registry.previousDigest);
@@ -87,14 +105,7 @@ export function promoteReleaseImages({ subject, command, write = false, record =
         verifyPromotionGraph(command, `${registry.repository}@${subject.digest}`, { routingSubjects });
       };
       if (publishEvidence && registry.repository === dockerHubRepository) {
-        const platforms = Object.fromEntries(routingSubjects.map(({ platform, manifestDigest }) =>
-          [platform.split('/')[1], manifestDigest]));
-        publishDockerHubAlias({ ...dockerHubEvidence, beforeDigest: registry.previousDigest,
-          binding: { publisherRepository: EXPECTED_RELEASE_REPOSITORY.toLowerCase(),
-            publisherRepositoryId: dockerHubEvidence.publisherRepositoryId, releaseId: String(subject.releaseId),
-            sourceRevision: subject.sourceRevision, operation: 'promote_alias',
-            target: { registry: 'docker.io', repository: registry.repository.slice('docker.io/'.length), tag: 'latest' },
-            requested: { index: subject.digest, ...platforms } },
+        hubResult = publishDockerHubAlias({ ...dockerHubEvidence, beforeDigest: registry.previousDigest, binding,
           writeAlias: () => {
             assert.equal(currentDigest(command, registry.repository), registry.previousDigest);
             copyAlias();
@@ -103,6 +114,7 @@ export function promoteReleaseImages({ subject, command, write = false, record =
             verifyAlias();
             assert.equal(currentDigest(command, registry.repository), subject.digest);
           } });
+        assert.equal(hubResult.replayed, false);
       } else {
         if (registry.previousDigest !== subject.digest) copyAlias();
         verifyAlias();
@@ -112,6 +124,14 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       assert.equal(currentDigest(command, registry.repository), subject.digest);
       registry.status = 'verified';
       record(receipt);
+    }
+    if (settleAdmission) {
+      for (const registry of receipt.registries) {
+        phase('alias_recheck', registry.repository);
+        assert.equal(currentDigest(command, registry.repository), subject.digest);
+      }
+      phase('alias_settlement', null);
+      settleAdmission(hubResult);
     }
     receipt.status = 'passed';
     phase('complete', null);

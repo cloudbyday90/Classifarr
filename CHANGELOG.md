@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release alias admission** — Qualify a durable claim across the paired
+  Docker Hub and GHCR aliases, with exact settlement and no automatic takeover.
 - **Hosted receipt storage** — Add a synthetic GitHub store adapter and
   verify exact receipt bytes and protected reference behavior.
 - **Docker Hub alias evidence** — Qualify an opt-in promotion publisher

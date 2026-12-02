@@ -40,9 +40,10 @@ GitHub listed only draft PR #601 at
 `main`, and the draft stayed open. There were zero open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Design durable target-wide admission next. Once a release has a start
-without a conclusive result, a newer release for the same alias should
-remain held across process and workflow replacement. Pair that control
-with a separate evidence repository, a dedicated narrow publisher, and
-independent checks of actual writer permissions before release integration.
+The durable admission follow-up qualified holding a newer release for the
+same alias after a predecessor stopped, including after a signed Hub result
+or GHCR mutation. Pair the control with a reconciled starting point, a
+separate evidence repository, and independent checks of actual writer
+permissions before release integration.
+[Alias admission outcome](classifarr-alias-admission-outcome.md) ·
 [GitHub rule layering](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)

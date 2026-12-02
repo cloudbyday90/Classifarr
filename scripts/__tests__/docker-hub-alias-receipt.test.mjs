@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,31 +13,9 @@ import { verifyReleaseReceiptSequence } from '../lib/classifarrReleaseReceiptSeq
 import { publishDockerHubAlias } from '../lib/dockerHubAliasReceiptPublisher.mjs';
 import { promoteReleaseImages } from '../lib/releaseImagePromotion.mjs';
 import { openAliasReceiptScratchStore } from './fixtures/aliasReceiptScratchStore.mjs';
+import { binding, createSyntheticAliasRegistry, ghcr, hub, nextSubject, old, subject, time }
+  from './fixtures/aliasPromotionSyntheticRegistry.mjs';
 
-const time = '2026-12-02T14:00:00.000Z';
-const hash = raw => `sha256:${createHash('sha256').update(raw).digest('hex')}`;
-const hub = 'docker.io/cloudbyday90/classifarr';
-const ghcr = 'ghcr.io/cloudbyday90/classifarr';
-const childType = 'application/vnd.oci.image.manifest.v1+json';
-const children = ['amd64', 'arm64', 'unknown'].map((arch, i) => {
-  const configDigest = `sha256:${String(i).repeat(64)}`;
-  const raw = JSON.stringify({ schemaVersion: 2, mediaType: childType, config: { digest: configDigest }, layers: [] });
-  return { platform: i === 2 ? 'unknown/unknown' : `linux/${arch}`, manifestDigest: hash(raw), configDigest, raw };
-});
-const index = JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json',
-  manifests: children.map(({ platform, manifestDigest }) => {
-    const [os, architecture] = platform.split('/');
-    return { mediaType: childType, digest: manifestDigest, platform: { os, architecture } };
-  }) });
-const previousIndex = index.replace('"schemaVersion":2', '"schemaVersion":2,"annotations":{"fixture":"old"}');
-const old = hash(previousIndex);
-const subject = { digest: hash(index), sourceRevision: 'a'.repeat(40), tag: 'v1.2.3', releaseId: 12,
-  routingSubjects: children.slice(0, 2).map(({ platform, manifestDigest, configDigest }) =>
-    ({ platform, manifestDigest, configDigest })) };
-const binding = { publisherRepository: 'cloudbyday90/classifarr', publisherRepositoryId: '9007199254740993',
-  sourceRevision: subject.sourceRevision, releaseId: String(subject.releaseId), operation: 'promote_alias',
-  target: { registry: 'docker.io', repository: 'cloudbyday90/classifarr', tag: 'latest' },
-  requested: { index: subject.digest, amd64: children[0].manifestDigest, arm64: children[1].manifestDigest } };
 const operationId = releaseReceiptOperationId(binding);
 
 function scratch(t) {
@@ -61,31 +39,16 @@ function setup(t, { same = false, fail = () => false, readPullCount } = {}) {
   const sandbox = scratch(t);
   const store = sandbox.open();
   const { privateKey: signingKey, publicKey } = generateKeyPairSync('ed25519');
-  const aliases = new Map([[hub, same ? subject.digest : old], [ghcr, same ? subject.digest : old]]);
-  const calls = [], records = [], observations = [];
+  const { aliases, calls, command } = createSyntheticAliasRegistry({ same, fail });
+  const records = [], observations = [];
   const evidence = { enabled: true, publisherRepositoryId: binding.publisherRepositoryId, store, signingKey, publicKey,
+    admissionStore: store.admission,
     notBefore: time, notAfter: time, clock: () => time,
     readPullCount: () => {
       observations.push(aliases.get(hub));
       return readPullCount ? readPullCount(observations.length)
         : ['9007199254740992', '9007199254740993'][observations.length - 1];
     } };
-  const manifests = new Map([[subject.digest, index], [old, previousIndex], ...children.map(child => [child.manifestDigest, child.raw])]);
-  const command = (binary, args) => {
-    const call = [binary, ...args].join(' ');
-    calls.push(call);
-    const ref = args.at(-1);
-    const repository = ref.split(/[@:]/)[0];
-    if (fail(call, aliases)) throw new Error('synthetic command failure');
-    if (args.includes('create')) {
-      aliases.set(args[4].replace(':latest', ''), ref.split('@')[1]);
-      return '';
-    }
-    if (args.includes('{{json .Manifest}}')) return JSON.stringify({ digest: aliases.get(repository) });
-    if (args.includes('{{json .Image}}')) return JSON.stringify({ config: { Labels: { 'org.opencontainers.image.revision': 'b'.repeat(40) } } });
-    if (args.includes('--raw')) return manifests.get(ref.split('@')[1]);
-    return '';
-  };
   return { sandbox, store, aliases, calls, records, observations, evidence,
     run: ({ write = true, candidate = subject, options = evidence } = {}) => promoteReleaseImages({ subject: candidate,
       command, write, dockerHubEvidence: options, record: receipt => records.push(structuredClone(receipt)) }) };
@@ -108,9 +71,10 @@ test('default, explicit disabled, and dry-run paths keep the existing command be
   assert.equal(f.run({ write: false }).status, 'dry_run_passed');
   assert.equal(mutations(f).length, 0);
   assert.deepEqual(f.observations, []);
+  assert.deepEqual(f.store.claims(), []);
 });
 
-test('persists original counts and result before native pull and a later GHCR failure', t => {
+test('a saved Hub result cannot release target admission after GHCR fails', t => {
   let ghcrUnavailable = true;
   const f = setup(t, { fail: call => {
     if (call.startsWith(`docker pull ${hub}`) || call.includes(`create --tag ${ghcr}`)) {
@@ -128,8 +92,13 @@ test('persists original counts and result before native pull and a later GHCR fa
   const reopened = f.sandbox.open();
   f.calls.length = 0;
   ghcrUnavailable = false;
-  assert.equal(f.run({ options: { ...f.evidence, store: reopened } }).status, 'passed');
-  assert.deepEqual(mutations(f).map(call => call.includes(`create --tag ${ghcr}`)), [true]);
+  const reopenedOptions = { ...f.evidence, store: reopened, admissionStore: reopened.admission };
+  assert.throws(() => f.run({ options: reopenedOptions }), /release_image_promotion_failed/u);
+  assert.throws(() => f.run({ candidate: nextSubject, options: reopenedOptions }), /release_image_promotion_failed/u);
+  assert.equal(f.records.at(-1).phase, 'alias_admission');
+  assert.deepEqual(mutations(f), []);
+  assert.equal(reopened.claims()[0].resultHash, null);
+  assert.equal(reopened.claims().length, 1);
   assert.deepEqual(stored(reopened), original);
   assert.deepEqual(f.observations, [old, subject.digest]);
 });
@@ -153,23 +122,157 @@ test('a missing original count is a signed gap and a later replay keeps the orig
   assert.equal(inspect(f, original).disposition, 'measurement_gap');
   assert.equal(JSON.parse(original[1]).payload.before, null);
   assert.equal(JSON.parse(original[2]).payload.after.count, '18446744073709551615');
-  assert.equal(f.run().status, 'passed');
+  assert.throws(() => f.run(), /release_image_promotion_failed/u);
+  assert.equal(publishDockerHubAlias({ ...f.evidence, binding, beforeDigest: subject.digest,
+    verifyAlias: () => undefined,
+    writeAlias: () => assert.fail('A saved result cannot write'),
+    readPullCount: () => { f.observations.push('unexpected'); return null; },
+  }).replayed, true);
   assert.deepEqual(stored(f.store), original);
   assert.equal(f.observations.length, 2);
 });
 
-test('a competing invocation has one atomic write claim', t => {
+test('an independent connection cannot admit a second release while the first is writing', t => {
   const f = setup(t);
   const contender = f.sandbox.open();
   const store = { ...f.store, create(id, phase, bytes) {
-    if (phase === 'intent') assert.equal(f.run({ options: { ...f.evidence, store: contender } }).status, 'passed');
+    if (phase === 'intent') assert.throws(() => f.run({ candidate: nextSubject,
+      options: { ...f.evidence, store: contender, admissionStore: contender.admission },
+    }), /release_image_promotion_failed/u);
     return f.store.create(id, phase, bytes);
   } };
-  assert.throws(() => f.run({ options: { ...f.evidence, store } }), /release_image_promotion_failed/u);
+  assert.equal(f.run({ options: { ...f.evidence, store } }).status, 'passed');
   assert.equal(mutations(f).length, 2);
   assert.deepEqual(f.observations, [old, subject.digest]);
   assert.equal(inspect(f).disposition, 'measured_transition');
+  assert.equal(f.store.claims().length, 1);
 });
+
+test('a verified settlement frees the target and retains the old operation fence', t => {
+  const f = setup(t);
+  assert.equal(f.run().status, 'passed');
+  const [first] = f.store.claims();
+  assert.equal(first.target, `${hub}:latest`);
+  assert.equal(first.operationId, operationId);
+  assert.equal(first.digest, subject.digest);
+  assert.equal(first.resultHash, inspect(f).hashes.at(-1));
+
+  const admissionStore = { ...f.store.admission, acquire(claim) {
+    const acquired = f.store.admission.acquire(claim);
+    assert.equal(f.store.admission.settle(first, `sha256:${'0'.repeat(64)}`), false);
+    assert.deepEqual(f.store.admission.readClaim(claim.ownerId), { ...claim, resultHash: null });
+    return acquired;
+  } };
+  assert.equal(f.run({ candidate: nextSubject, options: { ...f.evidence, admissionStore } }).status, 'passed');
+  const [preserved, second] = f.store.claims();
+  assert.deepEqual(preserved, first);
+  assert.equal(second.digest, nextSubject.digest);
+  assert.notEqual(second.ownerId, first.ownerId);
+  assert.notEqual(second.operationId, first.operationId);
+  assert.ok(second.resultHash);
+
+  f.calls.length = 0;
+  assert.throws(() => f.run(), /release_image_promotion_failed/u);
+  assert.equal(f.records.at(-1).phase, 'alias_admission');
+  assert.deepEqual(mutations(f), []);
+  assert.deepEqual(f.store.claims(), [first, second]);
+});
+
+test('missing admission or mismatched claim readback cannot authorize any registry effect', t => {
+  const f = setup(t);
+  assert.throws(() => f.run({ options: { ...f.evidence, admissionStore: undefined } }), /release_image_promotion_failed/u);
+  assert.deepEqual(f.store.claims(), []);
+  const admissionStore = { ...f.store.admission, readClaim(ownerId) {
+    return { ...f.store.admission.readClaim(ownerId), operationId: `sha256:${'0'.repeat(64)}` };
+  } };
+  assert.throws(() => f.run({ options: { ...f.evidence, admissionStore } }), /release_image_promotion_failed/u);
+  assert.deepEqual(mutations(f), []);
+  assert.deepEqual(stored(f.store), [null, null, null]);
+  assert.deepEqual(f.observations, []);
+});
+
+test('an acquisition error before persistence authorizes nothing and leaves the target available', t => {
+  const f = setup(t);
+  const admissionStore = { ...f.store.admission, acquire() { throw new Error('synthetic pre-commit loss'); } };
+  assert.throws(() => f.run({ options: { ...f.evidence, admissionStore } }), /release_image_promotion_failed/u);
+  assert.deepEqual(f.store.claims(), []);
+  assert.deepEqual(mutations(f), []);
+  assert.deepEqual(f.observations, []);
+  assert.equal(f.run({ candidate: nextSubject }).status, 'passed');
+});
+
+test('a saved Hub result alone cannot initiate GHCR on a fresh admission', t => {
+  const f = setup(t);
+  publishDockerHubAlias({ ...f.evidence, binding, beforeDigest: old,
+    verifyAlias: () => undefined, writeAlias() { f.aliases.set(hub, subject.digest); },
+  });
+  assert.equal(inspect(f).disposition, 'measured_transition');
+  assert.throws(() => f.run(), /release_image_promotion_failed/u);
+  assert.equal(f.aliases.get(ghcr), old);
+  assert.deepEqual(mutations(f), []);
+  assert.equal(f.store.claims()[0].resultHash, null);
+});
+
+test('both aliases must still match at settlement after the native pulls', t => {
+  const f = setup(t, { fail(call, aliases) {
+    if (call === `docker pull ${ghcr}:latest`) aliases.set(hub, old);
+    return false;
+  } });
+  assert.throws(() => f.run(), /release_image_promotion_failed/u);
+  assert.equal(inspect(f).disposition, 'measured_transition');
+  assert.equal(f.store.claims()[0].resultHash, null);
+  assert.throws(() => f.run({ candidate: nextSubject }), /release_image_promotion_failed/u);
+  assert.equal(mutations(f).length, 2);
+});
+
+for (const committed of [true, false]) {
+  test(`lost settlement acknowledgement ${committed ? 'with' : 'without'} exact terminal readback`, t => {
+    const f = setup(t);
+    const admissionStore = { ...f.store.admission, settle(claim, resultHash) {
+      if (committed) assert.equal(f.store.admission.settle(claim, resultHash), true);
+      throw new Error('synthetic settlement acknowledgement lost');
+    } };
+    const run = () => f.run({ options: { ...f.evidence, admissionStore } });
+    if (committed) assert.equal(run().status, 'passed');
+    else assert.throws(run, /release_image_promotion_failed/u);
+    const [claim] = f.store.claims();
+    assert.equal(claim.resultHash, committed ? inspect(f).hashes.at(-1) : null);
+    assert.equal(mutations(f).length, 2);
+  });
+}
+
+for (const [stopAt, effects] of [
+  ['claim', []], [hub, [hub]], ['hub_result', [hub]], [ghcr, [hub, ghcr]], ['settlement', [hub, ghcr]],
+]) {
+  test(`a replacement process sees durable target state after interruption at ${stopAt}`, t => {
+    const f = setup(t);
+    const worker = fileURLToPath(new URL('./fixtures/aliasAdmissionCrashWorker.mjs', import.meta.url));
+    const privateDer = f.evidence.signingKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+    const child = spawnSync(process.execPath, [worker], { input: JSON.stringify({ path: f.sandbox.path,
+      stopAt, privateDer }), encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    assert.equal(child.status, 73, child.stderr);
+    f.sandbox.close();
+    const reopened = f.sandbox.open();
+    assert.deepEqual(reopened.effects(), effects);
+    const [claim] = reopened.claims();
+    assert.equal(claim.digest, subject.digest);
+    if (['hub_result', ghcr, 'settlement'].includes(stopAt)) assert.equal(inspect(f, stored(reopened)).disposition, 'measured_transition');
+    const options = { ...f.evidence, store: reopened, admissionStore: reopened.admission };
+    for (const target of effects) f.aliases.set(target, subject.digest);
+    if (stopAt === 'settlement') {
+      assert.equal(claim.resultHash, inspect(f, stored(reopened)).hashes.at(-1));
+      assert.equal(f.run({ candidate: nextSubject, options }).status, 'passed');
+      assert.deepEqual(reopened.claims()[0], claim);
+    } else {
+      assert.equal(claim.resultHash, null);
+      assert.throws(() => f.run({ options }), /release_image_promotion_failed/u);
+      assert.throws(() => f.run({ candidate: nextSubject, options }), /release_image_promotion_failed/u);
+      assert.deepEqual(reopened.claims(), [claim]);
+      assert.deepEqual(mutations(f), []);
+      assert.deepEqual(f.observations, []);
+    }
+  });
+}
 
 for (const phase of ['intent', 'write_started', 'result']) {
   test(`lost ${phase} acknowledgement preserves one effect boundary`, t => {

@@ -48,3 +48,8 @@ target-wide admission across releases before enabling a production
 adapter. Qualify version tags and cleanup separately because they have
 different authority and timing boundaries.
 [Hosted qualification outcome](classifarr-hosted-receipt-store-outcome.md)
+
+The later opt-in admission path holds the paired target on GHCR failure.
+The saved Hub result remains readable, and a new invocation cannot use
+it to continue registry writes.
+[Alias admission outcome](classifarr-alias-admission-outcome.md)
