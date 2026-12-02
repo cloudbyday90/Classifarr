@@ -84,16 +84,16 @@ test('a durable reservation precedes each loopback PUT and a fenced journal supp
   assert.deepEqual(remote.requests.map(request => request.method), ['PUT', 'PUT']);
   assert.deepEqual(readbacks.map(slot => slot.requestId), remote.requests.map(request => request.dispatchId));
   assert.ok(readbacks.every(slot => slot.acknowledgedAt === null));
-  assert.equal(journal.readWriterDrain(f.claim), null);
+  assert.equal(await journal.readWriterDrain(f.claim), null);
 
   const replacement = f.journal(f.reopen().dispatchJournal);
-  replacement.fence();
-  const proof = replacement.readWriterDrain(f.claim);
+  await replacement.fence();
+  const proof = await replacement.readWriterDrain(f.claim);
   assert.deepEqual(proof.claim, f.claim);
   assert.deepEqual(proof.registries.map(entry => [entry.repository, entry.dispatch, entry.pending]),
     [[hub, 'closed', 0], [ghcr, 'closed', 0]]);
   assert.ok(proof.registries.every(entry => /^sha256:[a-f0-9]{64}$/u.test(entry.proofHash)));
-  assert.equal(replacement.readWriterDrain({ ...f.claim, digest: old }), null);
+  assert.equal(await replacement.readWriterDrain({ ...f.claim, digest: old }), null);
   await assert.rejects(replacement.dispatch(hub, remote.send), /fenced or already recorded/u);
   assert.equal(remote.requests.length, 2);
 
@@ -106,7 +106,7 @@ test('a durable reservation precedes each loopback PUT and a fenced journal supp
   const observer = createSyntheticAliasRegistry({ same: true });
   const audit = reconcileReleaseAlias({ binding, ownerId: f.ownerId, admissionStore: f.first.admission,
     receiptStore: { read: f.first.read }, receiptTrust, authorize: () => 'offline-reconciler',
-    readWriterDrain: replacement.readWriterDrain, routingSubjects: subject.routingSubjects,
+    readWriterDrain: claim => { assert.deepEqual(claim, proof.claim); return proof; }, routingSubjects: subject.routingSubjects,
     command: observer.command, clock: () => proofTime,
   });
   assert.deepEqual(audit.drain.map(entry => entry.proofHash), proof.registries.map(entry => entry.proofHash));
@@ -124,12 +124,12 @@ test('a fence waits for an admitted request with a delayed reply and blocks fres
   const reply = await received;
   try {
     await assert.rejects(other.dispatch(hub, remote.send), /already recorded/u);
-    other.fence();
-    assert.equal(other.readWriterDrain(f.claim), null);
+    await other.fence();
+    assert.equal(await other.readWriterDrain(f.claim), null);
     await assert.rejects(other.dispatch(ghcr, remote.send), /fenced/u);
   } finally { reply(); }
   await pending;
-  assert.ok(other.readWriterDrain(f.claim));
+  assert.ok(await other.readWriterDrain(f.claim));
   assert.equal(remote.requests.length, 1);
 });
 
@@ -148,7 +148,7 @@ test('the storage transaction holds admission until the old journal is fenced an
   const pending = writer.dispatch(hub, remote.send);
   const reply = await Promise.race([received, pending.then(() => assert.fail('PUT never reached the listener'))]);
   try {
-    other.fence();
+    await other.fence();
     assert.throws(() => f.admission.settle(result), /settlement was not confirmed/u);
     assert.equal(second.admission.reconcile(f.claim, '{}'), false);
     assert.throws(() => acquireReleaseAliasAdmission(successor, second.admission), /alias is held/u);
@@ -165,9 +165,9 @@ test('a fence committed during acknowledgement preserves the valid reply without
   const other = f.journal(f.reopen().dispatchJournal);
   const storage = f.first.dispatchJournal;
   let conflicts = 0;
-  const writer = f.journal({ ...storage, compareAndSet(owner, before, after) {
+  const writer = f.journal({ ...storage, async compareAndSet(owner, before, after) {
     if (JSON.parse(after).slots[hub]?.acknowledgedAt && JSON.parse(before).fencedAt === null) {
-      other.fence();
+      await other.fence();
       conflicts++;
       assert.equal(storage.compareAndSet(owner, before, after), false);
       return false;
@@ -178,7 +178,7 @@ test('a fence committed during acknowledgement preserves the valid reply without
   await writer.dispatch(hub, remote.send);
   assert.equal(conflicts, 1);
   assert.equal(remote.requests.length, 1);
-  assert.ok(other.readWriterDrain(f.claim));
+  assert.ok(await other.readWriterDrain(f.claim));
 });
 
 test('a dropped response after the listener accepts a PUT leaves durable uncertainty', async t => {
@@ -186,8 +186,8 @@ test('a dropped response after the listener accepts a PUT leaves durable uncerta
   const remote = await registry(t, (_, res) => res.destroy());
   await assert.rejects(f.journal().dispatch(hub, remote.send), /outcome is unresolved/u);
   const reopened = f.journal(f.reopen().dispatchJournal);
-  reopened.fence();
-  assert.equal(reopened.readWriterDrain(f.claim), null);
+  await reopened.fence();
+  assert.equal(await reopened.readWriterDrain(f.claim), null);
   await assert.rejects(reopened.dispatch(hub, remote.send), /already recorded/u);
   assert.equal(remote.requests.length, 1);
 });
@@ -204,8 +204,8 @@ test('a transport deadline after dispatch keeps a late reply unresolved', async 
   assert.equal(remote.requests.length, 1);
   lateReply();
   const reopened = f.journal(f.reopen().dispatchJournal);
-  reopened.fence();
-  assert.equal(reopened.readWriterDrain(f.claim), null);
+  await reopened.fence();
+  assert.equal(await reopened.readWriterDrain(f.claim), null);
 });
 
 test('a wrong digest or an unexpected HTTP status never acknowledges a reserved slot', async t => {
@@ -214,8 +214,8 @@ test('a wrong digest or an unexpected HTTP status never acknowledges a reserved 
     const remote = await registry(t, (_, res) => reply(res));
     const writer = f.journal();
     await assert.rejects(writer.dispatch(hub, remote.send), /outcome is unresolved/u);
-    writer.fence();
-    assert.equal(writer.readWriterDrain(f.claim), null);
+    await writer.fence();
+    assert.equal(await writer.readWriterDrain(f.claim), null);
     assert.equal(remote.requests.length, 1);
   }
 });
@@ -231,11 +231,11 @@ test('losing the local reservation acknowledgement prevents the upstream call', 
   await assert.rejects(journal.dispatch(hub, () => { sends++; }), /write was not confirmed/u);
   assert.equal(sends, 0);
   const other = f.journal(f.reopen().dispatchJournal);
-  other.fence();
-  assert.equal(other.readWriterDrain(f.claim), null);
+  await other.fence();
+  assert.equal(await other.readWriterDrain(f.claim), null);
 });
 
-test('a process exit after committing a reservation leaves it unresolved across replacement', t => {
+test('a process exit after committing a reservation leaves it unresolved across replacement', async t => {
   const f = setup(t);
   const module = new URL('../lib/releaseAliasDispatchJournal.mjs', import.meta.url).href;
   const fixture = new URL('./fixtures/aliasReceiptScratchStore.mjs', import.meta.url).href;
@@ -258,8 +258,8 @@ test('a process exit after committing a reservation leaves it unresolved across 
   const reopened = f.reopen();
   assert.equal(JSON.parse(reopened.dispatchJournal.read(f.ownerId)).slots[hub].acknowledgedAt, null);
   const journal = f.journal(reopened.dispatchJournal);
-  journal.fence();
-  assert.equal(journal.readWriterDrain(f.claim), null);
+  await journal.fence();
+  assert.equal(await journal.readWriterDrain(f.claim), null);
 });
 
 test('exact terminal readback settles a lost local acknowledgement without repeating PUT', async t => {
@@ -272,16 +272,16 @@ test('exact terminal readback settles a lost local acknowledgement without repea
   } });
   const remote = await registry(t, (_, res) => acknowledge(res));
   await journal.dispatch(hub, remote.send);
-  journal.fence();
-  assert.ok(journal.readWriterDrain(f.claim));
+  await journal.fence();
+  assert.ok(await journal.readWriterDrain(f.claim));
   assert.equal(remote.requests.length, 1);
 });
 
 test('a historic admission cannot be enrolled or fenced through the dispatch journal', async t => {
   const f = setup(t, { enroll: false });
   const journal = f.journal();
-  assert.equal(journal.readWriterDrain(f.claim), null);
-  assert.throws(() => journal.fence(), /originally enrolled/u);
+  assert.equal(await journal.readWriterDrain(f.claim), null);
+  await assert.rejects(journal.fence(), /originally enrolled/u);
   await assert.rejects(journal.dispatch(hub, () => assert.fail('historic writer cannot dispatch')), /originally enrolled/u);
   assert.equal(f.first.acquireWithJournal(f.claim, binding), false);
   assert.equal(f.first.dispatchJournal.read(f.ownerId), null);
@@ -296,6 +296,6 @@ test('a malformed stored journal cannot supply drain evidence or dispatch', asyn
   corrupt.slots[hub] = { requestId: '-'.repeat(36), startedAt: proofTime, acknowledgedAt: proofTime };
   assert.equal(storage.compareAndSet(f.ownerId, raw, JSON.stringify(corrupt)), true);
   const journal = f.journal();
-  assert.throws(() => journal.readWriterDrain(f.claim), /Malformed alias dispatch journal/u);
+  await assert.rejects(journal.readWriterDrain(f.claim), /Malformed alias dispatch journal/u);
   await assert.rejects(journal.dispatch(ghcr, () => assert.fail('invalid journal cannot dispatch')), /Malformed alias dispatch journal/u);
 });

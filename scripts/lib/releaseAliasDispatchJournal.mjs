@@ -57,7 +57,7 @@ export function initialReleaseAliasDispatchRecord(binding, ownerId) {
     slots: Object.fromEntries(PUBLISHED_IMAGE_REPOSITORIES.map(repository => [repository, null])) });
 }
 
-/** The store must provide authoritative reads and atomic exact compare-and-set. */
+/** The store must provide authoritative reads and atomic exact compare-and-set. Methods may be asynchronous. */
 export function createReleaseAliasDispatchJournal({ binding, ownerId, store, clock = () => new Date().toISOString() }) {
   const claim = pairedClaim(binding, ownerId);
   requireReceipt(typeof store?.read === 'function' && typeof store.compareAndSet === 'function',
@@ -69,25 +69,25 @@ export function createReleaseAliasDispatchJournal({ binding, ownerId, store, clo
     return value;
   }
 
-  function read() {
-    const raw = store.read(ownerId);
+  async function read() {
+    const raw = await store.read(ownerId);
     return raw === null ? null : { raw, state: parseRecord(raw, claim) };
   }
 
-  function enrolled() {
-    const current = read();
+  async function enrolled() {
+    const current = await read();
     requireReceipt(current !== null, 'An originally enrolled dispatch journal is required.');
     return current;
   }
 
-  function updateTerminal(confirmed, nextState) {
-    let current = enrolled();
+  async function updateTerminal(confirmed, nextState) {
+    let current = await enrolled();
     // Two reservations, two acknowledgements and one fence are the only progress the row can make.
     for (let attempt = 0; attempt < 5; attempt++) {
       if (confirmed(current.state)) return;
       const next = JSON.stringify(nextState(current.state));
-      try { store.compareAndSet(ownerId, current.raw, next); } catch { /* Verify the persisted transition. */ }
-      const observed = enrolled();
+      try { await store.compareAndSet(ownerId, current.raw, next); } catch { /* Verify the persisted transition. */ }
+      const observed = await enrolled();
       if (confirmed(observed.state)) return;
       requireReceipt(observed.raw !== current.raw, 'Alias dispatch journal write was not confirmed.');
       current = observed;
@@ -98,14 +98,14 @@ export function createReleaseAliasDispatchJournal({ binding, ownerId, store, clo
   return {
     async dispatch(repository, send) {
       requireReceipt(PUBLISHED_IMAGE_REPOSITORIES.includes(repository) && typeof send === 'function', 'Invalid alias dispatch.');
-      const current = enrolled();
+      const current = await enrolled();
       requireReceipt(current.state.fencedAt === null && current.state.slots[repository] === null,
         'Alias dispatch is fenced or already recorded.');
       const slot = { requestId: randomUUID(), startedAt: now(), acknowledgedAt: null };
       const next = JSON.stringify({ ...current.state, slots: { ...current.state.slots, [repository]: slot } });
       let won = false;
-      try { won = store.compareAndSet(ownerId, current.raw, next) === true; } catch { /* A lost reservation response cannot authorize a send. */ }
-      requireReceipt(won && isDeepStrictEqual(enrolled().state.slots[repository], slot), 'Alias dispatch journal write was not confirmed.');
+      try { won = await store.compareAndSet(ownerId, current.raw, next) === true; } catch { /* A lost reservation response cannot authorize a send. */ }
+      requireReceipt(won && isDeepStrictEqual((await enrolled()).state.slots[repository], slot), 'Alias dispatch journal write was not confirmed.');
 
       let reply;
       try {
@@ -117,19 +117,19 @@ export function createReleaseAliasDispatchJournal({ binding, ownerId, store, clo
       const acknowledgedAt = now();
       requireReceipt(acknowledgedAt >= slot.startedAt, 'Alias dispatch clock moved backwards.');
       const acknowledged = { ...slot, acknowledgedAt };
-      updateTerminal(state => isDeepStrictEqual(state.slots[repository], acknowledged), state => {
+      await updateTerminal(state => isDeepStrictEqual(state.slots[repository], acknowledged), state => {
         requireReceipt(isDeepStrictEqual(state.slots[repository], slot), 'Alias dispatch reservation changed.');
         return { ...state, slots: { ...state.slots, [repository]: acknowledged } };
       });
     },
 
     fence() {
-      updateTerminal(state => state.fencedAt !== null, state => ({ ...state, fencedAt: now() }));
+      return updateTerminal(state => state.fencedAt !== null, state => ({ ...state, fencedAt: now() }));
     },
 
-    readWriterDrain(expectedClaim) {
+    async readWriterDrain(expectedClaim) {
       if (!isDeepStrictEqual(expectedClaim, claim)) return null;
-      const current = read();
+      const current = await read();
       if (!current || !isDrained(current.state)) return null;
       const verifiedAt = now();
       requireReceipt(current.state.fencedAt <= verifiedAt

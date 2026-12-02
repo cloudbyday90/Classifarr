@@ -42,9 +42,8 @@ document, and the receipt contract was already implemented on `main`. There
 were no open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, qualify the durable hosted-store contract on disposable infrastructure.
-Test atomic enrollment of the claim and journal, fencing across independent
-instances, and recovery from service or store interruption using synthetic
-subjects. Plan provider-side access review and staging-to-public publication
-before enabling the custodian. The transport reaches only loopback and does
-not perform provider token exchange. Hosted recovery remains disabled.
+The PostgreSQL follow-up qualified atomic enrollment, fencing across
+independent connections, and database interruption using synthetic subjects.
+Provider-side access review and staging-to-public publication remain separate
+work. The transport reaches only loopback. Hosted recovery remains disabled.
+[PostgreSQL store outcome](classifarr-release-alias-postgres-store-outcome.md)

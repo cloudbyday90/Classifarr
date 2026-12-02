@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release alias PostgreSQL store** — Qualify atomic journal enrollment,
+  cross-connection fencing, and crash recovery on disposable PostgreSQL.
 - **Release alias manifest transport** — Qualify authenticated, journaled
   manifest writes on loopback HTTPS and document public registry custody.
 - **Release alias dispatch journal** — Qualify durable per-registry reservations,

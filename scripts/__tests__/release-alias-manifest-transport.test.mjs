@@ -81,8 +81,8 @@ test('both registry slots send the exact bytes and private credentials only afte
   }
   assert.equal(reserved.length, 2);
   assert.ok(reserved.every(slot => slot?.acknowledgedAt === null));
-  state.journal.fence();
-  assert.equal(state.journal.readWriterDrain(state.claim).registries.length, 2);
+  await state.journal.fence();
+  assert.equal((await state.journal.readWriterDrain(state.claim)).registries.length, 2);
   assert.doesNotMatch(state.raw(), /fixture-(hub|ghcr)/u);
   await assert.rejects(first.transport()(state.input), /fenced or already recorded/u);
   assert.equal(first.calls.length, 1);
@@ -127,8 +127,8 @@ test('an untrusted certificate and a mismatched trusted hostname keep the reserv
   for (const ca of [tls.cert, otherIdentity.cert]) {
     const state = setup(t);
     await assert.rejects(server.transport(hub, { ca })(state.input), /^Error: Alias dispatch outcome is unresolved\.$/u);
-    state.journal.fence();
-    assert.equal(state.journal.readWriterDrain(state.claim), null);
+    await state.journal.fence();
+    assert.equal(await state.journal.readWriterDrain(state.claim), null);
     assert.equal(JSON.parse(state.raw()).slots[hub].acknowledgedAt, null);
   }
   assert.equal(server.calls.length, 0);
@@ -144,8 +144,8 @@ test('a credential challenge and redirect do not resend the request or disclose 
     const server = await serve(t, respond);
     await assert.rejects(server.transport()(state.input), /outcome is unresolved/u);
     assert.equal(server.calls.length, 1);
-    state.journal.fence();
-    assert.equal(state.journal.readWriterDrain(state.claim), null);
+    await state.journal.fence();
+    assert.equal(await state.journal.readWriterDrain(state.claim), null);
   }
   assert.equal(redirected.calls.length, 0);
 });
@@ -169,8 +169,8 @@ test('inexact or incomplete acknowledgements leave the exact dispatch held', asy
     const send = server.transport(hub, { timeoutMs: 1000 });
     await assert.rejects(send(state.input), /outcome is unresolved/u);
     assert.equal(server.calls.length, 1);
-    state.journal.fence();
-    assert.equal(state.journal.readWriterDrain(state.claim), null);
+    await state.journal.fence();
+    assert.equal(await state.journal.readWriterDrain(state.claim), null);
     assert.equal(JSON.parse(state.raw()).slots[hub].acknowledgedAt, null);
   }
 });
@@ -180,6 +180,6 @@ test('a protocol upgrade is refused without leaving the transport pending', { ti
   const server = await serve(t, res => res.writeHead(101, { Connection: 'Upgrade', Upgrade: 'fixture-only' }).end());
   await assert.rejects(server.transport(hub, { timeoutMs: 500 })(state.input), /outcome is unresolved/u);
   assert.equal(server.calls.length, 1);
-  state.journal.fence();
-  assert.equal(state.journal.readWriterDrain(state.claim), null);
+  await state.journal.fence();
+  assert.equal(await state.journal.readWriterDrain(state.claim), null);
 });
