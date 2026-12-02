@@ -39,11 +39,9 @@ GitHub listed only draft PR #601. Its receipt contract is already on `main`.
 There were zero open Dependabot PRs and no separate patch to adopt locally.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-The recommended next step is to design exclusive hosted credential custody
-and a shared durable store that enrolls the writer atomically. Inventory every
-writer of either mutable alias before qualifying authenticated transport and
-the hosted path on synthetic targets. A shared gateway makes admission and
-closeout auditable and adds an operational dependency. Requests with missing
-replies continue to hold the target until authoritative evidence resolves
-them. This batch used loopback HTTP and a disposable store. Hosted recovery
-remains disabled.
+The follow-up inventoried the repository's writer paths and qualified
+authenticated transport over loopback HTTPS. Shared hosted storage and
+exclusive provider credential custody still need qualification. Requests
+with missing replies continue to hold the target until authoritative
+evidence resolves them. Hosted recovery remains disabled.
+[Registry custody and transport outcome](classifarr-release-registry-custody-outcome.md)

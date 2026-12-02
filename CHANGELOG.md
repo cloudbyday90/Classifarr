@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release alias manifest transport** — Qualify authenticated, journaled
+  manifest writes on loopback HTTPS and document public registry custody.
 - **Release alias dispatch journal** — Qualify durable per-registry reservations,
   exact manifest acknowledgements, and fenced drain evidence locally.
 - **Release alias reconciliation** — Qualify evidence-bound settlement for
