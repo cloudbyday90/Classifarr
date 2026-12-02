@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Server development tooling** — Update Node 24 type declarations,
+  `eslint-plugin-n`, and Knip after verifying lint and dependency analysis.
 - **Initial establishment restore verification** — PostgreSQL tests check
   exact restored links and preserved manifests for routed and unrouted
   policies across repeated configuration restores.
