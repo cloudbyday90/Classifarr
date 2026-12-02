@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **GHCR signer source verification** — Compare the disabled signer's
+  complete GitHub tree with an exact reviewed Classifarr commit.
 - **Private GHCR rehearsal baseline** — Seed a synthetic fixture from a
   private repository and verify its exact digest with a read-only job.
 - **GHCR fixture privacy guard** — Require verified private visibility and
