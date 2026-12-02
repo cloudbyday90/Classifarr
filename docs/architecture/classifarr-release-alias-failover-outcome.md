@@ -41,8 +41,8 @@ Draft PR #601 was the only open PR. Its receipt contract is already on
 There were no open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, inventory provider-side write and delete grants and verify which
-identities must move behind the dedicated publisher. Use synthetic targets
-to rehearse staging-to-public copy and retain digest and attestation checks.
-Qualify authoritative database endpoint selection and restored synchronous
-redundancy before enabling hosted publication or recovery.
+The follow-up checked the available provider metadata and qualified an
+offline grant assessor. The live grant review remains open. Synthetic
+staging-to-public verification and hosted database endpoint selection remain
+separate work.
+[Registry grant review outcome](classifarr-registry-grant-review-outcome.md)

@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release registry grant review** — Assess redacted provider grants and
+  publisher bindings offline before planning a credential cutover.
 - **Release alias failover qualification** — Verify synchronous standby
   readback, safe promotion, and scoped PostgreSQL writer and observer roles.
 - **Release alias PostgreSQL store** — Qualify atomic journal enrollment,
