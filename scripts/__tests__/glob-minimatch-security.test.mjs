@@ -80,7 +80,7 @@ for (const tree of ['server', 'client']) {
   const lock = await json('package-lock.json');
 
   test(`${tree}: coherent exact overrides, locks and installed artifacts`, () => {
-    for (const [name, version] of [['glob', '14.0.3'], ['minimatch', '11.0.9']]) {
+    for (const [name, version] of [['glob', '14.0.7'], ['minimatch', '11.0.9']]) {
       assert.equal(manifest.overrides[name], version);
       assert.equal(lock.packages[`node_modules/${name}`].version, version);
       assert.equal(lock.packages[`node_modules/${name}`].dev, true);
@@ -145,6 +145,18 @@ for (const tree of ['server', 'client']) {
         assert.deepEqual(sorted(glob.globSync('**/*.txt', { cwd })), expected);
         const stream = [];
         for await (const entry of glob.globStream('**/*.txt', { cwd })) stream.push(entry);
+        assert.deepEqual(sorted(stream), expected);
+      });
+    });
+
+    test(`${tree}/${format}: ordinary ignore patterns filter the same files in each walk mode`, async () => {
+      await fixture(async cwd => {
+        const options = { cwd, ignore: ['**/*.test.js', 'other.js'] };
+        const expected = ['src/keep.js'];
+        assert.deepEqual(sorted(await glob.glob('**/*.js', options)), expected);
+        assert.deepEqual(sorted(glob.globSync('**/*.js', options)), expected);
+        const stream = [];
+        for await (const entry of glob.globStream('**/*.js', options)) stream.push(entry);
         assert.deepEqual(sorted(stream), expected);
       });
     });

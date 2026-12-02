@@ -107,6 +107,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Security
 
+- **Development dependency security** — Update `cross-spawn` and `glob` in
+  both workspaces to address published security advisories. Verify ordinary
+  Windows process arguments and file matching through the installed consumers.
 - **Server WebSocket dependencies** — Update Engine.IO, ws, and the
   Socket.IO adapter to address the December 2026 transport advisories.
 
