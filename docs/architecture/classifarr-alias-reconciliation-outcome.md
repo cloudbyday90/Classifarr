@@ -33,8 +33,8 @@ GitHub listed only draft PR #601. Its first phase is already on `main`.
 The draft stayed open, and GitHub listed zero open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Qualify an authoritative hosted fence and drain record next. Demonstrate
-that the exact old writer cannot dispatch to either registry and that any
-request already accepted has a definitive outcome. If the registries
-cannot supply that authority, keep those claims held while evaluating a
-separately qualified write gateway. Evaluate partial recovery separately.
+Public registry documentation supplied no authoritative writer-wide drain
+signal. The local journal qualification tests how an exclusive gateway can
+account for its own dispatches. Hosted credential custody, durable enrollment,
+and provider resolution of ambiguous writes still require qualification.
+[Registry dispatch journal outcome](classifarr-registry-dispatch-journal-outcome.md)

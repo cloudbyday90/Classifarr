@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release alias dispatch journal** — Qualify durable per-registry reservations,
+  exact manifest acknowledgements, and fenced drain evidence locally.
 - **Release alias reconciliation** — Qualify evidence-bound settlement for
   fully completed paired promotions, with a separate durable audit entry.
 - **Release alias admission** — Qualify a durable claim across the paired
