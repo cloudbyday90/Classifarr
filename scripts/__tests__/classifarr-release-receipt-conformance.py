@@ -172,10 +172,10 @@ def verify_sequence(wires, trust):
     return payloads[0]["operationId"], hashes, disposition
 
 
-class RunbraceReleaseReceiptConformance(unittest.TestCase):
+class ClassifarrReleaseReceiptConformance(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = Path(__file__).parent.parent / "fixtures/runbrace-release-receipt-v1.json"
+        path = Path(__file__).parent.parent / "fixtures/classifarr-release-receipt-v1.json"
         cls.fixture = json.loads(path.read_bytes())
 
     def test_shared_corpus(self):
@@ -215,6 +215,12 @@ class RunbraceReleaseReceiptConformance(unittest.TestCase):
         with patch(f"{__name__}.check_signature", side_effect=AssertionError("Algorithm checked too late")):
             with self.assertRaises(ValueError):
                 verify_sequence([canonical(envelope)], trust)
+
+    def test_repeat_verification(self):
+        envelopes = self.fixture["envelopes"]
+        sequence = [decode64(envelopes[name]["wire"]) for name in ("intent", "started", "result")]
+        first = verify_sequence(sequence, self.fixture["trust"])
+        self.assertEqual(verify_sequence(sequence, self.fixture["trust"]), first)
 
 
 if __name__ == "__main__":

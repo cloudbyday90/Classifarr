@@ -1,16 +1,15 @@
-# Runbrace release receipt contract design
+# Classifarr release receipt contract design
 
-PR #601 is an implementation plan for a Classifarr publisher and a
-Runbrace consumer. The agreed first batch is the public versioned
-contract, synthetic signed examples, and offline conformance tests in
-Classifarr. Astra located the earlier signed collector and Git handoff
-fixtures. Their saved results provide prototype evidence. The prototype
-wire format and signing key are specific to the fixture.
+PR #601 scopes Classifarr's first batch to the public versioned receipt
+contract, synthetic signed examples, and offline conformance tests.
+Earlier signed handoff fixtures informed this design. The wire contract
+uses its own version and signing domain. Classifarr can qualify it with
+its own tooling and controls.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
 | Option | Benefit | Cost |
 | --- | --- | --- |
-| Qualify the wire contract and fixtures first | Establishes a shared test target ahead of publisher or consumer integration | Leaves deployment and transport qualifications for later |
+| Qualify the wire contract and fixtures first | Gives Classifarr a stable target for publisher tests | Leaves deployment and transport qualifications for later |
 | Start with publication hooks | Exercises the intended release boundary sooner | Couples the first rollout to unresolved wire, authority, and replay rules |
 | Adopt the earlier prototype format | Reuses its offline cases and existing implementation | Carries fixture-specific subject, phase, and key assumptions into the public protocol |
 
@@ -44,16 +43,14 @@ and image identity before the mutation.
 [Current CI workflow](../../.github/workflows/ci.yml)
 
 Qualify expected wire bytes and rejection behavior in Node and a
-disposable Python verifier before handing the fixtures to Runbrace.
-Publisher and collector integration will use the existing release
-verification boundary and require qualification of hosted create-only
-enforcement and writer coverage.
+disposable Python verifier. Publisher integration will use the existing
+release verification boundary and require qualification of durable
+create-only enforcement and writer coverage.
 [GitHub Git reference API](https://docs.github.com/en/rest/git/refs)
 
 The signed sequence should preserve source, transition and observation
-identity as separate provenance facts. Ground the later Runbrace
-integration in those exact identities and the existing metrics writer.
+identity as separate provenance facts.
 [W3C PROV-DM](https://www.w3.org/TR/prov-dm/)
 
-See the [v1 wire specification](../operations/runbrace-release-receipt-v1.md)
-and [conformance outcome](runbrace-release-receipt-contract-outcome.md).
+See the [v1 wire specification](../operations/classifarr-release-receipt-v1.md)
+and [conformance outcome](classifarr-release-receipt-contract-outcome.md).

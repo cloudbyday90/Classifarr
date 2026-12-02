@@ -1,10 +1,9 @@
 # Classifarr release receipt v1
 
 Classifarr owns these wire bytes and synthetic conformance examples.
-Runbrace can use them to qualify a read-only verifier ahead of an
-integration decision. The contract covers a Docker Hub alias promotion
-or version tag publication with an index and its two platform digests.
-[Design and alternatives](../architecture/runbrace-release-receipt-contract-design.md)
+The contract covers a Docker Hub alias promotion or version tag
+publication with an index and its two platform digests.
+[Design and alternatives](../architecture/classifarr-release-receipt-contract-design.md)
 
 ## Wire bytes and trust
 
@@ -89,10 +88,10 @@ For a verified transition, the conservative time window runs from
 `write_started.issuedAt` through `result.issuedAt`. The publisher must
 persist the start before mutation and confirm the new index and both
 platform digests independently before issuing the result. The window
-still applies when a count is missing. Observation times, publication
-times, and collector arrival times do not establish the exact transition
-instant. A later failure on GHCR does not change verified Docker Hub
-evidence.
+still applies when a count is missing. The exact transition instant
+remains unknown. Observation, publication, and arrival times refer to
+their own events. Verified Docker Hub evidence remains valid if a later
+GHCR step fails.
 
 ## Sequence results
 
@@ -105,6 +104,7 @@ disposition. The disposition conveys receipt evidence. Future publisher
 and intake code must separately enforce write authority, settlement,
 replay protection, and exact durability.
 
-The [synthetic corpus](../../scripts/fixtures/runbrace-release-receipt-v1.json)
+The [synthetic corpus](../../scripts/fixtures/classifarr-release-receipt-v1.json)
 stores unpadded base64url of the original envelope bytes, fixed trust,
-expected hashes, and sequence verdicts. Its key is for tests only.
+expected hashes, and sequence verdicts. Its oversize control specifies
+the exact number of ASCII spaces to generate. Its key is for tests only.

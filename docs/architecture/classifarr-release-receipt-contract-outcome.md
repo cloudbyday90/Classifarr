@@ -1,0 +1,40 @@
+# Classifarr release receipt contract outcome
+
+On December 2, 2026, GitHub listed only draft PR #601. During the batch,
+the draft advanced from `d07254f94e84e15bf49b0b38bb39dea0ecaf0693` to
+`822002ea47ca1672bdc74f3999e2007aed712ce1`, which scopes the design to
+Classifarr's own release evidence. The implementation qualified the
+contract on Classifarr `main`. The draft remains open. GitHub listed
+zero open Dependabot PRs.
+[Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
+[Design](classifarr-release-receipt-contract-design.md)
+
+The corpus pins 36 sequences of original envelopes and bounded rejection inputs. Node
+and the independent Python/OpenSSL verifier check the same bytes.
+An alternate publisher and target validate without changes to the
+wire format or verifier. The expected identities include adjacent counts
+above JavaScript's safe integer range and the unsigned 64-bit maximum
+as an exact release ID. Both readers require the pinned Ed25519 key,
+the canonical signed subject, a single attempt, and exact predecessor
+hashes. They distinguish missing observations and unknown results from
+a confirmed digest change. Repeating verification returns the same
+operation ID, hashes, and disposition. The corpus file has SHA-256
+`6d3f5b3626612010c83cd8232ca5b55f06504e82a033169e91a1cfed7459a49e`.
+[Wire contract](../operations/classifarr-release-receipt-v1.md) ·
+[Synthetic corpus](../../scripts/fixtures/classifarr-release-receipt-v1.json)
+
+The existing tooling gate runs the Node tests. Local qualification ran
+the same corpus in Python 3.14.5 and OpenSSL 4.1.0, with and without
+Python optimization. Python uses OpenSSL for signature verification and
+temporary files for synthetic inputs.
+[Node conformance suite](../../scripts/__tests__/classifarr-release-receipt.test.mjs) ·
+[Python conformance suite](../../scripts/__tests__/classifarr-release-receipt-conformance.py) ·
+[OpenSSL Ed25519 verification](https://docs.openssl.org/4.0/man1/openssl-pkeyutl/)
+
+Next, inventory the registry writers and design a disabled-by-default
+Classifarr alias promotion publisher. Test winning claims, process
+interruption, lost acknowledgements, and partial registry failure with
+inert stubs. The existing version-tag job pushes before GitHub creates
+the release. Its live writer needs a separate design for the pre-write
+release and image identity.
+[Current CI workflow](../../.github/workflows/ci.yml)

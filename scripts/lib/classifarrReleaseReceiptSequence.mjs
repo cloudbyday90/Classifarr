@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
-import { receiptPhases, requireReceipt, verifyReleaseReceipt } from './runbraceReleaseReceiptWire.mjs';
+import { receiptPhases, requireReceipt, verifyReleaseReceipt } from './classifarrReleaseReceiptWire.mjs';
 
 function withinPhase(observation, previous, current) {
   return observation === null || (previous.issuedAt <= observation.observedAt

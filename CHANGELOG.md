@@ -11,7 +11,7 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
-- **Runbrace release receipts** — Define a versioned, signed wire format
+- **Release promotion receipts** — Define a versioned, signed wire format
   and add synthetic Node and Python checks for exact stage and observation
   evidence.
 

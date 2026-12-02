@@ -8,10 +8,10 @@ import {
   encodeReleaseReceipt,
   releaseReceiptOperationId,
   verifyReleaseReceipt,
-} from '../lib/runbraceReleaseReceiptWire.mjs';
-import { verifyReleaseReceiptSequence } from '../lib/runbraceReleaseReceiptSequence.mjs';
+} from '../lib/classifarrReleaseReceiptWire.mjs';
+import { verifyReleaseReceiptSequence } from '../lib/classifarrReleaseReceiptSequence.mjs';
 
-const fixture = JSON.parse(readFileSync(new URL('../fixtures/runbrace-release-receipt-v1.json', import.meta.url)));
+const fixture = JSON.parse(readFileSync(new URL('../fixtures/classifarr-release-receipt-v1.json', import.meta.url)));
 const publicKeyDer = Buffer.from(fixture.trust.publicKeySpki, 'base64url');
 const trust = {
   ...fixture.trust,
@@ -83,4 +83,9 @@ test('the encoder round trips a synthetic intent with a new independent key', ()
 test('the verifier requires an Ed25519 trust key', () => {
   const { publicKey } = generateKeyPairSync('ed448');
   assert.throws(() => verifyReleaseReceipt(wire('intent'), { ...trust, publicKey }), /Expected a pinned Ed25519/u);
+});
+
+test('rechecking the same sequence produces the same evidence', () => {
+  const envelopes = ['intent', 'started', 'result'].map(wire);
+  assert.deepEqual(verifyReleaseReceiptSequence(envelopes, trust), verifyReleaseReceiptSequence(envelopes, trust));
 });
