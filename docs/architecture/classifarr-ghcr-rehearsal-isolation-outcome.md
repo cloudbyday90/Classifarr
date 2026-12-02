@@ -43,8 +43,8 @@ The ingestion ownership gate still reports an unreviewed source entry for
 check and this batch's local run reported the same path and reason.
 [Preceding ownership check](https://github.com/cloudbyday90/Classifarr/actions/runs/46946732135/job/143697040586)
 
-The next check is an authoritative review of the production package's
-repository inheritance and **Manage Actions access** for the dedicated
-rehearsal repository. Use that evidence to qualify isolation before the
-first private fixture write and independent reader run. A hosted copy
-signing run follows only after the fixture's write and read are verified.
+The follow-up verified the production package's inheritance and Actions
+repository roles in GitHub's package settings. The next hosted run still
+needs to use that evidence for the private fixture write and independent
+reader. Hosted copy signing follows after those checks.
+[Production grant review outcome](classifarr-ghcr-production-grant-outcome.md)

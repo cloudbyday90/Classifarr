@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **GHCR production grant review** — Record the production package's
+  inheritance and Actions repository access for the isolated rehearsal.
 - **Isolated GHCR rehearsal** — Add separate writer and reader checks and
   stop fixture publication when GHCR leaves production scope unverified.
 - **Staged copy attestation** — Bind the original repository and copied
