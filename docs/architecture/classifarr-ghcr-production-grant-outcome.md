@@ -29,7 +29,8 @@ Draft PR #601 was the only open PR. Its receipt contract is already on
 Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-The hosted follow-up needs the agreed workflow to bind this observed grant
-to its own repository identity and a freshness limit. The next hosted run
-can then qualify the private fixture write and the independent reader.
-[Earlier hosted runs](classifarr-ghcr-rehearsal-isolation-outcome.md)
+The hosted follow-up bound the reviewed grant to the dedicated workflow.
+The synthetic write succeeded, but the provider created a public package.
+The new preflight requires an existing private baseline before any further
+publication.
+[Private fixture outcome](classifarr-ghcr-private-fixture-outcome.md)

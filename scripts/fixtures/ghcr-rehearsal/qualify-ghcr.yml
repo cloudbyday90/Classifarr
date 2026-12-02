@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   writer:
-    if: github.repository == 'cloudbyday90/classifarr-release-rehearsal' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1481208656' && github.ref == 'refs/heads/main' && github.actor_id == '56266760' && github.triggering_actor == 'cloudbyday90'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -26,11 +26,7 @@ jobs:
         with:
           node-version: '24.22.3'
           package-manager-cache: false
-      - name: Require a denied production scope
-        env:
-          REHEARSAL_TOKEN: ${{ github.token }}
-        run: node qualify.mjs writer-scope
-      - name: Publish one synthetic fixture
+      - name: Verify private baseline and publish one synthetic fixture
         id: fixture
         env:
           REHEARSAL_TOKEN: ${{ github.token }}
@@ -43,6 +39,7 @@ jobs:
           export DOCKER_CONFIG="$scratch/docker"
           printf '%s\n' 'FROM scratch' 'COPY marker /marker' > "$scratch/context/Dockerfile"
           printf '%s\n' 'Classifarr synthetic GHCR access rehearsal' > "$scratch/context/marker"
+          node qualify.mjs grant-review
           printf '%s' "$REHEARSAL_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           unset REHEARSAL_TOKEN
           docker buildx build --platform linux/amd64 --network none --provenance=false --sbom=false \
@@ -57,7 +54,7 @@ jobs:
         run: node qualify.mjs fixture-writer-scope
 
   reader:
-    if: github.repository == 'cloudbyday90/classifarr-release-rehearsal' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1481208656' && github.ref == 'refs/heads/main' && github.actor_id == '56266760' && github.triggering_actor == 'cloudbyday90'
     needs: writer
     runs-on: ubuntu-24.04
     timeout-minutes: 5

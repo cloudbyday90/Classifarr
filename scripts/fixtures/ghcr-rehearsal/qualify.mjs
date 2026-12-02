@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import { appendFileSync, readFileSync } from 'node:fs';
+import { verifyProductionGrant } from './production-grant.mjs';
 import { createRegistryCheck, isDigest, rehearsalTag, RehearsalCheckError, requireCheck } from './registry.mjs';
 
 async function run() {
@@ -9,6 +10,15 @@ async function run() {
   const mode = process.argv[2];
   if (mode === 'tag') {
     console.log(tag);
+    return;
+  }
+  if (mode === 'grant-review') {
+    const record = JSON.parse(readFileSync(new URL('./production-grant-review.json', import.meta.url), 'utf8'));
+    const workflow = readFileSync(new URL('./.github/workflows/qualify-ghcr.yml', import.meta.url));
+    const { observedAt, fixtureDigest } = verifyProductionGrant(record, workflow);
+    const check = createRegistryCheck({ actor: env.GITHUB_ACTOR, token: env.REHEARSAL_TOKEN });
+    await check.verifyPrivateBaseline(fixtureDigest);
+    console.log(JSON.stringify({ result: 'production_grant_and_private_fixture_verified', tag, observedAt, fixtureDigest }));
     return;
   }
   if (mode === 'record-push') {
@@ -20,23 +30,16 @@ async function run() {
     return;
   }
   const check = createRegistryCheck({ actor: env.GITHUB_ACTOR, token: env.REHEARSAL_TOKEN });
-  if (mode === 'writer-scope') {
-    await check.requireProductionPushDenied();
-    console.log(JSON.stringify({ result: 'production_push_scope_denied', tag }));
-    return;
-  }
   if (mode === 'fixture-writer-scope') {
     await check.requireFixtureWriterScope();
     console.log(JSON.stringify({ result: 'fixture_writer_scope_issued', tag }));
     return;
   }
   requireCheck(mode === 'reader', 'Unexpected rehearsal command.');
-  await check.requireFixturePushDenied();
-  await check.requireAnonymousFixturePullDenied();
-  await check.verifyFixture(tag, env.WRITER_DIGEST);
-  const result = { result: 'private_fixture_verified', tag, digest: env.WRITER_DIGEST, readerPush: 'denied', anonymousPull: 'denied' };
+  const restrictions = await check.verifyFixture(tag, env.WRITER_DIGEST);
+  const result = { result: 'private_fixture_verified', tag, digest: env.WRITER_DIGEST, ...restrictions };
   console.log(JSON.stringify(result));
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `Verified private GHCR fixture \`${tag}@${env.WRITER_DIGEST}\`. Reader push and anonymous pull scopes were denied.\n`);
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `Verified private GHCR fixture \`${tag}@${env.WRITER_DIGEST}\`. Reader write and anonymous pull were refused.\n`);
 }
 
 try {

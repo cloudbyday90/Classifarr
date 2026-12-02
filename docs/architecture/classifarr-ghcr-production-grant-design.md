@@ -26,12 +26,34 @@ future runtime write result.
 [Registry token scope](https://distribution.github.io/distribution/spec/auth/token/) ·
 [W3C PROV data model](https://www.w3.org/TR/prov-dm/)
 
-The recommended hosted follow-up uses a short-lived, normalized record of
-the provider review for the exact rehearsal repository, ref, and authorized
-actor. Validate the record before registry login and confirm publication
-through a separate read-only job. Use a fixed disposable package for any
-actual reader write-denial check. An empty upload initiation may start a
-session if access is unexpected. Stop on that result before sending blob or
-manifest bytes. Keep hosted signing as a separate qualification.
+The hosted rehearsal records the provider observation with its original
+timestamp, the exact repository IDs, the reviewing account, and the
+workflow file's SHA-256. The writer accepts it for one hour and checks it
+immediately before the writer's registry login. This bounds the time between the
+observation and use. A maintainer must refresh the evidence before a later
+dispatch. Both jobs require the dedicated repository, its `main` workflow
+revision, the maintainer, and a GitHub-hosted runner.
+
+The first run's synthetic package was public. Require a separately
+provisioned private package and a fresh package settings observation for
+its exact identity. Before publishing a new version, authenticate a read
+of its pinned existing digest and verify anonymous pull denial against that
+digest. A missing or public package blocks the write. GitHub documents that
+a package made public cannot be returned to private visibility. A separate
+private target preserves the isolation goal but requires a verified baseline
+and new scoped access evidence.
+[GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account)
+
+The separate reader hashes the manifest bytes by digest and same-run tag.
+It accepts OCI image manifest and Docker schema 2 media types when the bytes
+and response digest header both match.
+If GHCR issues an opaque `pull,push` bearer token, the reader uses that same
+token for a successful exact manifest read and an empty upload initiation
+on the synthetic package. The denial test accepts a structured scope or
+authorization refusal. An unexpected upload session fails the test. A
+validated same-origin session can be cancelled without sending blob or
+manifest bytes. A fresh anonymous pull must fail. Keep hosted signing as a
+separate qualification.
 [GitHub Actions context](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) ·
-[OCI Distribution Specification](https://specs.opencontainers.org/distribution-spec/)
+[OCI Distribution Specification](https://specs.opencontainers.org/distribution-spec/) ·
+[Docker schema 2 manifest](https://distribution.github.io/distribution/spec/manifest-v2-2/)
