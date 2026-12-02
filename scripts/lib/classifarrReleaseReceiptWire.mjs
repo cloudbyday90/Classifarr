@@ -3,7 +3,7 @@
 import { createHash, createPublicKey, KeyObject, sign, verify } from 'node:crypto';
 
 export const receiptSchema = 'classifarr.release-receipt.v1';
-const maxEnvelopeBytes = 8192;
+export const releaseReceiptMaxEnvelopeBytes = 8192;
 const uint64Max = '18446744073709551615';
 export const receiptPhases = Object.freeze(['intent', 'write_started', 'result']);
 
@@ -133,7 +133,7 @@ export function encodeReleaseReceipt(payload, privateKey) {
 }
 
 export function verifyReleaseReceipt(raw, { expectedBinding, publicKey, notBefore, notAfter, now }) {
-  requireReceipt(Buffer.isBuffer(raw) && raw.length > 0 && raw.length <= maxEnvelopeBytes,
+  requireReceipt(Buffer.isBuffer(raw) && raw.length > 0 && raw.length <= releaseReceiptMaxEnvelopeBytes,
     'Invalid envelope size.');
   let envelope;
   try {

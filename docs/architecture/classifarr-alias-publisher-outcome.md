@@ -41,10 +41,10 @@ GitHub listed zero open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
 [Phase-one outcome](classifarr-release-receipt-contract-outcome.md)
 
-Qualify a shared hosted evidence store next. Use a disposable namespace
-to prove exclusive creation, exact readback after interruption, effective
-protection against updates and deletes, and recovery without a second
-registry write. Confirm which identities can mutate `latest` and establish
-serialization across releases before enabling a production adapter. Qualify
-version tags and cleanup separately because they have different authority
-and timing boundaries.
+The hosted-store follow-up qualified exclusive creation, exact readback
+after interruption, and update and delete protection for a disposable
+namespace. Confirm which identities can mutate `latest` and establish
+target-wide admission across releases before enabling a production
+adapter. Qualify version tags and cleanup separately because they have
+different authority and timing boundaries.
+[Hosted qualification outcome](classifarr-hosted-receipt-store-outcome.md)
