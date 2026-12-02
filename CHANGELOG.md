@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Copyright Compliance** — Lock the workflow's two pinned actions and
+  verify their reviewed GitHub owner and repository identities in CI.
 - **Workflow dependency review** — Document the Copyright Compliance lockfile
   pilot, including reproducible generation and repository identity checks.
 - **Server tooling** — Update ESLint to `10.16.0` and Knip to `6.49.0`,

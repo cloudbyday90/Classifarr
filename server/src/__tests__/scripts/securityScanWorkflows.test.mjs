@@ -17,6 +17,31 @@ test.each([
   for (const step of references) expect(step.uses).toBe(`actions/${action}@${revision}`);
 });
 
+test('Copyright Compliance verifies its locked actions with a step-scoped read-only token', () => {
+  const config = workflow('copyright-compliance');
+  const job = config.jobs['copyright-check'];
+  expect(config.permissions).toEqual({ contents: 'read' });
+  expect(config.on.pull_request_target).toBeUndefined();
+  expect(config.on.push.branches).toEqual(['main', 'develop']);
+  expect(job.permissions).toBeUndefined();
+  expect(job['continue-on-error']).toBeUndefined();
+  expect(job.steps[0].with).toEqual({ 'persist-credentials': false });
+  expect(job.steps.filter(step => step.uses).map(step => step.uses)).toEqual([
+    'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+  ]);
+
+  const install = job.steps.findIndex(step => step.run === 'npm --prefix server ci');
+  const verify = job.steps.findIndex(step => step.run === 'node scripts/verify-copyright-workflow-lock.mjs');
+  expect(install).toBeGreaterThanOrEqual(0);
+  expect(verify).toBe(install + 1);
+  expect(job.steps[verify]).toEqual({
+    name: 'Verify Copyright Compliance action identities',
+    run: 'node scripts/verify-copyright-workflow-lock.mjs',
+    env: { WORKFLOW_LOCK_GITHUB_TOKEN: '${{ github.token }}' },
+  });
+});
+
 test('published arm64 rehearsal accepts dispatch only and has no publication authority', () => {
   const config = workflow('published-arm64-recovery');
   expect(Object.keys(config.on)).toEqual(['workflow_dispatch']);

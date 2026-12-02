@@ -16,6 +16,7 @@
 *.yaml text eol=lf
 *.yml text eol=lf
 *.toml text eol=lf
+/.github/workflows/actions.lock text eol=lf
 
 # Native npm patches are hashed byte-for-byte in the client lockfile.
 client/patches/** text eol=lf
