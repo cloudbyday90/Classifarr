@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Code scanning** — Update all four CodeQL Action pins to `4.39.5` and
+  advance the exact revision asserted by the workflow tests.
 - **Server development tooling** — Update Node 24 type declarations,
   `eslint-plugin-n`, and Knip after verifying lint and dependency analysis.
 - **Initial establishment restore verification** — PostgreSQL tests check

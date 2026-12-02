@@ -115,7 +115,7 @@ test('CodeQL and SARIF upload use one immutable action revision and unchanged le
   }
   expect(references).toHaveLength(4);
   expect(new Set(references).size).toBe(1);
-  expect(references[0]).toBe('33d7b85da1a04171e211befe2c739303b9a4c066'); // PR #582; upstream v4.39.3.
+  expect(references[0]).toBe('915412ff23e8b7659517e607487dbeae018f2934'); // PR #598, upstream v4.39.5.
   expect(codeql.jobs.analyze.strategy.matrix.language).toEqual(['javascript-typescript', 'actions']);
   expect(codeql.jobs.analyze.steps.find(step => step.uses?.includes('/init@')).with.queries).toBe('security-extended');
   expect(codeql.jobs.analyze.steps.find(step => step.uses?.includes('/analyze@')).with.category)

@@ -34,3 +34,31 @@ workflow dependencies. Evaluate that separately from this patch.
 [GitHub workflow dependency lockfiles](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)
 
 [Design, sources, and tradeoffs](codeql-action-4395-qualification-design.md)
+
+## Adoption on December 2, 2026
+
+The GitHub Actions job log became available through GitHub's connector.
+It confirms that the exact-SHA assertion was the server-test failure on
+the original PR. Applying the two workflow files unchanged from head
+`3296773ae511e2905bcce0424a0e07a04cbe4d36` reproduced the same failure
+locally. Advancing the expected SHA to the verified `4.39.5` revision
+made all eight workflow contracts pass. `actionlint` `1.7.12` accepted
+every workflow. The change retains the exact SHA check, four-reference
+count, permissions, scan configuration, and SARIF categories.
+[Original hosted server-test job](https://github.com/cloudbyday90/Classifarr/actions/runs/46379318080/job/141714335782) ·
+[Verified upstream release](https://github.com/github/codeql-action/releases/tag/v4.39.5)
+
+The two December tooling advisories were resolved before adoption.
+The prior updated base passed the hosted CI/CD Pipeline and OSV scan.
+The separately assessed PR #600 was held at the ownership review gate.
+[Base CI](https://github.com/cloudbyday90/Classifarr/actions/runs/46887698556) ·
+[Base OSV scan](https://github.com/cloudbyday90/Classifarr/actions/runs/46887698541) ·
+[PR #600 outcome](server-tooling-pr-600-outcome.md)
+
+On the retained dependency set, the local server gate passed all 1,959
+suites, with 65,051 tests passing and one skipped. Fresh statement
+coverage measured 89.29%. The coverage ratchet passed using that report
+and the prior client report after verifying the client inputs and its
+SHA-256. Preflight, migration, policy, lint, and ESM checks passed.
+Full and production-only npm audits and the OSV scan found zero
+advisories across all three locks.
