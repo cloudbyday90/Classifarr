@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { digestBytes, indexMediaType, manifestMediaType } from '../../lib/localStagingRegistry.mjs';
 import { fixtureSignatureType, inTotoType, provenanceType, statementType } from '../../lib/releaseStagingCopy.mjs';
+import { createStagedCopyPredicate, stagedCopyPredicateType } from '../../lib/stagedCopyAttestation.mjs';
 
 const configType = 'application/vnd.oci.image.config.v1+json';
 const emptyType = 'application/vnd.oci.empty.v1+json';
@@ -17,9 +18,10 @@ function statement(name, digest) {
 }
 
 export function writeStagingCopyLayouts(directory, { stagingName, publicName, badEmbedded = false, wrongRevision = false,
-  invalidPublicSignature = false, version = 'fixture' }) {
+  invalidPublicSignature = false, wrongCopySource = false, version = 'fixture' }) {
   const contents = new Map();
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const builder = generateKeyPairSync('ed25519');
+  const copier = generateKeyPairSync('ed25519');
   function record(mediaType, content) {
     const bytes = Buffer.isBuffer(content) ? content : Buffer.from(JSON.stringify(content));
     const digest = digestBytes(bytes);
@@ -47,16 +49,14 @@ export function writeStagingCopyLayouts(directory, { stagingName, publicName, ba
   const root = record(indexMediaType, { schemaVersion: 2, mediaType: indexMediaType, manifests: [...images, ...attestations],
     annotations: { 'org.opencontainers.image.version': version } });
 
-  function attach(name, key = privateKey) {
-    const document = statement(name, root.digest);
+  function attach(document, key) {
     const signature = sign(null, Buffer.from(JSON.stringify(document)), key).toString('base64');
     const proof = record(fixtureSignatureType, { statement: document, signature });
     const descriptor = record(manifestMediaType, { schemaVersion: 2, mediaType: manifestMediaType,
       artifactType: fixtureSignatureType, subject: root, config: empty, layers: [proof] });
     return { ...descriptor, artifactType: fixtureSignatureType };
   }
-  const sourceProof = attach(stagingName);
-  const publicProof = attach(publicName, invalidPublicSignature ? generateKeyPairSync('ed25519').privateKey : privateKey);
+  const sourceProof = attach(statement(stagingName, root.digest), builder.privateKey);
 
   function writeLayout(name, manifests) {
     const layout = join(directory, name);
@@ -67,6 +67,13 @@ export function writeStagingCopyLayouts(directory, { stagingName, publicName, ba
     for (const [digest, bytes] of contents) writeFileSync(join(blobs, digest), bytes);
     return layout;
   }
-  return { root, layer, sourceProof, publicProof, publicKey, sourceRevision,
-    staged: writeLayout('staged', [root, sourceProof]), proof: writeLayout('public-proof', [publicProof]) };
+  return { root, layer, sourceProof, sourceKey: builder.publicKey, destinationKey: copier.publicKey, sourceRevision,
+    staged: writeLayout('staged', [root, sourceProof]),
+    signCopy() {
+      const copyStatement = { ...statement(publicName, root.digest), predicateType: stagedCopyPredicateType,
+        predicate: createStagedCopyPredicate({ sourceRepository: wrongCopySource ? `${stagingName}-different` : stagingName,
+          destinationRepository: publicName, digest: root.digest }) };
+      const proof = attach(copyStatement, invalidPublicSignature ? builder.privateKey : copier.privateKey);
+      return { path: writeLayout('public-proof', [proof]), digest: proof.digest };
+    } };
 }

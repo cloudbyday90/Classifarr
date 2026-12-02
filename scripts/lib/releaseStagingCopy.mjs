@@ -5,6 +5,7 @@ import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { ROUTING_PLATFORMS } from './publishedRoutingSubject.mjs';
 import { candidateTag, createLocalStagingRegistry, decodeCopyJson, indexMediaType, manifestMediaType,
   verifyCopyDescriptor, versionTag } from './localStagingRegistry.mjs';
+import { createStagedCopyPredicate, matchesStagedCopyPredicate, stagedCopyPredicateType } from './stagedCopyAttestation.mjs';
 
 export const inTotoType = 'application/vnd.in-toto+json';
 export const fixtureSignatureType = 'application/vnd.classifarr.fixture-signature.v1+json';
@@ -60,12 +61,11 @@ async function verifyBuildGraph(registry, root, sourceRevision) {
   return bytes;
 }
 
-async function verifyReferrers(registry, root, expected, publicKey, sourceRevision) {
-  const observed = await registry.referrers(root.digest);
+async function verifyReferrers(registry, root, observed, expected) {
   requireReceipt(observed.length === expected.length && expected.every(entry =>
     observed.filter(descriptor => descriptorEqual(descriptor, entry.descriptor) && descriptor.artifactType === fixtureSignatureType).length === 1),
   'Expected OCI referrers are missing or inexact.');
-  for (const { descriptor, name } of expected) {
+  for (const { descriptor, name, key, predicateType, matchesPredicate } of expected) {
     const { document } = await readManifest(registry, descriptor, manifestMediaType);
     requireReceipt(descriptorEqual(document.subject, root) && document.artifactType === fixtureSignatureType,
       'An external referrer points to the wrong OCI subject.');
@@ -73,23 +73,34 @@ async function verifyReferrers(registry, root, expected, publicKey, sourceRevisi
     const proof = decodeCopyJson(layers[0]);
     const signature = typeof proof?.signature === 'string' ? Buffer.from(proof.signature, 'base64') : Buffer.alloc(0);
     requireReceipt(layers.length === 1 && document.layers[0].mediaType === fixtureSignatureType
-      && proof?.statement?._type === statementType && proof.statement.predicateType === provenanceType
-      && proof.statement.predicate?.sourceRevision === sourceRevision && subjectsMatch(proof.statement, name, root.digest)
-      && signature.length === 64 && verify(null, Buffer.from(JSON.stringify(proof.statement)), publicKey, signature),
-    'A synthetic signature does not bind the expected repository, revision and digest.');
+      && proof?.statement?._type === statementType && proof.statement.predicateType === predicateType
+      && matchesPredicate(proof.statement.predicate) && subjectsMatch(proof.statement, name, root.digest)
+      && signature.length === 64 && verify(null, Buffer.from(JSON.stringify(proof.statement)), key, signature),
+    'A synthetic signature does not bind the expected repository, predicate and digest.');
   }
 }
 
 /** Single-writer, loopback-only rehearsal. The proof and tool callbacks are supplied by the fixture. */
-export async function qualifyLocalStagingCopy({ stagingOrigin, publicOrigin, root, sourceProof, publicProof, publicKey,
+export async function qualifyLocalStagingCopy({ stagingOrigin, publicOrigin, root, sourceProof, sourceKey, destinationKey,
   sourceRevision, copy, attachPublicProof }) {
-  requireReceipt(stagingOrigin !== publicOrigin && sourceProof?.digest !== publicProof?.digest
+  requireReceipt(stagingOrigin !== publicOrigin
     && typeof sourceRevision === 'string' && sourceRevision.length === 40 && /^[a-f0-9]{40}$/u.test(sourceRevision),
   'Separate synthetic registries and evidence are required.');
   const staging = createLocalStagingRegistry(stagingOrigin, 'fixture/staging');
   const target = createLocalStagingRegistry(publicOrigin, 'fixture/public');
-  const copied = [{ descriptor: sourceProof, name: staging.name }];
-  const complete = [...copied, { descriptor: publicProof, name: target.name }];
+  const expectedCopy = createStagedCopyPredicate({ sourceRepository: staging.name, destinationRepository: target.name, digest: root.digest });
+  const copied = [{ descriptor: sourceProof, name: staging.name, key: sourceKey, predicateType: provenanceType,
+    matchesPredicate: predicate => predicate?.sourceRevision === sourceRevision }];
+
+  async function verifyDestinationReferrers(copyRequired) {
+    const observed = await target.referrers(root.digest);
+    const copyProof = observed.find(descriptor => !descriptorEqual(descriptor, sourceProof));
+    requireReceipt(copyProof || !copyRequired, 'Expected OCI referrers are missing or inexact.');
+    const expected = copyProof ? [...copied, { descriptor: copyProof, name: target.name, key: destinationKey,
+      predicateType: stagedCopyPredicateType, matchesPredicate: predicate => matchesStagedCopyPredicate(predicate, expectedCopy) }] : copied;
+    await verifyReferrers(target, root, observed, expected);
+    return Boolean(copyProof);
+  }
 
   async function versionExists() {
     const current = await target.manifest(versionTag);
@@ -99,20 +110,17 @@ export async function qualifyLocalStagingCopy({ stagingOrigin, publicOrigin, roo
 
   const alreadyPublished = await versionExists();
   await verifyBuildGraph(staging, root, sourceRevision);
-  await verifyReferrers(staging, root, copied, publicKey, sourceRevision);
+  await verifyReferrers(staging, root, await staging.referrers(root.digest), copied);
   if (!alreadyPublished) {
     await copy(`${staging.name}@${root.digest}`, `${target.name}:${candidateTag}`);
     const candidate = await target.manifest(candidateTag);
     requireReceipt(candidate?.digest === root.digest, 'The copied candidate tag is missing or inexact.');
     await verifyBuildGraph(target, root, sourceRevision);
-    // An earlier scratch attempt may have attached the same destination proof before losing its reply.
-    const discovered = await target.referrers(root.digest);
-    const expected = discovered.some(entry => entry?.digest === publicProof.digest) ? complete : copied;
-    await verifyReferrers(target, root, expected, publicKey, sourceRevision);
-    if (expected === copied) await attachPublicProof(target.name);
+    // A verified destination proof can survive an interrupted scratch attempt.
+    if (!await verifyDestinationReferrers(false)) await attachPublicProof(target.name);
   }
   const bytes = await verifyBuildGraph(target, root, sourceRevision);
-  await verifyReferrers(target, root, complete, publicKey, sourceRevision);
+  await verifyDestinationReferrers(true);
   if (!await versionExists()) await target.publishVersion(root, bytes);
   requireReceipt(await versionExists(), 'The independently read version tag is missing.');
   return { status: 'synthetic_copy_verified', digest: root.digest, replayed: alreadyPublished };

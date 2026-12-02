@@ -30,9 +30,9 @@ inexact compatibility index cannot prove the required referrer set.
 [ORAS release and verification](https://github.com/oras-project/oras/releases/tag/v1.4.0) ·
 [Distribution release](https://github.com/distribution/distribution/releases/tag/v3.1.2)
 
-Qualify the external source signature as preserved evidence and require an
-independent synthetic signature bound to the destination repository,
-source revision, and exact index digest. Verify both with a test-only key
+Qualify the external source signature as preserved evidence. After destination
+readback, sign the versioned copy statement with a distinct fixture key. It
+binds the two repository names and the exact index digest. Verify both claims
 before a synthetic version tag can be written. Recheck that tag immediately
 before publication and refuse a different digest. An existing matching tag
 requires complete verification. A partial copy can leave scratch objects.
@@ -44,4 +44,5 @@ binding locally. The hosted verifier must verify the destination-named
 GitHub attestation and fetch its bundle from the OCI registry to demonstrate
 registry-local availability.
 [W3C PROV data model](https://www.w3.org/TR/prov-dm/) ·
-[GitHub CLI attestation verification](https://cli.github.com/manual/gh_attestation_verify)
+[GitHub CLI attestation verification](https://cli.github.com/manual/gh_attestation_verify) ·
+[Staged copy attestation design](classifarr-staged-copy-attestation-v1.md)

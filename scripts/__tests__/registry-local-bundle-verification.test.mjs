@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyRegistryLocalBundle } from '../lib/registryLocalBundleVerification.mjs';
+import { verifyRegistryLocalBundle, verifyRegistryLocalStagedCopyBundle } from '../lib/registryLocalBundleVerification.mjs';
+import { createStagedCopyPredicate, stagedCopyPredicateType } from '../lib/stagedCopyAttestation.mjs';
 
 const policy = {
   registryRepository: 'ghcr.io/fixture/registry-proof',
@@ -151,4 +152,74 @@ test('keeps the caller policy fixed across the verifier call', async () => {
     mutable.registryRepository = 'ghcr.io/fixture/staging';
     return { ok: true, stdout: JSON.stringify([signed]) };
   } }), /does not bind the expected subject/u);
+});
+
+const copyPolicy = { ...policy, sourceRegistryRepository: 'ghcr.io/fixture/staging' };
+
+function copyEntry() {
+  const signed = entry();
+  const statement = signed.verificationResult.statement;
+  statement.predicateType = stagedCopyPredicateType;
+  statement.predicate = { source: { name: copyPolicy.sourceRegistryRepository, digest: { sha256: policy.digest.slice(7) } } };
+  return signed;
+}
+
+function verifyCopy(entries, expected = copyPolicy) {
+  return verifyRegistryLocalStagedCopyBundle(expected, { execute: async () => ({ ok: true, stdout: JSON.stringify(entries) }) });
+}
+
+test('requests only the copy predicate and returns a distinct, exact copy result', async () => {
+  const result = await verifyRegistryLocalStagedCopyBundle(copyPolicy, { async execute(binary, args) {
+    assert.equal(binary, 'gh');
+    assert.equal(args[2], `oci://${policy.registryRepository}@${policy.digest}`);
+    assert.ok(args.includes('--bundle-from-oci'));
+    assert.equal(args[args.indexOf('--predicate-type') + 1], stagedCopyPredicateType);
+    return { ok: true, stdout: JSON.stringify([copyEntry()]) };
+  } });
+  assert.deepEqual(result, { status: 'registry_copy_bundle_verified', subject: `${policy.registryRepository}@${policy.digest}`,
+    source: `${copyPolicy.sourceRegistryRepository}@${policy.digest}`, sourceRevision: policy.sourceRevision,
+    signerWorkflow: policy.signerWorkflow, runId: policy.runId, runAttempt: policy.runAttempt });
+});
+
+test('copy evidence requires the original source and same digest in the verified destination statement', async () => {
+  for (const source of [null, { name: copyPolicy.sourceRegistryRepository },
+    { name: copyPolicy.sourceRegistryRepository, digest: { sha256: 'f'.repeat(64) } },
+    { name: 'ghcr.io/fixture/other', digest: { sha256: policy.digest.slice(7) } },
+    { name: copyPolicy.sourceRegistryRepository, digest: { sha256: policy.digest.slice(7), sha512: 'extra' } }]) {
+    const signed = copyEntry();
+    signed.verificationResult.statement.predicate.source = source;
+    await assert.rejects(verifyCopy([signed]), /does not bind the expected subject and run/u);
+  }
+  const wrongSigner = copyEntry();
+  wrongSigner.verificationResult.signature.certificate.runInvocationURI = 'https://github.com/fixture/build/actions/runs/123456/attempts/1';
+  const wrongSubject = copyEntry();
+  wrongSubject.verificationResult.statement.subject[0].name = copyPolicy.sourceRegistryRepository;
+  await assert.rejects(verifyCopy([wrongSigner, wrongSubject]), /does not bind the expected subject and run/u);
+});
+
+test('build and copy evidence are separate even when their signed destination digests match', async () => {
+  await assert.rejects(verifyCopy([entry()]), /Invalid registry bundle verifier output/u);
+  await assert.rejects(verify([copyEntry()]), /Invalid registry bundle verifier output/u);
+});
+
+test('rejects non-hosted, tagged or equivalent sources before requesting a copy bundle', async () => {
+  for (const expected of [
+    { ...copyPolicy, sourceRegistryRepository: '127.0.0.1:5000/fixture/staging' },
+    { ...copyPolicy, sourceRegistryRepository: `${copyPolicy.sourceRegistryRepository}:latest` },
+    { ...copyPolicy, sourceRegistryRepository: policy.registryRepository },
+    { ...copyPolicy, sourceRegistryRepository: 'docker.io/fixture/registry-proof',
+      registryRepository: 'index.docker.io/fixture/registry-proof' },
+  ]) {
+    await assert.rejects(verifyRegistryLocalStagedCopyBundle(expected, {
+      execute: async () => assert.fail('Unexpected external read'),
+    }), /exact hosted copy source|Invalid staged copy binding/u);
+  }
+});
+
+test('builds the copy predicate for separate fixture namespaces with an exact digest', () => {
+  const binding = { sourceRepository: '127.0.0.1:5000/fixture/staging',
+    destinationRepository: '127.0.0.1:5001/fixture/public', digest: policy.digest };
+  assert.deepEqual(createStagedCopyPredicate(binding), { source: { name: binding.sourceRepository, digest: { sha256: policy.digest.slice(7) } } });
+  assert.throws(() => createStagedCopyPredicate({ ...binding, digest: `${binding.digest}\n` }), /Invalid staged copy binding/u);
+  assert.throws(() => createStagedCopyPredicate({ ...binding, sourceRepository: '127.0.0.1:65536/fixture/staging' }), /Invalid staged copy binding/u);
 });

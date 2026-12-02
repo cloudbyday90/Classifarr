@@ -45,8 +45,7 @@ There were zero open Dependabot PRs. This rehearsal published no images,
 attestations, or Classifarr release.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, qualify a staged Classifarr copy to an isolated destination. Verify the
-copied digest and graph, create destination-named evidence with a scoped
-signer, and read it back from that repository. The two public test images
-establish Docker Hub delivery for their pinned subjects. A Classifarr copy
-and its hosted permissions require separate evidence.
+The staged-copy follow-up qualified the destination-named copy contract and
+the signing order on disposable registries. A hosted Classifarr copy still
+requires an isolated destination and verified package grant.
+[Staged copy attestation outcome](classifarr-staged-copy-attestation-outcome.md)

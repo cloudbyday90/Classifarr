@@ -51,7 +51,7 @@ async function setup(t, { wrongPublicName = false, ...layoutOptions } = {}) {
       await seed(alternate.staged, alternate.root.digest, `${target.name}:${versionTag}`);
       return alternate.root.digest;
     },
-    rehearse({ recursive = true, removeLayer = false } = {}) {
+    rehearse({ recursive = true, removeLayer = false, loseProofAcknowledgement = false } = {}) {
       return qualifyLocalStagingCopy({ stagingOrigin, publicOrigin, ...layout,
         async copy(from, to) {
           copies++;
@@ -67,7 +67,9 @@ async function setup(t, { wrongPublicName = false, ...layoutOptions } = {}) {
         },
         async attachPublicProof(repository) {
           attaches++;
-          await seed(layout.proof, layout.publicProof.digest, `${repository}:public-proof-fixture`);
+          const proof = layout.signCopy();
+          await seed(proof.path, proof.digest, `${repository}:public-proof-fixture`);
+          if (loseProofAcknowledgement) throw new Error('Fixture lost the proof acknowledgement.');
         },
       });
     },
@@ -92,13 +94,31 @@ test('the same bytes and a valid signature for a different repository do not aut
   await assert.rejects(f.rehearse(), /signature does not bind the expected repository/u);
   assert.equal((await f.target.manifest(candidateTag)).digest, f.layout.root.digest);
   assert.equal(await f.target.manifest(versionTag), null);
+  assert.deepEqual(f.counts(), { copies: 1, attaches: 1 });
 });
 
-test('a correct destination statement under a different signing key does not authorize the version', async t => {
+test('a correct destination statement under the original builder key does not authorize the version', async t => {
   const f = await setup(t, { invalidPublicSignature: true });
   await assert.rejects(f.rehearse(), /synthetic signature does not bind/u);
   assert.deepEqual(f.counts(), { copies: 1, attaches: 1 });
   assert.equal(await f.target.manifest(versionTag), null);
+});
+
+test('a signed copy statement with the wrong source repository does not authorize the version', async t => {
+  const f = await setup(t, { wrongCopySource: true });
+  await assert.rejects(f.rehearse(), /signature does not bind the expected repository, predicate and digest/u);
+  assert.equal((await f.target.manifest(candidateTag)).digest, f.layout.root.digest);
+  assert.equal(await f.target.manifest(versionTag), null);
+});
+
+test('an attached proof survives a lost acknowledgement without signing it again', async t => {
+  const f = await setup(t);
+  await assert.rejects(f.rehearse({ loseProofAcknowledgement: true }), /lost the proof acknowledgement/u);
+  assert.equal(await f.target.manifest(versionTag), null);
+  assert.deepEqual(f.counts(), { copies: 1, attaches: 1 });
+  assert.equal((await f.rehearse()).digest, f.layout.root.digest);
+  assert.equal((await f.target.manifest(versionTag)).digest, f.layout.root.digest);
+  assert.deepEqual(f.counts(), { copies: 2, attaches: 1 });
 });
 
 test('a wrong embedded attestation subject is refused before any copy', async t => {
