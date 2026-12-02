@@ -1,0 +1,86 @@
+name: Bootstrap private GHCR fixture
+
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency:
+  group: ghcr-fixture-bootstrap
+  cancel-in-progress: false
+
+env:
+  FIXTURE_PACKAGE: ghcr.io/cloudbyday90/classifarr-release-rehearsal-fixture-private-v1
+
+jobs:
+  seed:
+    if: >-
+      github.repository_id == '1481365706' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '56266760' && github.triggering_actor == 'cloudbyday90' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      packages: write
+    outputs:
+      digest: ${{ steps.fixture.outputs.digest }}
+      tag: ${{ steps.fixture.outputs.tag }}
+    steps:
+      - name: Publish the synthetic marker
+        id: fixture
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$GITHUB_WORKFLOW_REF" == 'cloudbyday90/classifarr-ghcr-fixture-bootstrap/.github/workflows/bootstrap-ghcr.yml@refs/heads/main' ]]
+          [[ "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          tag="bootstrap-${GITHUB_RUN_ID}"
+          scratch=$(mktemp -d "$RUNNER_TEMP/classifarr-ghcr-bootstrap.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir "$scratch/context" "$scratch/docker"
+          export DOCKER_CONFIG="$scratch/docker"
+          printf '%s\n' 'FROM scratch' 'COPY marker /marker' > "$scratch/context/Dockerfile"
+          printf '%s\n' 'Synthetic baseline for Classifarr GHCR qualification' > "$scratch/context/marker"
+          printf '%s' "$REHEARSAL_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REHEARSAL_TOKEN
+          docker buildx build --platform linux/amd64 --network none --provenance=false --sbom=false \
+            --output type=image,push=true,oci-mediatypes=true \
+            --tag "${FIXTURE_PACKAGE}:${tag}" --metadata-file "$scratch/build.json" "$scratch/context"
+          digest=$(jq -er '.["containerimage.digest"] | select(test("^sha256:[a-f0-9]{64}$"))' "$scratch/build.json")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'tag=%s\ndigest=%s\n' "$tag" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Seeded %s:%s@%s\n' "$FIXTURE_PACKAGE" "$tag" "$digest"
+          printf 'Seeded `%s:%s@%s`.\n' "$FIXTURE_PACKAGE" "$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    needs: seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Verify exact private baseline with a fresh token
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+          FIXTURE_DIGEST: ${{ needs.seed.outputs.digest }}
+          FIXTURE_TAG: ${{ needs.seed.outputs.tag }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { createRegistryCheck } from './registry.mjs';
+          const { FIXTURE_PACKAGE, FIXTURE_DIGEST, FIXTURE_TAG, GITHUB_ACTOR, GITHUB_RUN_ID, REHEARSAL_TOKEN, GITHUB_STEP_SUMMARY } = process.env;
+          if (FIXTURE_TAG !== `bootstrap-${GITHUB_RUN_ID}`) throw new Error('Unexpected bootstrap tag.');
+          const check = createRegistryCheck({ fixturePackage: FIXTURE_PACKAGE, actor: GITHUB_ACTOR, token: REHEARSAL_TOKEN });
+          await check.verifyPrivateBaseline(FIXTURE_DIGEST);
+          const result = { package: FIXTURE_PACKAGE, tag: FIXTURE_TAG, digest: FIXTURE_DIGEST, anonymousPull: 'denied' };
+          console.log(JSON.stringify(result));
+          appendFileSync(GITHUB_STEP_SUMMARY, `Exact authenticated baseline verified and anonymous pull denied.\n\n\`${JSON.stringify(result)}\`\n`);
+          NODE

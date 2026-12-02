@@ -28,7 +28,8 @@ const workflow = readFileSync(new URL('qualify-ghcr.yml', fixtureFiles));
 const recordedReview = JSON.parse(readFileSync(new URL('production-grant-review.json', fixtureFiles)));
 const workflowSha256 = createHash('sha256').update(workflow).digest('hex');
 const review = { ...recordedReview, workflowSha256, fixture: { ...recordedReview.fixture,
-  source: recordedReview.fixture.source.replace('/settings', '-fixture-test/settings'), package: fixturePackage, visibility: 'private', digest } };
+  source: recordedReview.fixture.source.replace('/settings', '-fixture-test/settings'), package: fixturePackage, visibility: 'private', digest,
+  sourceRepositoryId: null, inheritsFromSource: false, actionsAccess: [{ repositoryId: '1481208656', role: 'write' }] } };
 const observed = Date.parse(review.fixture.observedAt);
 const environment = { GITHUB_REPOSITORY: rehearsalRepository, GITHUB_REPOSITORY_ID: '1481208656',
   GITHUB_ACTOR_ID: '56266760', GITHUB_TRIGGERING_ACTOR: 'cloudbyday90', RUNNER_ENVIRONMENT: 'github-hosted',
@@ -127,6 +128,19 @@ test('rejects production, the public bootstrap, and alternate package and eviden
   }
 });
 
+test('requires one explicit fixture-only writer without source inheritance', () => {
+  for (const changes of [{ sourceRepositoryId: '1481208656' }, { inheritsFromSource: true }]) {
+    assert.throws(() => verifyProductionGrant({ ...review, fixture: { ...review.fixture, ...changes } }, workflow, observed),
+      /existing private fixture/u);
+  }
+  const writer = review.fixture.actionsAccess[0];
+  for (const actionsAccess of [[], [{ ...writer, repositoryId: '1481365706' }], [{ ...writer, role: 'read' }],
+    [{ ...writer, role: 'admin' }], [writer, { repositoryId: '1118329568', role: 'write' }]]) {
+    assert.throws(() => verifyProductionGrant({ ...review, fixture: { ...review.fixture, actionsAccess } }, workflow, observed),
+      /explicit Write grant/u);
+  }
+});
+
 test('the writer emits only the verified target and the reader refuses a different package', t => {
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'classifarr-ghcr-scope-'));
   t.after(scratch.remove);
@@ -195,6 +209,22 @@ test('preflight reads the existing private digest and refuses a public or missin
   await assert.rejects(publicFixture.registry.verifyPrivateBaseline(digest), /Anonymous pull denial was not verified/u);
   const missing = fixture({ manifestRead: () => new Response(null, { status: 404 }) });
   await assert.rejects(missing.registry.verifyPrivateBaseline(digest), /manifest did not match/u);
+});
+
+test('recovers the baseline from the exact seed tag and independently verifies its digest and privacy', async () => {
+  const bootstrapTag = 'bootstrap-123456';
+  const { registry, requests } = fixture();
+  await assert.rejects(registry.verifyBootstrapBaseline('bootstrap-0123456'), /Invalid fixture bootstrap tag/u);
+  assert.equal(requests.length, 0);
+  assert.equal(await registry.verifyBootstrapBaseline(bootstrapTag), digest);
+  assert.deepEqual(requests.map(value => [value.method, value.path]), [
+    ['GET', '/token'], ['GET', `/v2/${fixtureRepository}/manifests/${bootstrapTag}`],
+    ['GET', `/v2/${fixtureRepository}/manifests/${digest}`], ['GET', '/token'],
+  ]);
+  const changed = fixture({ manifestRead: url => manifestReply(url.pathname.endsWith(digest) ? '{}' : manifest) });
+  await assert.rejects(changed.registry.verifyBootstrapBaseline(bootstrapTag), /manifest did not match/u);
+  const publiclyReadable = fixture({ anonymous: () => Response.json({ token: 'anonymous-lease' }) });
+  await assert.rejects(publiclyReadable.registry.verifyBootstrapBaseline(bootstrapTag), /Anonymous pull denial was not verified/u);
 });
 
 test('uses the fixture writer scope without returning its token', async () => {

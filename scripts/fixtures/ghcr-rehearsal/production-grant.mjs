@@ -22,21 +22,27 @@ function isFresh(value, now) {
     && observedAt <= now && now - observedAt < maxAgeMs;
 }
 
+function hasSingleGrant(access, repositoryId, role) {
+  if (!Array.isArray(access) || access.length !== 1) return false;
+  const [grant] = access;
+  return grant && Object.keys(grant).length === 2 && grant.repositoryId === repositoryId && grant.role === role;
+}
+
 /** Bound the manually reviewed provider evidence to this workflow's checked-out bytes. */
 export function verifyProductionGrant(review, workflowBytes, now = Date.now()) {
-  const grant = review?.actionsAccess?.[0];
   requireCheck(review && Object.keys(review).length === Object.keys(observedGrant).length + 4
     && Object.entries(observedGrant).every(([field, value]) => review[field] === value)
-    && Array.isArray(review.actionsAccess) && review.actionsAccess.length === 1 && grant
-    && Object.keys(grant).length === 2 && grant.repositoryId === observedGrant.sourceRepositoryId && grant.role === 'admin'
+    && hasSingleGrant(review.actionsAccess, observedGrant.sourceRepositoryId, 'admin')
     && Buffer.isBuffer(workflowBytes) && review.workflowSha256 === createHash('sha256').update(workflowBytes).digest('hex'),
   'The production package review did not match the authorized rehearsal.');
   requireCheck(isFresh(review.observedAt, now), 'The production package review is stale or invalid.');
   const fixture = review.fixture;
   const identity = parseFixturePackage(fixture?.package);
-  requireCheck(identity && Object.keys(fixture).length === 6
-    && fixture.source === identity.settingsUrl && fixture.sourceRepositoryId === rehearsalRepositoryId
+  requireCheck(identity && Object.keys(fixture).length === 8
+    && fixture.source === identity.settingsUrl && fixture.sourceRepositoryId === null && fixture.inheritsFromSource === false
     && fixture.visibility === 'private' && isDigest(fixture.digest) && isFresh(fixture.observedAt, now),
   'An existing private fixture with current provider evidence is required.');
+  requireCheck(hasSingleGrant(fixture.actionsAccess, rehearsalRepositoryId, 'write'),
+    'The private fixture requires an explicit Write grant for the rehearsal repository.');
   return { observedAt: review.observedAt, fixturePackage: fixture.package, fixtureDigest: fixture.digest };
 }

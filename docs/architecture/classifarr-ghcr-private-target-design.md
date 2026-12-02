@@ -5,9 +5,10 @@ package identifies the resource those jobs may exercise. Keep the signer
 repository, GitHub repository ID, maintainer, and workflow checks fixed.
 Designate one existing fixture package in the checked-in grant observation.
 Require the observation to name the matching package settings page, record
-private visibility and the linked signer repository ID, and pin a baseline
-manifest digest. Production grant evidence still binds the workflow bytes
-and expires after one hour. Treat the GitHub settings review and live
+private visibility, confirm an unlinked package and the signer's explicit
+package `Write` role, and pin a baseline manifest digest. Production grant
+evidence still binds the workflow bytes and expires after one hour. Treat the
+GitHub settings review and live
 registry readback as separate evidence, following W3C PROV's distinction
 between an actor, an activity, and its evidence.
 [GitHub package access and visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) ·

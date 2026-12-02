@@ -95,13 +95,19 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
       { Authorization: `Bearer ${registryToken}`, Accept: manifestTypes.join(', ') });
   }
 
-  async function verifyManifest(reference, digest, registryToken) {
+  async function readManifestDigest(reference, registryToken) {
     const response = await manifest(reference, registryToken);
     const bytes = await responseBytes(response);
     const observed = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
     requireCheck(response.status === 200 && manifestTypes.includes(response.headers.get('content-type'))
-      && response.headers.get('docker-content-digest') === digest && observed === digest,
+      && response.headers.get('docker-content-digest') === observed,
     `The private fixture manifest did not match the expected digest (HTTP ${response.status}).`);
+    return observed;
+  }
+
+  async function verifyManifest(reference, digest, registryToken) {
+    requireCheck(await readManifestDigest(reference, registryToken) === digest,
+      'The private fixture manifest did not match the expected digest.');
   }
 
   async function requireReaderUploadDenied(digest) {
@@ -132,6 +138,14 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
 
   return {
     async requireFixtureWriterScope() { await readToken(await tokenFor(writerScope)); },
+    async verifyBootstrapBaseline(tag) {
+      requireCheck(exact(/^bootstrap-[1-9][0-9]{0,19}$/u, tag), 'Invalid fixture bootstrap tag.');
+      const registryToken = await readToken(await tokenFor('pull'));
+      const digest = await readManifestDigest(tag, registryToken);
+      await verifyManifest(digest, digest, registryToken);
+      await requireAnonymousPullDenied(digest);
+      return digest;
+    },
     async verifyPrivateBaseline(digest) {
       requireCheck(isDigest(digest), 'Invalid private fixture baseline.');
       await verifyManifest(digest, digest, await readToken(await tokenFor('pull')));

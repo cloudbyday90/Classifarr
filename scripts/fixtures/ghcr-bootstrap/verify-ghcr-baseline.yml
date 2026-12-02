@@ -1,0 +1,51 @@
+name: Recover readback for the private GHCR baseline
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  verify:
+    if: >-
+      github.repository_id == '1481365706' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '56266760' && github.triggering_actor == 'cloudbyday90'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    env:
+      FIXTURE_PACKAGE: ghcr.io/cloudbyday90/classifarr-release-rehearsal-fixture-private-v1
+      FIXTURE_TAG: bootstrap-46984721981
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Read the original run tag and qualify its digest
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { createRegistryCheck } from './registry.mjs';
+          const { FIXTURE_PACKAGE, FIXTURE_TAG, GITHUB_ACTOR, REHEARSAL_TOKEN } = process.env;
+          const check = createRegistryCheck({ fixturePackage: FIXTURE_PACKAGE, actor: GITHUB_ACTOR, token: REHEARSAL_TOKEN });
+          const digest = await check.verifyBootstrapBaseline(FIXTURE_TAG);
+          console.log(JSON.stringify({ package: FIXTURE_PACKAGE, tag: FIXTURE_TAG, digest, anonymousPull: 'denied' }));
+          NODE
+      - name: Confirm the visibility in GitHub package metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if ! metadata=$(gh api --method GET --hostname github.com 'user/packages/container/classifarr-release-rehearsal-fixture-private-v1'); then
+            metadata=$(gh api --method GET --hostname github.com 'users/cloudbyday90/packages/container/classifarr-release-rehearsal-fixture-private-v1')
+          fi
+          printf '%s' "$metadata" | jq -cer '
+            select(.owner.id == 56266760 and .name == "classifarr-release-rehearsal-fixture-private-v1"
+              and .package_type == "container" and .visibility == "private" and .version_count == 1)
+            | {id, name, visibility, version_count, html_url, sourceRepositoryId: .repository.id}'
