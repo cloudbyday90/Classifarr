@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Docker Hub provenance rehearsal** — Verify registry-local bundles for
+  both signed Docker Hub hostnames and reject a hostname mismatch.
 - **Registry-local provenance rehearsal** — Verify a real GitHub-signed
   OCI bundle with exact repository, digest, signer, and run identity.
 - **Release staging copy rehearsal** — Verify exact OCI content, embedded

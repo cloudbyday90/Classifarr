@@ -11,7 +11,7 @@ const maxBytes = 1024 * 1024;
 const idPattern = /^[1-9][0-9]{0,19}$/u;
 const repoPattern = /^[a-zA-Z0-9][a-zA-Z0-9-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*$/u;
 const workflowPattern = /^[a-zA-Z0-9][a-zA-Z0-9-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*\/\.github\/workflows\/[a-zA-Z0-9][a-zA-Z0-9_.-]*\.ya?ml$/u;
-const registryPattern = /^ghcr\.io\/[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:[._/-][a-z0-9]+)*$/u;
+const registryPattern = /^(?:ghcr\.io|(?:index\.)?docker\.io)\/[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:[._/-][a-z0-9]+)*$/u;
 const revisionPattern = /^[a-f0-9]{40}$/u;
 const digestPattern = /^sha256:[a-f0-9]{64}$/u;
 const refPattern = /^refs\/(?:heads|tags)\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/u;
@@ -46,7 +46,7 @@ function verifiedStatements(raw) {
   });
 }
 
-/** Read-only GHCR qualification. Expected identities must come from trusted, independent evidence. */
+/** Read-only GHCR and Docker Hub qualification using independently pinned identities. */
 export async function verifyRegistryLocalBundle(expected, { execute = registryCommand } = {}) {
   const policy = { ...expected };
   validatePolicy(policy);

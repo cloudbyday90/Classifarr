@@ -55,7 +55,10 @@ test('rejects tags, unsafe policy values and inexact identifiers before any comm
   for (const patch of [
     { registryRepository: policy.registryRepository + ':latest' },
     { registryRepository: 'https://ghcr.io/fixture/registry-proof' },
-    { registryRepository: 'docker.io/fixture/registry-proof' },
+    { registryRepository: 'fixture/registry-proof' },
+    { registryRepository: 'registry-1.docker.io/fixture/registry-proof' },
+    { registryRepository: 'docker.io.example.com/fixture/registry-proof' },
+    { registryRepository: 'docker.io:443/fixture/registry-proof' },
     { digest: policy.digest + '\n' },
     { sourceRepositoryId: Number(policy.sourceRepositoryId) },
     { runAttempt: '02' },
@@ -67,6 +70,26 @@ test('rejects tags, unsafe policy values and inexact identifiers before any comm
       execute: async () => assert.fail('Unexpected external read'),
     }), /exact registry bundle verification policy/u);
   }
+});
+
+test('preserves both explicitly pinned Docker Hub names in the OCI request and verified outcome', async () => {
+  for (const host of ['docker.io', 'index.docker.io']) {
+    const registryRepository = `${host}/fixture/registry-proof`;
+    const signed = entry();
+    signed.verificationResult.statement.subject[0].name = registryRepository;
+    const outcome = await verifyRegistryLocalBundle({ ...policy, registryRepository }, { execute: async (_binary, args) => {
+      assert.equal(args[2], `oci://${registryRepository}@${policy.digest}`);
+      return { ok: true, stdout: JSON.stringify([signed]) };
+    } });
+    assert.equal(outcome.subject, `${registryRepository}@${policy.digest}`);
+  }
+});
+
+test('rejects a signed Docker Hub subject with the other hostname', async () => {
+  const signed = entry();
+  signed.verificationResult.statement.subject[0].name = 'index.docker.io/fixture/registry-proof';
+  await assert.rejects(verify([signed], { ...policy, registryRepository: 'docker.io/fixture/registry-proof' }),
+    /does not bind the expected subject and run/u);
 });
 
 test('does not fall back to GitHub API or report raw diagnostics after an OCI verifier failure', async () => {

@@ -28,6 +28,7 @@
     "test:local:release-alias-failover": "node --test --test-timeout=120000 scripts/__tests__/release-alias-postgres-failover.integration.mjs",
     "test:local:release-staging-copy": "node --test --test-timeout=140000 scripts/__tests__/release-staging-copy.integration.mjs",
     "test:local:registry-oci-bundle": "node --test --test-timeout=90000 scripts/__tests__/registry-local-bundle.integration.mjs",
+    "test:local:registry-oci-bundle:docker-hub": "node --test --test-timeout=90000 scripts/__tests__/registry-local-docker-hub-bundle.integration.mjs",
     "benchmark:cross-encoder:prepare": "node scripts/prepare-cross-encoder-model.mjs",
     "docker:smart:build": "node scripts/docker-compose-smart.mjs build",
     "docker:smart:up": "node scripts/docker-compose-smart.mjs up -d",

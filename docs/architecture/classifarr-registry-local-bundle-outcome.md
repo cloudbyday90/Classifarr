@@ -47,7 +47,8 @@ Draft PR #601 was the only open PR. Its contract is already on `main`, and
 there were zero open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, qualify real registry-local delivery on a dedicated Docker Hub
-target and verify a destination-named GitHub bundle after a staged copy.
-Keep those checks separate from the live grant review and hosted writer
-fencing required for a cutover.
+The Docker Hub follow-up qualified registry-local delivery and exact signed
+names for two public upstream images. A destination-named GitHub bundle
+after a staged Classifarr copy is the next qualification. The provider grant
+review and hosted writer fencing are separate requirements for a cutover.
+[Docker Hub provenance outcome](classifarr-docker-hub-bundle-outcome.md)
