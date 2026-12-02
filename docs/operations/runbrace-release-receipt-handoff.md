@@ -51,8 +51,8 @@ for later work, not permission to implement or enable them in this PR.
   receipts may differ from the publisher repository named in a receipt.
   Scope operation identity and trust to the configured source and publisher
   so two repositories cannot deduplicate each other's events.
-- Refactor any phase 1 code that hard-codes Classifarr, GitHub access, or
-  Docker Hub fields into the envelope. Preserve the signed-byte contract
+- If phase 1 hard-codes Classifarr, GitHub access, or Docker Hub fields in
+  the generic envelope, refactor those assumptions out now. Preserve the signed-byte contract
   and rerun all fixtures after a refactor. If bytes or identity deliberately
   change before release, regenerate fixtures and explain the change here;
   after release, version the change instead of reinterpreting old receipts.
@@ -77,6 +77,20 @@ for later work, not permission to implement or enable them in this PR.
   providers implement read/normalize behavior, not Classifarr rules.
   Do not let source data select arbitrary URLs or credentials. Keep
   publishing/signing keys and Git write access out of Runbrace.
+
+Reuse Runbrace's draft [normalization contracts](https://github.com/cloudbyday90/Runbrace/tree/main/docs/contracts/input)
+and [identity contracts](https://github.com/cloudbyday90/Runbrace/tree/main/docs/contracts/identity)
+as the starting point. Check the actual implementation before assuming
+those public contracts already have a runtime. The source adapter returns
+typed native observations. Shared intake owns registered source generation,
+local UUIDv7 assignment, receipt time, and occurrence/delivery deduplication.
+
+Exercise the same release reader against Classifarr and Dagu through config
+alone. Define a first-poll baseline, replay/cursor behavior, and explicit tag
+and native release metadata filters. Test that a beta-looking tag does not
+override the API's prerelease flag and that a Helm chart release cannot be
+mistaken for a Dagu engine release. A native release or tag observation
+cannot reconstruct intermediate tag changes, timing, or pull counts.
 
 ### Deferred Classifarr wiring
 
