@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Registry-local provenance rehearsal** — Verify a real GitHub-signed
+  OCI bundle with exact repository, digest, signer, and run identity.
 - **Release staging copy rehearsal** — Verify exact OCI content, embedded
   attestations, referrers, and distinct destination evidence on local registries.
 - **Release registry grant review** — Assess redacted provider grants and

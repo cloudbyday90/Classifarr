@@ -45,8 +45,8 @@ Draft PR #601 was the only open PR. Its contract is already on `main` and
 its draft diff contains the earlier design. No Dependabot PRs were open.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, qualify registry-local retrieval and verification of a real
-GitHub-signed bundle against the exact destination package on dedicated
-non-production targets. Verify each provider's referrer compatibility,
-then complete the provider grant review and hosted writer fencing before
-considering a live cutover.
+The follow-up verified a real GitHub-signed bundle from a public GHCR demo.
+Docker Hub and the Classifarr post-copy destination still need their own
+registry-local evidence. The provider grant review and hosted writer
+fencing remain open.
+[Registry-local provenance outcome](classifarr-registry-local-bundle-outcome.md)
