@@ -42,7 +42,8 @@ already on `main`. There were zero open Dependabot PRs.
 [GitHub package access](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) ·
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, establish a dedicated GHCR rehearsal package and confirm its writer's
-effective grant. Run a separately scoped GitHub-hosted signing rehearsal and
-verify the destination copy bundle from a fresh read-only job. Retain the
-original build evidence for the same digest.
+The hosted follow-up created a dedicated rehearsal repository. GHCR's
+opaque token responses left production write isolation unverified, so the
+rehearsal stopped before writing a package. Provider grant evidence is the
+next check before qualifying a hosted copy and signer.
+[GHCR rehearsal isolation outcome](classifarr-ghcr-rehearsal-isolation-outcome.md)

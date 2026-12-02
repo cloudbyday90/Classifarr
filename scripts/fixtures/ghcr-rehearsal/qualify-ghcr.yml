@@ -1,0 +1,79 @@
+name: Qualify isolated GHCR access
+
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency:
+  group: ghcr-qualification
+  cancel-in-progress: false
+
+jobs:
+  writer:
+    if: github.repository == 'cloudbyday90/classifarr-release-rehearsal' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.fixture.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Require a denied production scope
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+        run: node qualify.mjs writer-scope
+      - name: Publish one synthetic fixture
+        id: fixture
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag=$(node qualify.mjs tag)
+          scratch=$(mktemp -d "$RUNNER_TEMP/classifarr-ghcr.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir "$scratch/context" "$scratch/docker"
+          export DOCKER_CONFIG="$scratch/docker"
+          printf '%s\n' 'FROM scratch' 'COPY marker /marker' > "$scratch/context/Dockerfile"
+          printf '%s\n' 'Classifarr synthetic GHCR access rehearsal' > "$scratch/context/marker"
+          printf '%s' "$REHEARSAL_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset REHEARSAL_TOKEN
+          docker buildx build --platform linux/amd64 --network none --provenance=false --sbom=false \
+            --output type=image,push=true,oci-mediatypes=true \
+            --label org.opencontainers.image.source=https://github.com/cloudbyday90/classifarr-release-rehearsal \
+            --tag "ghcr.io/cloudbyday90/classifarr-release-rehearsal:$tag" \
+            --metadata-file "$scratch/metadata.json" "$scratch/context"
+          node qualify.mjs record-push "$scratch/metadata.json"
+      - name: Confirm the same writer scope on the fixture
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+        run: node qualify.mjs fixture-writer-scope
+
+  reader:
+    if: github.repository == 'cloudbyday90/classifarr-release-rehearsal' && github.ref == 'refs/heads/main'
+    needs: writer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Read back with the restricted job token
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+          WRITER_DIGEST: ${{ needs.writer.outputs.digest }}
+        run: node qualify.mjs reader

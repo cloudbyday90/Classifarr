@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Isolated GHCR rehearsal** — Add separate writer and reader checks and
+  stop fixture publication when GHCR leaves production scope unverified.
 - **Staged copy attestation** — Bind the original repository and copied
   digest to a destination claim while preserving the original build proof.
 - **Docker Hub provenance rehearsal** — Verify registry-local bundles for
