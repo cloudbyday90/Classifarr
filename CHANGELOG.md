@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Server tooling** — Update ESLint to `10.16.0` and Knip to `6.49.0`,
+  and record the verified ESLint version for ingestion ownership review.
 - **Code scanning** — Update all four CodeQL Action pins to `4.39.5` and
   advance the exact revision asserted by the workflow tests.
 - **Server development tooling** — Update Node 24 type declarations,

@@ -30,3 +30,36 @@ production audit scopes. Exercise the native parser on Windows and in an
 isolated Linux environment. Apply only if those checks and existing gates
 pass under the same rules. Commit separately from the workflow change.
 [npm clean installs](https://docs.npmjs.com/cli/npm-ci/)
+
+## Ownership parser review
+
+PR #600 remained the sole open candidate at base
+`4180cc37f58d590f818e662bf0faff339d5ebdd9`. The head and package diff
+match the earlier review. The original hosted and local gates refused
+the parser version because the inventory uses ESLint's `Linter` API.
+Its version is a separate input from Knip's Oxc dependency.
+[ESLint Node.js API](https://eslint.org/docs/latest/integrate/nodejs-api) ·
+[ESLint 10.16.0 release notes](https://eslint.org/blog/2026/11/eslint-v10.16.0-released/)
+
+| Option | Benefit | Cost |
+| --- | --- | --- |
+| Take the exact PR and advance the reviewed parser version | Preserves the version gate and qualifies the combined tooling update | Requires a complete comparison and refusal tests on the current source |
+| Keep the current tool versions | Leaves the reviewed parser and inventories aligned | Defers the ESLint and Knip updates |
+| Manage the ownership parser as a separate package | Could isolate future review cycles | Adds another toolchain dependency and a second update path |
+
+Use the first option only if full reports on the same source are equal
+after removing the explicit parser identity. Compare all per-file
+digests, statement locations, candidates, guard evidence, and gaps.
+Reproduce refusal with the original review before advancing only
+`parser.version` from `10.15.0` to `10.16.0`. The saved revision, review
+entries, classifications, and evaluator retain their existing meaning.
+
+Verify the exact lock, strict installers, both Knip modes, server lint
+and tests, the ownership gate and refusal tests, and npm and OSV scans.
+Associate the source commit, parser versions, lock digest, and report
+digests with the result using the W3C provenance model.
+[W3C PROV-DM](https://www.w3.org/TR/prov-dm/)
+
+The separate workflow lockfile pilot can then start with Copyright
+Compliance and assess transitive coverage under its read-only token.
+[GitHub workflow dependency lockfiles](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)
