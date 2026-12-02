@@ -105,6 +105,11 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 - **Policy-purpose establishment receipts** — Count an initial establishment
   only when its revision-one intent and saved migration event agree.
 
+### Security
+
+- **Server WebSocket dependencies** — Update Engine.IO, ws, and the
+  Socket.IO adapter to address the December 2026 transport advisories.
+
 ## [v0.49.5-beta] - 2026-11-24
 
 [Full development record](docs/changelog/CHANGELOG-2026-11-pre-release-0.49.5.md) preserved on 2026-11-24.
