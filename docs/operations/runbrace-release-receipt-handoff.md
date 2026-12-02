@@ -1,8 +1,8 @@
 # Classifarr-to-Runbrace release receipt handoff
 
-Status: proposed implementation baseline. This PR is documentation only. It
-does not change CI, release behavior, credentials, schedules, or deployed
-collectors.
+Status: phase 1 implementation baseline. This revision changes only the
+design document. It does not change CI, release behavior, credentials,
+schedules, or deployed collectors.
 
 ## Goal and non-goals
 
@@ -14,37 +14,83 @@ measurement was not durably retained, report a gap rather than backfilling
 from a later count. Do not make Classifarr releases depend on Runbrace
 availability, add an inbound endpoint, or require S3 or a paid service.
 
-## Ownership and build order
+## Scope of PR #601: phase 1 only
 
-| Owner | Deliverable |
-| --- | --- |
-| Classifarr | Versioned public wire contract and synthetic signed fixtures |
-| Classifarr | Observation hooks, writer coverage, signing, and create-only publisher |
-| Runbrace | Generic outbound receipt reader, verification, and durable intake |
-| Metrics adapter | Existing collector integration, SQLite history and dashboard parity |
-| Operators | Hosted-boundary qualification, shadow run, cutover and rollback |
+The original design treated the Classifarr handoff as one end-to-end feature.
+The revised design makes Runbrace repository- and provider-agnostic.
+Classifarr is the first producer of a custom observation; it is not a built-in
+Runbrace source. Keep this PR limited to the **wire contract and shared
+synthetic fixtures**. Runtime and deployment sections below are requirements
+for later work, not permission to implement or enable them in this PR.
 
-1. Land the contract and cross-repository golden fixtures before enabling a
-   producer or consumer. Use a fixture-only Ed25519 key. Include positive,
-   missing, ambiguous, and rejected examples. Never ship a live signing key.
-2. Wire the producer behind a disabled flag in
-   [the release-promotion workflow](../../.github/workflows/promote-published-release-image.yml)
-   and [promotion library](../../scripts/lib/releaseImagePromotion.mjs).
-   Inventory every Docker Hub write path first. Start with version-tag
-   publication, automatic and manual alias promotion, and automatic and
-   manual cleanup in [CI](../../.github/workflows/ci.yml) and its reusable
-   workflow. Keep registry cleanup separate from receipt retention. Classify
-   deletes and unrelated tags explicitly. Identify any
-   external writers and in-flight or re-run jobs. A GitHub Release ID alone
-   does not establish which registry tags changed.
-3. Implement the Runbrace reader and test it against the same fixtures.
-   Keep all Classifarr-specific metric mapping in an adapter, not in generic
-   Runbrace scheduling or receipt verification.
-4. Qualify hosted test refs and disposable collector parity, then shadow the
-   live watcher without inserting into the live metrics store. Cutover
-   requires a separate approval; do not bundle it with this PR.
+| Phase | Owner | Deliverable and exit criteria |
+| --- | --- | --- |
+| 1: Contract and fixtures (this PR) | Classifarr, reviewed against Runbrace | Versioned schema, byte/signature and stable identity rules, synthetic examples and offline verification. A second arbitrary synthetic publisher must validate without a Classifarr repo, account, endpoint, key, registry, or hard-coded name. No runtime or workflow changes. |
+| 2: Generic source ingestion (separate Runbrace PR) | Runbrace | Configured source adapter, public GitHub release/tag reads, private read-only access, durable identity and cursor, and signed receipt verification against phase 1 fixtures. Test two unrelated repos by changing only configuration. No Classifarr publisher deployment. |
+| 3: Producer wiring (Classifarr follow-up) | Classifarr | Disabled-by-default issuance at the existing promotion boundaries, complete registry-writer inventory, protected receipt storage and independent signing. No changes to the generic Runbrace reader. |
+| 4: Shadow and cutover (separate approval) | Runbrace metrics adapter and operators | Disposable collector validation, dashboard and notifier parity, rollback, then separately approved schedule changes only for verified routes. |
 
-## Protocol and failure handling
+### Phase 1 handoff to phase 2
+
+- Separate the transport-independent receipt envelope from the typed
+  observation payload. The envelope carries version, issuer, stable
+  operation identity, phase, attempt, key ID, and predecessor reference.
+  The Classifarr Docker Hub observation is one named payload type, not a
+  required field set for every producer. A different publisher must be
+  able to issue the same payload type. Add explicit version and payload
+  compatibility rules; do not silently coerce unknown versions or types.
+- Define canonical bytes, the identity derivation, hashes and signature
+  inputs once; publish a deterministic fixture manifest with expected
+  decisions. Include a valid chain for each synthetic publisher, no-op,
+  missing outcome, verified transition with a lost sample, invalid
+  signature, orphan, and exact/conflicting replay. Use fixture-only keys.
+  A signed receipt may identify its own issuer and key ID, but it cannot
+  choose which key the reader trusts or where the reader connects.
+- Keep Git ref naming and provider access in the transport profile, not the
+  generic envelope or core condition identity. The GitHub repository storing
+  receipts may differ from the publisher repository named in a receipt.
+  Scope operation identity and trust to the configured source and publisher
+  so two repositories cannot deduplicate each other's events.
+- Refactor any phase 1 code that hard-codes Classifarr, GitHub access, or
+  Docker Hub fields into the envelope. Preserve the signed-byte contract
+  and rerun all fixtures after a refactor. If bytes or identity deliberately
+  change before release, regenerate fixtures and explain the change here;
+  after release, version the change instead of reinterpreting old receipts.
+
+### Phase 2 configuration and behavior
+
+- A Runbrace source has a stable source ID, provider/host, repository
+  identity, stream mode, polling settings, and optional credential
+  reference. Signed streams also set namespace, allowed publisher and
+  payload types, protocol versions, and trust keys. Resolve a repository
+  ID once and detect a name being retargeted to a different ID. Store
+  credential references, not credential values, in source config.
+- Start with GitHub releases and refs as standard read-only queries;
+  public repos require no app or publisher changes. For selected private
+  repos, use a read-only GitHub App installation with **Contents: Read**
+  and short-lived installation tokens. Bind each credential to its
+  configured GitHub host and installation. Use bounded polling, cursors
+  and backoff; a denied source is not an empty source. GitHub facts are
+  not publisher-signed Docker Hub observations.
+- Verify opt-in signed receipt streams separately; normalize authenticated
+  events into the same durable intake as other source adapters. Future
+  providers implement read/normalize behavior, not Classifarr rules.
+  Do not let source data select arbitrary URLs or credentials. Keep
+  publishing/signing keys and Git write access out of Runbrace.
+
+### Deferred Classifarr wiring
+
+Add producer hooks only after the phase 1 contract is accepted. Reuse
+[the release-promotion workflow](../../.github/workflows/promote-published-release-image.yml)
+and [promotion library](../../scripts/lib/releaseImagePromotion.mjs).
+Inventory version-tag publication, automatic and manual alias promotion,
+and automatic and manual cleanup in [CI](../../.github/workflows/ci.yml)
+and the reusable workflow. Classify deletes, unrelated tags, external
+writers, in-flight runs, and reruns. Keep receipt retention separate from
+registry cleanup. A GitHub Release ID alone does not establish which
+registry tags changed.
+
+## Cross-phase protocol and failure handling
 
 Use deterministic, versioned Git references as the durable handoff, not
 workflow artifacts or a hosted runner's temporary filesystem. Use a
@@ -107,7 +153,7 @@ bypass actors, and collisions with release or cleanup trigger patterns.
 Operator signing/key rotation, retention and restore of the evidence store
 need a documented runbook. Do not use artifacts as the source of truth.
 
-## Runbrace intake and metrics
+## Later-phase Runbrace intake and metrics
 
 Use a bounded outbound HTTPS Git reader with an allowlist of hosts, repo,
 namespace and protocol version. Pin exact ref targets and verify signatures,
@@ -129,38 +175,38 @@ alerts on unchanged holds. If a fallback check is needed for out-of-band
 changes, use slower bounded reconciliation (15 minutes is the initial test
 setting). It identifies discrepancies, not intermediate measurements.
 
-## Acceptance checklist
+## Acceptance checklist by phase
 
-- [ ] Cross-language fixtures pin the contract, signature bytes, hashes,
+- [ ] **Phase 1:** Cross-language fixtures pin the contract, signature bytes, hashes,
   phase ordering and version/key acceptance. Reject tamper, wrong subject
   or key, unsigned or expired input, invalid order and orphan states.
-- [ ] Concurrent attempts, restart at each durable boundary, lost remote
+- [ ] **Phase 3:** Concurrent attempts, restart at each durable boundary, lost remote
   acknowledgement and winner readback prove at most one publisher
   effect. No-op, ambiguous write and missing original sample never add a
   fabricated count. Verified Hub evidence survives later GHCR failure.
-- [ ] Read-only transport passes from the disposable collector runtime,
+- [ ] **Phase 2/4:** Read-only transport passes from the disposable collector runtime,
   without publisher credentials; timeouts, 403/429/5xx, ambiguous 404 and
   partial responses fail closed. Verify narrow immutable scope separately.
-- [ ] The installed collector image copies the signed fixture into scratch
+- [ ] **Phase 4:** The installed collector image copies the signed fixture into scratch
   SQLite exactly once across restart and lost acknowledgement, retaining
   exact observation timestamp, count and ID. Conflicts add zero rows;
   historical rows and the four-hour sampler are unchanged.
-- [ ] CI discovers the contract tests automatically. Pull-request runs use
+- [ ] **Phase 1:** CI discovers the contract tests automatically. Pull-request runs use
   local Git, scratch data and inert registry stubs, with no release or
   deployment credentials. Run lint, schema and cross-repository contract
   checks using the normal test entry points.
-- [ ] Compare read-only shadow output with watcher data; verify all publisher
+- [ ] **Phase 4:** Compare read-only shadow output with watcher data; verify all publisher
   routes and representative release, no-op, failure and gap cases. Compare
   existing dashboard queries and notifier conditions. Make missing evidence
   visible rather than hiding it behind a successful poll.
-- [ ] Record the deployment baseline and rollback procedure. Switch off the
+- [ ] **Phase 4:** Record the deployment baseline and rollback procedure. Switch off the
   minute watcher only for routes with independently verified coverage,
   after approval, shadow parity,
   and an operator-reviewed recovery drill. Restore the watcher if needed
   without deleting history, replaying old captures, or changing the
   four-hour baseline. The Dagu upgrade is a separate decision.
 
-## Evidence at proposal time
+## Evidence from the earlier prototype
 
 Offline staging passed all 14 signed collector tests in both normal and
 optimized execution. A separate unsigned synthetic tag proved public HTTPS
