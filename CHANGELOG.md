@@ -9,8 +9,16 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Added
+
+- **Runbrace release receipts** — Define a versioned, signed wire format
+  and add synthetic Node and Python checks for exact stage and observation
+  evidence.
+
 ### Changed
 
+- **Trivy workflow dependency review** — Record the transitive lockfile
+  pilot and the repository and owner checks needed for hosted adoption.
 - **Copyright Compliance** — Lock the workflow's two pinned actions and
   verify their reviewed GitHub owner and repository identities in CI.
 - **Workflow dependency review** — Document the Copyright Compliance lockfile
