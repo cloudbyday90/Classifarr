@@ -41,7 +41,7 @@ function runRegistryStep(step) {
 
 /** Orchestrate one Docker Hub alias operation with synchronous trusted adapters. */
 export function publishDockerHubAlias({ binding, beforeDigest, store, signingKey, publicKey, notBefore, notAfter,
-  writeAlias, verifyAlias, readPullCount = () => null, clock = () => new Date().toISOString() }) {
+  writeAlias, verifyAlias, readPullCount = () => null, clock = () => new Date().toISOString(), attemptId = randomUUID() }) {
   requireReceipt(binding.operation === 'promote_alias' && binding.target.tag === 'latest', 'Expected the latest alias.');
   const operationId = releaseReceiptOperationId(binding);
   const trust = () => ({ expectedBinding: binding, publicKey, notBefore, notAfter, now: clock() });
@@ -54,7 +54,7 @@ export function publishDockerHubAlias({ binding, beforeDigest, store, signingKey
     return { operationId, resultHash: hashes.at(-1), replayed: true };
   }
 
-  const common = { ...binding, schema: receiptSchema, operationId, attemptId: randomUUID() };
+  const common = { ...binding, schema: receiptSchema, operationId, attemptId };
   const envelopes = [];
   let predecessor = null;
   const append = (phase, fields = {}) => {

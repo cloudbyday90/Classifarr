@@ -1,8 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
-import { PUBLISHED_IMAGE_REPOSITORIES, EXPECTED_RELEASE_REPOSITORY, EXPECTED_SIGNER_WORKFLOW,
+import { PUBLISHED_IMAGE_REPOSITORIES, EXPECTED_RELEASE_REPOSITORY,
   assertSourceRevision } from './publishedDigestConsumerSmoke.mjs';
-import { inspectRegistryReference, readRegistryDigest, verifyPromotionGraph } from './releaseRegistryInspection.mjs';
+import { attestPromotionImage, inspectRegistryReference, readRegistryDigest, verifyPromotionGraph } from './releaseRegistryInspection.mjs';
 import { ROUTING_PLATFORMS } from './publishedRoutingSubject.mjs';
 import { publishDockerHubAlias } from './dockerHubAliasReceiptPublisher.mjs';
 import { acquireReleaseAliasAdmission } from './releaseAliasAdmission.mjs';
@@ -10,11 +10,6 @@ export { verifyPromotionGraph } from './releaseRegistryInspection.mjs';
 
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const dockerHubRepository = PUBLISHED_IMAGE_REPOSITORIES.find(repository => repository.startsWith('docker.io/'));
-
-function attest(command, image, revision) {
-  command('gh', ['attestation', 'verify', `oci://${image}`, '--repo', EXPECTED_RELEASE_REPOSITORY,
-    '--signer-workflow', EXPECTED_SIGNER_WORKFLOW, '--source-digest', revision, '--deny-self-hosted-runners']);
-}
 
 function currentDigest(command, repository) {
   // Missing aliases and transport/auth failures all stop; absence is not inferred from CLI text.
@@ -28,7 +23,7 @@ function assertForwardPromotion(command, repository, current, subject) {
   const child = index.manifests.find(item => item.platform?.os === 'linux' && item.platform?.architecture === 'amd64');
   const config = JSON.parse(inspectRegistryReference(command, `${repository}@${child.digest}`, ['--format', '{{json .Image}}']));
   const revision = assertSourceRevision(config?.config?.Labels?.['org.opencontainers.image.revision']);
-  attest(command, image, revision);
+  attestPromotionImage(command, image, revision);
   // Serialization alone cannot prevent a delayed old run from rolling latest back.
   command('git', ['merge-base', '--is-ancestor', revision, subject.sourceRevision]);
 }
@@ -65,7 +60,7 @@ export function promoteReleaseImages({ subject, command, write = false, record =
     for (const repository of PUBLISHED_IMAGE_REPOSITORIES) {
       const image = `${repository}@${subject.digest}`;
       phase('candidate_provenance', repository);
-      attest(command, image, subject.sourceRevision);
+      attestPromotionImage(command, image, subject.sourceRevision);
       phase('candidate_graph', repository);
       verifyPromotionGraph(command, image, { routingSubjects });
       phase('current_alias', repository);
@@ -74,10 +69,10 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       assertForwardPromotion(command, repository, current, subject);
       receipt.registries.push({ repository, previousDigest: current, status: 'preflight_passed' });
     }
-    let settleAdmission;
+    let admission;
     if (publishEvidence) {
       phase('alias_admission', dockerHubRepository);
-      settleAdmission = acquireReleaseAliasAdmission(binding, dockerHubEvidence.admissionStore);
+      admission = acquireReleaseAliasAdmission(binding, dockerHubEvidence.admissionStore);
     }
     // Recheck the pair before the first mutation; all workflow writers share one lock.
     for (const registry of receipt.registries) {
@@ -106,6 +101,7 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       };
       if (publishEvidence && registry.repository === dockerHubRepository) {
         hubResult = publishDockerHubAlias({ ...dockerHubEvidence, beforeDigest: registry.previousDigest, binding,
+          attemptId: admission.ownerId,
           writeAlias: () => {
             assert.equal(currentDigest(command, registry.repository), registry.previousDigest);
             copyAlias();
@@ -125,13 +121,13 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       registry.status = 'verified';
       record(receipt);
     }
-    if (settleAdmission) {
+    if (admission) {
       for (const registry of receipt.registries) {
         phase('alias_recheck', registry.repository);
         assert.equal(currentDigest(command, registry.repository), subject.digest);
       }
       phase('alias_settlement', null);
-      settleAdmission(hubResult);
+      admission.settle(hubResult);
     }
     receipt.status = 'passed';
     phase('complete', null);

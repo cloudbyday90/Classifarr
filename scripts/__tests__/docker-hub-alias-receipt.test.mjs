@@ -12,6 +12,7 @@ import { receiptPhases, releaseReceiptOperationId } from '../lib/classifarrRelea
 import { verifyReleaseReceiptSequence } from '../lib/classifarrReleaseReceiptSequence.mjs';
 import { publishDockerHubAlias } from '../lib/dockerHubAliasReceiptPublisher.mjs';
 import { promoteReleaseImages } from '../lib/releaseImagePromotion.mjs';
+import { releaseAliasClaim } from '../lib/releaseAliasAdmission.mjs';
 import { openAliasReceiptScratchStore } from './fixtures/aliasReceiptScratchStore.mjs';
 import { binding, createSyntheticAliasRegistry, ghcr, hub, nextSubject, old, subject, time }
   from './fixtures/aliasPromotionSyntheticRegistry.mjs';
@@ -159,8 +160,9 @@ test('a verified settlement frees the target and retains the old operation fence
 
   const admissionStore = { ...f.store.admission, acquire(claim) {
     const acquired = f.store.admission.acquire(claim);
-    assert.equal(f.store.admission.settle(first, `sha256:${'0'.repeat(64)}`), false);
-    assert.deepEqual(f.store.admission.readClaim(claim.ownerId), { ...claim, resultHash: null });
+    const oldClaim = releaseAliasClaim(binding, first.ownerId);
+    assert.equal(f.store.admission.settle(oldClaim, `sha256:${'0'.repeat(64)}`), false);
+    assert.deepEqual(f.store.admission.readClaim(claim.ownerId), { ...claim, resultHash: null, reconciliation: null });
     return acquired;
   } };
   assert.equal(f.run({ candidate: nextSubject, options: { ...f.evidence, admissionStore } }).status, 'passed');

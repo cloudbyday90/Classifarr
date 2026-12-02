@@ -1,11 +1,17 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
 import { ROUTING_PLATFORMS, verifiedManifest } from './publishedRoutingSubject.mjs';
-import { parsePublishedImageReference, PUBLISHED_IMAGE_REPOSITORIES } from './publishedDigestConsumerSmoke.mjs';
+import { parsePublishedImageReference, PUBLISHED_IMAGE_REPOSITORIES, EXPECTED_RELEASE_REPOSITORY,
+  EXPECTED_SIGNER_WORKFLOW } from './publishedDigestConsumerSmoke.mjs';
 
 const indexTypes = ['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'];
 const childTypes = ['application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'];
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
+
+export function attestPromotionImage(command, image, revision) {
+  command('gh', ['attestation', 'verify', `oci://${image}`, '--repo', EXPECTED_RELEASE_REPOSITORY,
+    '--signer-workflow', EXPECTED_SIGNER_WORKFLOW, '--source-digest', revision, '--deny-self-hosted-runners']);
+}
 
 export function inspectRegistryReference(command, reference, format) {
   return command('docker', ['buildx', 'imagetools', 'inspect', ...format, reference]);

@@ -36,8 +36,8 @@ GitHub listed only draft PR #601. Its phase-one code is already on `main`.
 The draft remained open, and there were zero open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Design reconciliation next. It needs positive evidence that a former
-writer can no longer mutate either registry, plus independent current
-registry evidence and an auditable settlement decision. Qualify that
-decision in the same crash scenarios before wiring a shared store and a
-dedicated writer into the release workflow.
+The reconciliation follow-up qualified exact completion with simulated
+writer fencing, request drain, and independent registry checks. Hosted
+activation still requires authoritative provider drain evidence and a
+reconciled starting point.
+[Alias reconciliation outcome](classifarr-alias-reconciliation-outcome.md)

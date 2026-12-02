@@ -30,8 +30,8 @@ export const binding = { publisherRepository: 'cloudbyday90/classifarr', publish
   target: { registry: 'docker.io', repository: 'cloudbyday90/classifarr', tag: 'latest' },
   requested: { index: subject.digest, amd64: children[0].manifestDigest, arm64: children[1].manifestDigest } };
 
-export function createSyntheticAliasRegistry({ same = false, fail = () => false, onWrite = () => {} } = {}) {
-  const aliases = new Map([[hub, same ? subject.digest : old], [ghcr, same ? subject.digest : old]]);
+export function createSyntheticAliasRegistry({ same = false, fail = () => false, onWrite = () => {}, aliasState } = {}) {
+  const aliases = aliasState ?? new Map([[hub, same ? subject.digest : old], [ghcr, same ? subject.digest : old]]);
   const calls = [];
   const manifests = new Map([[subject.digest, index], [nextSubject.digest, nextIndex], [old, previousIndex],
     ...children.map(child => [child.manifestDigest, child.raw])]);
