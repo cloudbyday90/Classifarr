@@ -38,8 +38,8 @@ Draft PR #601 was the only open PR. Its receipt contract is already on
 Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, collect redacted provider-admin evidence for the unresolved access
-surfaces and trace each credential to its effective users. Rehearse the
-staging-to-public copy independently on synthetic targets, checking image
-digests and attestations. Keep live cutover pending provider evidence and
-hosted database fencing qualification.
+The staging-to-public copy follow-up qualified digest and attestation
+preservation on disposable local registries. The live review still needs
+redacted provider-admin evidence and exact credential bindings. Keep live
+cutover pending that evidence and hosted database fencing qualification.
+[Staging-to-public copy outcome](classifarr-staging-public-copy-outcome.md)

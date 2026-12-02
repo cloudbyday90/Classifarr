@@ -14,7 +14,8 @@ export async function openAliasLocalDocker() {
   const context = (await run('docker', ['context', 'show'], options)).stdout.trim();
   const docker = async (...args) => (await run('docker', ['--context', context, ...args], options)).stdout.trim();
   const endpoint = await docker('context', 'inspect', context, '--format', '{{.Endpoints.docker.Host}}');
-  assert.match(endpoint, /^(unix|npipe):\/\//u, 'A local Docker daemon is required.');
+  assert.match(endpoint, /^(?:npipe:\/\/\/\/\.\/pipe\/[a-zA-Z0-9_.-]+|unix:\/\/\/[^/\r\n][^\r\n]*)$/u,
+    'A local Docker daemon is required.');
   return { context, docker };
 }
 

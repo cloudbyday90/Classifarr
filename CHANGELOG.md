@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release staging copy rehearsal** — Verify exact OCI content, embedded
+  attestations, referrers, and distinct destination evidence on local registries.
 - **Release registry grant review** — Assess redacted provider grants and
   publisher bindings offline before planning a credential cutover.
 - **Release alias failover qualification** — Verify synchronous standby
