@@ -4,8 +4,8 @@ On December 2, 2026, the disposable pilot generated a one-workflow
 lockfile from Classifarr commit `8d767f03b415897575d647d4dc344a7d8aea35d5`.
 It used GitHub's immutable `gh-actions-lock` `v0.5.1` release at
 `d68b1a345a0aa02cf870cd0e0d78418d492d280d` and verified the published
-Windows amd64 binary SHA-256 before execution. GitHub listed zero open
-PRs and showed PR #600 closed after its local adoption.
+Windows amd64 binary SHA-256 before execution. At intake, GitHub listed
+zero open PRs and showed PR #600 closed after its local adoption.
 [Design and tradeoffs](copyright-workflow-lockfile-pilot-design.md) ·
 [Tool release](https://github.com/github/gh-actions-lock/releases/tag/v0.5.1) ·
 [PR #600](https://github.com/cloudbyday90/Classifarr/pull/600)
@@ -73,3 +73,13 @@ owner and repository IDs with GitHub metadata, then verify the single
 locked workflow on its exact hosted revision. This adds a second identity
 check while the current tool accepts owner-ID drift. Keep the pilot
 limited to Copyright Compliance until hosted evidence supports expansion.
+
+## Pull request check
+
+Draft PR #601 opened during the pilot and was the sole open candidate.
+Its exact head `d07254f94e84e15bf49b0b38bb39dea0ecaf0693` contains one
+document proposing a cross-repository release handoff. The exact draft
+passed local Markdown lint and all three relative links resolved at that
+commit. The release handoff remains a separate design for Classifarr and
+Runbrace. GitHub listed zero open Dependabot PRs.
+[Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
