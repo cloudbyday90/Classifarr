@@ -31,10 +31,10 @@ temporary files for synthetic inputs.
 [Python conformance suite](../../scripts/__tests__/classifarr-release-receipt-conformance.py) ·
 [OpenSSL Ed25519 verification](https://docs.openssl.org/4.0/man1/openssl-pkeyutl/)
 
-Next, inventory the registry writers and design a disabled-by-default
-Classifarr alias promotion publisher. Test winning claims, process
-interruption, lost acknowledgements, and partial registry failure with
-inert stubs. The existing version-tag job pushes before GitHub creates
-the release. Its live writer needs a separate design for the pre-write
-release and image identity.
+The alias publisher follow-up inventories the registry writers and qualifies
+winning claims, process interruption, lost acknowledgements, and partial
+registry failure with inert stubs. The existing version-tag job pushes before
+GitHub creates the release. Its live writer needs a separate design for the
+pre-write release and image identity.
+[Alias publisher design](classifarr-alias-publisher-design.md) ·
 [Current CI workflow](../../.github/workflows/ci.yml)

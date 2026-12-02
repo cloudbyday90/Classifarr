@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { PUBLISHED_IMAGE_REPOSITORIES, EXPECTED_RELEASE_REPOSITORY, EXPECTED_SIGNER_WORKFLOW,
   assertSourceRevision } from './publishedDigestConsumerSmoke.mjs';
 import { inspectRegistryReference, readRegistryDigest, verifyPromotionGraph } from './releaseRegistryInspection.mjs';
+import { ROUTING_PLATFORMS } from './publishedRoutingSubject.mjs';
+import { publishDockerHubAlias } from './dockerHubAliasReceiptPublisher.mjs';
 export { verifyPromotionGraph } from './releaseRegistryInspection.mjs';
 
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
+const dockerHubRepository = PUBLISHED_IMAGE_REPOSITORIES.find(repository => repository.startsWith('docker.io/'));
 
 function attest(command, image, revision) {
   command('gh', ['attestation', 'verify', `oci://${image}`, '--repo', EXPECTED_RELEASE_REPOSITORY,
@@ -30,7 +33,7 @@ function assertForwardPromotion(command, repository, current, subject) {
 }
 
 /** Both registries preflight before writing; retry safely after a partial promotion. */
-export function promoteReleaseImages({ subject, command, write = false, record = () => {} }) {
+export function promoteReleaseImages({ subject, command, write = false, record = () => {}, dockerHubEvidence }) {
   assertSourceRevision(subject.sourceRevision);
   assert.match(subject.digest, digestPattern);
   const receipt = { schemaVersion: 'classifarr.release.image-promotion.v2', status: 'checking',
@@ -41,12 +44,18 @@ export function promoteReleaseImages({ subject, command, write = false, record =
   };
   record(receipt);
   try {
+    const publishEvidence = write && dockerHubEvidence?.enabled === true;
+    const routingSubjects = publishEvidence ? subject.routingSubjects : [];
+    if (publishEvidence) {
+      assert.deepEqual(routingSubjects.map(entry => entry.platform).sort(), ROUTING_PLATFORMS);
+      assert.ok(typeof subject.releaseId === 'string' || Number.isSafeInteger(subject.releaseId));
+    }
     for (const repository of PUBLISHED_IMAGE_REPOSITORIES) {
       const image = `${repository}@${subject.digest}`;
       phase('candidate_provenance', repository);
       attest(command, image, subject.sourceRevision);
       phase('candidate_graph', repository);
-      verifyPromotionGraph(command, image);
+      verifyPromotionGraph(command, image, { routingSubjects });
       phase('current_alias', repository);
       const current = currentDigest(command, repository);
       phase('source_ancestry', repository);
@@ -68,13 +77,36 @@ export function promoteReleaseImages({ subject, command, write = false, record =
       assert.equal(currentDigest(command, registry.repository), registry.previousDigest);
       registry.status = 'write_started';
       phase('alias_write', registry.repository);
-      if (registry.previousDigest !== subject.digest) {
+      const copyAlias = () => {
         command('docker', ['buildx', 'imagetools', 'create', '--tag', `${registry.repository}:latest`,
           `${registry.repository}@${subject.digest}`], 300_000);
+      };
+      const verifyAlias = () => {
+        phase('alias_verification', registry.repository);
+        assert.equal(currentDigest(command, registry.repository), subject.digest);
+        verifyPromotionGraph(command, `${registry.repository}@${subject.digest}`, { routingSubjects });
+      };
+      if (publishEvidence && registry.repository === dockerHubRepository) {
+        const platforms = Object.fromEntries(routingSubjects.map(({ platform, manifestDigest }) =>
+          [platform.split('/')[1], manifestDigest]));
+        publishDockerHubAlias({ ...dockerHubEvidence, beforeDigest: registry.previousDigest,
+          binding: { publisherRepository: EXPECTED_RELEASE_REPOSITORY.toLowerCase(),
+            publisherRepositoryId: dockerHubEvidence.publisherRepositoryId, releaseId: String(subject.releaseId),
+            sourceRevision: subject.sourceRevision, operation: 'promote_alias',
+            target: { registry: 'docker.io', repository: registry.repository.slice('docker.io/'.length), tag: 'latest' },
+            requested: { index: subject.digest, ...platforms } },
+          writeAlias: () => {
+            assert.equal(currentDigest(command, registry.repository), registry.previousDigest);
+            copyAlias();
+          },
+          verifyAlias: () => {
+            verifyAlias();
+            assert.equal(currentDigest(command, registry.repository), subject.digest);
+          } });
+      } else {
+        if (registry.previousDigest !== subject.digest) copyAlias();
+        verifyAlias();
       }
-      phase('alias_verification', registry.repository);
-      assert.equal(currentDigest(command, registry.repository), subject.digest);
-      verifyPromotionGraph(command, `${registry.repository}@${subject.digest}`);
       phase('native_pull', registry.repository);
       command('docker', ['pull', `${registry.repository}:latest`], 300_000);
       assert.equal(currentDigest(command, registry.repository), subject.digest);

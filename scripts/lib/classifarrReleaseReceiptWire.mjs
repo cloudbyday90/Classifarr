@@ -36,6 +36,10 @@ function isUint64(value, allowZero = false) {
     && (allowZero || value !== '0') && (value.length < 20 || value <= uint64Max);
 }
 
+export function isReleaseReceiptCount(value) {
+  return isUint64(value, true);
+}
+
 function isInstant(value) {
   return matches(value, /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/u)
     && !value.startsWith('0000') && Number.isFinite(Date.parse(value))
@@ -48,7 +52,7 @@ function isDigest(value) {
 
 function isObservation(value) {
   return value === null || (hasFields(value, ['observedAt', 'count'])
-    && isInstant(value.observedAt) && isUint64(value.count, true));
+    && isInstant(value.observedAt) && isReleaseReceiptCount(value.count));
 }
 
 function validateBinding(value) {

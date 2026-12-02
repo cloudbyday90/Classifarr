@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Docker Hub alias evidence** — Qualify an opt-in promotion publisher
+  with durable claims, exact readback, and no replay of uncertain writes.
 - **Release promotion receipts** — Define a versioned, signed wire format
   and add synthetic Node and Python checks for exact stage and observation
   evidence.
