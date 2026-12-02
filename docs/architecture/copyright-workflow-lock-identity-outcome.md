@@ -33,6 +33,33 @@ disabled.
 - The full tooling dependency suite passed 154 checks. Its Linux-only
   WASI check was skipped on Windows.
 
+## Hosted evidence
+
+Run `46914409453`, attempt `1`, passed on the `main` push of
+`b370f8237ecb71b37fe05fd3d94835d92d7a37ad`. The runner reported using
+locked action versions, downloaded the two reviewed SHAs, and checked
+out the exact source. The committed lock blob was
+`c021300b87723bb5aa4cb15824c305f5e3e31be7`, with the verified SHA-256
+above. Git attributes preserve its LF bytes across checkouts.
+
+The independent identity step confirmed both GitHub repositories. The
+tooling step passed 153 tests and skipped two Windows-only command shim
+cases on the Linux runner. Copyright headers passed. This run exercised
+the valid lock and the authenticated metadata check. The local refusal
+tests supply the mismatch evidence.
+[Hosted run](https://github.com/cloudbyday90/Classifarr/actions/runs/46914409453) ·
+[Exact job](https://github.com/cloudbyday90/Classifarr/actions/runs/46914409453/job/143578288949)
+
+## Next assessment
+
+Trace the pinned Trivy composite action in a disposable checkout. It
+calls Setup Trivy and Actions Cache. Compare those nested references and
+their source identities with the generated lock before considering
+production scope expansion.
+[Pinned Trivy action manifest](https://github.com/aquasecurity/trivy-action/blob/ed142fd0673e97e23eac54620cfb913e5ce36c25/action.yaml)
+
+## Pull request check
+
 Draft PR #601 was the sole open candidate. Its unchanged diff contains
 one design document for a separate Runbrace release handoff. The preceding
 pilot's local Markdown and link checks still apply to its exact head
