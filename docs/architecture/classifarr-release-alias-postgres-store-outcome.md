@@ -37,8 +37,7 @@ design document and its receipt contract is already on `main`. There were no
 open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-Next, qualify lossless store failover and writer privileges on synthetic
-infrastructure. Verify that the promoted database preserves acknowledged
-reservations and ambiguous writes before admitting another publisher. Then
-verify provider-side grants and rehearse staging-to-public publication before
-enabling hosted recovery.
+The follow-up qualified synchronous failover and restricted writer privileges
+on disposable infrastructure. Provider-side grants and staging-to-public
+publication remain to be verified before hosted recovery.
+[PostgreSQL failover outcome](classifarr-release-alias-failover-outcome.md)

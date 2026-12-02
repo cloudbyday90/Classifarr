@@ -7,15 +7,20 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const image = 'postgres@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2';
+export const aliasPostgresImage = 'postgres@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2';
 const options = { timeout: 15_000, maxBuffer: 8192, windowsHide: true };
 
-/** Owns only a generated container and its anonymous data volume. No connection overrides. */
-export async function startAliasPostgresContainer() {
+export async function openAliasLocalDocker() {
   const context = (await run('docker', ['context', 'show'], options)).stdout.trim();
   const docker = async (...args) => (await run('docker', ['--context', context, ...args], options)).stdout.trim();
   const endpoint = await docker('context', 'inspect', context, '--format', '{{.Endpoints.docker.Host}}');
   assert.match(endpoint, /^(unix|npipe):\/\//u, 'A local Docker daemon is required.');
+  return { context, docker };
+}
+
+/** Owns only a generated container and its anonymous data volume. No connection overrides. */
+export async function startAliasPostgresContainer() {
+  const { context, docker } = await openAliasLocalDocker();
   const name = `classifarr-alias-store-${randomUUID()}`;
   const label = `io.classifarr.alias-store-fixture=${name}`;
   const password = randomUUID();
@@ -55,7 +60,7 @@ export async function startAliasPostgresContainer() {
   try {
     const created = await run('docker', ['--context', context, 'create', '--pull=never', '--name', name,
       '--label', label, '--publish', '127.0.0.1::5432', '--memory', '256m', '--cpus', '1', '--pids-limit', '96',
-      '-e', 'POSTGRES_USER=alias_fixture', '-e', 'POSTGRES_DB=alias_fixture', '-e', 'POSTGRES_PASSWORD', image],
+      '-e', 'POSTGRES_USER=alias_fixture', '-e', 'POSTGRES_DB=alias_fixture', '-e', 'POSTGRES_PASSWORD', aliasPostgresImage],
     { ...options, env: { ...process.env, POSTGRES_PASSWORD: password } });
     const id = created.stdout.trim();
     assert.match(id, /^[0-9a-f]{64}$/u);

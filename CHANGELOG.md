@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Release alias failover qualification** — Verify synchronous standby
+  readback, safe promotion, and scoped PostgreSQL writer and observer roles.
 - **Release alias PostgreSQL store** — Qualify atomic journal enrollment,
   cross-connection fencing, and crash recovery on disposable PostgreSQL.
 - **Release alias manifest transport** — Qualify authenticated, journaled
