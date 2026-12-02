@@ -10,10 +10,12 @@ read-only job checks the manifest SHA-256 by tag and digest, verifies that
 its credential cannot start a fixture upload, and verifies anonymous pull
 denial.
 
-The fixture has its own package and workflow identity. The workflow uses
-short-lived job tokens and does not run the fixture image. The package and
-run tag are retained as evidence. Any future signing rehearsal requires a
-separate workflow review.
+The checked-in grant observation identifies the private package separately
+from the workflow repository. The writer uses only the package returned by
+the baseline check. The reader compares the package in the writer's result
+with the same observation. The jobs use short-lived tokens and never run
+the fixture image. The run tag and digest are retained as evidence. Any
+future signing rehearsal requires a separate workflow review.
 
 The bootstrap run created a public synthetic package. The workflow is
 disabled and the saved public observation is refused by preflight. A

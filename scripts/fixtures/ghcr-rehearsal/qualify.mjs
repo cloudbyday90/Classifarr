@@ -12,34 +12,36 @@ async function run() {
     console.log(tag);
     return;
   }
+  requireCheck(['grant-review', 'record-push', 'fixture-writer-scope', 'reader'].includes(mode), 'Unexpected rehearsal command.');
+  const record = JSON.parse(readFileSync(new URL('./production-grant-review.json', import.meta.url), 'utf8'));
+  const workflow = readFileSync(new URL('./.github/workflows/qualify-ghcr.yml', import.meta.url));
+  const { observedAt, fixturePackage, fixtureDigest } = verifyProductionGrant(record, workflow);
   if (mode === 'grant-review') {
-    const record = JSON.parse(readFileSync(new URL('./production-grant-review.json', import.meta.url), 'utf8'));
-    const workflow = readFileSync(new URL('./.github/workflows/qualify-ghcr.yml', import.meta.url));
-    const { observedAt, fixtureDigest } = verifyProductionGrant(record, workflow);
-    const check = createRegistryCheck({ actor: env.GITHUB_ACTOR, token: env.REHEARSAL_TOKEN });
+    const check = createRegistryCheck({ fixturePackage, actor: env.GITHUB_ACTOR, token: env.REHEARSAL_TOKEN });
     await check.verifyPrivateBaseline(fixtureDigest);
-    console.log(JSON.stringify({ result: 'production_grant_and_private_fixture_verified', tag, observedAt, fixtureDigest }));
+    console.error(JSON.stringify({ result: 'production_grant_and_private_fixture_verified', tag, observedAt, fixturePackage, fixtureDigest }));
+    console.log(fixturePackage);
     return;
   }
   if (mode === 'record-push') {
     const metadata = JSON.parse(readFileSync(process.argv[3], 'utf8'));
     const digest = metadata['containerimage.digest'];
     requireCheck(isDigest(digest), 'Buildx did not report an exact manifest digest.');
-    appendFileSync(env.GITHUB_OUTPUT, `digest=${digest}\n`);
-    console.log(JSON.stringify({ result: 'fixture_pushed', tag, digest }));
+    appendFileSync(env.GITHUB_OUTPUT, `digest=${digest}\npackage=${fixturePackage}\n`);
+    console.log(JSON.stringify({ result: 'fixture_pushed', fixturePackage, tag, digest }));
     return;
   }
-  const check = createRegistryCheck({ actor: env.GITHUB_ACTOR, token: env.REHEARSAL_TOKEN });
+  if (mode === 'reader') requireCheck(env.WRITER_PACKAGE === fixturePackage, 'Writer result did not match the reviewed fixture package.');
+  const check = createRegistryCheck({ fixturePackage, actor: env.GITHUB_ACTOR, token: env.REHEARSAL_TOKEN });
   if (mode === 'fixture-writer-scope') {
     await check.requireFixtureWriterScope();
-    console.log(JSON.stringify({ result: 'fixture_writer_scope_issued', tag }));
+    console.log(JSON.stringify({ result: 'fixture_writer_scope_issued', fixturePackage, tag }));
     return;
   }
-  requireCheck(mode === 'reader', 'Unexpected rehearsal command.');
   const restrictions = await check.verifyFixture(tag, env.WRITER_DIGEST);
-  const result = { result: 'private_fixture_verified', tag, digest: env.WRITER_DIGEST, ...restrictions };
+  const result = { result: 'private_fixture_verified', fixturePackage, tag, digest: env.WRITER_DIGEST, ...restrictions };
   console.log(JSON.stringify(result));
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `Verified private GHCR fixture \`${tag}@${env.WRITER_DIGEST}\`. Reader write and anonymous pull were refused.\n`);
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `Verified private GHCR fixture \`${fixturePackage}:${tag}@${env.WRITER_DIGEST}\`. Reader write and anonymous pull were refused.\n`);
 }
 
 try {

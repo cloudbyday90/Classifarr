@@ -72,6 +72,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **GHCR rehearsal target** — Bind the writer and reader to the same reviewed
+  private package while keeping the signer repository fixed.
+- **Inventory ownership CI** — Record the exact review of the isolated
+  PostgreSQL alias custody store.
 - **Initial establishment rollback readiness** — Report maintenance review
   when a restored snapshot lacks verified evidence or its saved manifest
   belongs to different policy or library IDs.

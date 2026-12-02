@@ -1,0 +1,13 @@
+/* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+
+const fixturePackagePattern = /^ghcr\.io\/cloudbyday90\/(classifarr-release-rehearsal-fixture-[a-z0-9]+(?:-[a-z0-9]+)*)$/u;
+
+export function parseFixturePackage(value) {
+  if (typeof value !== 'string' || value.length > 128) return null;
+  const match = fixturePackagePattern.exec(value);
+  if (match?.[0] !== value) return null;
+  return {
+    repository: `cloudbyday90/${match[1]}`,
+    settingsUrl: `https://github.com/users/cloudbyday90/packages/container/${match[1]}/settings`,
+  };
+}

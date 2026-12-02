@@ -18,6 +18,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.fixture.outputs.digest }}
+      package: ${{ steps.fixture.outputs.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,19 +34,19 @@ jobs:
         shell: bash
         run: |
           tag=$(node qualify.mjs tag)
+          fixture_package=$(node qualify.mjs grant-review)
           scratch=$(mktemp -d "$RUNNER_TEMP/classifarr-ghcr.XXXXXXXX")
           trap 'rm -rf -- "$scratch"' EXIT
           mkdir "$scratch/context" "$scratch/docker"
           export DOCKER_CONFIG="$scratch/docker"
           printf '%s\n' 'FROM scratch' 'COPY marker /marker' > "$scratch/context/Dockerfile"
           printf '%s\n' 'Classifarr synthetic GHCR access rehearsal' > "$scratch/context/marker"
-          node qualify.mjs grant-review
           printf '%s' "$REHEARSAL_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           unset REHEARSAL_TOKEN
           docker buildx build --platform linux/amd64 --network none --provenance=false --sbom=false \
             --output type=image,push=true,oci-mediatypes=true \
             --label org.opencontainers.image.source=https://github.com/cloudbyday90/classifarr-release-rehearsal \
-            --tag "ghcr.io/cloudbyday90/classifarr-release-rehearsal:$tag" \
+            --tag "$fixture_package:$tag" \
             --metadata-file "$scratch/metadata.json" "$scratch/context"
           node qualify.mjs record-push "$scratch/metadata.json"
       - name: Confirm the same writer scope on the fixture
@@ -72,5 +73,6 @@ jobs:
       - name: Read back with the restricted job token
         env:
           REHEARSAL_TOKEN: ${{ github.token }}
+          WRITER_PACKAGE: ${{ needs.writer.outputs.package }}
           WRITER_DIGEST: ${{ needs.writer.outputs.digest }}
         run: node qualify.mjs reader

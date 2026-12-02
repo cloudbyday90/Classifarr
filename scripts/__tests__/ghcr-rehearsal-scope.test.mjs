@@ -1,8 +1,12 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { verifyProductionGrant } from '../fixtures/ghcr-rehearsal/production-grant.mjs';
 import { createRegistryCheck, rehearsalRepository, rehearsalTag } from '../fixtures/ghcr-rehearsal/registry.mjs';
@@ -15,12 +19,22 @@ const contentType = 'application/vnd.oci.image.manifest.v1+json';
 const dockerType = 'application/vnd.docker.distribution.manifest.v2+json';
 const manifest = '{"schemaVersion":2}';
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
-const uploadPath = `/v2/${rehearsalRepository}/blobs/uploads/`;
+const fixtureRepository = `${rehearsalRepository}-fixture-test`;
+const fixturePackage = `ghcr.io/${fixtureRepository}`;
+const uploadPath = `/v2/${fixtureRepository}/blobs/uploads/`;
 const session = '00000000-0000-0000-0000-000000000001';
-const workflow = readFileSync(new URL('../fixtures/ghcr-rehearsal/qualify-ghcr.yml', import.meta.url));
-const recordedReview = JSON.parse(readFileSync(new URL('../fixtures/ghcr-rehearsal/production-grant-review.json', import.meta.url)));
-const review = { ...recordedReview, fixture: { ...recordedReview.fixture, visibility: 'private' } };
+const fixtureFiles = new URL('../fixtures/ghcr-rehearsal/', import.meta.url);
+const workflow = readFileSync(new URL('qualify-ghcr.yml', fixtureFiles));
+const recordedReview = JSON.parse(readFileSync(new URL('production-grant-review.json', fixtureFiles)));
+const workflowSha256 = createHash('sha256').update(workflow).digest('hex');
+const review = { ...recordedReview, workflowSha256, fixture: { ...recordedReview.fixture,
+  source: recordedReview.fixture.source.replace('/settings', '-fixture-test/settings'), package: fixturePackage, visibility: 'private', digest } };
 const observed = Date.parse(review.fixture.observedAt);
+const environment = { GITHUB_REPOSITORY: rehearsalRepository, GITHUB_REPOSITORY_ID: '1481208656',
+  GITHUB_ACTOR_ID: '56266760', GITHUB_TRIGGERING_ACTOR: 'cloudbyday90', RUNNER_ENVIRONMENT: 'github-hosted',
+  GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '123456', GITHUB_RUN_ATTEMPT: '2',
+  GITHUB_SHA: 'a'.repeat(40), GITHUB_WORKFLOW_SHA: 'a'.repeat(40),
+  GITHUB_WORKFLOW_REF: `${rehearsalRepository}/.github/workflows/qualify-ghcr.yml@refs/heads/main` };
 
 function denied(status = 403) {
   return Response.json({ errors: [{ code: 'DENIED' }] }, { status });
@@ -33,24 +47,24 @@ function manifestReply(body = manifest, header = digest, type = contentType) {
 function fixture({ writerLease = () => Response.json({ token: 'reader-combined' }), upload = () => denied(), anonymous = () => denied(),
   manifestRead = () => manifestReply() } = {}) {
   const requests = [];
-  const registry = createRegistryCheck({ actor, token, async request(url, options) {
+  const registry = createRegistryCheck({ fixturePackage, actor, token, async request(url, options) {
     assert.equal(url.origin, 'https://ghcr.io');
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
     const { method, headers } = options;
-    assert.ok(url.pathname === '/token' || url.pathname.startsWith(`/v2/${rehearsalRepository}/`));
+    assert.ok(url.pathname === '/token' || url.pathname.startsWith(`/v2/${fixtureRepository}/`));
     requests.push({ method, path: url.pathname, authorization: headers.Authorization });
     if (url.pathname === '/token') {
       assert.equal(method, 'GET');
       assert.equal(url.searchParams.get('service'), 'ghcr.io');
       const scope = url.searchParams.get('scope');
       if (!headers.Authorization) {
-        assert.equal(scope, `repository:${rehearsalRepository}:pull`);
+        assert.equal(scope, `repository:${fixtureRepository}:pull`);
         return anonymous();
       }
       assert.equal(headers.Authorization, basic);
-      if (scope === `repository:${rehearsalRepository}:pull,push`) return writerLease();
-      assert.equal(scope, `repository:${rehearsalRepository}:pull`);
+      if (scope === `repository:${fixtureRepository}:pull,push`) return writerLease();
+      assert.equal(scope, `repository:${fixtureRepository}:pull`);
       return Response.json({ token: 'reader-pull' });
     }
     if (url.pathname === uploadPath) {
@@ -73,13 +87,8 @@ function fixture({ writerLease = () => Response.json({ token: 'reader-combined' 
 }
 
 test('requires the exact owner, repository, workflow revision and main dispatch', () => {
-  const environment = { GITHUB_REPOSITORY: rehearsalRepository, GITHUB_REPOSITORY_ID: '1481208656',
-    GITHUB_ACTOR_ID: '56266760', GITHUB_TRIGGERING_ACTOR: 'cloudbyday90', RUNNER_ENVIRONMENT: 'github-hosted',
-    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '123456', GITHUB_RUN_ATTEMPT: '2',
-    GITHUB_SHA: 'a'.repeat(40), GITHUB_WORKFLOW_SHA: 'a'.repeat(40),
-    GITHUB_WORKFLOW_REF: `${rehearsalRepository}/.github/workflows/qualify-ghcr.yml@refs/heads/main` };
   assert.equal(rehearsalTag(environment), tag);
-  for (const override of [{ GITHUB_REPOSITORY_ID: '1118329568' }, { GITHUB_EVENT_NAME: 'push' },
+  for (const override of [{ GITHUB_REPOSITORY_ID: '1118329568' }, { GITHUB_REPOSITORY: fixtureRepository }, { GITHUB_EVENT_NAME: 'push' },
     { GITHUB_TRIGGERING_ACTOR: 'different' }, { GITHUB_ACTOR_ID: '1234' }, { RUNNER_ENVIRONMENT: 'self-hosted' },
     { GITHUB_WORKFLOW_SHA: 'b'.repeat(40) }, { GITHUB_REF: 'refs/tags/main' },
     { GITHUB_RUN_ID: '0001' }, { GITHUB_RUN_ATTEMPT: '2\n' }]) {
@@ -89,18 +98,93 @@ test('requires the exact owner, repository, workflow revision and main dispatch'
 
 test('requires current production grants bound to the exact workflow bytes and an existing private fixture', () => {
   assert.deepEqual(verifyProductionGrant(review, workflow, observed + 1),
-    { observedAt: review.observedAt, fixtureDigest: review.fixture.digest });
+    { observedAt: review.observedAt, fixturePackage, fixtureDigest: digest });
   for (const patched of [{ ...review, sourceRepositoryId: '1481208656' }, { ...review, inheritsFromSource: false },
     { ...review, actionsAccess: [...review.actionsAccess, { repositoryId: '1481208656', role: 'write' }] }]) {
     assert.throws(() => verifyProductionGrant(patched, workflow, observed), /did not match/u);
   }
   assert.throws(() => verifyProductionGrant(review, Buffer.from('changed'), observed), /did not match/u);
-  assert.throws(() => verifyProductionGrant(recordedReview, workflow, observed), /existing private fixture/u);
+  assert.throws(() => verifyProductionGrant(recordedReview, workflow, observed), /did not match/u);
+  assert.throws(() => verifyProductionGrant({ ...recordedReview, workflowSha256 }, workflow, observed), /existing private fixture/u);
   assert.throws(() => verifyProductionGrant(review, workflow, observed - 1), /existing private fixture/u);
   const productionTime = Date.parse(review.observedAt);
   for (const now of [productionTime - 1, productionTime + 3_600_000]) {
     assert.throws(() => verifyProductionGrant(review, workflow, now), /stale or invalid/u);
   }
+});
+
+test('rejects production, the public bootstrap, and alternate package and evidence identities', () => {
+  for (const invalid of [undefined, 'ghcr.io/cloudbyday90/classifarr', recordedReview.fixture.package,
+    fixturePackage.replace('cloudbyday90', 'other-owner'), fixturePackage.replace('ghcr.io', 'elsewhere.invalid'),
+    `${fixturePackage}:latest`, `${fixturePackage}@${digest}`, `${fixturePackage}/../classifarr`, `${fixturePackage}\n`]) {
+    assert.throws(() => createRegistryCheck({ fixturePackage: invalid, actor, token }), /Invalid GHCR fixture package/u);
+    assert.throws(() => verifyProductionGrant({ ...review, fixture: { ...review.fixture, package: invalid } }, workflow, observed),
+      /existing private fixture/u);
+  }
+  for (const changes of [{ source: recordedReview.fixture.source }, { sourceRepositoryId: review.sourceRepositoryId }, { visibility: 'public' }]) {
+    assert.throws(() => verifyProductionGrant({ ...review, fixture: { ...review.fixture, ...changes } }, workflow, observed),
+      /existing private fixture/u);
+  }
+});
+
+test('the writer emits only the verified target and the reader refuses a different package', t => {
+  const scratch = mkdtempDisposableSync(join(tmpdir(), 'classifarr-ghcr-scope-'));
+  t.after(scratch.remove);
+  cpSync(fileURLToPath(fixtureFiles), scratch.path, { recursive: true });
+  const workflowDirectory = join(scratch.path, '.github', 'workflows');
+  mkdirSync(workflowDirectory, { recursive: true });
+  writeFileSync(join(workflowDirectory, 'qualify-ghcr.yml'), workflow);
+  const checkedReview = join(scratch.path, 'production-grant-review.json');
+  const writeReview = fixture => {
+    const observedAt = new Date().toISOString();
+    writeFileSync(checkedReview, JSON.stringify({ ...review, observedAt, fixture: { ...fixture, observedAt } }));
+  };
+  const fetchFixture = `globalThis.fetch = async (url, { headers }) => {
+    if (url.origin !== 'https://ghcr.io') throw new Error('unexpected registry');
+    if (url.pathname === '/token' && url.searchParams.get('scope') === 'repository:${fixtureRepository}:pull,push') {
+      return Response.json({ errors: [{ code: 'DENIED' }] }, { status: 403 });
+    }
+    if (url.pathname === '/token' && url.searchParams.get('scope') === 'repository:${fixtureRepository}:pull') {
+      return headers.Authorization
+        ? Response.json({ token: 'test-lease' })
+        : Response.json({ errors: [{ code: 'DENIED' }] }, { status: 403 });
+    }
+    const manifestPaths = ['/v2/${fixtureRepository}/manifests/${digest}', '/v2/${fixtureRepository}/manifests/${tag}'];
+    if (manifestPaths.includes(url.pathname) && headers.Authorization === 'Bearer test-lease') {
+      return new Response(${JSON.stringify(manifest)}, { headers: { 'Content-Type': '${contentType}', 'Docker-Content-Digest': '${digest}' } });
+    }
+    throw new Error('unexpected registry request');
+  };`;
+  const env = { ...process.env, ...environment, GITHUB_ACTOR: actor, REHEARSAL_TOKEN: token, WRITER_DIGEST: digest,
+    WRITER_PACKAGE: `${fixturePackage}-other`, GITHUB_OUTPUT: join(scratch.path, 'output'),
+    GITHUB_STEP_SUMMARY: join(scratch.path, 'summary') };
+  const run = (...args) => spawnSync(process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(fetchFixture)}`, 'qualify.mjs', ...args],
+    { cwd: scratch.path, env, encoding: 'utf8', timeout: 10_000 });
+
+  writeReview(review.fixture);
+  const writer = run('grant-review');
+  assert.equal(writer.status, 0, writer.stderr);
+  assert.equal(writer.stdout.trim(), fixturePackage);
+  const metadataFile = join(scratch.path, 'metadata.json');
+  writeFileSync(metadataFile, JSON.stringify({ 'containerimage.digest': digest }));
+  const recorded = run('record-push', metadataFile);
+  assert.equal(recorded.status, 0, recorded.stderr);
+  assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), `digest=${digest}\npackage=${fixturePackage}\n`);
+  const reader = run('reader');
+  assert.equal(reader.status, 1);
+  assert.match(reader.stderr, /did not match the reviewed fixture package/u);
+  env.WRITER_PACKAGE = fixturePackage;
+  const verified = run('reader');
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.deepEqual(JSON.parse(verified.stdout), { result: 'private_fixture_verified', fixturePackage, tag, digest,
+    readerPush: 'scope_denied', anonymousPull: 'denied' });
+
+  writeReview(recordedReview.fixture);
+  const blocked = run('grant-review');
+  assert.equal(blocked.status, 1);
+  assert.equal(blocked.stdout, '');
+  assert.match(blocked.stderr, /existing private fixture/u);
 });
 
 test('preflight reads the existing private digest and refuses a public or missing fixture before any write', async () => {
@@ -124,8 +208,8 @@ test('checks manifest bytes by digest and tag, then challenges upload with a kno
   assert.deepEqual(await registry.verifyFixture(tag, digest), { readerPush: 'upload_denied', anonymousPull: 'denied' });
   assert.deepEqual(requests.map(value => value.authorization),
     [basic, 'Bearer reader-pull', 'Bearer reader-pull', basic, 'Bearer reader-combined', 'Bearer reader-combined', undefined]);
-  assert.deepEqual(requests.map(value => value.path), ['/token', `/v2/${rehearsalRepository}/manifests/${digest}`,
-    `/v2/${rehearsalRepository}/manifests/${tag}`, '/token', `/v2/${rehearsalRepository}/manifests/${digest}`, uploadPath, '/token']);
+  assert.deepEqual(requests.map(value => value.path), ['/token', `/v2/${fixtureRepository}/manifests/${digest}`,
+    `/v2/${fixtureRepository}/manifests/${tag}`, '/token', `/v2/${fixtureRepository}/manifests/${digest}`, uploadPath, '/token']);
 });
 
 test('requires explicit errors and bypasses empty upload when the provider denies scope', async () => {
@@ -155,7 +239,8 @@ test('requires positive digest readback using the combined bearer before any upl
 });
 
 test('fails on upload success and cancels only the validated exact empty session', async () => {
-  for (const location of [uploadPath + session, `https://other.invalid${uploadPath}${session}`, '/v2/production/blobs/uploads/' + session]) {
+  for (const location of [uploadPath + session, `https://other.invalid${uploadPath}${session}`,
+    `/v2/${fixtureRepository}-other/blobs/uploads/${session}`, `/v2/${rehearsalRepository}/blobs/uploads/${session}`]) {
     const { registry, requests } = fixture({ upload: () => new Response(null, { status: 202, headers: {
       location, 'docker-upload-uuid': session,
     } }) });

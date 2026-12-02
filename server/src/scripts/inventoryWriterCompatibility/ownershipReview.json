@@ -229,10 +229,10 @@
       "followUp": "Retain strict interrupted-restore rejection and verified rollback/retry on the real image, plus signal, overflow, cleanup failure and typed-error look-alike tests. Complete protected startup/restore integration separately. This fixes diagnostics, not OS/SQL privilege isolation or unknown ingestion ownership; all unresolved writer debt remains."
     },
     {
-      "id": "stable_queue_pressure_fixture",
+      "id": "release_alias_qualification_store",
       "classification": "separately_coordinated",
-      "reason": "Existing network-none fresh-volume compatible maintenance rehearsal, not a production writer. Validate the two known fresh-schema autovacuum thresholds, temporarily raise them only on the disposable task_queue table so the autovacuum worker cannot consume synthetic dead-row pressure before manual maintenance admission, then restore the exact thresholds after the strict complete/cooldown assertions. Autovacuum stays enabled at admission; no production predicate, attempt budget, inventory writer or runtime permission is loosened.",
-      "followUp": "Keep all three packaged identity profiles, real manual vacuum completion and cooldown checks, exact-resource cleanup on failure, and disclose synthetic statistics/deadline setup. This does not repair or authorize legacy ingestion ownership."
+      "reason": "The opt-in alias promotion qualification store uses only the fixed release_alias_custody.dispatch_claim table. Short transactions, a unique active target, and exact claim and journal comparisons govern admission and settlement. Separate writer and observer grants are confined to that schema. The application and hosted release workflows do not import this store.",
+      "followUp": "Retain disposable PostgreSQL tests for competing claims, lost acknowledgements, standby readback, promotion and role grants. This static review confers no ingestion write authority or hosted release approval."
     },
     {
       "id": "restricted_queued_routing_rehearsal",
@@ -765,6 +765,7 @@
     {"path":"scripts/lib/embeddedQueueRecoveryChecks.mjs","digest":"7d4d8419852dc4c06184224a8eeea961c04dafec44cfa32ccb07889702b17b2c","analysisDigest":"93d6e3fa8502e42affd4fa42cf775c3dfd9c62e7d96ce044398290ea165c0c08","review":"queue_shutdown_rehearsal"},
     {"path":"scripts/lib/embeddedIsolationCompose.mjs","digest":"5b5c5a66bb2c4aef1900ac3925df47986e1beebcefeb7b1b34cbfd0a4b72086c","analysisDigest":"5799051f8d991139aed2d8b834bee5608c020d387a814631b69e5b95580c4ffc","review":"restricted_classification_rehearsal"},
     {"path":"scripts/lib/embeddedSupervisorChecks.mjs","digest":"4b358ebff0785f0ee7eb1162f801ef45a24bcf5a7e38cede7d071f72204410e9","analysisDigest":"b586b70a8a2b4fcad86959f3eadeb00bc124606dd6cc2e24ec722e174f3d0d64","review":"compatible_image_index_worker"},
+    {"path":"scripts/lib/releaseAliasPostgresStore.mjs","digest":"d63a9fb2f52a1ee0789949df2db6cf4b100fd0b5d648adaf21902ff002d38aef","analysisDigest":"1e403a3cb74f27f1c8c07475856319902663b8d522008b9431f39a11752e871f","review":"release_alias_qualification_store"},
     {"path":"server/src/bootstrap/embeddedChildProcess.mjs","digest":"73a39581c4a1818aa6671d6dd491244627c478d93ed377c1de758eeae345d6a4","analysisDigest":"5799051f8d991139aed2d8b834bee5608c020d387a814631b69e5b95580c4ffc","review":"supervised_schema_maintenance"},
     {"path":"server/src/bootstrap/embeddedIdentityPolicy.mjs","digest":"2ef70764e8238b4868dffe9a49e0a94f17a2167f3cc804f39d5b16d630b2aab0","analysisDigest":"5799051f8d991139aed2d8b834bee5608c020d387a814631b69e5b95580c4ffc","review":"embedded_identity_handoff"},
     {"path":"server/src/bootstrap/embeddedIdentityProvisioning.mjs","digest":"894d204e27ede6d5aaa93c6d1ae56d59f91f30856dd8e404c63b78f9e29bd0e2","analysisDigest":"5799051f8d991139aed2d8b834bee5608c020d387a814631b69e5b95580c4ffc","review":"embedded_identity_handoff"},
