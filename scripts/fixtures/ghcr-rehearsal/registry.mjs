@@ -57,13 +57,50 @@ async function denied(response) {
   return Array.isArray(body?.errors) && body.errors.some(error => ['DENIED', 'UNAUTHORIZED'].includes(error?.code));
 }
 
+function bearerChallengeError(header) {
+  const params = /^Bearer[ \t]+(.+)$/iu.exec(header)?.[1];
+  if (!params) return 'unrecognized';
+  const authParam = /([\w-]+)\s*=\s*("(?:[^"\\]|\\.)*"|[\w.-]+)/gyu;
+  const seen = new Map();
+  let offset = 0;
+  while (offset < params.length) {
+    authParam.lastIndex = offset;
+    const match = authParam.exec(params);
+    const name = match?.[1].toLowerCase();
+    if (!name || seen.has(name)) return 'unrecognized';
+    seen.set(name, match[2].replace(/^"|"$/gu, ''));
+    offset = authParam.lastIndex;
+    if (offset === params.length) break;
+    const separator = /^[ \t]*,[ \t]*(?=\S)/u.exec(params.slice(offset));
+    if (!separator) return 'unrecognized';
+    offset += separator[0].length;
+  }
+  return seen.get('error');
+}
+
+async function explicitlyDenied(response) {
+  if (![401, 403].includes(response.status)) return false;
+  const header = response.headers.get('www-authenticate');
+  const challenge = header ? bearerChallengeError(header) : undefined;
+  const body = await responseBytes(response);
+  if (challenge !== undefined && challenge !== 'insufficient_scope') return false;
+  if (!body.length) return challenge === 'insufficient_scope';
+  let errors;
+  try { ({ errors } = JSON.parse(body) ?? {}); } catch { return false; }
+  if (!Array.isArray(errors) || errors.length === 0) return false;
+  return errors.every(error => error?.code === 'DENIED'
+    || (challenge === 'insufficient_scope' && error?.code === 'UNAUTHORIZED'));
+}
+
 function uploadCancellation(response, uploadPath) {
   const location = response.headers.get('location');
   const session = response.headers.get('docker-upload-uuid');
-  if (!location || !exact(/^[a-f0-9-]{36}$/u, session)) return null;
+  if (!location || location.length > 4096 || !exact(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u, session)) return null;
   const url = URL.parse(location, registryOrigin);
-  return url?.origin === registryOrigin && !url.username && !url.password && !url.hash
-    && url.pathname === `${uploadPath}${session}` ? url : null;
+  if (url?.origin !== registryOrigin || url.username || url.password || url.hash
+    || url.pathname !== `${uploadPath}${session}`) return null;
+  const params = [...url.searchParams];
+  return params.length === 0 || (params.length === 1 && params[0][0] === '_state' && params[0][1]) ? url : null;
 }
 
 /** Exact readback and an empty upload denial probe on the reviewed test package. */
@@ -115,21 +152,33 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
       'The private fixture manifest did not match the expected digest.');
   }
 
-  async function requireReaderUploadDenied(digest) {
+  async function requireReaderUploadDenied(digest, accessDenied = denied) {
     const lease = await tokenFor(writerScope);
-    if (await denied(lease)) return 'scope_denied';
+    if (await accessDenied(lease)) return 'scope_denied';
     const registryToken = await readToken(lease);
     await verifyManifest(digest, digest, registryToken);
     const headers = { Authorization: `Bearer ${registryToken}` };
-    const response = await exchange(uploadPath, { ...headers, 'Content-Length': '0' }, 'POST');
-    if (await denied(response)) return 'upload_denied';
-    await response.body?.cancel();
-    requireCheck(response.status === 202, `Reader upload denial was not verified (HTTP ${response.status}).`);
+    let response;
+    try {
+      response = await exchange(uploadPath, { ...headers, 'Content-Length': '0' }, 'POST');
+      if (await accessDenied(response)) return 'upload_denied';
+    } catch {
+      throw new RehearsalCheckError('Reader upload denial was not verified. Empty upload session status is unknown.');
+    }
+    await response.body?.cancel().catch(() => {});
+    requireCheck(response.status === 202,
+      `Reader upload denial was not verified (HTTP ${response.status}). Empty upload session status is unknown.`);
     const location = uploadCancellation(response, uploadPath);
     requireCheck(location, 'Reader opened an empty upload session. The cancellation location was not accepted.');
-    const cancellation = await exchange(location, headers, 'DELETE');
-    await cancellation.body?.cancel();
-    throw new RehearsalCheckError(`Reader opened an empty upload session (cancellation HTTP ${cancellation.status}).`);
+    let cancellation;
+    try {
+      cancellation = await exchange(location, headers, 'DELETE');
+    } catch {
+      throw new RehearsalCheckError('Reader opened an empty upload session. Cancellation could not be confirmed.');
+    }
+    await cancellation.body?.cancel().catch(() => {});
+    const outcome = cancellation.status === 204 ? 'cancellation confirmed' : `cancellation unconfirmed (HTTP ${cancellation.status})`;
+    throw new RehearsalCheckError(`Reader opened an empty upload session. ${outcome}.`);
   }
 
   async function requireAnonymousPullDenied(digest) {
@@ -166,6 +215,11 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
     async verifyPublishedFixture(tag, digest) {
       await verifyFixtureManifests(tag, digest);
       await requireAnonymousPullDenied(digest);
+    },
+    async verifyPublishedFixtureUploadDenial(tag, digest) {
+      await verifyFixtureManifests(tag, digest);
+      await requireAnonymousPullDenied(digest);
+      return requireReaderUploadDenied(digest, explicitlyDenied);
     },
     async verifyFixture(tag, digest) {
       await verifyFixtureManifests(tag, digest);

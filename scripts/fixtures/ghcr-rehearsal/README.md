@@ -22,3 +22,9 @@ The bootstrap run created a public synthetic package. The workflow is
 disabled and the saved public observation is refused by preflight. Rehearsal
 requires a fresh settings review of the separately seeded private fixture,
 including its exact package ID and fixture-only Actions grant.
+
+The independent readback and upload-denial workflows use the existing
+private fixture and its exact signer link. The readback uses only GET.
+The upload-denial job may attempt one empty upload start after its read
+checks pass. It sends no image bytes and treats an opened session as a
+failure. Both workflows are manual and use read-only job permissions.

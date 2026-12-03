@@ -11,6 +11,7 @@ import test from 'node:test';
 import { verifyFixtureMetadata } from '../fixtures/ghcr-rehearsal/package-metadata.mjs';
 import { verifyProductionGrant } from '../fixtures/ghcr-rehearsal/production-grant.mjs';
 import { readPublishedFixture } from '../fixtures/ghcr-rehearsal/published-fixture-readback.mjs';
+import { checkPublishedFixtureUploadDenial } from '../fixtures/ghcr-rehearsal/published-fixture-upload-denial.mjs';
 import { createRegistryCheck, rehearsalRepository, rehearsalTag } from '../fixtures/ghcr-rehearsal/registry.mjs';
 
 const actor = 'fixture-user';
@@ -67,7 +68,7 @@ function manifestReply(body = manifest, header = digest, type = contentType) {
 }
 
 function fixture({ writerLease = () => Response.json({ token: 'reader-combined' }), upload = () => denied(), anonymous = () => denied(),
-  manifestRead = () => manifestReply() } = {}) {
+  manifestRead = () => manifestReply(), cancelUpload = () => new Response(null, { status: 204 }) } = {}) {
   const requests = [];
   const registry = createRegistryCheck({ fixturePackage, actor, token, async request(url, options) {
     assert.equal(url.origin, 'https://ghcr.io');
@@ -91,6 +92,7 @@ function fixture({ writerLease = () => Response.json({ token: 'reader-combined' 
     }
     if (url.pathname === uploadPath) {
       assert.equal(method, 'POST');
+      assert.equal(url.search, '');
       assert.equal(headers['Content-Length'], '0');
       assert.equal(headers.Authorization, 'Bearer reader-combined');
       assert.equal(options.body, undefined);
@@ -99,7 +101,7 @@ function fixture({ writerLease = () => Response.json({ token: 'reader-combined' 
     if (url.pathname === uploadPath + session) {
       assert.equal(method, 'DELETE');
       assert.equal(headers.Authorization, 'Bearer reader-combined');
-      return new Response(null, { status: 204 });
+      return cancelUpload(url);
     }
     assert.equal(method, 'GET');
     assert.equal(headers.Accept, `${contentType}, ${dockerType}`);
@@ -407,4 +409,104 @@ test('fails on upload success and cancels only the validated exact empty session
 test('rejects an anonymous token that can read the fixture', async () => {
   const { registry } = fixture({ anonymous: () => Response.json({ token: 'anonymous-lease' }) });
   await assert.rejects(registry.verifyFixture(tag, digest), /Anonymous pull denial was not verified/u);
+});
+
+test('the published upload check runs only in the pinned signer workflow with the first manual attempt', async () => {
+  const uploadWorkflow = 'check-ghcr-fixture-upload-denial.yml';
+  const template = readFileSync(new URL(uploadWorkflow, fixtureFiles), 'utf8');
+  assert.match(template, /^on: workflow_dispatch$/mu);
+  assert.match(template, /^permissions: \{\}$/mu);
+  assert.match(template, /^    permissions:\s*\n      contents: read\s*\n      packages: read$/mu);
+  assert.match(template, /^        run: node published-fixture-upload-denial\.mjs$/mu);
+  assert.doesNotMatch(template, /: write(?:\s|$)|continue-on-error/u);
+  const env = { ...environment, GITHUB_RUN_ATTEMPT: '1', GITHUB_ACTOR: actor, REHEARSAL_TOKEN: token,
+    GITHUB_WORKFLOW_REF: `${rehearsalRepository}/.github/workflows/${uploadWorkflow}@refs/heads/main` };
+  for (const override of [{ GITHUB_RUN_ATTEMPT: '2' }, { GITHUB_WORKFLOW_REF: environment.GITHUB_WORKFLOW_REF },
+    { GITHUB_REPOSITORY_ID: '1118329568' }]) {
+    await assert.rejects(checkPublishedFixtureUploadDenial({ env: { ...env, ...override },
+      request: () => assert.fail('An unreviewed workflow reached the provider') }), /first attempt|workflow context/u);
+  }
+  const publishedName = 'classifarr-release-rehearsal-fixture-private-v1';
+  for (const patch of [{ repository: null }, { repository: { id: 1118329568, full_name: 'cloudbyday90/Classifarr' } },
+    { visibility: 'public' }, { id: 17532694 }]) {
+    await assert.rejects(checkPublishedFixtureUploadDenial({ env, async request(url, { method }) {
+      assert.equal(url.href, `https://api.github.com/user/packages/container/${publishedName}`);
+      assert.equal(method, 'GET');
+      return Response.json({ ...packageMetadata, name: publishedName, ...patch });
+    } }), /reviewed signer|reviewed private fixture/u);
+  }
+});
+
+test('published fixture upload check distinguishes explicit scope and upload denial', async () => {
+  for (const writerLease of [() => denied(), () => new Response(null, { status: 403,
+    headers: { 'WWW-Authenticate': 'Bearer realm="https://ghcr.io/token", error="insufficient_scope"' } })]) {
+    const { registry, requests } = fixture({ writerLease });
+    assert.equal(await registry.verifyPublishedFixtureUploadDenial(tag, digest), 'scope_denied');
+    assert.ok(requests.every(({ method }) => method === 'GET'));
+  }
+  const { registry, requests } = fixture({ upload: () => Response.json({ errors: [{ code: 'UNAUTHORIZED' }] }, {
+    status: 401, headers: { 'WWW-Authenticate': 'Bearer realm="https://ghcr.io/token", error=insufficient_scope' },
+  }) });
+  assert.equal(await registry.verifyPublishedFixtureUploadDenial(tag, digest), 'upload_denied');
+  assert.deepEqual(requests.slice(-3), [
+    { method: 'GET', path: '/token', authorization: basic },
+    { method: 'GET', path: `/v2/${fixtureRepository}/manifests/${digest}`, authorization: 'Bearer reader-combined' },
+    { method: 'POST', path: uploadPath, authorization: 'Bearer reader-combined' },
+  ]);
+  assert.deepEqual(requests[3], { method: 'GET', path: '/token', authorization: undefined });
+});
+
+test('published fixture upload check declines to probe without private exact reads', async () => {
+  for (const fake of [
+    fixture({ manifestRead: url => manifestReply(url.pathname.endsWith(tag) ? '{}' : manifest) }),
+    fixture({ manifestRead: (_, auth) => auth === 'Bearer reader-combined' ? denied(401) : manifestReply() }),
+    fixture({ anonymous: () => Response.json({ token: 'anonymous-lease' }) }),
+    fixture({ writerLease: () => Response.json({ errors: [{ code: 'UNAUTHORIZED' }] }, { status: 401 }) }),
+  ]) {
+    await assert.rejects(fake.registry.verifyPublishedFixtureUploadDenial(tag, digest), /manifest did not match|Anonymous pull denial|refused the fixture scope/u);
+    assert.ok(fake.requests.every(({ method }) => method === 'GET'));
+  }
+});
+
+test('published fixture upload check treats ambiguous requests and authentication failures as inconclusive', async () => {
+  for (const upload of [
+    () => { throw new Error('lost reply with sensitive response'); },
+    () => new Response(null, { status: 429 }),
+    () => new Response('denied', { status: 403 }),
+    () => Response.json({ errors: [{ code: 'UNAUTHORIZED' }] }, { status: 401 }),
+    () => Response.json({ errors: [{ code: 'DENIED' }] }, { status: 401,
+      headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' } }),
+    () => new Response(null, { status: 403,
+      headers: { 'WWW-Authenticate': 'Bearer error_description="suggestion, error=insufficient_scope"' } }),
+    () => new Response(null, { status: 403,
+      headers: { 'WWW-Authenticate': 'Bearer error="insufficient_scope", error="invalid_token"' } }),
+  ]) {
+    const { registry, requests } = fixture({ upload });
+    await assert.rejects(registry.verifyPublishedFixtureUploadDenial(tag, digest), {
+      message: /^Reader upload denial was not verified.*Empty upload session status is unknown\.$/u,
+    });
+    assert.deepEqual(requests.filter(({ method }) => method !== 'GET').map(({ method }) => method), ['POST']);
+  }
+});
+
+test('published fixture upload check reports failed restriction even after exact session cancellation', async () => {
+  const accepted = location => () => new Response(null, { status: 202, headers: {
+    location, 'docker-upload-uuid': session,
+  } });
+  const exactLocation = `${uploadPath}${session}?_state=provider-state`;
+  for (const [cancelUpload, message] of [
+    [url => { assert.equal(url.search, '?_state=provider-state'); return new Response(null, { status: 204 }); }, /cancellation confirmed/u],
+    [() => new Response(null, { status: 403 }), /cancellation unconfirmed \(HTTP 403\)/u],
+    [() => { throw new Error('lost cleanup'); }, /Cancellation could not be confirmed/u],
+  ]) {
+    const { registry, requests } = fixture({ upload: accepted(exactLocation), cancelUpload });
+    await assert.rejects(registry.verifyPublishedFixtureUploadDenial(tag, digest), message);
+    assert.deepEqual(requests.filter(({ method }) => method !== 'GET').map(({ method }) => method), ['POST', 'DELETE']);
+  }
+  for (const location of [`https://elsewhere.invalid${uploadPath}${session}`, `${exactLocation}&_state=duplicate`,
+    `${uploadPath}${session}?digest=${digest}`, `${uploadPath}${session.slice(0, -1)}2`]) {
+    const { registry, requests } = fixture({ upload: accepted(location) });
+    await assert.rejects(registry.verifyPublishedFixtureUploadDenial(tag, digest), /cancellation location was not accepted/u);
+    assert.deepEqual(requests.filter(({ method }) => method !== 'GET').map(({ method }) => method), ['POST']);
+  }
 });
