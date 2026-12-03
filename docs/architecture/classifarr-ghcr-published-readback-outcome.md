@@ -25,6 +25,6 @@ manifest. No second image or release was published.
 [Writer evidence](classifarr-ghcr-hosted-qualification-outcome.md) ·
 [Regression tests](../../scripts/__tests__/ghcr-rehearsal-scope.test.mjs)
 
-The reader upload-denial check remains pending. Review the linked fixture
-policy separately before qualifying further writes. The approved readback
-scope preserves the full rehearsal's unlinked-package policy.
+A separate read-only Actions job subsequently verified upload denial on
+the same pinned image. The full rehearsal retains its original link rule.
+[Upload denial outcome](classifarr-ghcr-upload-denial-outcome.md)

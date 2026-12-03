@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **GHCR fixture upload denial** — Verify manifest reads and an explicit
+  upload denial for a read-only Actions job on the existing private fixture.
 - **GHCR fixture metadata verification** — Check the reviewed package ID,
   private visibility, and reported source link in the writer and reader.
   Document the package administrator's grant review before rehearsal.

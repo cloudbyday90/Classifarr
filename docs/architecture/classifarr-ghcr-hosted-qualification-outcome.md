@@ -47,3 +47,7 @@ changed after the write. The original rehearsal remains incomplete.
 A separate GET-only run then verified the image by tag and digest and
 confirmed anonymous denial.
 [Published fixture readback outcome](classifarr-ghcr-published-readback-outcome.md)
+
+A later job with `packages: read` verified the same image and received
+an explicit denial when it attempted to start an empty upload.
+[Upload denial outcome](classifarr-ghcr-upload-denial-outcome.md)
