@@ -43,3 +43,8 @@ not open the authenticated settings, so the source result leaves the grant
 review pending. The administrator handoff identifies the two settings pages
 and the expected fixture and production roles needed to continue.
 [Package administrator handoff](classifarr-ghcr-fixture-metadata-design.md#package-administrator-handoff)
+
+The administrator subsequently supplied the two settings views. The live
+writer passed and the independent reader stopped when GitHub reported a
+repository link on the fixture.
+[Hosted qualification outcome](classifarr-ghcr-hosted-qualification-outcome.md)

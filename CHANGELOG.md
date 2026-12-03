@@ -56,6 +56,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **GHCR fixture rehearsal** — Record the reviewed package grants and the
+  hosted writer result. The reader stopped on a reported source link.
 - **Trivy workflow dependency review** — Record the transitive lockfile
   pilot and the repository and owner checks needed for hosted adoption.
 - **Copyright Compliance** — Lock the workflow's two pinned actions and
