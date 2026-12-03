@@ -60,6 +60,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Release receipt verification** — Test signed publisher isolation when
+  two repositories use the same release ID and registry target.
 - **History provenance verification** — Exercise configuration export and
   merge restore across two PostgreSQL databases with colliding History IDs.
   Document where current consumers resolve those IDs.
@@ -89,6 +91,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **History outcome edits** — Preserve exact stored replacement IDs and
+  transition references when updating an outcome. Lock standalone edits
+  through the same transaction boundary.
 - **History replacement references** — Preserve exact legacy numeric
   replacement IDs in History list, detail, and timeline responses.
 - **History timeline event IDs** — Preserve exact BIGINT IDs in timeline

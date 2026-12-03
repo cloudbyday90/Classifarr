@@ -9,10 +9,13 @@
 
 import * as db from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
-import { resolveExecutor } from '../utils/dbUtils.mjs';
-import { safeParseJsonObject } from '../utils/classificationRetryPayloads.mjs';
 import { isPlainObject } from '../utils/stringUtils.mjs';
 import { canonicalDatabaseBigintId } from './databaseIntegerValues.mjs';
+import {
+  hasInvalidNewReplacementReference,
+  outcomeResponseReferences,
+  parseStoredOutcomeMetadata,
+} from './classificationOutcomeReplacementReferences.mjs';
 import {
   buildCurrentLibraryCandidateRetrievalOutcomeAttributionProjection,
 } from './currentLibraryCandidateRetrievalOutcomeAttribution.mjs';
@@ -154,6 +157,9 @@ export class ClassificationOutcomeService {
     if (!isPlainObject(outcomePatch) || Object.keys(outcomePatch).length === 0) {
       return { updated: false, reason: 'empty_outcome_patch' };
     }
+    if (hasInvalidNewReplacementReference(outcomePatch)) {
+      return { updated: false, reason: 'invalid_replacement_classification_id' };
+    }
 
     const {
       current_library_candidate_retrieval_outcome_attribution: rawCurrentLibraryCandidateRetrievalOutcomeAttribution,
@@ -173,18 +179,17 @@ export class ClassificationOutcomeService {
       buildPolicyCandidateCorrectionOutcomeAttributionProjection(
         rawPolicyCandidateCorrectionOutcomeAttribution,
       );
-    const executor = resolveExecutor(client, this.db);
-    const selectSql = client
-      ? 'SELECT metadata FROM classification_history WHERE id = $1 FOR UPDATE'
-      : 'SELECT metadata FROM classification_history WHERE id = $1';
 
-    try {
-      const existingResult = await executor.query(selectSql, [classificationId]);
+    const writeOutcome = async executor => {
+      const existingResult = await executor.query(
+        'SELECT metadata::text AS metadata FROM classification_history WHERE id = $1 FOR UPDATE',
+        [classificationId],
+      );
       if (existingResult.rows.length === 0) {
         return { updated: false, reason: 'not_found' };
       }
 
-      const metadata = safeParseJsonObject(existingResult.rows[0].metadata, {});
+      const metadata = parseStoredOutcomeMetadata(existingResult.rows[0].metadata);
       const classificationDetails = isPlainObject(metadata.classification_details)
         ? { ...metadata.classification_details }
         : {};
@@ -234,13 +239,16 @@ export class ClassificationOutcomeService {
         'UPDATE classification_history SET metadata = $2::jsonb WHERE id = $1',
         [classificationId, JSON.stringify(metadata)]
       );
-      if (requireWrite && updated.rowCount !== 1) return { updated: false, reason: 'not_found' };
+      if (updated.rowCount !== 1) return { updated: false, reason: 'not_found' };
 
       return {
         updated: true,
-        outcome: mergedOutcome,
-        outcomePath: mergedOutcomePath
+        ...outcomeResponseReferences(mergedOutcome, mergedOutcomePath),
       };
+    };
+
+    try {
+      return await (client ? writeOutcome(client) : this.db.withTransaction(writeOutcome));
     } catch (error) {
       if (requireWrite) throw error;
       this.logger.warn('Failed to record classification outcome link', {

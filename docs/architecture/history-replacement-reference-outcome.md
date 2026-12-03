@@ -30,4 +30,5 @@ Next, qualify the outcome writer with an unrelated edit on a row carrying
 a legacy numeric replacement ID. It reads and rewrites the metadata object,
 so check the saved digits, outcome history, and receipt reconciliation
 against adjacent IDs. The read repair preserves the digits currently stored.
-[Classification outcome writer](../../server/src/services/classificationOutcomeService.mjs)
+[Classification outcome writer](../../server/src/services/classificationOutcomeService.mjs) ·
+[Writer verification](history-outcome-replacement-write-outcome.md)

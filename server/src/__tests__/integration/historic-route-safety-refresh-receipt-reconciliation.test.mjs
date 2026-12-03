@@ -9,12 +9,14 @@
  */
 
 import { clearClassificationHistoryFixtures } from './helpers/clearClassificationFixtures.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { jest } from '@jest/globals';
 import { createIntegrationDatabaseModuleMock, getPool } from './setup.mjs';
 
 jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDatabaseModuleMock());
 
 const { default: db } = await import('../../config/database.mjs');
+const { classificationOutcomeService } = await import('../../services/classificationOutcomeService.mjs');
 const {
   PolicyRuntimeHistoricRouteSafetyRefreshReceiptRepository,
 } = await import('../../services/policyRuntimeHistoricRouteSafetyRefreshReceiptRepository.mjs');
@@ -59,6 +61,33 @@ describe('historic route-safety refresh receipt reconciliation integration', () 
     `);
   });
 
+  async function createQueuedReceipt(sourceClassificationId) {
+    const taskInsert = await pool.query(
+      `INSERT INTO task_queue (task_type, payload, status, source)
+       VALUES ('classification', '{}'::jsonb, 'completed', 'integration')
+       RETURNING id`,
+    );
+    await receiptRepository.createReceipt({
+      receiptId: RECEIPT_ID,
+      actorId: 'user:1',
+      classificationIds: [sourceClassificationId],
+    });
+    await db.withTransaction(client => receiptRepository.markRetryQueued({
+      client,
+      receiptId: RECEIPT_ID,
+      classificationId: sourceClassificationId,
+      retryTaskId: taskInsert.rows[0].id,
+    }));
+    await receiptRepository.finalizeReceipt({
+      receiptId: RECEIPT_ID,
+      records: [{
+        classificationId: sourceClassificationId,
+        resultStatusId: 'queued',
+        reasonId: 'queued_for_current_runtime_evaluation',
+      }],
+    });
+  }
+
   test.each([null, '9223372036854775808', '9'.repeat(40), '00041'])('reconciles a queued receipt with optional invalid trailing link %s', async invalidLink => {
     const sourceInsert = await pool.query(
       `INSERT INTO classification_history (title, year, media_type, method, status, metadata)
@@ -96,31 +125,7 @@ describe('historic route-safety refresh receipt reconciliation integration', () 
        WHERE id = $1`,
       [sourceClassificationId, successorClassificationId],
     );
-    const taskInsert = await pool.query(
-      `INSERT INTO task_queue (task_type, payload, status, source)
-       VALUES ('classification', '{}'::jsonb, 'completed', 'integration')
-       RETURNING id`,
-    );
-
-    await receiptRepository.createReceipt({
-      receiptId: RECEIPT_ID,
-      actorId: 'user:1',
-      classificationIds: [sourceClassificationId],
-    });
-    await db.withTransaction(client => receiptRepository.markRetryQueued({
-      client,
-      receiptId: RECEIPT_ID,
-      classificationId: sourceClassificationId,
-      retryTaskId: taskInsert.rows[0].id,
-    }));
-    await receiptRepository.finalizeReceipt({
-      receiptId: RECEIPT_ID,
-      records: [{
-        classificationId: sourceClassificationId,
-        resultStatusId: 'queued',
-        reasonId: 'queued_for_current_runtime_evaluation',
-      }],
-    });
+    await createQueuedReceipt(sourceClassificationId);
 
     const report = await reconciliationService.run({ receiptId: RECEIPT_ID, actorId: 'user:1' });
 
@@ -139,6 +144,129 @@ describe('historic route-safety refresh receipt reconciliation integration', () 
     expect(JSON.stringify(report)).not.toContain('must-not-be-returned');
     expect(report.records[0]).not.toHaveProperty('retryTaskId');
     expect(report.records[0]).not.toHaveProperty('currentClassificationId');
+  });
+
+  test('an unrelated outcome edit preserves the receipt target and saved legacy transition IDs', async () => {
+    const sourceId = 41;
+    const neighbor = '9007199254740992';
+    const successor = '9007199254740993';
+    const earliest = '9223372036854775807';
+    await pool.query(`INSERT INTO classification_history (id,title,media_type,method,status)
+      VALUES ($1,'Exact replacement source','movie','signal_calculation','reclassified'),
+        ($2,'Adjacent unrelated row','movie','signal_calculation','failed'),
+        ($3,'Exact replacement target','movie','signal_calculation','routed')`, [sourceId, neighbor, successor]);
+    await pool.query(`WITH links AS (SELECT
+        jsonb_build_object('type','retried','source','earlier_retry','replacement_classification_id',$2::bigint) AS first,
+        jsonb_build_object('type','retried','source','manual_retry','replacement_classification_id',$3::bigint) AS latest)
+      UPDATE classification_history SET metadata = jsonb_build_object('classification_details', jsonb_build_object(
+        'outcome_link', links.latest,
+        'outcome_path', jsonb_build_object('first_outcome',links.first,'latest_outcome',links.latest,
+          'transitions',jsonb_build_array(links.first,links.latest)))) FROM links WHERE id=$1`,
+    [sourceId, earliest, successor]);
+    await createQueuedReceipt(sourceId);
+
+    const readTarget = async () => {
+      const owner = { receiptId: RECEIPT_ID, actorId: 'user:1' };
+      const { items } = await db.withTransaction(client => receiptRepository.loadReceipt(client, owner));
+      const report = await reconciliationService.run(owner);
+      return { row: items[0].runtime_classification_id, status: report.records[0].reconciliationStatusId };
+    };
+    expect(await readTarget()).toEqual({ row: successor, status: 'runtime_routed' });
+
+    await expect(classificationOutcomeService.recordOutcome(sourceId, { routing: { routed: false } }))
+      .resolves.toMatchObject({
+        updated: true,
+        outcome: { replacement_classification_id: successor, routing: { routed: false } },
+        outcomePath: { transitions: [
+          { replacement_classification_id: earliest },
+          { replacement_classification_id: successor },
+        ] },
+      });
+    const { rows: [saved] } = await pool.query(`SELECT
+      metadata #>> '{classification_details,outcome_link,replacement_classification_id}' AS linked,
+      metadata #>> '{classification_details,outcome_path,first_outcome,replacement_classification_id}' AS first,
+      metadata #>> '{classification_details,outcome_path,latest_outcome,replacement_classification_id}' AS latest,
+      metadata #>> '{classification_details,outcome_path,transitions,0,replacement_classification_id}' AS first_transition,
+      metadata #>> '{classification_details,outcome_path,transitions,1,replacement_classification_id}' AS latest_transition,
+      jsonb_typeof(metadata #> '{classification_details,outcome_link,replacement_classification_id}') AS link_type,
+      jsonb_typeof(metadata #> '{classification_details,outcome_path,transitions,0,replacement_classification_id}') AS first_type
+      FROM classification_history WHERE id=$1`, [sourceId]);
+    expect({ saved, target: await readTarget() }).toEqual({
+      saved: { linked: successor, first: earliest, latest: successor,
+        first_transition: earliest, latest_transition: successor, link_type: 'number', first_type: 'number' },
+      target: { row: successor, status: 'runtime_routed' },
+    });
+  });
+
+  test('recordOutcome waits for the row owner before merging a standalone edit', async () => {
+    const sourceId = 41;
+    const successor = '9007199254740993';
+    await pool.query(`INSERT INTO classification_history (id,title,media_type,status,metadata)
+      VALUES ($1,'Concurrent outcome source','movie','reclassified', jsonb_build_object('classification_details',
+        jsonb_build_object('outcome_link', jsonb_build_object('replacement_classification_id',$2::bigint))))`,
+    [sourceId, successor]);
+    const owner = await pool.connect();
+    let owned = false;
+    let waiting;
+    try {
+      await owner.query('BEGIN');
+      owned = true;
+      await expect(classificationOutcomeService.recordOutcome(
+        sourceId, { routing: { routed: false } }, { client: owner, requireWrite: true },
+      )).resolves.toMatchObject({ updated: true });
+      waiting = classificationOutcomeService.recordOutcome(sourceId, { routing: { reason: 'synthetic' } });
+
+      let blocked = false;
+      for (let attempt = 0; attempt < 100 && !blocked; attempt += 1) {
+        const { rows } = await pool.query(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+          WHERE $1 = ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT metadata::text%FOR UPDATE') AS blocked`,
+        [owner.processID]);
+        blocked = rows[0].blocked;
+        if (!blocked) await delay(10);
+      }
+      expect(blocked).toBe(true);
+      await owner.query('COMMIT');
+      owned = false;
+      await expect(waiting).resolves.toMatchObject({
+        updated: true, outcome: { replacement_classification_id: successor, routing: { routed: false, reason: 'synthetic' } },
+      });
+      const { rows: [saved] } = await pool.query(`SELECT metadata #> '{classification_details,outcome_link,routing}' AS routing,
+        metadata #>> '{classification_details,outcome_link,replacement_classification_id}' AS replacement
+        FROM classification_history WHERE id=$1`, [sourceId]);
+      expect(saved).toEqual({ replacement: successor, routing: { routed: false, reason: 'synthetic' } });
+    } finally {
+      if (owned) await owner.query('ROLLBACK');
+      owner.release();
+      await waiting;
+    }
+  });
+
+  test('a caller can roll back an exact replacement write and invalid fresh IDs are refused', async () => {
+    const sourceId = 41;
+    const original = '9223372036854775807';
+    await pool.query(`INSERT INTO classification_history (id,title,media_type,status,metadata)
+      VALUES ($1,'Rollback outcome source','movie','reclassified', jsonb_build_object('classification_details',
+        jsonb_build_object('outcome_link', jsonb_build_object('replacement_classification_id',$2::bigint))))`,
+    [sourceId, original]);
+    const metadata = async (executor = pool) => (await executor.query(
+      'SELECT metadata::text FROM classification_history WHERE id=$1', [sourceId],
+    )).rows[0].metadata;
+    const originalMetadata = await metadata();
+    for (const invalid of [Number.MAX_SAFE_INTEGER + 1, '09223372036854775807', '9223372036854775808']) {
+      await expect(classificationOutcomeService.recordOutcome(sourceId, { replacement_classification_id: invalid }))
+        .resolves.toEqual({ updated: false, reason: 'invalid_replacement_classification_id' });
+    }
+    expect(await metadata()).toBe(originalMetadata);
+    const replacement = '9007199254740993';
+    const rollback = new Error('synthetic transaction rollback');
+    await expect(db.withTransaction(async client => {
+      await expect(classificationOutcomeService.recordOutcome(
+        sourceId, { replacement_classification_id: replacement }, { client, requireWrite: true },
+      )).resolves.toMatchObject({ updated: true, outcome: { replacement_classification_id: replacement } });
+      expect(await metadata(client)).toContain(`"replacement_classification_id": "${replacement}"`);
+      throw rollback;
+    })).rejects.toBe(rollback);
+    expect(await metadata()).toBe(originalMetadata);
   });
 
   test('treats another administrator receipt as unavailable instead of trusting its UUID', async () => {

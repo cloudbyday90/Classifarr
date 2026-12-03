@@ -11,7 +11,7 @@
 import { jest } from '@jest/globals';
 import { ClassificationOutcomeService } from '../services/classificationOutcomeService.mjs';
 
-const db = { query: jest.fn() };
+const db = { query: jest.fn(), withTransaction: jest.fn(fn => fn(db)) };
 
 describe('ClassificationOutcomeService', () => {
   let service;
@@ -19,6 +19,32 @@ describe('ClassificationOutcomeService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new ClassificationOutcomeService({ db, logger: { warn: jest.fn() } });
+  });
+
+  test('preserves malformed legacy number tokens in storage without returning them as valid IDs', async () => {
+    const legacy = '{"classification_details":{"outcome_link":{"replacement_classification_id":9007199254740993.0}}}';
+    db.query
+      .mockResolvedValueOnce({ rows: [{ metadata: JSON.stringify(legacy) }] })
+      .mockResolvedValueOnce({ rowCount: 1 });
+
+    const result = await service.recordOutcome(123, { routing: { routed: false } });
+
+    expect(result).toMatchObject({
+      updated: true,
+      outcome: { replacement_classification_id: null },
+      outcomePath: { transitions: [{ replacement_classification_id: null }] },
+    });
+    expect(db.query.mock.calls[1][1][1]).toContain('"replacement_classification_id":9007199254740993.0');
+  });
+
+  test('refuses to overwrite metadata when decoding exceeds the reviver depth', async () => {
+    const metadata = `{"existing":${'['.repeat(4000)}0${']'.repeat(4000)}}`;
+    expect(Object.hasOwn(JSON.parse(metadata), 'existing')).toBe(true);
+    db.query.mockResolvedValueOnce({ rows: [{ metadata }] });
+
+    await expect(service.recordOutcome(123, { routing: { routed: false } }))
+      .resolves.toMatchObject({ updated: false, reason: 'update_failed' });
+    expect(db.query).toHaveBeenCalledTimes(1);
   });
 
   test('records outcome_link and syncs summary markers', async () => {
@@ -35,7 +61,7 @@ describe('ClassificationOutcomeService', () => {
           }
         }]
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     const result = await service.recordOutcome(123, {
       type: 'verified',
@@ -45,9 +71,10 @@ describe('ClassificationOutcomeService', () => {
     });
 
     expect(result.updated).toBe(true);
+    expect(db.withTransaction).toHaveBeenCalledTimes(1);
     expect(db.query).toHaveBeenNthCalledWith(
       1,
-      'SELECT metadata FROM classification_history WHERE id = $1',
+      'SELECT metadata::text AS metadata FROM classification_history WHERE id = $1 FOR UPDATE',
       [123]
     );
     expect(db.query).toHaveBeenNthCalledWith(
@@ -116,7 +143,7 @@ describe('ClassificationOutcomeService', () => {
           }
         }]
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     await service.recordOutcome(321, {
       routing: {
@@ -160,7 +187,7 @@ describe('ClassificationOutcomeService', () => {
       .mockResolvedValueOnce({
         rows: [{ metadata: { classification_details: {} } }],
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     await service.recordOutcome(456, {
       type: 'resolved',
@@ -190,7 +217,7 @@ describe('ClassificationOutcomeService', () => {
       .mockResolvedValueOnce({
         rows: [{ metadata: { classification_details: {} } }],
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     await service.recordOutcome(456, {
       type: 'resolved',
@@ -223,7 +250,7 @@ describe('ClassificationOutcomeService', () => {
       .mockResolvedValueOnce({
         rows: [{ metadata: { classification_details: {} } }],
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     await service.recordOutcome(456, {
       type: 'resolved',
@@ -315,7 +342,7 @@ describe('ClassificationOutcomeService', () => {
           }
         }]
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     await service.recordOutcome(654, {
       type: 'corrected',
@@ -393,7 +420,7 @@ describe('ClassificationOutcomeService', () => {
           },
         }],
       })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     await service.recordOutcome(777, {
       type: 'native_pending_route',

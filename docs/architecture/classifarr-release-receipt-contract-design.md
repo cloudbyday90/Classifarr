@@ -54,3 +54,20 @@ identity as separate provenance facts.
 
 See the [v1 wire specification](../operations/classifarr-release-receipt-v1.md)
 and [conformance outcome](classifarr-release-receipt-contract-outcome.md).
+
+## Publisher scope in the revised draft
+
+The v1 operation uses an immutable repository ID, release ID, operation, and
+target. Extend its tests by holding the release and target constant while
+changing the signed publisher. This demonstrates repository isolation within
+the current GitHub contract with zero publisher or registry activity.
+
+The revised draft also asks for provider or instance scope. GitHub's Actions
+context supplies the repository ID and server URL separately. For a future
+multi-provider contract, compare a pinned provider namespace with a canonical
+instance identifier, and define how each issuer maps to trusted verification
+keys. A separately versioned identity would change signed bytes, operation
+keys, and predecessor hashes. Qualify how both validators and the journal
+would retain access to existing v1 receipts before choosing a schema.
+[GitHub Actions contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts) ·
+[JSON Canonicalization Scheme](https://www.rfc-editor.org/rfc/rfc8785.html)

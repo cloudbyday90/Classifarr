@@ -38,3 +38,20 @@ GitHub creates the release. Its live writer needs a separate design for the
 pre-write release and image identity.
 [Alias publisher design](classifarr-alias-publisher-design.md) ·
 [Current CI workflow](../../.github/workflows/ci.yml)
+
+## December 3 review of the advanced draft
+
+The only open PR advanced to `99c7d2ab1fe1f16bdc2e0572c044f713a06247f9`.
+Its change is the design and acceptance matrix. Astra compared it with
+the implemented v1 contract. The new offline Node case verifies two signed
+chains with the same release ID and registry target. The publishers have
+distinct operation IDs. Wrong publisher binding, wrong target, and the wrong
+key are refused. Exact replay returns the same evidence.
+[PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
+[Node conformance suite](../../scripts/__tests__/classifarr-release-receipt.test.mjs)
+
+Forty-three Node tests and three Python conformance tests passed. The new
+same-target case uses a synthetic key in Node. The shared golden corpus
+continues to qualify both verifiers. Provider or instance scope and a
+provider-scoped golden corpus need a separately agreed wire version and
+journal compatibility plan. GitHub listed zero open Dependabot PRs.

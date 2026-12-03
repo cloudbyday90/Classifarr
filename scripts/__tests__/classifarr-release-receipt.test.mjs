@@ -80,6 +80,41 @@ test('the encoder round trips a synthetic intent with a new independent key', ()
   assert.deepEqual(verifyReleaseReceipt(envelope, { ...trust, publicKey: keys.publicKey }).payload, payload);
 });
 
+test('two signed publishers with the same release ID and target verify only under their own bindings', () => {
+  const firstBinding = trust.expectedBinding;
+  const secondBinding = {
+    ...firstBinding,
+    publisherRepository: 'another-project/receipt-fixture',
+    publisherRepositoryId: '9007199254740994',
+  };
+  const firstChain = ['intent', 'started', 'result'].map(wire);
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const secondOperationId = releaseReceiptOperationId(secondBinding);
+  let predecessor = null;
+  const secondChain = firstChain.map(envelope => {
+    const { payload } = verifyReleaseReceipt(envelope, trust);
+    const signed = encodeReleaseReceipt(
+      { ...payload, ...secondBinding, operationId: secondOperationId, predecessor },
+      privateKey,
+    );
+    predecessor = `sha256:${createHash('sha256').update(signed).digest('hex')}`;
+    return signed;
+  });
+  const secondTrust = { ...trust, publicKey, expectedBinding: secondBinding };
+  const first = verifyReleaseReceiptSequence(firstChain, trust);
+  const second = verifyReleaseReceiptSequence(secondChain, secondTrust);
+  assert.notEqual(first.operationId, second.operationId);
+  assert.equal(second.disposition, first.disposition);
+  assert.deepEqual(verifyReleaseReceiptSequence(secondChain, secondTrust), second);
+
+  assert.throws(() => verifyReleaseReceiptSequence(secondChain, { ...secondTrust, expectedBinding: firstBinding }));
+  assert.throws(() => verifyReleaseReceiptSequence(secondChain, { ...secondTrust, publicKey: trust.publicKey }));
+  assert.throws(() => verifyReleaseReceiptSequence(secondChain, {
+    ...secondTrust,
+    expectedBinding: { ...secondBinding, target: { ...secondBinding.target, tag: 'beta' } },
+  }));
+});
+
 test('the verifier requires an Ed25519 trust key', () => {
   const { publicKey } = generateKeyPairSync('ed448');
   assert.throws(() => verifyReleaseReceipt(wire('intent'), { ...trust, publicKey }), /Expected a pinned Ed25519/u);
