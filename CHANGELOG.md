@@ -60,6 +60,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Retry refusal assessment study** — Measure sample coverage and read latency
+  on three disposable PostgreSQL profiles at the default queue row cap.
 - **Retry refusal assessment** — Qualify a bounded, read-only snapshot that
   counts exact source links, retained proofs, ownership and completion evidence.
 - **Release receipt verification** — Test signed publisher isolation when
@@ -95,6 +97,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **Retry refusal sample order** — Select the highest queue IDs numerically
+  across digit boundaries before returning exact decimal text.
 - **Retry ownership transfer** — Verify the exact saved task ID against
   the active worker claim, including legacy numeric IDs through BIGINT maximum.
 - **History Retry Task IDs** — Preserve exact legacy task IDs in outcome

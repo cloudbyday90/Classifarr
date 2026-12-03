@@ -18,7 +18,7 @@ export async function readRefusalWindow(client, queueLimit, refusalLimit) {
     (SELECT count(*)::integer FROM queue_window) AS queue_rows,
     (SELECT count(*) > $1 FROM latest) AS older_rows_outside_window,
     (SELECT count(*)::integer FROM refusals) AS refusal_count,
-    ARRAY(SELECT id::text FROM refusals ORDER BY id DESC LIMIT $4) AS task_ids`,
+    ARRAY(SELECT id::text FROM refusals ORDER BY refusals.id DESC LIMIT $4) AS task_ids`,
   [queueLimit, RETRY_LINEAGE_REFUSED, CATEGORY.SOURCE, refusalLimit]);
   return window;
 }

@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterAll, afterEach, beforeAll, expect, test } from '@jest/globals';
 import { assessRetryLineageRefusals } from '../../scripts/retryLineageRefusalAssessment.mjs';
+import { readRefusalWindow } from '../../scripts/retryLineageRefusalAssessmentQueries.mjs';
 import { createReadinessDatabase } from '../helpers/readinessDatabase.mjs';
 
 let database;
@@ -171,6 +172,15 @@ test('queue scan and assessed-refusal caps are independent', async () => {
     WHERE id > $1 AND payload->>'fixture' = $2`, [String(BigInt(taskId) - 1000n), fixture]);
   expect((await read()).coverage).toMatchObject({ queueRows: 1000, olderRowsOutsideWindow: true,
     refusalsInWindow: 0, assessed: 0, moreRefusalsInWindow: false });
+});
+
+test('the capped sample sorts numerically across a digit boundary before returning text IDs', async () => {
+  await query(`INSERT INTO task_queue (id, task_type, status, source, payload, error_message, retry_lineage_refusal_category)
+    SELECT id, 'classification', 'failed', 'manual_retry', jsonb_build_object('fixture',$1::text),
+      'task_retry_lineage_refused', 'source_relationship' FROM generate_series(900, 1001) AS ids(id)`, [fixture]);
+  const window = await readRefusalWindow(database, 1000, 100);
+  expect(window.refusal_count).toBe(102);
+  expect(window.task_ids).toEqual(Array.from({ length: 100 }, (_, index) => String(1001 - index)));
 });
 
 test('a concurrent owner edit cannot mix evidence snapshots', async () => {

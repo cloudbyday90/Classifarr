@@ -29,9 +29,7 @@ counts describe agreement of the inspected fields at the snapshot time.
 
 ## Next recommended item
 
-Measure sample coverage and latency on an approved, representative
-read-only snapshot. Use those results to decide whether operators need a
-bounded background assessment with saved status in Command Center and
-whether a separately designed recovery action is warranted. A future
-UUIDv7 rollout still needs a demonstrated cross-installation identity need.
-[UUIDv7 readiness](classification-uuidv7-readiness-outcome.md)
+The follow-up measured three deployment-sized synthetic profiles and
+corrected the sampled ID order across digit boundaries. The results quantify
+how the two caps affect coverage within a known retained queue.
+[Retry refusal coverage and latency outcome](retry-lineage-refusal-profile-outcome.md)
