@@ -1,8 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { MAX_DATABASE_BIGINT_ID } from './databaseIntegerValues.mjs';
 
 export function createDiscordDeliveryReviewRepository(db) {
   return {
-    async list(before) {
+    async list(before = null) {
+      // The first page includes the full range. Explicit cursors stay exclusive.
+      const upperBound = before === null ? MAX_DATABASE_BIGINT_ID : BigInt(before) - 1n;
       return db.withTransaction(async client => {
         await client.query('SET TRANSACTION READ ONLY');
         await client.query("SET LOCAL statement_timeout = '3s'");
@@ -21,11 +24,11 @@ export function createDiscordDeliveryReviewRepository(db) {
             SELECT classification_id, state, channel_id, message_id,
               notification_kind, created_at, updated_at, correlation_version, nonce, attempt_count
             FROM discord_notification_deliveries
-            WHERE classification_id < $1::bigint
+            WHERE classification_id <= $1::bigint
             ORDER BY classification_id DESC LIMIT 26
           ) d
           JOIN classification_history h ON h.id = d.classification_id
-          ORDER BY d.classification_id DESC`, [before]);
+          ORDER BY d.classification_id DESC`, [upperBound.toString()]);
         const items = rows.slice(0, 25).map(row => ({
           classificationId: row.classificationId, title: row.title,
           state: row.state, channelId: row.channelId, messageId: row.messageId,

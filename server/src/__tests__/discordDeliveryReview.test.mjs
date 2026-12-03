@@ -68,7 +68,14 @@ test('returns 25 allowlisted records and an exact string cursor', async () => {
   expect(result.body.items).toHaveLength(25);
   expect(result.body.nextBefore).toBe('76');
   expect(JSON.stringify(result.body)).not.toContain('private');
-  expect(query).toHaveBeenLastCalledWith(expect.any(String), ['9007199254740993']);
+  expect(query).toHaveBeenLastCalledWith(expect.any(String), ['9007199254740992']);
+});
+
+test('explicit maximum stays exclusive and the smallest cursor yields an empty range', async () => {
+  for (const [before, upperBound] of [['9223372036854775807', '9223372036854775806'], ['1', '0']]) {
+    expect((await get(`?before=${before}`)).status).toBe(200);
+    expect(query).toHaveBeenLastCalledWith(expect.stringContaining('classification_id <= $1::bigint'), [upperBound]);
+  }
 });
 
 test('sanitizes failures and releases admission for another read', async () => {

@@ -86,6 +86,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **Discord delivery identity** — Reject inexact History IDs before delivery
+  and include the largest valid History ID on the first review page.
 - **Backup evidence provenance** — Reject inexact source History IDs before
   configuration restore. Preserve exact BIGINT references across backup and
   restore, even when the destination has no matching History row.

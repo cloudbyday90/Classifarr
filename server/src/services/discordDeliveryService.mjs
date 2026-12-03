@@ -3,6 +3,7 @@ import { isDiscordId } from './discordDeliveryContract.mjs';
 import { getDeliveryProof } from './discordDeliveryMarker.mjs';
 import { prepareDeliveryPayload } from './discordDeliveryPayload.mjs';
 import { DiscordDeliveryDeferredError } from './discordProviderCooldown.mjs';
+import { canonicalDatabaseBigintId } from './databaseIntegerValues.mjs';
 
 export function createDiscordDeliveryService(repository, sendMessage, { serialize = undefined } = {}) {
   let sending = 0;
@@ -31,11 +32,12 @@ export function createDiscordDeliveryService(repository, sendMessage, { serializ
     return false;
   };
   return {
-    async send(input) {
-      if (input.signal?.aborted) return { sent: false, reason: 'delivery_cancelled' };
+    async send(request) {
+      if (request.signal?.aborted) return { sent: false, reason: 'delivery_cancelled' };
+      const input = { ...request };
       if (!isDiscordId(input.client?.user?.id) || !isDiscordId(input.channelId)
         || !['classification', 'confidence', 'pending'].includes(input.kind)
-        || !/^[1-9][0-9]{0,18}$/.test(String(input.classificationId ?? ''))) {
+        || canonicalDatabaseBigintId(input.classificationId) === null) {
         return { sent: false, reason: 'invalid_delivery_scope' };
       }
       if (sending >= 8) {

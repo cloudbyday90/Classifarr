@@ -56,6 +56,39 @@ test('restart can confirm a persisted marker without nonce, replay, or a current
   expect(input.channel.send).toHaveBeenCalledTimes(1);
 });
 
+test('inexact admissions leave adjacent History rows untouched and valid v1 receipts replay exactly after restart', async () => {
+  const ids = ['9007199254740992', '9007199254740993', '9223372036854775807'];
+  await getPool().query(`INSERT INTO classification_history (id, title, media_type, status)
+    SELECT id, 'Exact delivery fixture', 'movie', 'awaiting_decision' FROM unnest($1::bigint[]) AS id`, [ids]);
+  for (const classificationId of [Number(ids[1]), '9223372036854775808']) {
+    expect(await service.send({ ...input, classificationId })).toEqual({ sent: false, reason: 'invalid_delivery_scope' });
+  }
+  expect(input.channel.send).not.toHaveBeenCalled();
+  expect((await getPool().query('SELECT classification_id FROM discord_notification_deliveries')).rows).toEqual([]);
+
+  const candidate = id => ({ ...input, classificationId: id });
+  input.channel.send.mockRejectedValue(new Error('Synthetic lost reply'));
+  for (const id of ids) {
+    expect(await service.send(candidate(id))).toMatchObject({ sent: false, reason: 'delivery_unconfirmed' });
+  }
+  const readDeliveries = () => getPool().query('SELECT * FROM discord_notification_deliveries ORDER BY classification_id');
+  const { rows: saved } = await readDeliveries();
+  expect(saved.map(row => row.classification_id)).toEqual(ids);
+  const restarted = createDiscordDeliveryService(createDiscordDeliveryRepository(database));
+  expect(await restarted.observe(markedEvent({ ...saved[1], classification_id: ids[0] }), input.client)).toBe(false);
+  expect(await restarted.observe(markedEvent(saved[2], { nonce: saved[2].nonce,
+    embeds: [{ footer: { text: `Classifarr receipt v1:9223372036854775808:${saved[2].nonce}` } }] }), input.client)).toBe(false);
+  expect((await readDeliveries()).rows).toEqual(saved);
+
+  const messageIds = ['333333333333333331', '333333333333333332', '333333333333333333'];
+  for (const [index, row] of saved.entries()) {
+    expect(await restarted.observe(markedEvent(row, { id: messageIds[index] }), input.client)).toBe(true);
+    expect(await restarted.send(candidate(ids[index]))).toMatchObject({ reason: 'already_notified' });
+  }
+  expect((await readDeliveries()).rows.map(row => row.message_id)).toEqual(messageIds);
+  expect(input.channel.send).toHaveBeenCalledTimes(ids.length);
+});
+
 test('stored scope and correlation version reject unrelated markers, even from an own-bot event', async () => {
   await repository.claim(input);
   const saved = await receipt();

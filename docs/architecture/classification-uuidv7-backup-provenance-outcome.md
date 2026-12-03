@@ -49,3 +49,7 @@ a UUIDv7 use case. The History schema, archive format, and external IDs
 retain their existing contracts.
 [Discord delivery admission](../../server/src/services/discordDeliveryService.mjs) ·
 [Discord marker](../../server/src/services/discordDeliveryMarker.mjs)
+
+The follow-up now guards Discord delivery admission and includes the
+maximum BIGINT receipt on the first review page.
+[Discord delivery History ID outcome](discord-delivery-history-id-outcome.md)

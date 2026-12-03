@@ -26,6 +26,7 @@ beforeEach(() => {
 
 test('validates scope without querying or sending', async () => {
   for (const change of [{ classificationId: 0 }, { classificationId: '1 OR TRUE' },
+    { classificationId: 9007199254740992 }, { classificationId: '9223372036854775808' }, { classificationId: [1] },
     { kind: 'system' }, { channelId: 'invalid' }, { client: null }]) {
     expect(await service.send({ ...input, ...change })).toMatchObject({ reason: 'invalid_delivery_scope' });
   }

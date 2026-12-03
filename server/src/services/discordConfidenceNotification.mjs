@@ -14,6 +14,7 @@ import { clarificationService } from './clarificationService.mjs';
 import { createTieredComponents } from './discordNotificationComponents.mjs';
 import { createTieredEmbed } from './discordTieredEmbedBuilder.mjs';
 import { sendPendingDecisionNotification } from './discordPendingNotification.mjs';
+import { normalizeDatabaseBigintId } from './databaseIntegerValues.mjs';
 
 const logger = createLogger('discordConfidenceNotification');
 
@@ -28,10 +29,11 @@ export async function sendConfidenceBasedNotification(
     warnFn,
   },
 ) {
+  const classificationId = normalizeDatabaseBigintId(result?.classification_id);
   logger.info('[Discord] Notification attempt', {
     title: metadata.title,
-    confidence: result.confidence,
-    classificationId: result.classification_id,
+    confidence: result?.confidence,
+    classificationId,
   });
 
   try {
@@ -56,28 +58,28 @@ export async function sendConfidenceBasedNotification(
       logger.info('[Discord] Notifications disabled in config - skipping');
       return;
     }
+    if (classificationId === null) return { sent: false, reason: 'invalid_delivery_scope' };
+    const notificationResult = { ...result, classification_id: classificationId };
 
     if (result?.needs_clarification && metadata?.classification_details &&
         Object.hasOwn(metadata.classification_details, 'current_policy_review')) {
-      return sendPendingDecisionNotification(metadata, result, { client, channelId, config, warnFn });
+      return sendPendingDecisionNotification(metadata, notificationResult, { client, channelId, config, warnFn });
     }
 
-    if (result?.classification_id) {
-      const existingNotification = await db.query(
-        'SELECT status, discord_message_id FROM classification_history WHERE id = $1 LIMIT 1',
-        [result.classification_id],
-      );
-      const existingRow = existingNotification.rows[0];
-      if (existingRow?.status === 'awaiting_decision') {
-        if (!existingRow.discord_message_id) {
-          return sendPendingDecisionNotification(metadata, result, { client, channelId, config, warnFn });
-        }
-        logger.debug('[Discord] Confidence notification skipped because pending notification already exists', {
-          classificationId: result.classification_id,
-          messageId: existingRow.discord_message_id,
-        });
-        return;
+    const existingNotification = await db.query(
+      'SELECT status, discord_message_id FROM classification_history WHERE id = $1 LIMIT 1',
+      [classificationId],
+    );
+    const existingRow = existingNotification.rows[0];
+    if (existingRow?.status === 'awaiting_decision') {
+      if (!existingRow.discord_message_id) {
+        return sendPendingDecisionNotification(metadata, notificationResult, { client, channelId, config, warnFn });
       }
+      logger.debug('[Discord] Confidence notification skipped because pending notification already exists', {
+        classificationId,
+        messageId: existingRow.discord_message_id,
+      });
+      return;
     }
 
     const requireAllConfirmations =
@@ -121,7 +123,7 @@ export async function sendConfidenceBasedNotification(
           confidence: result.confidence,
         },
       );
-      return sendClassificationNotification(metadata, result);
+      return sendClassificationNotification(metadata, notificationResult);
     }
 
     const channel = await client.channels.fetch(channelId);
@@ -155,12 +157,12 @@ export async function sendConfidenceBasedNotification(
     );
 
     const components = hasClarification ? [] : createTieredComponents(
-      result.classification_id, result.libraries, tier, requireAllConfirmations,
+      classificationId, result.libraries, tier, requireAllConfirmations,
     );
 
     const status = hasClarification ? 'awaiting_clarification' : tier.action;
     return await discordDelivery.send({
-      classificationId: result.classification_id, kind: 'confidence', clarificationStatus: status,
+      classificationId, kind: 'confidence', clarificationStatus: status,
       client, channelId, config, channel, warnFn,
       payload: { embeds: [embed], components },
     });
@@ -170,8 +172,8 @@ export async function sendConfidenceBasedNotification(
       message: 'Discord confidence-based notification failed to send',
       metadata: {
         error: 'notification_preparation_failed',
-        confidence: result.confidence,
-        classificationId: result?.classification_id || null,
+        confidence: result?.confidence,
+        classificationId,
       },
       dedupeSignature: 'notification_preparation_failed:confidence',
     });

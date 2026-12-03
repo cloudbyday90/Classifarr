@@ -18,6 +18,7 @@ test('persistent marker gives exact string IDs and version, without a transient 
 
 test.each([null, '', `${marker}\n`, `${marker} `, ` ${marker}`, `prefix${marker}`, `${marker}\n${marker}`,
   marker.replace('v1', 'v2'), marker.replace(':91:', ':091:'), marker.replace(':91:', ':0:'),
+  marker.replace(':91:', ':9223372036854775808:'),
   marker.replace(nonce, 'short'), `x${' '.repeat(2048)}\n${marker}`])('rejects noncanonical footer %p', text => {
   expect(readDeliveryMarker(text)).toBeNull();
 });
@@ -42,6 +43,7 @@ test('legacy transient nonce still works; marker conflict cannot fall back to it
   });
   expect(getDeliveryProof({ ...event(), nonce }, botUserId)).toHaveProperty('correlationVersion', 1);
   expect(getDeliveryProof({ ...event(), nonce, embeds: [{ footer: { text: marker.replace('v1', 'v2') } }] }, botUserId)).toBeNull();
+  expect(getDeliveryProof({ ...event(), nonce, embeds: [{ footer: { text: marker.replace(':91:', ':9223372036854775808:') } }] }, botUserId)).toBeNull();
   expect(getDeliveryProof(event(), undefined)).toBeNull();
 });
 
@@ -87,4 +89,9 @@ test('edits retain the marker after adding fields; legacy edits never invent one
 test('format validation does not admit a malformed scope or nonce', () => {
   expect(() => formatDeliveryMarker('0', nonce)).toThrow('delivery_marker_invalid');
   expect(() => formatDeliveryMarker('91', 'bad')).toThrow('delivery_marker_invalid');
+  expect(() => formatDeliveryMarker(9007199254740992, nonce)).toThrow('delivery_marker_invalid');
+  expect(() => formatDeliveryMarker('9223372036854775808', nonce)).toThrow('delivery_marker_invalid');
+  expect(() => formatDeliveryMarker([91], nonce)).toThrow('delivery_marker_invalid');
+  expect(formatDeliveryMarker(91, nonce)).toBe(marker);
+  expect(formatDeliveryMarker('9007199254740993', nonce)).toBe(`Classifarr receipt v1:9007199254740993:${nonce}`);
 });

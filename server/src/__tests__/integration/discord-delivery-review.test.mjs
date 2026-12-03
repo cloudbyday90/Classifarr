@@ -18,16 +18,21 @@ test('fresh setup and legacy history without receipts return no fabricated recor
 
 test('pages all states without duplicates, truncates titles and never mutates receipts or history', async () => {
   await getPool().query(`WITH history AS (
-    INSERT INTO classification_history (title, media_type, status)
-    SELECT repeat('Long title ', 40), 'movie', 'awaiting_decision' FROM generate_series(1, 53) RETURNING id
+    INSERT INTO classification_history (id, title, media_type, status)
+    SELECT $1::bigint - position, repeat('Long title ', 40), 'movie', 'awaiting_decision'
+    FROM generate_series(0, 52) AS position RETURNING id
   ) INSERT INTO discord_notification_deliveries
     (classification_id, nonce, bot_user_id, channel_id, notification_kind, state, message_id)
     SELECT id, 'cf_' || lpad(id::text, 22, '0'), '111111111111111111', '222222222222222222', 'pending',
       CASE id % 4 WHEN 0 THEN 'delivered' WHEN 1 THEN 'sending' WHEN 2 THEN 'uncertain' ELSE 'rejected' END,
-      CASE WHEN id % 4 = 0 THEN '333333333333333333' ELSE NULL END FROM history`);
+      CASE WHEN id % 4 = 0 THEN '333333333333333333' ELSE NULL END FROM history`, [maximum]);
   const original = await getPool().query('SELECT * FROM discord_notification_deliveries ORDER BY classification_id');
   const history = await getPool().query('SELECT * FROM classification_history ORDER BY id');
-  const first = await repository.list(maximum);
+  const first = await repository.list();
+  const explicitMaximum = await repository.list(maximum);
+  expect(first.items[0].classificationId).toBe(maximum);
+  expect(explicitMaximum.items[0].classificationId).toBe('9223372036854775806');
+  expect((await repository.list('1')).items).toEqual([]);
   const second = await repository.list(first.nextBefore);
   const third = await repository.list(second.nextBefore);
   expect([first.items.length, second.items.length, third.items.length]).toEqual([25, 25, 3]);
@@ -36,7 +41,7 @@ test('pages all states without duplicates, truncates titles and never mutates re
   expect(new Set(items.map(item => item.classificationId)).size).toBe(53);
   expect(new Set(items.map(item => item.state)).size).toBe(4);
   expect(items.every(item => item.title.length === 240)).toBe(true);
-  expect(items.map(item => Number(item.classificationId))).toEqual(history.rows.map(row => Number(row.id)).reverse());
+  expect(items.map(item => item.classificationId)).toEqual(history.rows.map(row => String(row.id)).reverse());
   expect(Object.keys(items[0]).sort()).toEqual(['canVerify', 'channelId', 'classificationId', 'createdAt', 'kind', 'messageId', 'retryQueued', 'state', 'title', 'updatedAt']);
   expect((await getPool().query('SELECT * FROM discord_notification_deliveries ORDER BY classification_id')).rows).toEqual(original.rows);
   expect((await getPool().query('SELECT * FROM classification_history ORDER BY id')).rows).toEqual(history.rows);

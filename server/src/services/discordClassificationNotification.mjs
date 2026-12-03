@@ -10,6 +10,7 @@
 import { discordDelivery } from './discordDelivery.mjs';
 import { buildSimpleNotificationEmbed } from './discordNotificationBuilder.mjs';
 import { createCorrectionComponents } from './discordNotificationComponents.mjs';
+import { normalizeDatabaseBigintId } from './databaseIntegerValues.mjs';
 
 export async function sendClassificationNotification(
   metadata,
@@ -21,10 +22,12 @@ export async function sendClassificationNotification(
     warnFn,
   },
 ) {
+  const classificationId = normalizeDatabaseBigintId(result?.classification_id);
   try {
     if (!config.notify_on_classification) {
       return;
     }
+    if (classificationId === null) return { sent: false, reason: 'invalid_delivery_scope' };
 
     const channel = await client.channels.fetch(channelId);
     if (!channel) {
@@ -44,7 +47,7 @@ export async function sendClassificationNotification(
     let components = [];
     if (config.enable_corrections) {
       components = await createCorrectionComponents(
-        result.classification_id,
+        classificationId,
         result.libraries,
         config.correction_buttons_count || 3,
         config.include_library_dropdown !== false,
@@ -52,7 +55,7 @@ export async function sendClassificationNotification(
     }
 
     return await discordDelivery.send({
-      classificationId: result.classification_id, kind: 'classification',
+      classificationId, kind: 'classification',
       client, channelId, config, channel, warnFn,
       payload: { embeds: [embed], components },
     });
@@ -62,7 +65,7 @@ export async function sendClassificationNotification(
       message: 'Discord classification notification failed to send',
       metadata: {
         error: 'notification_preparation_failed',
-        classificationId: result?.classification_id || null,
+        classificationId,
       },
       dedupeSignature: 'notification_preparation_failed:classification',
     });
