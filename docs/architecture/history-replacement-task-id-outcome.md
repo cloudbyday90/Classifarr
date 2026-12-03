@@ -26,9 +26,6 @@ applicable same-target publisher test is on `main`. Forty-three Node and
 three Python receipt checks passed locally. GitHub listed zero open
 Dependabot PRs.
 
-Next, qualify the locked retry-transfer path. It currently rejects legacy
-large numeric task references after driver decoding. Verify exact comparison
-with an independently claimed task, alongside the existing proof and item
-checks. Test that a neighboring task, missing proof, or failed transfer
-leaves request and webhook ownership intact.
-[Retry transfer](../../server/src/services/classificationRetryLineageRepository.mjs)
+The follow-up qualified the locked retry transfer with exact task IDs,
+adjacent IDs, missing proof, and a PostgreSQL failure during the ownership
+writes. [Locked retry transfer outcome](retry-lineage-exact-task-id-outcome.md)

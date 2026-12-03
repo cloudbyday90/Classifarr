@@ -69,12 +69,16 @@ export async function lockRetryLineageTransfer(client, { proof, taskId, source, 
   requireRetryLineage(proof && proof.replacement_classification_id === null);
   verifyRetryLineageItem(proof, { mediaType: metadata.media_type, tmdbId: metadata.tmdb_id, tvdbId: metadata.tvdb_id });
   const sourceId = canonicalRetryLineageId(proof.source_classification_id, CATEGORY.SOURCE);
-  const { rows: [history] } = await client.query(`SELECT tmdb_id,media_type,metadata,status FROM classification_history
+  const { rows: [history] } = await client.query(`SELECT tmdb_id,media_type,metadata,status,
+    CASE WHEN jsonb_typeof(metadata #> '{classification_details,outcome_link,replacement_task_id}') IN ('number','string')
+      THEN metadata #>> '{classification_details,outcome_link,replacement_task_id}'
+    END AS replacement_task_id_text
+    FROM classification_history
     WHERE id=$1 FOR UPDATE`, [sourceId]);
   const outcome = history?.metadata?.classification_details?.outcome_link;
   requireRetryLineage(history?.status === 'reclassified' && outcome?.type === 'retried' &&
     outcome?.source === source && outcome.replacement_classification_id == null &&
-    canonicalRetryLineageId(outcome?.replacement_task_id, CATEGORY.SOURCE) === taskId, CATEGORY.SOURCE);
+    canonicalRetryLineageId(history.replacement_task_id_text, CATEGORY.SOURCE) === taskId, CATEGORY.SOURCE);
   requireLineageItemMatch(proof.evidence.item, retryLineageHistoryItem(history));
   const references = await readReferences(client, sourceId);
   requireExactReferences(proof.evidence.requests, references.requests, CATEGORY.REQUESTS);

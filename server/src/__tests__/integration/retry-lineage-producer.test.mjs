@@ -15,7 +15,7 @@ const { QueueAdminService } = await import('../../services/queueAdminService.mjs
 const { QueueMutationService } = await import('../../services/queueMutationService.mjs');
 const { QueueTaskProcessorService } = await import('../../services/queueTaskProcessorService.mjs');
 const { QueueTaskAcknowledgementService } = await import('../../services/queueTaskAcknowledgementService.mjs');
-const { RetryLineageRefusal } = await import('../../services/classificationRetryLineageContract.mjs');
+const { RetryLineageRefusal, observedRetryLineageRefusalCategory } = await import('../../services/classificationRetryLineageContract.mjs');
 const { createClassificationRouter } = await import('../../routes/classificationRouteShared.mjs');
 const { requireReadWrite } = await import('../../middleware/apiKeyAuth.mjs');
 const { errorHandler } = await import('../../middleware/errorHandler.mjs');
@@ -57,7 +57,8 @@ function app(retry) {
   application.use(errorHandler); return application;
 }
 async function snapshot() {
-  return { history: (await query('SELECT id,status,metadata FROM classification_history WHERE id=ANY($1::bigint[]) ORDER BY id', [history])).rows,
+  return { history: (await query(`SELECT id,status,metadata,metadata::text AS metadata_text
+    FROM classification_history WHERE id=ANY($1::bigint[]) ORDER BY id`, [history])).rows,
     tasks: (await query("SELECT id,payload,status FROM task_queue WHERE payload->>'tmdb_id'=$1 ORDER BY id", [String(tmdbId)])).rows,
     requests: (await query('SELECT id,classification_id FROM media_requests WHERE id=ANY($1::integer[]) ORDER BY id', [requestIds])).rows,
     webhooks: (await query('SELECT id,classification_id FROM webhook_log WHERE id=ANY($1::integer[]) ORDER BY id', [webhookIds])).rows };
@@ -83,9 +84,9 @@ async function seedProtected(metadata = { overview: 'Owned overview', genres: ['
   await query('INSERT INTO webhook_log(id,classification_id,media_type,tmdb_id) VALUES(402,$2,\'movie\',$1)', [tmdbId, sourceId]);
 }
 
-async function claimRetry() {
+async function claimRetry(id = null) {
   return (await query(`UPDATE task_queue SET status='processing',claim_token=$2,visible_at=NOW()+INTERVAL '2 minutes'
-    WHERE payload->>'tmdb_id'=$1 RETURNING *`, [String(tmdbId), randomUUID()])).rows[0];
+    WHERE payload->>'tmdb_id'=$1 AND ($3::bigint IS NULL OR id=$3) RETURNING *`, [String(tmdbId), randomUUID(), id])).rows[0];
 }
 
 function mockReview() {
@@ -99,6 +100,28 @@ function mockReview() {
 }
 
 const processRetry = task => classificationService.classifyQueueTask(task, { ...task.payload, taskId: task.id });
+
+async function seedLegacyQueueLineage(taskId, neighborId) {
+  await seedProtected();
+  const setNext = id => query("SELECT setval(pg_get_serial_sequence('task_queue','id'),$1::bigint,false)", [id]);
+  const { rows: [{ id: next }] } = await query("SELECT nextval(pg_get_serial_sequence('task_queue','id')) AS id");
+  try {
+    await setNext(taskId);
+    const retry = await services().retry.retrySingle({ classificationId: 41, actor: 'owned' });
+    expect(retry.queued).toBe(true);
+    expect(String(retry.taskId)).toBe(taskId);
+  } finally {
+    await setNext(next);
+  }
+  await query(`INSERT INTO task_queue(id,task_type,status,payload,source)
+    VALUES($1,'classification','pending',jsonb_build_object('tmdb_id',$2::integer),'integration')`, [neighborId, tmdbId]);
+}
+
+const saveLegacyTaskReference = value => query(`UPDATE classification_history SET metadata = jsonb_set(
+  metadata, '{classification_details,outcome_link,replacement_task_id}', $1::jsonb) WHERE id=41`, [value]);
+
+const readProofs = async ids => (await query(`SELECT task_id, replacement_classification_id, completed_claim_token
+  FROM classification_retry_lineage_proofs WHERE task_id = ANY($1::bigint[]) ORDER BY task_id`, [ids])).rows;
 
 const historyCount = async () => Number((await query('SELECT count(*) FROM classification_history WHERE tmdb_id=$1', [tmdbId])).rows[0].count);
 
@@ -115,6 +138,53 @@ function worker() {
     failTask: (id, reason, _attempts, _max, token, failure) => ack.fail(id, reason, token, failure),
   });
 }
+
+test.each([
+  { taskId: '9007199254740993', neighborId: '9007199254740992', representation: 'number' },
+  { taskId: '9223372036854775807', neighborId: '9223372036854775806', representation: 'number' },
+  { taskId: '9007199254740993', neighborId: '9007199254740992', representation: 'string' },
+])('transfers exact Retry Task $taskId stored as a JSON $representation', async ({ taskId, neighborId, representation }) => {
+  await seedLegacyQueueLineage(taskId, neighborId);
+  await saveLegacyTaskReference(representation === 'number' ? taskId : JSON.stringify(taskId));
+  const task = await claimRetry(taskId);
+  const route = mockReview();
+  const before = await snapshot();
+  const { classification_id: replacementId } = await processRetry(task);
+  const after = await snapshot();
+  expect(after.requests).toEqual([before.requests[0], { id: 302, classification_id: replacementId }]);
+  expect(after.webhooks).toEqual([before.webhooks[0], { id: 402, classification_id: replacementId }]);
+  expect(after.tasks.find(row => row.id === neighborId)).toEqual(before.tasks.find(row => row.id === neighborId));
+  expect(await readProofs([taskId, neighborId])).toEqual([
+    { task_id: taskId, replacement_classification_id: replacementId, completed_claim_token: task.claim_token },
+  ]);
+  const { rows: [saved] } = await query(`SELECT metadata #>> '{classification_details,outcome_link,replacement_task_id}' AS task_id,
+    jsonb_typeof(metadata #> '{classification_details,outcome_link,replacement_task_id}') AS representation
+    FROM classification_history WHERE id=41`);
+  expect(saved).toEqual({ task_id: taskId, representation });
+  expect(route).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { mode: 'neighboring task', taskId: '9007199254740993', neighborId: '9007199254740992', savedId: '9007199254740992', category: 'source_relationship' },
+  { mode: 'missing proof', taskId: '9007199254740993', neighborId: '9007199254740992', savedId: '9007199254740993', category: 'proof_unavailable' },
+  { mode: 'a decimal spelling', taskId: '41', neighborId: '40', savedId: '41.0', category: 'source_relationship' },
+  { mode: 'an out-of-range value', taskId: '9223372036854775807', neighborId: '9223372036854775806', savedId: '9223372036854775808', category: 'source_relationship' },
+  { mode: 'an object value', taskId: '41', neighborId: '40', savedId: '{"id":41}', category: 'source_relationship' },
+])('a retry with $mode leaves History and ownership untouched', async ({ taskId, neighborId, savedId, category }) => {
+  await seedLegacyQueueLineage(taskId, neighborId);
+  await saveLegacyTaskReference(savedId);
+  if (category === 'proof_unavailable') await query('DELETE FROM classification_retry_lineage_proofs WHERE task_id=$1', [taskId]);
+  const task = await claimRetry(taskId);
+  const route = mockReview();
+  const before = await snapshot(), proofs = await readProofs([taskId, neighborId]);
+  const refusal = await processRetry(task).catch(error => error);
+  expect(refusal).toBeInstanceOf(RetryLineageRefusal);
+  expect(observedRetryLineageRefusalCategory(refusal)).toBe(category);
+  expect(await snapshot()).toEqual(before);
+  expect(await readProofs([taskId, neighborId])).toEqual(proofs);
+  expect(await historyCount()).toBe(1);
+  expect(route).not.toHaveBeenCalled();
+});
 
 test.each([[41, 41], ['41', 41], ['9007199254740993', '9007199254740993']])('fresh capture for %p retains current owners until the worker commits', async (id, sourceId) => {
   await seedProtected(undefined, sourceId);
@@ -274,13 +344,21 @@ test('routing admission follows local commit and its observation survives a late
   expect(route).toHaveBeenCalledTimes(1);
 });
 
-test.each(['rollback', 'lost reply'])('the atomic transfer handles a database %s at the write boundary', async mode => {
-  await seedProtected();
-  expect(await services().retry.retrySingle({ classificationId: 41, actor: 'owned' })).toMatchObject({ queued: true });
-  const task = await claimRetry(), route = mockReview();
+test.each(['rollback', 'legacy large ID rollback', 'lost reply'])('the atomic transfer handles %s at the write boundary', async mode => {
+  const taskId = mode === 'legacy large ID rollback' ? '9007199254740993' : null;
+  const neighborId = '9007199254740992';
+  if (taskId) {
+    await seedLegacyQueueLineage(taskId, neighborId);
+    await saveLegacyTaskReference(taskId);
+  } else {
+    await seedProtected();
+    expect(await services().retry.retrySingle({ classificationId: 41, actor: 'owned' })).toMatchObject({ queued: true });
+  }
+  const task = await claimRetry(taskId), route = mockReview();
   const guard = classificationService.queuedRoutingReplayGuard;
-  const before = await snapshot();
-  if (mode === 'rollback') {
+  const before = await snapshot(), proofIds = [task.id, neighborId];
+  const proofs = await readProofs(proofIds);
+  if (mode !== 'lost reply') {
     const withClaim = guard.withClaim.bind(guard);
     jest.spyOn(guard, 'withClaim').mockImplementation((claim, work) => withClaim(claim, (client, ...args) => work({
       query: (sql, values) => sql.startsWith('UPDATE webhook_log SET classification_id')
@@ -313,6 +391,7 @@ test.each(['rollback', 'lost reply'])('the atomic transfer handles a database %s
   } else {
     await expect(processRetry(task)).rejects.toMatchObject({ code: '22012' });
     expect(await snapshot()).toEqual(before);
+    expect(await readProofs(proofIds)).toEqual(proofs);
     expect(await historyCount()).toBe(1);
   }
   expect(route).not.toHaveBeenCalled();

@@ -92,6 +92,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **Retry ownership transfer** — Verify the exact saved task ID against
+  the active worker claim, including legacy numeric IDs through BIGINT maximum.
 - **History Retry Task IDs** — Preserve exact legacy task IDs in outcome
   edits and display them in History through the BIGINT maximum.
 - **History outcome edits** — Preserve exact stored replacement IDs and
