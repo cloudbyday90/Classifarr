@@ -43,3 +43,7 @@ was unchecked, the signer remained the only Actions entry with `Write`,
 and the package was still private. This establishes which visible settings
 changed after the write. The original rehearsal remains incomplete.
 [Published fixture readback design](classifarr-ghcr-published-readback-design.md)
+
+A separate GET-only run then verified the image by tag and digest and
+confirmed anonymous denial.
+[Published fixture readback outcome](classifarr-ghcr-published-readback-outcome.md)
