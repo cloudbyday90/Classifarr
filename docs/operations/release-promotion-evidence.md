@@ -35,7 +35,12 @@ adoption. A later counter reading cannot replace a missing original.
   canonical UTF-8 serialization, digest, predecessor linkage, signature
   domain, algorithm, key ID and version rules. Use independently configured
   trust keyed by issuer and key ID, never a receipt-supplied key or token.
-  Start with fixture-only signing keys; no real issuer or secrets in phase 1.
+  The independent trust entry must constrain each issuer/key to the publisher
+  instance and immutable repository ID, the allowed registry target tuples,
+  and the applicable purpose. Check that scope for every phase before
+  accepting a verified result; a known key signing for another repository
+  or target is not sufficient. Start with fixture-only signing keys; no
+  real issuer or secrets in phase 1.
 - Model the publisher identity as a provider or instance scope plus an
   immutable repository ID. Treat owner/name and URLs as display or transport
   metadata, not identity. Model the target as registry authority, image
@@ -43,7 +48,20 @@ adoption. A later counter reading cannot replace a missing original.
   operation key from the canonical tuple of publisher, immutable release,
   logical operation kind and target. A rerun, new attempt ID, or competing
   desired digest does not create a second operation. Repository or registry
-  data is supplied to one validator, not built into it.
+  data is supplied to one validator, not built into it. Repository and
+  release IDs are bounded opaque JSON strings. Preserve their exact values
+  from the provider boundary; do not trim, normalize, or coerce them to
+  numbers. If a provider sends a numeric ID token, its adapter must extract
+  it losslessly before floating-point parsing, or reject it. Numeric IDs
+  are invalid on the receipt wire.
+- Use [RFC 8785 JCS](https://www.rfc-editor.org/rfc/rfc8785.html) for the
+  canonical signed JSON payload. Document the versioned signature input
+  and hash boundaries explicitly. Reject duplicate decoded member names,
+  invalid UTF-8, and signed payload bytes that differ from canonical
+  serialization; do not silently rewrite bytes to make a signature fit.
+  Pin expected canonical UTF-8 bytes and digests in golden vectors and
+  verify against those expectations in independent runtimes. A sorted
+  object passed to a generic JSON serializer is not the wire contract.
 - Record independently observed before/after digests, counts and UTC
   times where available; distinguish write, verification and observation
   times. Use a bounded window when an exact transition time is unknown.
@@ -61,8 +79,10 @@ adoption. A later counter reading cannot replace a missing original.
   offline verification passes and changing synthetic repository identity
   requires no schema or validator code changes. Exercise two synthetic
   repositories with the same local release identifier and target, and reject
-  cross-repository substitution and a signature for the wrong issuer or
-  target. Also assert that the same operation is idempotent only for exact
+  cross-repository substitution, including a valid signature from a real
+  fixture key used outside its enrolled publisher or target scope. Include
+  adjacent opaque IDs above JavaScript's safe integer range, numeric wire
+  refusal, duplicate-member refusal, and canonical byte/digest vectors. Also assert that the same operation is idempotent only for exact
   authenticated replay, not conflicting bytes. If the current slice
   assumes a downstream reader or hard-codes one repository, refactor
   that assumption before landing. Document any intentional pre-release
