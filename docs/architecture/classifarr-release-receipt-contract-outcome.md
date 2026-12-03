@@ -65,3 +65,13 @@ General opaque IDs and provider-, target-, and purpose-scoped issuer trust
 need a separate wire compatibility decision.
 [PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
 [JSON Canonicalization Scheme](https://www.rfc-editor.org/rfc/rfc8785.html)
+
+At `ce0bbab20dacbdbeeea7715b5b8388202824d55d`, the draft explicitly keeps v1
+and defers a provider-neutral format until its journal and write custody
+are designed. A new local test proves the v1 reader refuses an unknown
+schema and a valid Ed25519 signature over an alternate format's bytes.
+Replaying the v1 control returns its original verdict and hashes. The
+test uses an ephemeral key and a synthetic domain. Forty-five Node tests
+and three Python conformance tests passed using the original v1 corpus.
+[PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
+[Ed25519](https://www.rfc-editor.org/rfc/rfc8032.html)

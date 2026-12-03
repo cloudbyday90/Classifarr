@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import assert from 'node:assert/strict';
-import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
@@ -78,6 +78,30 @@ test('the encoder round trips a synthetic intent with a new independent key', ()
   const envelope = encodeReleaseReceipt(payload, keys.privateKey);
   assert.throws(() => verifyReleaseReceipt(envelope, trust), /Untrusted receipt signature/u);
   assert.deepEqual(verifyReleaseReceipt(envelope, { ...trust, publicKey: keys.publicKey }).payload, payload);
+});
+
+test('v1 refuses an unknown schema or a signature from another format', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const { payload: original } = verifyReleaseReceipt(wire('intent'), trust);
+  const encoded = encodeReleaseReceipt(original, privateKey);
+  const { keyId, payload } = JSON.parse(encoded.toString('utf8'));
+  const localTrust = { ...trust, publicKey };
+  const baseline = verifyReleaseReceiptSequence([encoded], localTrust);
+  const alternate = 'classifarr.release-receipt.synthetic';
+
+  for (const { schema, domain, refusal } of [
+    { schema: alternate, domain: payload.schema, refusal: /Invalid receipt payload/u },
+    { schema: payload.schema, domain: alternate, refusal: /Untrusted receipt signature/u },
+  ]) {
+    // Parsing the v1 control preserves the sorted ASCII keys for this fixture.
+    const body = { keyId, payload: { ...payload, schema } };
+    const message = Buffer.from(`${domain}\0${JSON.stringify(body)}`, 'utf8');
+    const signature = sign(null, message, privateKey);
+    assert.equal(verify(null, message, publicKey, signature), true);
+    const envelope = Buffer.from(JSON.stringify({ ...body, signature: signature.toString('base64url') }), 'utf8');
+    assert.throws(() => verifyReleaseReceiptSequence([envelope], localTrust), refusal);
+  }
+  assert.deepEqual(verifyReleaseReceiptSequence([encoded], localTrust), baseline);
 });
 
 test('adjacent large publisher IDs with the same release ID and target verify under distinct bindings', () => {
