@@ -87,13 +87,21 @@ describe('classificationOperations', () => {
     expect(result).toEqual(stats)
   })
 
-  it('getClassificationProfile calls getDataRequest with id in URL', async () => {
-    const profile = { id: 'c5', confidence: 0.92 }
-    mockGetDataRequest.mockResolvedValueOnce(profile)
-    const result = await getClassificationProfile('c5')
-    expect(mockGetDataRequest).toHaveBeenCalledWith('/classification/history/c5/profile')
-    expect(result).toEqual(profile)
-  })
+  it.each([42, '42', '9007199254740992', '9007199254740993', '9223372036854775807'])(
+    'getClassificationProfile reads the exact History ID %p', async classificationId => {
+      const profile = { totalItems: 42 }
+      mockGetDataRequest.mockResolvedValueOnce(profile)
+      await expect(getClassificationProfile(classificationId)).resolves.toEqual(profile)
+      expect(mockGetDataRequest).toHaveBeenCalledWith(`/classification/history/${classificationId}/profile`)
+    },
+  )
+
+  it.each(['c5', '../42', ' 42', '042', '9223372036854775808', Number.MAX_SAFE_INTEGER + 1])(
+    'getClassificationProfile refuses invalid History ID %p before making a request', async classificationId => {
+      await expect(getClassificationProfile(classificationId)).rejects.toThrow(TypeError)
+      expect(mockGetDataRequest).not.toHaveBeenCalled()
+    },
+  )
 
   it('getClassificationProgress calls getDataRequest with /classification/progress', async () => {
     const progress = { processed: 50, total: 100 }

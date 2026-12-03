@@ -39,7 +39,9 @@ export function getStats() {
 }
 
 export function getClassificationProfile(classificationId) {
-  return getDataRequest(`/classification/history/${classificationId}/profile`)
+  const id = canonicalClassificationHistoryId(classificationId)
+  if (!id) return Promise.reject(new TypeError('Invalid classification id'))
+  return getDataRequest(`/classification/history/${id}/profile`)
 }
 
 export function getClassificationProgress() {

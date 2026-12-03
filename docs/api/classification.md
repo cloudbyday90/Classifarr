@@ -222,7 +222,13 @@ curl -X GET "http://localhost:21324/api/classification/history?media_type=movie&
 
 Get detailed information about a specific classification.
 
-**Authentication:** Required (API Key or JWT)
+**Authentication:** Administrator session or administrator bearer JWT.
+
+Use a positive canonical decimal History ID up to `9223372036854775807`.
+Malformed or out-of-range IDs return `400`. A missing classification returns
+`404`. After authorization, the handler sends `Cache-Control: no-store`.
+In the detail JSON, safe History IDs are numbers and larger History IDs are
+exact decimal strings.
 
 **Success Response (200):**
 ```json
@@ -252,8 +258,15 @@ Get detailed information about a specific classification.
 **Example:**
 ```bash
 curl -X GET http://localhost:21324/api/classification/history/1 \
-  -H "X-API-Key: clf_your_key"
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
 ```
+
+### GET /api/classification/history/:id/profile
+
+Read the stored library profile snapshot for the selected classification.
+This endpoint uses the same administrator check, ID syntax, and cache policy
+as the detail read. It returns the saved snapshot with `200`, or `404` if
+the classification or snapshot is missing.
 
 ---
 

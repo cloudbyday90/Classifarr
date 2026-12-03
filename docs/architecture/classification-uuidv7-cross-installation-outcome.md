@@ -65,6 +65,9 @@ JSON numbers, and the History timeline uses those IDs as row keys.
 [Profile panel](../../client/src/components/history/LibraryProfilePanel.vue) ·
 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html)
 
+The [detail and profile outcome](history-detail-profile-id-outcome.md) records
+the repair and verification for the first two reads.
+
 The current History and authorization unit tests passed 86 checks. The
 client API adapter passed 29 checks. Draft PR #601 was the sole open PR,
 and its implemented receipt contract passed 42 Node and three Python

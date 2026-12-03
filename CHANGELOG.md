@@ -89,6 +89,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **History detail and profiles** — Validate exact History IDs before lookup
+  and prevent caching of administrator detail and profile responses.
 - **Discord delivery identity** — Reject inexact History IDs before delivery
   and include the largest valid History ID on the first review page.
 - **Backup evidence provenance** — Reject inexact source History IDs before

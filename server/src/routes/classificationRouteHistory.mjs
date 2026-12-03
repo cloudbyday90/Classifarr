@@ -9,10 +9,19 @@
  */
 
 import { asyncHandler } from '../utils/asyncHandler.mjs';
-import { NotFoundError } from '../utils/appError.mjs';
+import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
 import { getExhaustedRetryRecovery } from '../services/classificationRetryEligibility.mjs';
 import { historyMoveRecoverySql } from '../services/reclassificationMoveReadModel.mjs';
+import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
+
+function parseHistoryReadId(value) {
+  const id = canonicalDatabaseBigintId(value);
+  if (id === null) {
+    throw new ValidationError('Invalid classification id');
+  }
+  return id;
+}
 
 const historyIdentitySql = (alias) => `
   CASE
@@ -223,7 +232,8 @@ export function registerHistoryRoutes(router, { db }) {
   }));
 
   router.get('/history/:id', asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    res.set('Cache-Control', 'no-store');
+    const id = parseHistoryReadId(req.params.id);
 
     const result = await db.query(
       `
@@ -256,7 +266,6 @@ export function registerHistoryRoutes(router, { db }) {
       [id]
     );
 
-    res.set('Cache-Control', 'no-store');
     res.json({
       ...result.rows[0],
       retry_recovery: getExhaustedRetryRecovery(result.rows[0]),
@@ -265,7 +274,8 @@ export function registerHistoryRoutes(router, { db }) {
   }));
 
   router.get('/history/:id/profile', asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    res.set('Cache-Control', 'no-store');
+    const id = parseHistoryReadId(req.params.id);
 
     const result = await db.query('SELECT profile_snapshot FROM classification_history WHERE id = $1', [id]);
     const row = result.rows[0];

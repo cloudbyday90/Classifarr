@@ -156,7 +156,7 @@ import api from '@/api';
 
 const props = defineProps({
   classificationId: {
-    type: Number,
+    type: [Number, String],
     required: true
   }
 });
