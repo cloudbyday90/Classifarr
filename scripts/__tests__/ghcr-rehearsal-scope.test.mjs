@@ -30,11 +30,26 @@ const uploadPath = `/v2/${fixtureRepository}/blobs/uploads/`;
 const session = '00000000-0000-0000-0000-000000000001';
 const fixtureFiles = new URL('../fixtures/ghcr-rehearsal/', import.meta.url);
 const workflow = readFileSync(new URL('qualify-ghcr.yml', fixtureFiles));
-const recordedReview = JSON.parse(readFileSync(new URL('production-grant-review.json', fixtureFiles)));
 const workflowSha256 = createHash('sha256').update(workflow).digest('hex');
-const review = { ...recordedReview, workflowSha256, fixture: { ...recordedReview.fixture,
-  source: recordedReview.fixture.source.replace('/settings', '-fixture-test/settings'), package: fixturePackage, visibility: 'private', digest,
-  packageId, sourceRepositoryId: null, inheritsFromSource: false, actionsAccess: [{ repositoryId: '1481208656', role: 'write' }] } };
+const review = {
+  schema: 'classifarr.ghcr-rehearsal-grant.v1',
+  source: 'https://github.com/users/cloudbyday90/packages/container/classifarr/settings',
+  package: 'ghcr.io/cloudbyday90/classifarr',
+  sourceRepositoryId: '1118329568',
+  rehearsalRepositoryId: '1481208656',
+  reviewedBy: '56266760',
+  visibility: 'public',
+  inheritsFromSource: true,
+  actionsAccess: [{ repositoryId: '1118329568', role: 'admin' }],
+  observedAt: '2026-12-02T20:00:00.000Z',
+  workflowSha256,
+  fixture: { source: `https://github.com/users/cloudbyday90/packages/container/${packageName}/settings`,
+    package: fixturePackage, visibility: 'private', digest, packageId, sourceRepositoryId: null,
+    inheritsFromSource: false, actionsAccess: [{ repositoryId: '1481208656', role: 'write' }],
+    observedAt: '2026-12-02T20:01:00.000Z' },
+};
+const publicFixture = { ...review.fixture, source: 'https://github.com/users/cloudbyday90/packages/container/classifarr-release-rehearsal/settings',
+  package: 'ghcr.io/cloudbyday90/classifarr-release-rehearsal', visibility: 'public' };
 const observed = Date.parse(review.fixture.observedAt);
 const environment = { GITHUB_REPOSITORY: rehearsalRepository, GITHUB_REPOSITORY_ID: '1481208656',
   GITHUB_ACTOR_ID: '56266760', GITHUB_TRIGGERING_ACTOR: 'cloudbyday90', RUNNER_ENVIRONMENT: 'github-hosted',
@@ -116,8 +131,7 @@ test('requires current production grants bound to the exact workflow bytes and a
     assert.throws(() => verifyProductionGrant(patched, workflow, observed), /did not match/u);
   }
   assert.throws(() => verifyProductionGrant(review, Buffer.from('changed'), observed), /did not match/u);
-  assert.throws(() => verifyProductionGrant(recordedReview, workflow, observed), /did not match/u);
-  assert.throws(() => verifyProductionGrant({ ...recordedReview, workflowSha256 }, workflow, observed), /existing private fixture/u);
+  assert.throws(() => verifyProductionGrant({ ...review, fixture: publicFixture }, workflow, observed), /existing private fixture/u);
   assert.throws(() => verifyProductionGrant(review, workflow, observed - 1), /existing private fixture/u);
   const productionTime = Date.parse(review.observedAt);
   for (const now of [productionTime - 1, productionTime + 3_600_000]) {
@@ -126,14 +140,14 @@ test('requires current production grants bound to the exact workflow bytes and a
 });
 
 test('rejects production, the public bootstrap, and alternate package and evidence identities', () => {
-  for (const invalid of [undefined, 'ghcr.io/cloudbyday90/classifarr', recordedReview.fixture.package,
+  for (const invalid of [undefined, 'ghcr.io/cloudbyday90/classifarr', publicFixture.package,
     fixturePackage.replace('cloudbyday90', 'other-owner'), fixturePackage.replace('ghcr.io', 'elsewhere.invalid'),
     `${fixturePackage}:latest`, `${fixturePackage}@${digest}`, `${fixturePackage}/../classifarr`, `${fixturePackage}\n`]) {
     assert.throws(() => createRegistryCheck({ fixturePackage: invalid, actor, token }), /Invalid GHCR fixture package/u);
     assert.throws(() => verifyProductionGrant({ ...review, fixture: { ...review.fixture, package: invalid } }, workflow, observed),
       /existing private fixture/u);
   }
-  for (const changes of [{ source: recordedReview.fixture.source }, { sourceRepositoryId: review.sourceRepositoryId }, { visibility: 'public' }]) {
+  for (const changes of [{ source: publicFixture.source }, { sourceRepositoryId: review.sourceRepositoryId }, { visibility: 'public' }]) {
     assert.throws(() => verifyProductionGrant({ ...review, fixture: { ...review.fixture, ...changes } }, workflow, observed),
       /existing private fixture/u);
   }
@@ -254,7 +268,7 @@ test('the writer emits only the verified target and the reader refuses a differe
     assert.match(drifted.stderr, /GitHub reported a repository link/u);
   }
 
-  writeReview(recordedReview.fixture);
+  writeReview(publicFixture);
   const blocked = run('grant-review');
   assert.equal(blocked.status, 1);
   assert.equal(blocked.stdout, '');

@@ -10,14 +10,19 @@
   "actionsAccess": [
     { "repositoryId": "1118329568", "role": "admin" }
   ],
-  "observedAt": "2026-12-02T20:48:10.000Z",
-  "workflowSha256": "84e5e1f00daaf9799e85037fbe5e9fd1310d9cb2b61787eedc8142a068a080b7",
+  "observedAt": "2026-12-03T00:32:42.000Z",
+  "workflowSha256": "ec99d976d6e43e08e7935b81a7c300696d19c337af23aad6fb5238a69aaf3e69",
   "fixture": {
-    "source": "https://github.com/users/cloudbyday90/packages/container/classifarr-release-rehearsal/settings",
-    "package": "ghcr.io/cloudbyday90/classifarr-release-rehearsal",
-    "sourceRepositoryId": "1481208656",
-    "visibility": "public",
-    "digest": "sha256:243e0c5b6398f64967508ae53425abefc68f80390d751d689d3a3fec0227ab6e",
-    "observedAt": "2026-12-02T20:55:18.000Z"
+    "source": "https://github.com/users/cloudbyday90/packages/container/classifarr-release-rehearsal-fixture-private-v1/settings",
+    "package": "ghcr.io/cloudbyday90/classifarr-release-rehearsal-fixture-private-v1",
+    "packageId": "17532693",
+    "sourceRepositoryId": null,
+    "inheritsFromSource": false,
+    "visibility": "private",
+    "actionsAccess": [
+      { "repositoryId": "1481208656", "role": "write" }
+    ],
+    "digest": "sha256:d6a28c7cd366ec0280b4df80ee8e606343c1fa5469cf47c0b6957a86888808c1",
+    "observedAt": "2026-12-03T00:32:42.000Z"
   }
 }
