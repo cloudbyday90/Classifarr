@@ -1,11 +1,13 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { withBackupRestoreSession } from './backupRestoreSession.mjs';
 import { executeBackupRestore } from './backupRestoreExecution.mjs';
+import { validateBackupEvidenceProvenance } from './backupRestoreReferences.mjs';
 import { NativeIntentReconciliationLifecycleService } from './nativeIntentReconciliationLifecycleService.mjs';
 import { insertPolicyBackupRestoreVerification } from './policyBackupRestoreVerificationPersistence.mjs';
 
 /** No HTTP listener, queue or scheduler. The owning process supplies its database identity. */
 export async function runBackupRestoreMaintenance({ database, backupData, mode }) {
+  validateBackupEvidenceProvenance(backupData?.data?.classificationEvidence);
   const logger = { warn() {} };
   return withBackupRestoreSession({ database, logger }, async session => {
     await session.query("SET statement_timeout = '30s'");

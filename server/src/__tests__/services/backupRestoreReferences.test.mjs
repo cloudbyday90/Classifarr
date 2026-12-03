@@ -54,6 +54,27 @@ describe('restore reference preflight', () => {
     expect(() => validateBackupRestoreReferences(data)).toThrow('Invalid backup reference');
   });
 
+  it('preserves exact source History IDs without requiring archived History rows', () => {
+    const data = { classificationEvidence: [{}, ...[null, 42, '42', 9007199254740991, '9007199254740992',
+      '9007199254740993', '9223372036854775807'].map(source_classification_id => ({ source_classification_id }))] };
+    const original = structuredClone(data);
+    expect(() => validateBackupRestoreReferences(data)).not.toThrow();
+    expect(data).toEqual(original);
+    expect(() => validateBackupRestoreReferences({ classificationEvidence: null })).not.toThrow();
+  });
+
+  it.each([Number.MAX_SAFE_INTEGER + 1, '9223372036854775808', '00042', '42\n', '+42',
+    '1e2', 0, -42, 2.5, ' ', false, {}, []])('rejects an inexact History provenance reference before SQL (%#)', async sourceId => {
+    const client = { query: jest.fn() };
+    const data = { classificationEvidence: [{ source_classification_id: 42 }, { source_classification_id: sourceId }] };
+    await expect(restoreAllTables(client, { data }, 'replace')).rejects.toThrow('classificationEvidence[1].source_classification_id');
+    expect(client.query).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, [null], [[]]])('rejects a malformed classification evidence section (%#)', classificationEvidence => {
+    expect(() => validateBackupRestoreReferences({ classificationEvidence })).toThrow('Invalid backup reference at classificationEvidence');
+  });
+
   it('rejects duplicate IDs, including differently formatted numeric IDs, and duplicate fallback rows', () => {
     const data = graph();
     data.mediaServers.push({ id: '1' });

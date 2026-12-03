@@ -51,6 +51,15 @@ test('wrong password, truncated ciphertext and malformed plaintext never return 
   await expect(readRestoreMaintenanceInput(Readable.from(['{"private-secret":']))).rejects.toThrow(/^invalid_restore_request$/);
 });
 
+test.each([false, true])('imprecise History provenance is rejected during maintenance input validation (encrypted=%s)', async encrypted => {
+  const archive = { version: '2.0', data: { classificationEvidence: [{ source_classification_id: 9007199254740992 }] } };
+  const password = 'synthetic-password';
+  const request = encrypted
+    ? envelope({ backup: { encrypted: true, data: encryptBackupPayload(archive, password) }, password })
+    : envelope({ backup: archive });
+  await expect(read(request)).rejects.toThrow(/^invalid_restore_request$/);
+});
+
 test('limits count bytes across chunks and accept a request exactly at its limit', async () => {
   const text = JSON.stringify(envelope({}));
   expect(await readRestoreMaintenanceInput(Readable.from([text.slice(0, 5), text.slice(5)]), { maxBytes: Buffer.byteLength(text) }))

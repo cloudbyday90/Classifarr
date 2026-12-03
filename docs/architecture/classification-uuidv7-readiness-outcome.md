@@ -135,3 +135,12 @@ with the already reproduced malformed-notification conversion refusal. Evaluate
 the INTEGER references and transport conversions as separate bounded changes.
 Choose a UUIDv7 replacement or public-ID implementation only after its requirement
 and compatibility/recovery contract are agreed.
+
+## December 3 follow-up
+
+The four History links that used INTEGER now use BIGINT. The current schema
+still has 14 direct History foreign keys. The refreshed inventory keeps
+relational links, loose provenance, and the IDs encoded in Discord messages
+and receipts distinct. The first repair covers configuration restore's
+loose classification-evidence provenance reference.
+[Refreshed identity inventory and outcome](classification-uuidv7-backup-provenance-outcome.md)

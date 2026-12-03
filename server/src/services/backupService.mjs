@@ -26,6 +26,7 @@ import { createLogger } from '../utils/logger.mjs';
 import { withServiceCatch } from '../utils/serviceCatch.mjs';
 import { deriveKey as _deriveKey, encrypt as _encrypt, decrypt as _decrypt } from './backupEncryption.mjs';
 import { executeBackupRestore } from './backupRestoreExecution.mjs';
+import { validateBackupEvidenceProvenance } from './backupRestoreReferences.mjs';
 import { withBackupRestoreSession } from './backupRestoreSession.mjs';
 import { generateApiKey } from './apiKeyService.mjs';
 import {
@@ -202,6 +203,7 @@ export class BackupService {
       throw new ValidationError('Invalid backup format');
     }
 
+    validateBackupEvidenceProvenance(backupData.data?.classificationEvidence);
     logger.info('Starting restore', { filename, mode, version: backupData.version });
 
     return withServiceCatch(logger, 'Restore failed', { filename }, async () => {

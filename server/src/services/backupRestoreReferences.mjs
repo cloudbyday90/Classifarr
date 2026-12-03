@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0-or-later */
 import { ValidationError } from '../utils/appError.mjs';
 import { validateInitialEstablishmentArchive } from './backupRestoreInitialEstablishmentRefs.mjs';
+import { canonicalDatabaseBigintId } from './databaseIntegerValues.mjs';
 
 function invalidReference(field) {
   return new ValidationError(`Invalid backup reference at ${field}. Re-export a complete configuration backup; do not substitute destination database IDs.`);
@@ -27,8 +28,23 @@ export function restoredArrReference(row, idField, maps, field) {
   return restoredReference(maps?.[row.arr_type], row[idField], `${field}.${idField}`);
 }
 
+/** History is absent from configuration backups. Check exact provenance without resolving it locally. */
+export function validateBackupEvidenceProvenance(evidence) {
+  if (evidence == null) return;
+  if (!Array.isArray(evidence)) throw invalidReference('classificationEvidence');
+  for (const [position, row] of evidence.entries()) {
+    const field = `classificationEvidence[${position}]`;
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw invalidReference(field);
+    const sourceId = row.source_classification_id;
+    if (sourceId != null && canonicalDatabaseBigintId(sourceId) === null) {
+      throw invalidReference(`${field}.source_classification_id`);
+    }
+  }
+}
+
 export function validateBackupRestoreReferences(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw invalidReference('data');
+  validateBackupEvidenceProvenance(data.classificationEvidence);
   const names = ['mediaServers', 'radarrConfigs', 'sonarrConfigs', 'libraries', 'libraryPolicies',
     'labelPresets', 'libraryLabels', 'autoLearnedPreferences', 'libraryArrMappings',
     'policyIntents', 'policyIntentRoutingTargets'];

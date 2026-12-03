@@ -1,6 +1,8 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 import { createIntegrationDatabaseModuleMock, createIntegrationTestApp } from './setup.mjs';
+import { encryptBackupPayload } from '../../services/backupCipher.mjs';
+import { BACKUP_RESTORE_SESSION_OWNER_REASON } from '../../utils/backupRestoreSessionContract.mjs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -526,6 +528,74 @@ describe('Backup Lifecycle Integration Tests', () => {
             expect(testLib.media_type).toBe('movie');
 
             await db.query('DELETE FROM libraries WHERE name = $1', ['BackupTestLib']);
+        });
+    });
+
+    describe('Classification evidence provenance on configuration restore', () => {
+        const sourceSystem = 'history-provenance-fixture';
+        const password = 'fixture-restore-password';
+
+        async function insertEvidence(ids) {
+            await db.query(`INSERT INTO classification_evidence
+                (scope, tmdb_id, media_type, provenance, source_classification_id, source_system)
+                SELECT 'item_exact', 500000 + entries.position, 'movie', 'human_confirmed', entries.source_id, $2
+                FROM unnest($1::bigint[]) WITH ORDINALITY AS entries(source_id, position)`, [ids, sourceSystem]);
+        }
+
+        async function savedEvidence() {
+            const { rows } = await db.query(`SELECT tmdb_id, source_classification_id::text AS source_id
+                FROM classification_evidence WHERE source_system = $1 ORDER BY tmdb_id`, [sourceSystem]);
+            return rows;
+        }
+
+        afterEach(async () => {
+            await db.query('DELETE FROM classification_evidence WHERE source_system = $1', [sourceSystem]);
+        });
+
+        it.each([[false, 'replace'], [true, 'merge']])('keeps exact source IDs through export and %s encrypted %s restore', async (encrypted, mode) => {
+            const ids = ['9007199254740992', '9007199254740993', '9223372036854775807', '42', null];
+            await insertEvidence(ids);
+            const evidence = await savedEvidence();
+            const result = await request(app).post('/api/backup/export').set(authHeaders()).send({ encrypted, password });
+            expect(result.status).toBe(200);
+            const filename = result.body.filename;
+            const backup = await backupService.readBackup(filename, encrypted ? password : null);
+            const archived = backup.data.classificationEvidence.filter(row => row.source_system === sourceSystem);
+            expect(new Map(archived.map(row => [row.tmdb_id, row.source_classification_id]))).toEqual(new Map(
+                evidence.map((row, index) => [row.tmdb_id, index === 3 ? 42 : ids[index]]),
+            ));
+            expect(backup.data).not.toHaveProperty('classificationHistory');
+            expect((await db.query('SELECT id FROM classification_history WHERE id = ANY($1::bigint[])', [ids.slice(0, 3)])).rows).toEqual([]);
+            await db.query('DELETE FROM classification_evidence WHERE source_system = $1', [sourceSystem]);
+            const restored = await request(app).post('/api/backup/import').set(authHeaders()).send({ filename, password, mode });
+            expect(restored.status).toBe(200);
+            expect(await savedEvidence()).toEqual(evidence);
+        });
+
+        it.each([[false, 'replace'], [true, 'merge']])('rejects unsafe source numbers before %s encrypted %s restore admission', async (encrypted, mode) => {
+            await insertEvidence(['9007199254740993']);
+            const evidence = await savedEvidence();
+            await db.query(`UPDATE policy_native_intent_reconciliation_restore_gates
+                SET gate_state = 'restore_in_progress', reason_id = $1, restore_token = gen_random_uuid(),
+                    restore_started_at = now(), restore_finished_at = NULL, verified_at = NULL WHERE gate_id = 1`,
+            [BACKUP_RESTORE_SESSION_OWNER_REASON]);
+            const readGate = () => db.query('SELECT * FROM policy_native_intent_reconciliation_restore_gates WHERE gate_id = 1');
+            const gate = (await readGate()).rows[0];
+            expect(gate.gate_state).toBe('restore_in_progress');
+            const archive = { version: '2.0', data: { classificationEvidence: [
+                { scope: 'item_exact', tmdb_id: 500002, media_type: 'movie', provenance: 'human_confirmed',
+                    source_classification_id: JSON.rawJSON('9007199254740993'), source_system: sourceSystem },
+            ] } };
+            const payload = encrypted ? { encrypted: true, data: encryptBackupPayload(archive, password) } : archive;
+            const filename = encrypted ? 'classifarr_config_provenance.enc.json' : 'classifarr_config_provenance.json';
+            await fs.writeFile(path.join(backupDir, filename), JSON.stringify(payload), 'utf8');
+
+            const refused = await request(app).post('/api/backup/import').set(authHeaders()).send({ filename, password, mode });
+            expect(refused.status).toBe(400);
+            expect(refused.body.error).toContain('classificationEvidence[0].source_classification_id');
+            expect(refused.body.error).not.toMatch(/900719925474099[23]/u);
+            expect(await savedEvidence()).toEqual(evidence);
+            expect((await readGate()).rows[0]).toEqual(gate);
         });
     });
 });

@@ -45,6 +45,14 @@ test('active runtime never reaches any restore or setup queries', async () => {
   expect(execute).not.toHaveBeenCalled();
 });
 
+test('inexact classification evidence is refused before acquiring a maintenance session', async () => {
+  const backupData = { version: '2.0', data: { classificationEvidence: [{ source_classification_id: 9007199254740992 }] } };
+  await expect(runBackupRestoreMaintenance({ database: {}, backupData, mode: 'merge' }))
+    .rejects.toThrow('classificationEvidence[0].source_classification_id');
+  expect(withSession).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+});
+
 test.each(['settings', 'restore'])('%s failure never turns into success or an automatic retry', async phase => {
   (phase === 'settings' ? session.query : execute).mockRejectedValue(new Error('failed'));
   await expect(runBackupRestoreMaintenance({ database: {}, backupData: {}, mode: 'merge' })).rejects.toThrow('failed');
