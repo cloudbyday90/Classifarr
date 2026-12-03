@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import { createHash } from 'node:crypto';
-import { parseFixturePackage } from './fixture-package.mjs';
+import { isFixturePackageId, parseFixturePackage } from './fixture-package.mjs';
 import { isDigest, rehearsalRepositoryId, requireCheck } from './registry.mjs';
 
 const maxAgeMs = 60 * 60 * 1000;
@@ -38,11 +38,11 @@ export function verifyProductionGrant(review, workflowBytes, now = Date.now()) {
   requireCheck(isFresh(review.observedAt, now), 'The production package review is stale or invalid.');
   const fixture = review.fixture;
   const identity = parseFixturePackage(fixture?.package);
-  requireCheck(identity && Object.keys(fixture).length === 8
+  requireCheck(identity && Object.keys(fixture).length === 9 && isFixturePackageId(fixture.packageId)
     && fixture.source === identity.settingsUrl && fixture.sourceRepositoryId === null && fixture.inheritsFromSource === false
     && fixture.visibility === 'private' && isDigest(fixture.digest) && isFresh(fixture.observedAt, now),
   'An existing private fixture with current provider evidence is required.');
   requireCheck(hasSingleGrant(fixture.actionsAccess, rehearsalRepositoryId, 'write'),
     'The private fixture requires an explicit Write grant for the rehearsal repository.');
-  return { observedAt: review.observedAt, fixturePackage: fixture.package, fixtureDigest: fixture.digest };
+  return { observedAt: review.observedAt, fixturePackage: fixture.package, fixtureDigest: fixture.digest, packageId: fixture.packageId };
 }

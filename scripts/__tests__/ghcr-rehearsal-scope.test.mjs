@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { verifyFixtureMetadata } from '../fixtures/ghcr-rehearsal/package-metadata.mjs';
 import { verifyProductionGrant } from '../fixtures/ghcr-rehearsal/production-grant.mjs';
 import { createRegistryCheck, rehearsalRepository, rehearsalTag } from '../fixtures/ghcr-rehearsal/registry.mjs';
 
@@ -21,6 +22,10 @@ const manifest = '{"schemaVersion":2}';
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
 const fixtureRepository = `${rehearsalRepository}-fixture-test`;
 const fixturePackage = `ghcr.io/${fixtureRepository}`;
+const packageId = '17532693';
+const packageName = fixtureRepository.split('/')[1];
+const packageMetadata = { id: Number(packageId), name: packageName, package_type: 'container',
+  visibility: 'private', owner: { id: 56266760, login: 'cloudbyday90' } };
 const uploadPath = `/v2/${fixtureRepository}/blobs/uploads/`;
 const session = '00000000-0000-0000-0000-000000000001';
 const fixtureFiles = new URL('../fixtures/ghcr-rehearsal/', import.meta.url);
@@ -29,7 +34,7 @@ const recordedReview = JSON.parse(readFileSync(new URL('production-grant-review.
 const workflowSha256 = createHash('sha256').update(workflow).digest('hex');
 const review = { ...recordedReview, workflowSha256, fixture: { ...recordedReview.fixture,
   source: recordedReview.fixture.source.replace('/settings', '-fixture-test/settings'), package: fixturePackage, visibility: 'private', digest,
-  sourceRepositoryId: null, inheritsFromSource: false, actionsAccess: [{ repositoryId: '1481208656', role: 'write' }] } };
+  packageId, sourceRepositoryId: null, inheritsFromSource: false, actionsAccess: [{ repositoryId: '1481208656', role: 'write' }] } };
 const observed = Date.parse(review.fixture.observedAt);
 const environment = { GITHUB_REPOSITORY: rehearsalRepository, GITHUB_REPOSITORY_ID: '1481208656',
   GITHUB_ACTOR_ID: '56266760', GITHUB_TRIGGERING_ACTOR: 'cloudbyday90', RUNNER_ENVIRONMENT: 'github-hosted',
@@ -105,7 +110,7 @@ test('the fixture writer supplies no repository-linking metadata', () => {
 
 test('requires current production grants bound to the exact workflow bytes and an existing private fixture', () => {
   assert.deepEqual(verifyProductionGrant(review, workflow, observed + 1),
-    { observedAt: review.observedAt, fixturePackage, fixtureDigest: digest });
+    { observedAt: review.observedAt, fixturePackage, fixtureDigest: digest, packageId });
   for (const patched of [{ ...review, sourceRepositoryId: '1481208656' }, { ...review, inheritsFromSource: false },
     { ...review, actionsAccess: [...review.actionsAccess, { repositoryId: '1481208656', role: 'write' }] }]) {
     assert.throws(() => verifyProductionGrant(patched, workflow, observed), /did not match/u);
@@ -147,6 +152,43 @@ test('requires one explicit fixture-only writer without source inheritance', () 
   }
 });
 
+test('reads only the reviewed GitHub package and distinguishes null from unreported links', async () => {
+  for (const [metadata, sourceLink] of [[packageMetadata, 'not_reported'], [{ ...packageMetadata, repository: null }, 'explicit_null']]) {
+    const result = await verifyFixtureMetadata({ fixturePackage, packageId, token, async request(url, options) {
+      assert.equal(url.href, `https://api.github.com/user/packages/container/${packageName}`);
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers.Authorization, `Bearer ${token}`);
+      assert.ok(options.signal instanceof AbortSignal);
+      return Response.json(metadata);
+    } });
+    assert.deepEqual(result, { packageId, sourceLink });
+  }
+});
+
+test('rejects a changed package, public visibility or any reported repository link', async () => {
+  for (const changes of [{ id: Number(packageId) + 1 }, { id: packageId }, { visibility: 'public' }, { name: 'classifarr' },
+    { package_type: 'docker' }, { owner: { ...packageMetadata.owner, login: 'other' } }, { repository: {} }, { repository: { id: 1481208656 } }]) {
+    await assert.rejects(verifyFixtureMetadata({ fixturePackage, packageId, token,
+      request: async () => Response.json({ ...packageMetadata, ...changes }) }), /reviewed private fixture|repository link/u);
+  }
+});
+
+test('blocks unreviewed identities, HTTP errors and invalid package metadata before use', async () => {
+  for (const identity of [{ packageId: '017532693' }, { packageId: '9007199254740992' }, { packageId: `${packageId}\n` },
+    { fixturePackage: 'ghcr.io/cloudbyday90/classifarr' }, { token: `${token}\n` }]) {
+    await assert.rejects(verifyFixtureMetadata({ fixturePackage, packageId, token, ...identity,
+      request: async () => assert.fail('An unreviewed request reached GitHub') }), /Invalid reviewed|job credential/u);
+  }
+  for (const [response, error] of [[new Response('refused', { status: 403 }), /unavailable \(HTTP 403\)/u],
+    [new Response('invalid media type'), /invalid package metadata media type/u],
+    [new Response('{', { headers: { 'Content-Type': 'application/json' } }), /invalid package metadata JSON/u],
+    [Response.json({ ignored: 'x'.repeat(64 * 1024) }), /exceeded its limit/u]]) {
+    await assert.rejects(verifyFixtureMetadata({ fixturePackage, packageId, token, request: async () => response }), error);
+  }
+});
+
 test('the writer emits only the verified target and the reader refuses a different package', t => {
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'classifarr-ghcr-scope-'));
   t.after(scratch.remove);
@@ -160,6 +202,11 @@ test('the writer emits only the verified target and the reader refuses a differe
     writeFileSync(checkedReview, JSON.stringify({ ...review, observedAt, fixture: { ...fixture, observedAt } }));
   };
   const fetchFixture = `globalThis.fetch = async (url, { headers }) => {
+    if (url.href === 'https://api.github.com/user/packages/container/${packageName}' && headers.Authorization === 'Bearer ${token}') {
+      const metadata = ${JSON.stringify(packageMetadata)};
+      if (process.env.TEST_PACKAGE_LINK === 'present') metadata.repository = { id: 1481208656 };
+      return Response.json(metadata);
+    }
     if (url.origin !== 'https://ghcr.io') throw new Error('unexpected registry');
     if (url.pathname === '/token' && url.searchParams.get('scope') === 'repository:${fixtureRepository}:pull,push') {
       return Response.json({ errors: [{ code: 'DENIED' }] }, { status: 403 });
@@ -198,7 +245,14 @@ test('the writer emits only the verified target and the reader refuses a differe
   const verified = run('reader');
   assert.equal(verified.status, 0, verified.stderr);
   assert.deepEqual(JSON.parse(verified.stdout), { result: 'private_fixture_verified', fixturePackage, tag, digest,
-    readerPush: 'scope_denied', anonymousPull: 'denied' });
+    readerPush: 'scope_denied', anonymousPull: 'denied', packageId, sourceLink: 'not_reported' });
+  env.TEST_PACKAGE_LINK = 'present';
+  for (const mode of ['grant-review', 'reader']) {
+    const drifted = run(mode);
+    assert.equal(drifted.status, 1);
+    assert.equal(drifted.stdout, '');
+    assert.match(drifted.stderr, /GitHub reported a repository link/u);
+  }
 
   writeReview(recordedReview.fixture);
   const blocked = run('grant-review');

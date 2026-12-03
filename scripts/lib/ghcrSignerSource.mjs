@@ -15,6 +15,7 @@ const files = new Map([
   ['README.md', fixtureFile('README.md')],
   [workflowPath, fixtureFile('qualify-ghcr.yml')],
   ['fixture-package.mjs', fixtureFile('fixture-package.mjs')],
+  ['package-metadata.mjs', fixtureFile('package-metadata.mjs')],
   ['production-grant-review.json', fixtureFile('production-grant-review.json')],
   ['production-grant.mjs', fixtureFile('production-grant.mjs')],
   ['qualify.mjs', fixtureFile('qualify.mjs')],

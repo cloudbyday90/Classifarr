@@ -18,6 +18,7 @@ export function requireCheck(condition, message) {
 
 const exact = (pattern, value) => typeof value === 'string' && pattern.exec(value)?.[0] === value;
 export const isDigest = value => exact(/^sha256:[a-f0-9]{64}$/u, value);
+export const isRehearsalToken = value => exact(/^[a-zA-Z0-9_.-]{20,4096}$/u, value);
 
 export function rehearsalTag(env) {
   requireCheck(env.GITHUB_REPOSITORY === rehearsalRepository && env.GITHUB_REPOSITORY_ID === rehearsalRepositoryId
@@ -67,7 +68,7 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
   requireCheck(identity, 'Invalid GHCR fixture package.');
   const { repository } = identity;
   const uploadPath = `/v2/${repository}/blobs/uploads/`;
-  requireCheck(exact(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/u, actor) && exact(/^[a-zA-Z0-9_.-]{20,4096}$/u, token),
+  requireCheck(exact(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/u, actor) && isRehearsalToken(token),
     'The rehearsal requires a job credential.');
   const credential = `Basic ${Buffer.from(`${actor}:${token}`).toString('base64')}`;
 
