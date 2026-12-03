@@ -57,3 +57,24 @@ consumer that needs to dereference History across installations would justify
 qualifying an additive identifier next. Primary-key replacement requires a
 separate operational case and representative full-data recovery evidence.
 [Verification outcome](classification-uuidv7-cross-installation-outcome.md)
+
+## Criteria for a portable History lookup
+
+Review each potential consumer against the resource it actually resolves.
+The lookup needs an originating installation or another explicit authority,
+a lifetime for saved references, and authorization at the serving endpoint.
+An archive can preserve provenance without providing a lookup. A full database
+restore can continue serving the same local IDs from a replacement host.
+Two installations that independently create History rows would need a way to
+distinguish them only if a consumer combined or resolved their records.
+
+If such a consumer appears, compare an authenticated URL on the originating
+instance, an installation-scoped reference, and an additive UUIDv7 first.
+A URL uses the existing API and depends on the stability of its origin.
+A scoped reference can distinguish sources but requires a maintained mapping
+to their endpoints. A UUIDv7 provides independently generated identity and
+still requires a resolution service and a retention contract. W3C recommends
+stable dereferenceable identifiers for resources shared on the Web, and RFC
+9562 keeps identifier possession separate from authorization.
+[W3C Data on the Web Best Practices](https://www.w3.org/TR/dwbp/) ·
+[RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html)

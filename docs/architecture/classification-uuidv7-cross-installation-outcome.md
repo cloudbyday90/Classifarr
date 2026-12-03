@@ -34,3 +34,39 @@ History reference outside its originating installation. Start with that
 consumer's required lookup, permissions, and retention. If the need is
 confirmed, rehearse an additive UUIDv7 alongside BIGINT and verify full-data
 recovery and legacy reference compatibility before planning deployment.
+
+## Consumer review
+
+The December 3 follow-up found no current Classifarr consumer that needs to
+resolve a History record in another independent database. Astra checked the
+application and operational paths. The GitHub issue search returned no request
+for a portable History identifier. The roadmap describes sharing policy
+configuration. [Roadmap](../roadmap.md#data-management)
+
+| Consumer | Resolution observed |
+| --- | --- |
+| History API and operator profile panel | Read on the configured Classifarr instance under its administrator check. |
+| Discord controls | Use the originating application's saved message and History binding. |
+| Configuration archive | Carries source evidence. The collision rehearsal verified the evidence reader's local library scope. |
+| Database migration | The documented full database dump and restore carries the History rows with their existing IDs. The consumer review did not rehearse a full-data restore. |
+
+[Classification API](../api/classification.md) ·
+[Discord delivery outcome](discord-delivery-history-id-outcome.md) ·
+[Database migration](../POSTGRESQL.md#option-2-backup-and-migrate-data)
+
+Keep BIGINT as the current History identity. The consumer review found two
+local boundaries worth qualifying. The detail and profile routes pass their
+unvalidated selector to PostgreSQL, and the profile panel declares a numeric
+prop for a value the server can return as a string. The list route places
+lifecycle event IDs in PostgreSQL JSONB as numbers. A local Node check
+confirmed that adjacent values above the safe range collapse when read as
+JSON numbers, and the History timeline uses those IDs as row keys.
+[History routes](../../server/src/routes/classificationRouteHistory.mjs) ·
+[Profile panel](../../client/src/components/history/LibraryProfilePanel.vue) ·
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html)
+
+The current History and authorization unit tests passed 86 checks. The
+client API adapter passed 29 checks. Draft PR #601 was the sole open PR,
+and its implemented receipt contract passed 42 Node and three Python
+checks again. GitHub listed no open Dependabot PRs.
+[PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
