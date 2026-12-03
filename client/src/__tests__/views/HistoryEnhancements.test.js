@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import History from '@/views/History.vue'
 
 const { apiMock, librariesStoreMock, showLockdownNotificationMock } = vi.hoisted(() => ({
@@ -439,6 +439,37 @@ describe('History enhancements behavior', () => {
     expect(wrapper.text()).toContain('TV-MA')
     expect(wrapper.text()).toContain('Comedy 30% (+9)')
     expect(wrapper.text()).toContain('office 18% (+5)')
+  })
+
+  it('keeps the rendered node for each adjacent large timeline ID when the events reorder', async () => {
+    const [first, second] = baseHistoryRows[0].history_events
+    const row = reactive({
+      ...baseHistoryRows[0],
+      id: '9007199254740993',
+      history_event_count: 2,
+      history_events: [
+        { ...first, id: '9007199254740992', reason: 'First exact timeline event' },
+        { ...second, id: '9007199254740993', reason: 'Second exact timeline event' },
+      ],
+    })
+    apiMock.getHistory.mockResolvedValueOnce({
+      data: [row],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+    })
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    const eventNodes = () => wrapper.findAll('p').filter(node => node.text().endsWith('exact timeline event'))
+    const originalNodes = eventNodes().map(node => node.element)
+    expect(eventNodes().map(node => node.text())).toEqual(['First exact timeline event', 'Second exact timeline event'])
+
+    row.history_events.reverse()
+    await flushPromises()
+
+    const reorderedNodes = eventNodes()
+    expect(reorderedNodes.map(node => node.text())).toEqual(['Second exact timeline event', 'First exact timeline event'])
+    expect(reorderedNodes[0].element).toBe(originalNodes[1])
+    expect(reorderedNodes[1].element).toBe(originalNodes[0])
+    wrapper.unmount()
   })
 
   it('separates final manual outcome confidence from the original signal snapshot score', async () => {

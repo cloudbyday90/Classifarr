@@ -89,6 +89,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **History timeline event IDs** — Preserve exact BIGINT IDs in timeline
+  events while keeping safe IDs numeric.
 - **History detail and profiles** — Validate exact History IDs before lookup
   and prevent caching of administrator detail and profile responses.
 - **Discord delivery identity** — Reject inexact History IDs before delivery

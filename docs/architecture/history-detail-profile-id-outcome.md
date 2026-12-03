@@ -32,4 +32,5 @@ event IDs numeric and serialize larger event IDs exactly before PostgreSQL
 JSONB is decoded by the driver. Verify that adjacent large events remain
 distinct in the list response and as Vue keys.
 [Consumer review](classification-uuidv7-cross-installation-outcome.md#consumer-review) ·
+[Timeline verification](history-timeline-event-id-outcome.md) ·
 [JSON interoperability](https://www.rfc-editor.org/rfc/rfc8259.html)

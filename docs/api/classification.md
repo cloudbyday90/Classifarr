@@ -154,14 +154,19 @@ uses its separate answer contract described above.
 
 Get classification history with filtering and pagination.
 
-**Authentication:** Required (API Key or JWT)
+**Authentication:** Administrator session or administrator bearer JWT.
+
+Each item can include a `history_events` timeline in chronological order.
+The top-level `id` and each `history_events[].id` are JSON numbers within
+JavaScript's safe integer range. Larger IDs are exact decimal strings.
+`is_final` identifies the event represented by the top-level item.
 
 **Query Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `page` | integer | `1` | Page number |
-| `limit` | integer | `50` | Items per page (max 100) |
+| `limit` | integer | `50` | Items per page (max 200) |
 | `media_type` | string | - | Filter by `movie` or `tv` |
 | `library_id` | integer | - | Filter by library |
 | `method` | string | - | Filter by classification method |
@@ -170,17 +175,22 @@ Get classification history with filtering and pagination.
 **Success Response (200):**
 ```json
 {
-  "items": [
+  "data": [
     {
-      "id": 1,
+      "id": "9007199254740993",
       "title": "Toy Story",
       "media_type": "movie",
       "tmdb_id": 862,
       "library_id": 1,
       "library_name": "Kids Movies",
       "confidence": 92,
-      "method": "policy",
+      "method": "policy_engine",
       "created_at": "2026-02-01T12:00:00Z",
+      "history_event_count": 2,
+      "history_events": [
+        { "id": 1, "method": "policy_recheck", "is_final": false },
+        { "id": "9007199254740993", "method": "policy_engine", "is_final": true }
+      ],
       "metadata": {
         "signals": {
           "preset_score": 85,
@@ -198,22 +208,22 @@ Get classification history with filtering and pagination.
 }
 ```
 
-**Methods:**
-- `policy` - Classified by policy engine
-- `manual` - Manually classified by user
+**Example methods:**
+- `policy_engine` - Classified by policy engine
+- `manual_classification` - Manually classified by user
 - `source_library` - Already in library (authoritative)
-- `correction` - User correction/override
-- `ai` - AI-based classification
+- `manual_correction` - User correction
+- `ai_analysis` - AI-based classification
 
 **Example:**
 ```bash
 # Get recent classifications (exclude source_library for "new" classifications)
 curl -X GET "http://localhost:21324/api/classification/history?limit=20&excludeMethod=source_library" \
-  -H "X-API-Key: clf_your_key"
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
 
 # Get movie classifications for a specific library
 curl -X GET "http://localhost:21324/api/classification/history?media_type=movie&library_id=1" \
-  -H "X-API-Key: clf_your_key"
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
 ```
 
 ---

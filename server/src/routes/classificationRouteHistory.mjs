@@ -161,7 +161,11 @@ export function registerHistoryRoutes(router, { db }) {
           ${historyIdentitySql('event')} AS history_identity,
           JSONB_AGG(
             JSONB_BUILD_OBJECT(
-              'id', event.id,
+              'id', CASE
+                WHEN event.id BETWEEN -${Number.MAX_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}
+                  THEN TO_JSONB(event.id)
+                ELSE TO_JSONB(event.id::text)
+              END,
               'method', event.method,
               'status', event.status,
               'confidence', event.confidence,
