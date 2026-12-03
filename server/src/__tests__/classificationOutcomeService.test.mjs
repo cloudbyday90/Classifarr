@@ -47,6 +47,27 @@ describe('ClassificationOutcomeService', () => {
     expect(db.query).toHaveBeenCalledTimes(1);
   });
 
+  test.each([Number.MAX_SAFE_INTEGER + 1, '00041', '9223372036854775808', 0])(
+    'rejects fresh inexact Retry Task reference %p before acquiring a transaction',
+    async taskId => {
+      await expect(service.recordOutcome(123, { replacement_task_id: taskId }))
+        .resolves.toEqual({ updated: false, reason: 'invalid_replacement_task_id' });
+      expect(db.withTransaction).not.toHaveBeenCalled();
+      expect(db.query).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([41, '9007199254740993', '9223372036854775807', null])(
+    'writes a fresh Retry Task reference %p in its supplied representation',
+    async taskId => {
+      db.query.mockResolvedValueOnce({ rows: [{ metadata: '{}' }] }).mockResolvedValueOnce({ rowCount: 1 });
+      await expect(service.recordOutcome(123, { replacement_task_id: taskId }))
+        .resolves.toMatchObject({ updated: true, outcome: { replacement_task_id: taskId } });
+      const metadata = JSON.parse(db.query.mock.calls[1][1][1]);
+      expect(metadata.classification_details.outcome_link.replacement_task_id).toBe(taskId);
+    },
+  );
+
   test('records outcome_link and syncs summary markers', async () => {
     db.query
       .mockResolvedValueOnce({

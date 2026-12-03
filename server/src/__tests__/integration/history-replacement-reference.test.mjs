@@ -42,7 +42,7 @@ test('reads exact legacy replacement IDs in row metadata and individual events w
           'retained', 'details', 'outcome_link',
           jsonb_build_object('type', 'reclassified', 'source', 'synthetic') ||
             CASE WHEN $4::text IS NULL THEN '{}'::jsonb
-              ELSE jsonb_build_object('replacement_classification_id', $4::jsonb) END)))`,
+              ELSE jsonb_build_object('replacement_classification_id', $4::jsonb, 'replacement_task_id', $4::jsonb) END)))`,
     [id, `Legacy replacement example ${id}`, group ?? null, stored]);
   }
   const savedMetadata = await readSavedMetadata();
@@ -61,16 +61,36 @@ test('reads exact legacy replacement IDs in row metadata and individual events w
     const outcome = {
       type: 'reclassified',
       source: 'synthetic',
-      ...(specimen.wire !== undefined && { replacement_classification_id: specimen.wire }),
+      ...(specimen.wire !== undefined && {
+        replacement_classification_id: specimen.wire,
+        replacement_task_id: specimen.wire,
+      }),
     };
     const metadata = { retained: 'metadata', classification_details: { retained: 'details', outcome_link: outcome } };
     expect(event.outcome).toStrictEqual(outcome);
     expect(detail.body.metadata).toStrictEqual(metadata);
-    expect(detail.body).not.toHaveProperty('history_replacement_id_text');
+    expect(detail.body).not.toHaveProperty('history_replacement_references');
     if (item.id === specimen.id) {
       expect(item.metadata).toStrictEqual(metadata);
-      expect(item).not.toHaveProperty('history_replacement_id_text');
+      expect(item).not.toHaveProperty('history_replacement_references');
     }
   }
   expect(await readSavedMetadata()).toEqual(savedMetadata);
+
+  const nonObjectOutcomes = [
+    { id: 61, outcome: undefined },
+    { id: 62, outcome: null },
+    { id: 63, outcome: 'legacy status' },
+    { id: 64, outcome: [false, 'legacy status'] },
+  ];
+  for (const { id, outcome } of nonObjectOutcomes) {
+    await db.query(`INSERT INTO classification_history (id,title,media_type,status,metadata)
+      VALUES($1,$2,'movie','failed',$3)`, [id, `Replacement container ${id}`, {
+      classification_details: outcome === undefined ? {} : { outcome_link: outcome },
+    }]);
+  }
+  const otherList = await http.get('/api/classification/history').set('Authorization', authorization)
+    .query({ search: 'Replacement container' }).expect(200);
+  const events = new Map(otherList.body.data.map(({ id, history_events }) => [id, history_events[0].outcome]));
+  expect(events).toEqual(new Map(nonObjectOutcomes.map(({ id, outcome }) => [id, outcome ?? null])));
 });

@@ -160,10 +160,10 @@ Each item can include a `history_events` timeline in chronological order.
 The top-level `id` and each `history_events[].id` are JSON numbers within
 JavaScript's safe integer range. Larger IDs are exact decimal strings.
 `is_final` identifies the event represented by the top-level item.
-The `replacement_classification_id` field in
+The `replacement_classification_id` and `replacement_task_id` fields in
 `metadata.classification_details.outcome_link` and `history_events[].outcome`
-also uses exact decimal strings for valid legacy numeric IDs above the
-safe range. This represents the stored reference.
+use exact decimal strings for valid legacy numeric IDs above the safe range.
+These values represent the stored references.
 
 **Query Parameters:**
 

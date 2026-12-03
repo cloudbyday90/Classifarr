@@ -472,21 +472,25 @@ describe('History enhancements behavior', () => {
     wrapper.unmount()
   })
 
-  it.each([41, '9007199254740992', '9007199254740993', '9223372036854775807'])(
-    'shows the exact stored replacement reference %p', async replacementId => {
+  it.each([
+    ['replacement_classification_id', 'Replacement Row:'],
+    ['replacement_task_id', 'Retry Task:'],
+  ].flatMap(([field, label]) => [41, '9007199254740992', '9007199254740993', '9223372036854775807']
+    .map(id => ({ field, label, id }))))(
+    'shows the exact stored $field $id', async ({ field, label, id }) => {
       apiMock.getHistory.mockResolvedValueOnce({
         data: [{
           ...baseHistoryRows[1],
           metadata: { classification_details: { outcome_link: {
-            type: 'reclassified', replacement_classification_id: replacementId,
+            type: 'reclassified', [field]: id,
           } } },
         }],
         pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
       })
       const wrapper = await mountHistory()
       await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
-      const label = wrapper.findAll('span').find(node => node.text() === 'Replacement Row:')
-      expect(label?.element.nextElementSibling?.textContent).toBe(`#${replacementId}`)
+      const labelNode = wrapper.findAll('span').find(node => node.text() === label)
+      expect(labelNode?.element.nextElementSibling?.textContent).toBe(`#${id}`)
       wrapper.unmount()
     },
   )

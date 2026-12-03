@@ -12,7 +12,7 @@ import { createLogger } from '../utils/logger.mjs';
 import { isPlainObject } from '../utils/stringUtils.mjs';
 import { canonicalDatabaseBigintId } from './databaseIntegerValues.mjs';
 import {
-  hasInvalidNewReplacementReference,
+  invalidNewReplacementReferenceReason,
   outcomeResponseReferences,
   parseStoredOutcomeMetadata,
 } from './classificationOutcomeReplacementReferences.mjs';
@@ -157,8 +157,9 @@ export class ClassificationOutcomeService {
     if (!isPlainObject(outcomePatch) || Object.keys(outcomePatch).length === 0) {
       return { updated: false, reason: 'empty_outcome_patch' };
     }
-    if (hasInvalidNewReplacementReference(outcomePatch)) {
-      return { updated: false, reason: 'invalid_replacement_classification_id' };
+    const invalidReferenceReason = invalidNewReplacementReferenceReason(outcomePatch);
+    if (invalidReferenceReason) {
+      return { updated: false, reason: invalidReferenceReason };
     }
 
     const {

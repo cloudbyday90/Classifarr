@@ -26,4 +26,5 @@ writer and in the Retry Task label. Seed adjacent BIGINT tasks and check
 the saved value during an unrelated edit. Historical values already rounded
 in storage need independent recovery evidence.
 [Retry writer](../../server/src/services/classificationRetryService.mjs) ·
-[History display](../../client/src/views/History.vue)
+[History display](../../client/src/views/History.vue) ·
+[Retry Task verification](history-replacement-task-id-outcome.md)

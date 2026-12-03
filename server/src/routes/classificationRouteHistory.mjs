@@ -15,7 +15,7 @@ import { getExhaustedRetryRecovery } from '../services/classificationRetryEligib
 import { historyMoveRecoverySql } from '../services/reclassificationMoveReadModel.mjs';
 import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import {
-  historyReplacementIdTextSql,
+  historyReplacementReferencesSql,
   historyTimelineOutcomeSql,
   projectHistoryReplacementReference,
 } from '../services/historyReplacementReferenceReadModel.mjs';
@@ -192,7 +192,7 @@ export function registerHistoryRoutes(router, { db }) {
       )
       SELECT
         ch.*,
-        ${historyReplacementIdTextSql} AS history_replacement_id_text,
+        ${historyReplacementReferencesSql} AS history_replacement_references,
         ch.resolved_library_name AS library_name,
         ${historyMoveRecoverySql} AS move_recovery,
         (SELECT COUNT(*) FROM classification_corrections WHERE classification_id = ch.id) as correction_count,
@@ -249,7 +249,7 @@ export function registerHistoryRoutes(router, { db }) {
       `
       SELECT 
         ch.*, 
-        ${historyReplacementIdTextSql} AS history_replacement_id_text,
+        ${historyReplacementReferencesSql} AS history_replacement_references,
         ${historyMoveRecoverySql} AS move_recovery,
         l.name as library_name,
         l.media_type as library_media_type

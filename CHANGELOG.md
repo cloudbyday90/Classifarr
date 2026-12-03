@@ -91,6 +91,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **History Retry Task IDs** — Preserve exact legacy task IDs in outcome
+  edits and display them in History through the BIGINT maximum.
 - **History outcome edits** — Preserve exact stored replacement IDs and
   transition references when updating an outcome. Lock standalone edits
   through the same transaction boundary.
