@@ -61,7 +61,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 ### Changed
 
 - **Release receipt verification** — Test signed publisher isolation when
-  two repositories use the same release ID and registry target.
+  two repositories use the same release ID and registry target. Verify
+  adjacent publisher IDs and reject numeric identifiers before signing.
 - **History provenance verification** — Exercise configuration export and
   merge restore across two PostgreSQL databases with colliding History IDs.
   Document where current consumers resolve those IDs.

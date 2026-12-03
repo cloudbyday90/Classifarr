@@ -80,13 +80,14 @@ test('the encoder round trips a synthetic intent with a new independent key', ()
   assert.deepEqual(verifyReleaseReceipt(envelope, { ...trust, publicKey: keys.publicKey }).payload, payload);
 });
 
-test('two signed publishers with the same release ID and target verify only under their own bindings', () => {
+test('adjacent large publisher IDs with the same release ID and target verify under distinct bindings', () => {
   const firstBinding = trust.expectedBinding;
   const secondBinding = {
     ...firstBinding,
     publisherRepository: 'another-project/receipt-fixture',
-    publisherRepositoryId: '9007199254740994',
+    publisherRepositoryId: '9007199254740992',
   };
+  assert.equal(Number(firstBinding.publisherRepositoryId), Number(secondBinding.publisherRepositoryId));
   const firstChain = ['intent', 'started', 'result'].map(wire);
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const secondOperationId = releaseReceiptOperationId(secondBinding);
@@ -108,11 +109,25 @@ test('two signed publishers with the same release ID and target verify only unde
   assert.deepEqual(verifyReleaseReceiptSequence(secondChain, secondTrust), second);
 
   assert.throws(() => verifyReleaseReceiptSequence(secondChain, { ...secondTrust, expectedBinding: firstBinding }));
+  assert.throws(() => verifyReleaseReceiptSequence(secondChain, {
+    ...secondTrust,
+    expectedBinding: { ...secondBinding, publisherRepositoryId: firstBinding.publisherRepositoryId },
+  }));
   assert.throws(() => verifyReleaseReceiptSequence(secondChain, { ...secondTrust, publicKey: trust.publicKey }));
   assert.throws(() => verifyReleaseReceiptSequence(secondChain, {
     ...secondTrust,
     expectedBinding: { ...secondBinding, target: { ...secondBinding.target, tag: 'beta' } },
   }));
+});
+
+test('repository and release IDs must be strings before receipt signing', () => {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const { payload } = verifyReleaseReceipt(wire('intent'), trust);
+  for (const field of ['publisherRepositoryId', 'releaseId']) {
+    for (const numericId of [41, Number(payload[field])]) {
+      assert.throws(() => encodeReleaseReceipt({ ...payload, [field]: numericId }, privateKey));
+    }
+  }
 });
 
 test('the verifier requires an Ed25519 trust key', () => {

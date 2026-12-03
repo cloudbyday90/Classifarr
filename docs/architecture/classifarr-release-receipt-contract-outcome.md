@@ -55,3 +55,13 @@ same-target case uses a synthetic key in Node. The shared golden corpus
 continues to qualify both verifiers. Provider or instance scope and a
 provider-scoped golden corpus need a separately agreed wire version and
 journal compatibility plan. GitHub listed zero open Dependabot PRs.
+
+The draft subsequently advanced to `781c0c5f3c8305c5a9359135c042074414d4475e`.
+Local v1 coverage now uses adjacent publisher IDs that collapse to the
+same JavaScript number, and checks that numeric repository and release
+IDs are rejected before signing. These narrow tests qualify the applicable
+requirements with v1's pinned binding and existing canonical bytes.
+General opaque IDs and provider-, target-, and purpose-scoped issuer trust
+need a separate wire compatibility decision.
+[PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
+[JSON Canonicalization Scheme](https://www.rfc-editor.org/rfc/rfc8785.html)
