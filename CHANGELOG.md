@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **GHCR staged copy verification** — Qualify reading the preserved build
+  and destination copy proofs from the same pinned registry digest locally.
 - **GHCR fixture upload denial** — Verify manifest reads and an explicit
   upload denial for a read-only Actions job on the existing private fixture.
 - **GHCR fixture metadata verification** — Check the reviewed package ID,

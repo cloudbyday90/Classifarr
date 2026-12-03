@@ -1,0 +1,29 @@
+name: Verify the hosted GHCR staged copy
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  verify:
+    if: >-
+      github.repository_id == '1481208656' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '56266760' && github.triggering_actor == 'cloudbyday90' &&
+      github.run_attempt == '1' && vars.CLASSIFARR_GHCR_STAGED_COPY_READER == 'reviewed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Verify the preserved build and destination copy attestations
+        env:
+          REHEARSAL_TOKEN: ${{ github.token }}
+        run: node scripts/fixtures/ghcr-rehearsal/staged-copy-reader.mjs

@@ -21,7 +21,7 @@ function exact(value, pattern, max = 256) {
   return typeof value === 'string' && value.length <= max && pattern.exec(value)?.[0] === value;
 }
 
-function validatePolicy(policy) {
+export function validateRegistryLocalBundlePolicy(policy) {
   requireReceipt(policy && isHostedBundleRepository(policy.registryRepository)
     && exact(policy.digest, digestPattern) && exact(policy.sourceRepository, repoPattern)
     && exact(policy.sourceRepositoryId, idPattern) && exact(policy.sourceRevision, revisionPattern)
@@ -47,12 +47,14 @@ function verifiedStatements(raw, predicateType) {
   });
 }
 
-async function verifyRegistryLocalStatement(policy, execute, predicateType, matchesPredicate) {
-  validatePolicy(policy);
+async function verifyRegistryLocalStatement(policy, execute, predicateType,
+  { matchesPredicate, retrievalRepository = policy.registryRepository } = {}) {
+  validateRegistryLocalBundlePolicy(policy);
   const subject = `${policy.registryRepository}@${policy.digest}`;
+  const retrieval = `${retrievalRepository}@${policy.digest}`;
   const expectedSigner = `https://github.com/${policy.signerWorkflow}@${policy.signerRef}`;
   const expectedRun = `https://github.com/${policy.sourceRepository}/actions/runs/${policy.runId}/attempts/${policy.runAttempt}`;
-  const result = await execute('gh', ['attestation', 'verify', `oci://${subject}`, '--bundle-from-oci',
+  const result = await execute('gh', ['attestation', 'verify', `oci://${retrieval}`, '--bundle-from-oci',
     '--repo', policy.sourceRepository, '--signer-workflow', policy.signerWorkflow, '--source-digest', policy.sourceRevision,
     '--signer-digest', policy.signerRevision, '--source-ref', policy.sourceRef, '--cert-oidc-issuer', issuer,
     '--deny-self-hosted-runners', '--predicate-type', predicateType, '--limit', String(limit), '--format', 'json'],
@@ -79,13 +81,35 @@ export async function verifyRegistryLocalBundle(expected, { execute = registryCo
     ...await verifyRegistryLocalStatement({ ...expected }, execute, buildPredicateType) };
 }
 
+function copyPredicate(policy) {
+  requireReceipt(isHostedBundleRepository(policy.sourceRegistryRepository), 'An exact hosted copy source is required.');
+  return createStagedCopyPredicate({ sourceRepository: policy.sourceRegistryRepository,
+    destinationRepository: policy.registryRepository, digest: policy.digest });
+}
+
+async function verifyCopyStatement(policy, predicate, execute) {
+  const outcome = await verifyRegistryLocalStatement(policy, execute, stagedCopyPredicateType, {
+    matchesPredicate: observed => matchesStagedCopyPredicate(observed, predicate),
+  });
+  return { status: 'registry_copy_bundle_verified', ...outcome, source: `${policy.sourceRegistryRepository}@${policy.digest}` };
+}
+
 /** Verify a copy claim independently of its upstream build attestation. */
 export async function verifyRegistryLocalStagedCopyBundle(expected, { execute = registryCommand } = {}) {
   const policy = { ...expected };
-  requireReceipt(isHostedBundleRepository(policy.sourceRegistryRepository), 'An exact hosted copy source is required.');
-  const predicate = createStagedCopyPredicate({ sourceRepository: policy.sourceRegistryRepository,
-    destinationRepository: policy.registryRepository, digest: policy.digest });
-  const outcome = await verifyRegistryLocalStatement(policy, execute, stagedCopyPredicateType,
-    observed => matchesStagedCopyPredicate(observed, predicate));
-  return { status: 'registry_copy_bundle_verified', ...outcome, source: `${policy.sourceRegistryRepository}@${policy.digest}` };
+  return verifyCopyStatement(policy, copyPredicate(policy), execute);
+}
+
+/** Both proofs must come from the destination. The original builder's signed name stays the source. */
+export async function verifyRegistryLocalStagedCopyEvidence(expected, { execute = registryCommand } = {}) {
+  const build = { ...expected?.build };
+  const copy = { ...expected?.copy };
+  validateRegistryLocalBundlePolicy(build);
+  validateRegistryLocalBundlePolicy(copy);
+  const predicate = copyPredicate(copy);
+  requireReceipt(build.registryRepository === copy.sourceRegistryRepository && build.digest === copy.digest,
+    'The build and copy policies do not bind the same source and digest.');
+  const originalBuild = await verifyRegistryLocalStatement(build, execute, buildPredicateType, { retrievalRepository: copy.registryRepository });
+  const signedCopy = await verifyCopyStatement(copy, predicate, execute);
+  return { status: 'registry_staged_copy_proofs_verified', originalBuild, signedCopy };
 }

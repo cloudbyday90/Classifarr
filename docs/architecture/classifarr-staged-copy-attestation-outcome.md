@@ -47,3 +47,8 @@ opaque token responses left production write isolation unverified, so the
 rehearsal stopped before writing a package. Provider grant evidence is the
 next check before qualifying a hosted copy and signer.
 [GHCR rehearsal isolation outcome](classifarr-ghcr-rehearsal-isolation-outcome.md)
+
+The private fixture and read-only job were subsequently qualified for
+basic registry access. Destination retrieval of the original-named build
+proof and the destination-named copy proof has local regression coverage.
+[Staged copy reader outcome](classifarr-ghcr-staged-copy-reader-outcome.md)

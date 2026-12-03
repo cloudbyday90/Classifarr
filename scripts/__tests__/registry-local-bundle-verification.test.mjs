@@ -1,8 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { verifyRegistryLocalBundle, verifyRegistryLocalStagedCopyBundle } from '../lib/registryLocalBundleVerification.mjs';
+import { readHostedStagedCopy, stagedCopyReaderPolicies } from '../fixtures/ghcr-rehearsal/staged-copy-reader.mjs';
+import { verifyRegistryLocalBundle, verifyRegistryLocalStagedCopyBundle, verifyRegistryLocalStagedCopyEvidence }
+  from '../lib/registryLocalBundleVerification.mjs';
 import { createStagedCopyPredicate, stagedCopyPredicateType } from '../lib/stagedCopyAttestation.mjs';
 
 const policy = {
@@ -19,15 +22,16 @@ const policy = {
   runAttempt: '2',
 };
 
-function entry() {
+function entry(expected = policy) {
   return { verificationResult: {
     statement: { _type: 'https://in-toto.io/Statement/v1', predicateType: 'https://slsa.dev/provenance/v1',
-      subject: [{ name: policy.registryRepository, digest: { sha256: policy.digest.slice(7) } }],
+      subject: [{ name: expected.registryRepository, digest: { sha256: expected.digest.slice(7) } }],
       predicate: { fixture: 'not an identity source' } },
-    signature: { certificate: { sourceRepositoryIdentifier: policy.sourceRepositoryId, sourceRepositoryDigest: policy.sourceRevision,
-      sourceRepositoryRef: policy.sourceRef, buildSignerDigest: policy.signerRevision,
-      buildSignerURI: 'https://github.com/fixture/sign/.github/workflows/publish.yml@refs/heads/trusted',
-      runInvocationURI: 'https://github.com/fixture/build/actions/runs/123456/attempts/2', runnerEnvironment: 'github-hosted' } },
+    signature: { certificate: { sourceRepositoryIdentifier: expected.sourceRepositoryId, sourceRepositoryDigest: expected.sourceRevision,
+      sourceRepositoryRef: expected.sourceRef, buildSignerDigest: expected.signerRevision,
+      buildSignerURI: `https://github.com/${expected.signerWorkflow}@${expected.signerRef}`,
+      runInvocationURI: `https://github.com/${expected.sourceRepository}/actions/runs/${expected.runId}/attempts/${expected.runAttempt}`,
+      runnerEnvironment: 'github-hosted' } },
   }, attestation: { fixture: 'private-raw-bundle' } };
 }
 
@@ -156,11 +160,11 @@ test('keeps the caller policy fixed across the verifier call', async () => {
 
 const copyPolicy = { ...policy, sourceRegistryRepository: 'ghcr.io/fixture/staging' };
 
-function copyEntry() {
-  const signed = entry();
+function copyEntry(expected = copyPolicy) {
+  const signed = entry(expected);
   const statement = signed.verificationResult.statement;
   statement.predicateType = stagedCopyPredicateType;
-  statement.predicate = { source: { name: copyPolicy.sourceRegistryRepository, digest: { sha256: policy.digest.slice(7) } } };
+  statement.predicate = { source: { name: expected.sourceRegistryRepository, digest: { sha256: expected.digest.slice(7) } } };
   return signed;
 }
 
@@ -222,4 +226,128 @@ test('builds the copy predicate for separate fixture namespaces with an exact di
   assert.deepEqual(createStagedCopyPredicate(binding), { source: { name: binding.sourceRepository, digest: { sha256: policy.digest.slice(7) } } });
   assert.throws(() => createStagedCopyPredicate({ ...binding, digest: `${binding.digest}\n` }), /Invalid staged copy binding/u);
   assert.throws(() => createStagedCopyPredicate({ ...binding, sourceRepository: '127.0.0.1:65536/fixture/staging' }), /Invalid staged copy binding/u);
+});
+
+const originalBuildPolicy = { ...policy, registryRepository: copyPolicy.sourceRegistryRepository, runId: '111222',
+  sourceRevision: 'd'.repeat(40), signerRevision: 'e'.repeat(40), signerWorkflow: 'fixture/build/.github/workflows/build.yml' };
+const combined = { build: originalBuildPolicy, copy: copyPolicy };
+
+test('retrieves both independently pinned proofs from the destination and preserves the build subject', async () => {
+  const calls = [];
+  const receipt = await verifyRegistryLocalStagedCopyEvidence(combined, { async execute(binary, args) {
+    assert.equal(binary, 'gh');
+    assert.equal(args[2], `oci://${copyPolicy.registryRepository}@${copyPolicy.digest}`);
+    assert.ok(args.includes('--bundle-from-oci'));
+    const type = args[args.indexOf('--predicate-type') + 1];
+    calls.push(type);
+    const original = type === 'https://slsa.dev/provenance/v1';
+    assert.equal(args[args.indexOf('--signer-workflow') + 1], original ? originalBuildPolicy.signerWorkflow : copyPolicy.signerWorkflow);
+    return { ok: true, stdout: JSON.stringify([original ? entry(originalBuildPolicy) : copyEntry()]) };
+  } });
+  assert.deepEqual(calls, ['https://slsa.dev/provenance/v1', stagedCopyPredicateType]);
+  assert.equal(receipt.status, 'registry_staged_copy_proofs_verified');
+  assert.equal(receipt.originalBuild.subject, `${originalBuildPolicy.registryRepository}@${policy.digest}`);
+  assert.equal(receipt.originalBuild.runId, originalBuildPolicy.runId);
+  assert.equal(receipt.signedCopy.subject, `${copyPolicy.registryRepository}@${policy.digest}`);
+  assert.equal(receipt.signedCopy.runId, copyPolicy.runId);
+  assert.doesNotMatch(JSON.stringify(receipt), /private-raw-bundle/u);
+});
+
+test('the paired check refuses missing, renamed, substituted and wrong-attempt destination proofs', async () => {
+  const renamedBuild = entry(originalBuildPolicy);
+  renamedBuild.verificationResult.statement.subject[0].name = copyPolicy.registryRepository;
+  const copyFromOriginalSigner = copyEntry(originalBuildPolicy);
+  copyFromOriginalSigner.verificationResult.statement.subject[0].name = copyPolicy.registryRepository;
+  copyFromOriginalSigner.verificationResult.statement.predicate = copyEntry().verificationResult.statement.predicate;
+  for (const [buildEntries, copyEntries, callCount] of [
+    [[], [copyEntry()], 1],
+    [[renamedBuild], [copyEntry()], 1],
+    [[entry({ ...originalBuildPolicy, runAttempt: '1' })], [copyEntry()], 1],
+    [[copyEntry()], [copyEntry()], 1],
+    [[entry(originalBuildPolicy)], [], 2],
+    [[entry(originalBuildPolicy)], [copyFromOriginalSigner], 2],
+    [[entry(originalBuildPolicy)], [copyEntry({ ...copyPolicy, runAttempt: '1' })], 2],
+  ]) {
+    const calls = [];
+    await assert.rejects(verifyRegistryLocalStagedCopyEvidence(combined, { async execute(_, args) {
+      calls.push(args[2]);
+      return { ok: true, stdout: JSON.stringify(calls.length === 1 ? buildEntries : copyEntries) };
+    } }), /verifier output|expected subject and run/u);
+    assert.deepEqual(calls, Array(callCount).fill(`oci://${copyPolicy.registryRepository}@${policy.digest}`));
+  }
+});
+
+test('checks both policies before a registry request and freezes them across the two verifications', async () => {
+  for (const badCopy of [{ ...copyPolicy, digest: `sha256:${'7'.repeat(64)}` },
+    { ...copyPolicy, sourceRegistryRepository: 'ghcr.io/fixture/foreign' }, { ...copyPolicy, signerRef: 'main' }]) {
+    await assert.rejects(verifyRegistryLocalStagedCopyEvidence({ ...combined, copy: badCopy }, {
+      execute: async () => assert.fail('Unexpected registry read'),
+    }), /same source and digest|exact registry bundle verification policy/u);
+  }
+  const mutable = { build: { ...originalBuildPolicy }, copy: { ...copyPolicy } };
+  const result = await verifyRegistryLocalStagedCopyEvidence(mutable, { async execute(_, args) {
+    if (args.includes('https://slsa.dev/provenance/v1')) {
+      mutable.build.registryRepository = 'ghcr.io/fixture/foreign';
+      mutable.copy.runId = '90';
+      return { ok: true, stdout: JSON.stringify([entry(originalBuildPolicy)]) };
+    }
+    return { ok: true, stdout: JSON.stringify([copyEntry()]) };
+  } });
+  assert.equal(result.signedCopy.runId, copyPolicy.runId);
+});
+
+const readerAdmission = { schema: 'classifarr.ghcr-staged-copy.v1', writerRevision: 'f'.repeat(40), writerRunId: '1234567890',
+  build: { ...originalBuildPolicy, registryRepository: 'ghcr.io/cloudbyday90/classifarr-release-rehearsal-fixture-source',
+    sourceRepository: 'cloudbyday90/owned-fixture-source' } };
+
+test('the disabled reader pins the private target and the reviewed original and writer policies', () => {
+  const { build, copy } = stagedCopyReaderPolicies(readerAdmission);
+  assert.deepEqual(build, readerAdmission.build);
+  assert.equal(copy.registryRepository, 'ghcr.io/cloudbyday90/classifarr-release-rehearsal-fixture-private-v1');
+  assert.equal(copy.sourceRegistryRepository, build.registryRepository);
+  assert.equal(copy.digest, build.digest);
+  assert.equal(copy.sourceRepositoryId, '1481208656');
+  assert.equal(copy.signerWorkflow, 'cloudbyday90/classifarr-release-rehearsal/.github/workflows/qualify-ghcr-staged-copy.yml');
+  assert.equal(copy.signerRevision, readerAdmission.writerRevision);
+  assert.equal(copy.runId, readerAdmission.writerRunId);
+  assert.equal(copy.runAttempt, '1');
+  const workflow = readFileSync(new URL('../fixtures/ghcr-rehearsal/verify-ghcr-staged-copy.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /^on: workflow_dispatch$/mu);
+  assert.match(workflow, /github\.run_attempt == '1' && vars\.CLASSIFARR_GHCR_STAGED_COPY_READER == 'reviewed'/u);
+  assert.match(workflow, /^      packages: read$/mu);
+  assert.doesNotMatch(workflow, /: write(?:\s|$)|id-token:|continue-on-error/u);
+});
+
+test('rejects missing policy, production identity, renamed target and repeat reader before contacting GHCR', async () => {
+  const env = { GITHUB_REPOSITORY: 'cloudbyday90/classifarr-release-rehearsal', GITHUB_REPOSITORY_ID: '1481208656',
+    GITHUB_ACTOR_ID: '56266760', GITHUB_TRIGGERING_ACTOR: 'cloudbyday90', RUNNER_ENVIRONMENT: 'github-hosted',
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ID: '1234', GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_SHA: 'a'.repeat(40), GITHUB_WORKFLOW_SHA: 'a'.repeat(40),
+    GITHUB_WORKFLOW_REF: 'cloudbyday90/classifarr-release-rehearsal/.github/workflows/verify-ghcr-staged-copy.yml@refs/heads/main' };
+  const never = () => assert.fail('Unreviewed staged-copy evidence reached an external provider');
+  for (const admission of [null, { ...readerAdmission, writerRunId: '1234\n' },
+    { ...readerAdmission, build: { ...readerAdmission.build, signerWorkflow: undefined } },
+    { ...readerAdmission, build: { ...readerAdmission.build, signerRef: 'main' } },
+    { ...readerAdmission, build: { ...readerAdmission.build, sourceRepositoryId: '1118329568' } },
+    { ...readerAdmission, build: { ...readerAdmission.build,
+      registryRepository: 'ghcr.io/cloudbyday90/classifarr-release-rehearsal-fixture-private-v1' } }]) {
+    await assert.rejects(readHostedStagedCopy({ env, admission, execute: never, request: never }),
+      /reviewed staged copy admission|exact registry bundle verification policy/u);
+  }
+  await assert.rejects(readHostedStagedCopy({ env: { ...env, GITHUB_RUN_ATTEMPT: '2' }, admission: readerAdmission,
+    execute: never, request: never }), /first reader attempt/u);
+  const calls = [];
+  await assert.rejects(readHostedStagedCopy({ env: { ...env, GITHUB_ACTOR: 'fixture-reader', REHEARSAL_TOKEN: 'synthetic-reader-token' },
+    admission: readerAdmission, execute: never, async request(url, { method }) {
+      assert.equal(method, 'GET');
+      calls.push(url.pathname);
+      if (url.host === 'api.github.com') return Response.json({ id: 17532693, name: 'classifarr-release-rehearsal-fixture-private-v1',
+        visibility: 'private', package_type: 'container', owner: { id: 56266760, login: 'cloudbyday90' },
+        repository: { id: 1481208656, full_name: env.GITHUB_REPOSITORY } });
+      if (url.pathname === '/token') return Response.json({ token: 'synthetic-pull' });
+      return new Response(null, { status: 404 });
+    } }), /private fixture manifest did not match/u);
+  assert.deepEqual(calls.slice(0, 2), ['/user/packages/container/classifarr-release-rehearsal-fixture-private-v1', '/token']);
+  assert.equal(calls.length, 3);
+  assert.match(calls[2], /\/manifests\/sha256:9880d472/u);
 });

@@ -40,3 +40,7 @@ and destination copy attestation with separate write and verification jobs.
 This run supplies the reader permission evidence for that review. It leaves
 the original publishing rehearsal's result and publication rules intact.
 [Staged copy attestation outcome](classifarr-staged-copy-attestation-outcome.md)
+
+The next batch qualified the two-proof reader locally and kept its hosted
+template disabled while the owner-controlled signed source is prepared.
+[Staged copy reader outcome](classifarr-ghcr-staged-copy-reader-outcome.md)
