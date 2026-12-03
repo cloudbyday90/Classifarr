@@ -13,6 +13,7 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 - **GHCR fixture metadata verification** — Check the reviewed package ID,
   private visibility, and reported source link in the writer and reader.
+  Document the package administrator's grant review before rehearsal.
 - **GHCR signer source verification** — Compare the disabled signer's
   complete GitHub tree with an exact reviewed Classifarr commit.
 - **Private GHCR rehearsal baseline** — Seed a synthetic fixture from a

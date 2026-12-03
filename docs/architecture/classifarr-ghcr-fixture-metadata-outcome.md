@@ -37,7 +37,9 @@ Draft PR #601 was the sole open PR. Its receipt contract is already on
 `main`. There were no open Dependabot PRs.
 [Draft PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
 
-The next step is the exact fixture-only `Write` grant and fresh settings
-observations for both packages. Record fixture package ID `17532693` in the
-fresh review after confirming the grant. Then verify the signer source and
-run the writer and the separate read-only job.
+The subsequent live source check still matched all nine signer files and
+reported the workflow as manually disabled. The connected browser could
+not open the authenticated settings, so the source result leaves the grant
+review pending. The administrator handoff identifies the two settings pages
+and the expected fixture and production roles needed to continue.
+[Package administrator handoff](classifarr-ghcr-fixture-metadata-design.md#package-administrator-handoff)

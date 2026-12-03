@@ -35,3 +35,25 @@ provider settings establish the fixture-only `Write` grant and the absence
 of signer access to production. Review the same settings after the first
 hosted run. The two API observations bound what was seen during that run.
 [Private fixture baseline](classifarr-ghcr-private-bootstrap-outcome.md)
+
+## Package administrator handoff
+
+1. Open the private fixture (package `17532693`) and choose **Package
+   settings**. Confirm private visibility with no linked source or
+   inherited access. Under **Manage Actions access**, add or confirm
+   `cloudbyday90/classifarr-release-rehearsal` (repository `1481208656`) as
+   the sole entry with **Write**. If settings differ from this expected
+   scope, record the discrepancy before dispatch.
+   [Private fixture](https://github.com/users/cloudbyday90/packages/container/package/classifarr-release-rehearsal-fixture-private-v1) ·
+   [GitHub's package grant instructions](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#github-actions-access-for-packages-scoped-to-personal-accounts)
+2. Review the production settings separately. Confirm that access is
+   inherited from `cloudbyday90/Classifarr` (repository `1118329568`) and
+   that its **Admin** role is the sole Actions entry. Record that the
+   rehearsal repository is absent from the list.
+   [Production settings](https://github.com/users/cloudbyday90/packages/container/classifarr/settings)
+3. Capture both settings observations with their UTC times. Record the
+   freshly reviewed roles and exact private baseline digest against the
+   signer workflow hash. Verify the signer tree and dispatch within the
+   existing one-hour review window. Review both settings again before
+   marking the rehearsal qualified.
+   [Signer source verification](classifarr-ghcr-signer-source-design.md)
