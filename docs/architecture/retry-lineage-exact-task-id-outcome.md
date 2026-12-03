@@ -30,9 +30,7 @@ compare that text. The ownership inventory retained its analysis classification.
 
 ## Next recommended item
 
-Design a bounded, read-only assessment of historical `source_relationship`
-refusals. Count cases with an exact current source link, a retained proof,
-and matching owners separately from cases where that evidence is missing.
-Use those results to decide whether a recovery command is warranted. A
-UUIDv7 migration still needs a concrete portable-identity requirement.
-[UUIDv7 readiness assessment](classification-uuidv7-readiness-outcome.md)
+The follow-up qualified a bounded read-only assessment in isolated
+PostgreSQL. It counts current source links, retained proofs and owner
+matches so deployment-shaped measurement can inform any recovery design.
+[Retry refusal assessment outcome](retry-lineage-refusal-assessment-outcome.md)

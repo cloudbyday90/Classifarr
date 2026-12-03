@@ -60,6 +60,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Retry refusal assessment** — Qualify a bounded, read-only snapshot that
+  counts exact source links, retained proofs, ownership and completion evidence.
 - **Release receipt verification** — Test signed publisher isolation when
   two repositories use the same release ID and registry target. Verify
   adjacent publisher IDs, reject numeric identifiers before signing, and
