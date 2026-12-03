@@ -30,12 +30,20 @@ adoption. A later counter reading cannot replace a missing original.
   desired index/platform digests and publishing attempt in the signed
   record, not in the operation key. If two attempts disagree on the
   target digest, they still contend for one operation.
-- Specify canonical UTF-8 bytes, digest and predecessor linkage, signature
-  domain and key ID if signed, and version compatibility. Fixture tests
-  must demonstrate trust in a key provided independently, not trust in a
-  key supplied by the receipt. Use synthetic identifiers and fixture-only
-  keys. The schema must not depend on a particular GitHub repository
-  name, deployment URL, or secret.
+- Separate schema validity from evidence authenticity. Unsigned documents may
+  exercise structure but cannot qualify as verified evidence. Pin the v1
+  canonical UTF-8 serialization, digest, predecessor linkage, signature
+  domain, algorithm, key ID and version rules. Use independently configured
+  trust keyed by issuer and key ID, never a receipt-supplied key or token.
+  Start with fixture-only signing keys; no real issuer or secrets in phase 1.
+- Model the publisher identity as a provider or instance scope plus an
+  immutable repository ID. Treat owner/name and URLs as display or transport
+  metadata, not identity. Model the target as registry authority, image
+  repository and alias, separate from the publisher identity. Derive the
+  operation key from the canonical tuple of publisher, immutable release,
+  logical operation kind and target. A rerun, new attempt ID, or competing
+  desired digest does not create a second operation. Repository or registry
+  data is supplied to one validator, not built into it.
 - Record independently observed before/after digests, counts and UTC
   times where available; distinguish write, verification and observation
   times. Use a bounded window when an exact transition time is unknown.
@@ -43,10 +51,19 @@ adoption. A later counter reading cannot replace a missing original.
   started write with unknown result, a verified transition with the
   original count missing, conflicting attempts, replay, tampering,
   wrong issuer/key, and an orphaned or mismatched predecessor. A verified
-  Docker Hub result remains distinct from a later GHCR failure.
+  Docker Hub result remains distinct from a later GHCR failure. Also cover
+  Hub alias/graph verification followed by a failed native pull and a
+  same-digest rerun: preserve any durable original Hub observation; zero
+  additional alias writes and zero new change samples. Distinguish GHCR
+  never acquiring write custody (eligible for normal forward-only recovery)
+  from an uncertain GHCR write-started outcome (no blind retry).
 - Phase 1 is done when the schema and fixture manifest are reviewable,
   offline verification passes and changing synthetic repository identity
-  requires no schema or validator code changes. If the current slice
+  requires no schema or validator code changes. Exercise two synthetic
+  repositories with the same local release identifier and target, and reject
+  cross-repository substitution and a signature for the wrong issuer or
+  target. Also assert that the same operation is idempotent only for exact
+  authenticated replay, not conflicting bytes. If the current slice
   assumes a downstream reader or hard-codes one repository, refactor
   that assumption before landing. Document any intentional pre-release
   byte/identity change and regenerate the fixtures.
@@ -59,7 +76,10 @@ trigger, or production schedule changes belong in phase 1.
 Reuse the existing [promotion workflow](../../.github/workflows/promote-published-release-image.yml)
 and [promotion implementation](../../scripts/lib/releaseImagePromotion.mjs).
 Add observation at the existing pre-write and verified alias/graph
-boundaries behind a disabled flag. Retain existing verification and do
+boundaries behind a disabled flag. Capture the original observation at the
+verified alias/graph boundary before the existing deliberate native pull
+when feasible. Keep the later pull and overall workflow status independent.
+Retain existing verification and do
 not add an image pull just to measure counts. Before rollout, inventory
 actual Docker Hub writers: version-tag publishing, automatic and manual
 promotion, automatic and manual cleanup, reruns and external writers.
