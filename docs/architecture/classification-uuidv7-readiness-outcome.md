@@ -144,3 +144,7 @@ relational links, loose provenance, and the IDs encoded in Discord messages
 and receipts distinct. The first repair covers configuration restore's
 loose classification-evidence provenance reference.
 [Refreshed identity inventory and outcome](classification-uuidv7-backup-provenance-outcome.md)
+
+The [cross-installation provenance rehearsal](classification-uuidv7-cross-installation-outcome.md)
+tests the archive and policy purpose reader against a destination with a
+different History row at the same BIGINT.
