@@ -20,14 +20,18 @@ const exact = (pattern, value) => typeof value === 'string' && pattern.exec(valu
 export const isDigest = value => exact(/^sha256:[a-f0-9]{64}$/u, value);
 export const isRehearsalToken = value => exact(/^[a-zA-Z0-9_.-]{20,4096}$/u, value);
 
-export function rehearsalTag(env) {
+export function requireRehearsalContext(env, workflow) {
   requireCheck(env.GITHUB_REPOSITORY === rehearsalRepository && env.GITHUB_REPOSITORY_ID === rehearsalRepositoryId
     && env.GITHUB_ACTOR_ID === '56266760' && env.GITHUB_TRIGGERING_ACTOR === 'cloudbyday90'
     && env.GITHUB_REF === 'refs/heads/main' && env.RUNNER_ENVIRONMENT === 'github-hosted'
-    && env.GITHUB_WORKFLOW_REF === `${rehearsalRepository}/.github/workflows/qualify-ghcr.yml@refs/heads/main`
+    && env.GITHUB_WORKFLOW_REF === `${rehearsalRepository}/.github/workflows/${workflow}@refs/heads/main`
     && exact(/^[a-f0-9]{40}$/u, env.GITHUB_SHA) && env.GITHUB_WORKFLOW_SHA === env.GITHUB_SHA
     && env.GITHUB_EVENT_NAME === 'workflow_dispatch' && exact(/^[1-9][0-9]{0,19}$/u, env.GITHUB_RUN_ID)
     && exact(/^[1-9][0-9]{0,9}$/u, env.GITHUB_RUN_ATTEMPT), 'Unexpected rehearsal workflow context.');
+}
+
+export function rehearsalTag(env) {
+  requireRehearsalContext(env, 'qualify-ghcr.yml');
   return `run-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`;
 }
 
@@ -137,6 +141,13 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
     throw new RehearsalCheckError(`Anonymous pull denial was not verified (HTTP ${response.status}).`);
   }
 
+  async function verifyFixtureManifests(tag, digest) {
+    requireCheck(exact(/^run-[1-9][0-9]{0,19}-[1-9][0-9]{0,9}$/u, tag) && isDigest(digest), 'Invalid fixture reference.');
+    const registryToken = await readToken(await tokenFor('pull'));
+    await verifyManifest(digest, digest, registryToken);
+    await verifyManifest(tag, digest, registryToken);
+  }
+
   return {
     async requireFixtureWriterScope() { await readToken(await tokenFor(writerScope)); },
     async verifyBootstrapBaseline(tag) {
@@ -152,11 +163,12 @@ export function createRegistryCheck({ fixturePackage, actor, token, request = fe
       await verifyManifest(digest, digest, await readToken(await tokenFor('pull')));
       await requireAnonymousPullDenied(digest);
     },
+    async verifyPublishedFixture(tag, digest) {
+      await verifyFixtureManifests(tag, digest);
+      await requireAnonymousPullDenied(digest);
+    },
     async verifyFixture(tag, digest) {
-      requireCheck(exact(/^run-[1-9][0-9]{0,19}-[1-9][0-9]{0,9}$/u, tag) && isDigest(digest), 'Invalid fixture reference.');
-      const registryToken = await readToken(await tokenFor('pull'));
-      await verifyManifest(digest, digest, registryToken);
-      await verifyManifest(tag, digest, registryToken);
+      await verifyFixtureManifests(tag, digest);
       const readerPush = await requireReaderUploadDenied(digest);
       await requireAnonymousPullDenied(digest);
       return { readerPush, anonymousPull: 'denied' };

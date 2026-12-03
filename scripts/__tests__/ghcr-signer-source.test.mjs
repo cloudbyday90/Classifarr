@@ -11,8 +11,9 @@ const blob = 'd'.repeat(40);
 const repository = 'cloudbyday90/classifarr-release-rehearsal';
 const apiPath = `repos/${repository}`;
 const workflowPath = '.github/workflows/qualify-ghcr.yml';
-const files = ['LICENSE', 'README.md', workflowPath, 'fixture-package.mjs', 'package-metadata.mjs', 'production-grant-review.json',
-  'production-grant.mjs', 'qualify.mjs', 'registry.mjs'];
+const files = ['LICENSE', 'README.md', workflowPath, '.github/workflows/read-ghcr-published-fixture.yml',
+  'fixture-package.mjs', 'package-metadata.mjs', 'production-grant-review.json', 'production-grant.mjs',
+  'published-fixture-readback.mjs', 'qualify.mjs', 'registry.mjs'];
 
 function scenario() {
   const tree = { sha: signerTree, truncated: false, tree: [
@@ -50,7 +51,7 @@ function scenario() {
 test('reports only exact disabled-signer source evidence and rechecks its control state', async () => {
   const { input, calls } = scenario();
   assert.deepEqual(await verifyHostedSignerSource(input), { result: 'disabled_signer_source_matches',
-    sourceRevision, signerRepository: repository, signerRevision, signerTree, files: 9, workflowState: 'disabled_manually' });
+    sourceRevision, signerRepository: repository, signerRevision, signerTree, files: 11, workflowState: 'disabled_manually' });
   assert.deepEqual(calls, [apiPath, `${apiPath}/actions/workflows/438743809`, `${apiPath}/git/ref/heads/main`,
     `${apiPath}/git/commits/${signerRevision}`, `${apiPath}/git/trees/${signerTree}?recursive=1`,
     `${apiPath}/actions/workflows/438743809`, `${apiPath}/git/ref/heads/main`]);

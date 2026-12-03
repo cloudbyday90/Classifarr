@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { verifyFixtureMetadata } from '../fixtures/ghcr-rehearsal/package-metadata.mjs';
 import { verifyProductionGrant } from '../fixtures/ghcr-rehearsal/production-grant.mjs';
+import { readPublishedFixture } from '../fixtures/ghcr-rehearsal/published-fixture-readback.mjs';
 import { createRegistryCheck, rehearsalRepository, rehearsalTag } from '../fixtures/ghcr-rehearsal/registry.mjs';
 
 const actor = 'fixture-user';
@@ -299,6 +300,56 @@ test('recovers the baseline from the exact seed tag and independently verifies i
   await assert.rejects(changed.registry.verifyBootstrapBaseline(bootstrapTag), /manifest did not match/u);
   const publiclyReadable = fixture({ anonymous: () => Response.json({ token: 'anonymous-lease' }) });
   await assert.rejects(publiclyReadable.registry.verifyBootstrapBaseline(bootstrapTag), /Anonymous pull denial was not verified/u);
+});
+
+test('published fixture readback fetches tag and digest without requesting write scope or starting an upload', async () => {
+  const { registry, requests } = fixture({
+    writerLease: () => assert.fail('Readback asked for write scope'),
+    anonymous: () => Response.json({ token: 'anonymous-lease' }),
+    manifestRead: (_, authorization) => authorization === 'Bearer anonymous-lease' ? denied(401) : manifestReply(),
+  });
+  await registry.verifyPublishedFixture(tag, digest);
+  assert.deepEqual(requests.map(value => [value.method, value.path]), [
+    ['GET', '/token'], ['GET', `/v2/${fixtureRepository}/manifests/${digest}`],
+    ['GET', `/v2/${fixtureRepository}/manifests/${tag}`], ['GET', '/token'],
+    ['GET', `/v2/${fixtureRepository}/manifests/${digest}`],
+  ]);
+  await assert.rejects(fixture({ manifestRead: url => manifestReply(url.pathname.endsWith(tag) ? '{}' : manifest) })
+    .registry.verifyPublishedFixture(tag, digest), /manifest did not match/u);
+});
+
+test('the separate reader requires the first manual attempt, exact link, and original writer digest', async () => {
+  const env = { ...environment, GITHUB_RUN_ATTEMPT: '1', GITHUB_ACTOR: actor, REHEARSAL_TOKEN: token,
+    GITHUB_WORKFLOW_REF: `${rehearsalRepository}/.github/workflows/read-ghcr-published-fixture.yml@refs/heads/main` };
+  await assert.rejects(readPublishedFixture({ env: { ...env, GITHUB_RUN_ATTEMPT: '2' },
+    request: () => assert.fail('A rerun reached the provider') }), /requires a first attempt/u);
+  await assert.rejects(readPublishedFixture({ env: { ...env, GITHUB_WORKFLOW_REF: environment.GITHUB_WORKFLOW_REF },
+    request: () => assert.fail('The writer workflow reached the provider') }), /Unexpected rehearsal workflow context/u);
+  const publishedName = 'classifarr-release-rehearsal-fixture-private-v1';
+  const publishedMetadata = { ...packageMetadata, name: publishedName };
+  for (const repository of [null, { id: 1481365706, full_name: rehearsalRepository },
+    { id: 1481208656, full_name: 'cloudbyday90/Classifarr' }]) {
+    await assert.rejects(readPublishedFixture({ env, async request(url, options) {
+      assert.equal(url.href, `https://api.github.com/user/packages/container/${publishedName}`);
+      assert.equal(options.method, 'GET');
+      return Response.json({ ...publishedMetadata, repository });
+    } }), /did not report the reviewed signer/u);
+  }
+  const calls = [];
+  await assert.rejects(readPublishedFixture({ env, async request(url, options) {
+    assert.equal(options.method, 'GET');
+    calls.push(url.href);
+    if (url.host === 'api.github.com') {
+      return Response.json({ ...publishedMetadata, repository: { id: 1481208656, full_name: rehearsalRepository } });
+    }
+    if (url.pathname === '/token') {
+      assert.equal(url.searchParams.get('scope'), `repository:cloudbyday90/${publishedName}:pull`);
+      return Response.json({ token: 'fixture-pull' });
+    }
+    return manifestReply();
+  } }), /manifest did not match/u);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2], `https://ghcr.io/v2/cloudbyday90/${publishedName}/manifests/sha256:9880d4728d24c6fdefacd093d7ab6be3393d86d32b40f7fd8e5699cb45f3a0c3`);
 });
 
 test('uses the fixture writer scope without returning its token', async () => {

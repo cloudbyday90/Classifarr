@@ -14,10 +14,12 @@ const files = new Map([
   ['LICENSE', 'LICENSE'],
   ['README.md', fixtureFile('README.md')],
   [workflowPath, fixtureFile('qualify-ghcr.yml')],
+  ['.github/workflows/read-ghcr-published-fixture.yml', fixtureFile('read-ghcr-published-fixture.yml')],
   ['fixture-package.mjs', fixtureFile('fixture-package.mjs')],
   ['package-metadata.mjs', fixtureFile('package-metadata.mjs')],
   ['production-grant-review.json', fixtureFile('production-grant-review.json')],
   ['production-grant.mjs', fixtureFile('production-grant.mjs')],
+  ['published-fixture-readback.mjs', fixtureFile('published-fixture-readback.mjs')],
   ['qualify.mjs', fixtureFile('qualify.mjs')],
   ['registry.mjs', fixtureFile('registry.mjs')],
 ]);

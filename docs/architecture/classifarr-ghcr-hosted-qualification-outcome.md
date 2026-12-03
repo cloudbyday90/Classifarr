@@ -37,7 +37,9 @@ disabled after the run. No second writer was dispatched.
 [Reader job](https://github.com/cloudbyday90/classifarr-release-rehearsal/actions/runs/47004470272/job/143906088184) ·
 [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
 
-Review the fixture's post-run source, inheritance, and Actions entries
-before deciding whether to qualify the existing image with a read-only job.
-Use the exact published tag and digest for any such follow-up. The current
-rehearsal remains incomplete.
+At `2026-12-03T02:29:23Z`, the administrator's post-run settings screenshot
+showed the exact rehearsal repository as the linked source. Inheritance
+was unchecked, the signer remained the only Actions entry with `Write`,
+and the package was still private. This establishes which visible settings
+changed after the write. The original rehearsal remains incomplete.
+[Published fixture readback design](classifarr-ghcr-published-readback-design.md)
