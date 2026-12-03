@@ -7,14 +7,14 @@ No downstream collector, storage provider, or polling schedule is required.
 
 ## Already implemented on main
 
-- [Receipt v1 wire contract](classifarr-release-receipt-v1.md):
+- [Receipt v1 wire contract](https://github.com/cloudbyday90/Classifarr/blob/eaa91697a92c39a8bd7500525de5632d1d85042b/docs/operations/classifarr-release-receipt-v1.md):
   signed intent, write-started, and result envelopes with exact
   predecessor linkage, canonical bytes, and caller-pinned subject and key.
-- [Conformance and qualification evidence](../architecture/classifarr-release-receipt-contract-outcome.md):
+- [Conformance and qualification evidence](https://github.com/cloudbyday90/Classifarr/blob/eaa91697a92c39a8bd7500525de5632d1d85042b/docs/architecture/classifarr-release-receipt-contract-outcome.md):
   shared Node and Python/OpenSSL fixtures, multiple synthetic publishers,
   separate operation IDs for adjacent large publisher IDs with the same
   release and target, numeric wire ID rejection, and exact replay.
-- [Alias publisher qualification](../architecture/classifarr-alias-publisher-design.md):
+- [Alias publisher qualification](https://github.com/cloudbyday90/Classifarr/blob/eaa91697a92c39a8bd7500525de5632d1d85042b/docs/architecture/classifarr-alias-publisher-design.md):
   the disabled Docker Hub alias path qualifies write custody, interruption
   and partial-failure behavior with test fixtures. This is not rollout
   evidence, and the version-tag path that writes before a release exists
