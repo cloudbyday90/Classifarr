@@ -160,6 +160,10 @@ Each item can include a `history_events` timeline in chronological order.
 The top-level `id` and each `history_events[].id` are JSON numbers within
 JavaScript's safe integer range. Larger IDs are exact decimal strings.
 `is_final` identifies the event represented by the top-level item.
+The `replacement_classification_id` field in
+`metadata.classification_details.outcome_link` and `history_events[].outcome`
+also uses exact decimal strings for valid legacy numeric IDs above the
+safe range. This represents the stored reference.
 
 **Query Parameters:**
 
@@ -239,6 +243,8 @@ Malformed or out-of-range IDs return `400`. A missing classification returns
 `404`. After authorization, the handler sends `Cache-Control: no-store`.
 In the detail JSON, safe History IDs are numbers and larger History IDs are
 exact decimal strings.
+The detail metadata uses the same replacement reference representation as
+the list.
 
 **Success Response (200):**
 ```json

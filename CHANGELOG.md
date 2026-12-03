@@ -89,6 +89,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **History replacement references** — Preserve exact legacy numeric
+  replacement IDs in History list, detail, and timeline responses.
 - **History timeline event IDs** — Preserve exact BIGINT IDs in timeline
   events while keeping safe IDs numeric.
 - **History detail and profiles** — Validate exact History IDs before lookup

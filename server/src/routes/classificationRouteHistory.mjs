@@ -14,6 +14,11 @@ import { parseIntParam } from './evidenceRouteHelpers.mjs';
 import { getExhaustedRetryRecovery } from '../services/classificationRetryEligibility.mjs';
 import { historyMoveRecoverySql } from '../services/reclassificationMoveReadModel.mjs';
 import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
+import {
+  historyReplacementIdTextSql,
+  historyTimelineOutcomeSql,
+  projectHistoryReplacementReference,
+} from '../services/historyReplacementReferenceReadModel.mjs';
 
 function parseHistoryReadId(value) {
   const id = canonicalDatabaseBigintId(value);
@@ -174,7 +179,7 @@ export function registerHistoryRoutes(router, { db }) {
               'reason', event.reason,
               'created_at', event.created_at,
               'is_final', event.id = page_identity.final_id,
-              'outcome', event.metadata->'classification_details'->'outcome_link'
+              'outcome', ${historyTimelineOutcomeSql}
             )
             ORDER BY event.created_at ASC, event.id ASC
           ) AS history_events,
@@ -187,6 +192,7 @@ export function registerHistoryRoutes(router, { db }) {
       )
       SELECT
         ch.*,
+        ${historyReplacementIdTextSql} AS history_replacement_id_text,
         ch.resolved_library_name AS library_name,
         ${historyMoveRecoverySql} AS move_recovery,
         (SELECT COUNT(*) FROM classification_corrections WHERE classification_id = ch.id) as correction_count,
@@ -224,7 +230,7 @@ export function registerHistoryRoutes(router, { db }) {
           resolved_library_name: _resolvedLibraryName,
           ...rest
         } = row;
-        return { ...rest, retry_recovery: getExhaustedRetryRecovery(row) };
+        return { ...projectHistoryReplacementReference(rest), retry_recovery: getExhaustedRetryRecovery(row) };
       }),
       pagination: {
         page: normalizedPage,
@@ -243,6 +249,7 @@ export function registerHistoryRoutes(router, { db }) {
       `
       SELECT 
         ch.*, 
+        ${historyReplacementIdTextSql} AS history_replacement_id_text,
         ${historyMoveRecoverySql} AS move_recovery,
         l.name as library_name,
         l.media_type as library_media_type
@@ -271,7 +278,7 @@ export function registerHistoryRoutes(router, { db }) {
     );
 
     res.json({
-      ...result.rows[0],
+      ...projectHistoryReplacementReference(result.rows[0]),
       retry_recovery: getExhaustedRetryRecovery(result.rows[0]),
       corrections: corrections.rows,
     });

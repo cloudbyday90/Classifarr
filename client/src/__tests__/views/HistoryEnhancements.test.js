@@ -472,6 +472,25 @@ describe('History enhancements behavior', () => {
     wrapper.unmount()
   })
 
+  it.each([41, '9007199254740992', '9007199254740993', '9223372036854775807'])(
+    'shows the exact stored replacement reference %p', async replacementId => {
+      apiMock.getHistory.mockResolvedValueOnce({
+        data: [{
+          ...baseHistoryRows[1],
+          metadata: { classification_details: { outcome_link: {
+            type: 'reclassified', replacement_classification_id: replacementId,
+          } } },
+        }],
+        pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+      })
+      const wrapper = await mountHistory()
+      await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+      const label = wrapper.findAll('span').find(node => node.text() === 'Replacement Row:')
+      expect(label?.element.nextElementSibling?.textContent).toBe(`#${replacementId}`)
+      wrapper.unmount()
+    },
+  )
+
   it('separates final manual outcome confidence from the original signal snapshot score', async () => {
     const wrapper = await mountHistory()
 

@@ -30,4 +30,5 @@ fixture stores that reference as a numeric JSONB value, and the UI displays
 the decoded value. Rehearse adjacent successor IDs and exact stored-reference
 handling before choosing a repair.
 [Reconciliation fixture](../../server/src/__tests__/integration/historic-route-safety-refresh-receipt-reconciliation.test.mjs) ·
-[History display](../../client/src/views/History.vue)
+[History display](../../client/src/views/History.vue) ·
+[Replacement reference verification](history-replacement-reference-outcome.md)
