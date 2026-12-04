@@ -20,6 +20,12 @@ No downstream collector, storage provider, or polling schedule is required.
   evidence, and the version-tag path that writes before a release exists
   still needs its own production decision.
 
+- [V1 version isolation](https://github.com/cloudbyday90/Classifarr/commit/cb1e7408de8f940e000b12d59239c3cb46345744):
+  the existing v1 reader rejects unknown schemas and signatures over another
+  format's domain. The v1 control keeps its original verdict and hashes.
+  This qualifies the v1 side in isolation, not a dual-version reader or
+  cross-version journal.
+
 V1 supports more than one repository without code changes within its
 GitHub and Docker Hub scope. GitHub repository names, positive unsigned
 64-bit decimal ID strings, Docker Hub targets, and the independently
@@ -42,14 +48,41 @@ scope into v1 bytes, broaden v1 trust, or regenerate historical receipts.
 | Trust | Independently enroll issuer and key for an exact provider instance, repository, target, purpose, and validity window. Validate scope at every phase. An envelope cannot enroll its own trust. |
 | Wire | Versioned schema and Ed25519 signature domain, RFC 8785 canonical UTF-8 payload, exact hash and predecessor boundaries, and strict parsing. Reject duplicate decoded names, invalid UTF-8, unsupported versions, and noncanonical bytes. |
 
-The implementation proposal must define how readers select the version
-without fallback, how journals retain version-qualified evidence, and
-how write custody recognizes the same logical operation across versions.
-A new wire hash or operation ID cannot authorize a duplicate registry
-mutation. Keep existing journal history and unresolved writes intact.
-If equivalence or custody cannot be proved, deny the new write rather
-than retrying under a fresh key. Qualify the mapping and rollback before
-changing any writer. No live version migration is in this PR.
+## Next implementation slice: versioned reads and shared write custody
+
+Keep the first implementation offline and read-only with respect to the
+registry. Do not add a second writer or switch the existing v1 publisher.
+
+1. **Pin the contract.** Specify the new schema, signature domain, canonical
+   bytes and independent verification vectors. Route to exactly one verifier
+   by the explicit wire version. Rejection by that verifier never falls back
+   to another one. Reuse the frozen v1 corpus unchanged; new vectors should
+   distinguish two repositories and two provider instances without code
+   changes or Classifarr-specific defaults.
+2. **Define and rehearse journal compatibility.** Keep v1 identifiers and
+   signed evidence untouched. Define an explicit mapping from the existing
+   v1 journal key to the same logical operation under the new contract, using
+   independently pinned provider identity and target evidence, not a slug,
+   a coincidental digest match, or a receipt's own trust claims. Preserve
+   version-specific receipt hashes separately from the common custody
+   identity. Unmatched or ambiguous legacy records block the affected
+   write scope until reconciled; importer or reader success is never new
+   write authority.
+3. **Test one admission decision in a disposable journal.** Exercise old
+   and new contenders through one serialized admission point before a
+   stubbed registry effect. Identical retries return the same decision;
+   changed attempts do not bypass it. Concurrent requests must not produce
+   more than one admitted effect for the same logical operation. Already
+   held, started, or uncertain work must not be reissued under a fresh key.
+   Test process restart and rollback with retained and unresolved records.
+   If an older writer cannot see a newer fence, keep it disabled on
+   rollback until that fence is reconciled. No live writes in this slice.
+
+Exit evidence: a checked-in wire/compatibility specification, a pinned
+cross-runtime golden corpus, and one offline acceptance command that
+proves the journal and admission behavior. Only then propose a separate,
+explicitly approved rollout. Classifarr owns publisher evidence; an
+independent downstream consumer is not required to run any acceptance tests.
 
 ## Acceptance for the implementation follow-up
 
