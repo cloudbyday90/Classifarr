@@ -29,10 +29,7 @@ on PostgreSQL 18.6. The ordinary assessment kept its report shape.
 
 ## Recommendation and next item
 
-Use the offline report on an approved, current redacted snapshot that
-preserves queue ordering and evidence relationships. No such snapshot was
-identified. Available recovery backups lacked verified redaction
-provenance, and the findings above come from synthetic data. The next
-measurement needs a reviewed source before deciding whether to add a
-Command Center view or change historical coverage.
-[Current measurement plan](retry-lineage-current-coverage-design.md)
+The subsequent approved aggregate read found zero retained matching
+refusals among 1,065 rows on the local instance. Keep the existing caps
+until a representative snapshot or operator report shows a coverage need.
+[Current measurement outcome](retry-lineage-current-coverage-outcome.md)

@@ -60,8 +60,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
-- **Retry refusal measurement** — Document the source checks and bounded
-  procedure for a current aggregate coverage measurement.
+- **Retry refusal measurement** — Verify current retained coverage on the
+  approved local instance with a bounded, aggregate-only read.
 - **Offline retry refusal coverage** — Add an exact retained denominator
   and report both sample limits against the same read-only snapshot.
 - **Retry refusal assessment study** — Measure sample coverage and read latency
