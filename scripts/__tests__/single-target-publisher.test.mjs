@@ -46,7 +46,7 @@ async function setup(t) {
   const registries = new Map([one, two].map(({ name, registry }) => [name, registry]));
   const stores = new Set();
   const open = (options = {}) => {
-    const store = openSingleTargetPublisherStore({ ...paths, enrollments, ...options });
+    const store = openSingleTargetPublisherStore({ ...paths, enrollments, manifestOnlyRehearsal: true, ...options });
     stores.add(store);
     return store;
   };
@@ -102,7 +102,8 @@ test('the same worker writes three exact effects for each of two independently e
       ({ reference: request.target.reference, digest: request.artifact.digest })));
   }
   assert.deepEqual(counts(paths.queuePath), { effects: 6, receipts: 6 });
-  const verifier = createSingleTargetRequestVerifier(enrollments);
+  assert.throws(() => createSingleTargetRequestVerifier(enrollments), /requires an enrolled OCI discovery mode/u);
+  const verifier = createSingleTargetRequestVerifier(enrollments, { manifestOnlyRehearsal: true });
   const firstAttempt = verifier.verify(one.wire(0));
   const anotherAttempt = verifier.verify(one.wire(3));
   assert.notEqual(firstAttempt.id, anotherAttempt.id);
@@ -242,7 +243,7 @@ test('an exited process cannot renew a committed write permit', async t => {
     import { openSingleTargetPublisherStore } from ${JSON.stringify(new URL('../lib/singleTargetPublisherStore.mjs', import.meta.url).href)};
     const input = JSON.parse(process.argv[1]);
     const enrollments = input.enrollments.map(pin => ({ ...pin, publicKey: createPublicKey(pin.publicKey) }));
-    const store = openSingleTargetPublisherStore({ ...input, enrollments });
+    const store = openSingleTargetPublisherStore({ ...input, enrollments, manifestOnlyRehearsal: true });
     const { id } = store.admit(Buffer.from(input.wire, 'base64'));
     const { owner } = store.claim(id);
     if (!store.beginWrite(id, owner)) process.exit(2);

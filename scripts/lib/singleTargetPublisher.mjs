@@ -1,7 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
-import { digestBytes, verifyCopyDescriptor } from './localStagingRegistry.mjs';
+import { digestBytes, indexMediaType, verifyCopyDescriptor } from './localStagingRegistry.mjs';
+import { buildReferrersIndex, includesExactReferrer } from './ociPublisherReferrers.mjs';
 import { verifyStagedPublisherArtifact } from './releaseStagingCopy.mjs';
+import { referrerIndexOperation } from './singleTargetPublisherRequest.mjs';
 
 export const singleTargetStageKey = build => `${build.stagingRepository}@${build.requested.index}`;
 
@@ -17,8 +19,35 @@ async function prerequisitesMatch(registry, request, build) {
   if (request.operation === 'publish-version') return true;
   const version = request.source.workflowRef.slice('refs/tags/'.length);
   if (await readDigest(registry, version) !== build.requested.index) return false;
-  return request.operation !== 'promote-alias' ||
+  return (request.operation !== 'promote-alias' && request.operation !== referrerIndexOperation) ||
     await readDigest(registry, build.attestationDigest) === build.attestationDigest;
+}
+
+async function discover(registry, approval, proof) {
+  const { mode, bytes } = await registry.referrers(approval.build.requested.index);
+  requireReceipt(mode === approval.referrers, 'Registry discovery mode differs from enrollment.');
+  return { bytes, containsProof: includesExactReferrer(bytes, proof) };
+}
+
+async function prepareManifest(registry, approval, staged) {
+  const { request, previousDigest } = approval;
+  const { operation, artifact: { digest }, target: { reference } } = request;
+  if (operation === referrerIndexOperation) {
+    const { bytes: prior } = await discover(registry, approval, staged.sourceProof);
+    const current = prior && digestBytes(prior);
+    requireReceipt(current === digest || current === previousDigest, 'Single-target prior index changed.');
+    const bytes = buildReferrersIndex(prior, staged.sourceProof);
+    requireReceipt(digestBytes(bytes) === digest, 'The replacement referrers index was not enrolled.');
+    return { current, bytes, mediaType: indexMediaType };
+  }
+  const current = await readDigest(registry, reference);
+  if (current === digest) return { current };
+  requireReceipt(current === previousDigest, 'Single-target prior reference changed.');
+  const descriptor = operation === 'publish-attestation' ? staged.sourceProof : staged.root;
+  const { bytes } = await staged.registry.manifest(descriptor.digest);
+  verifyCopyDescriptor(descriptor, bytes);
+  requireReceipt(descriptor.digest === digest, 'The staged manifest is inexact.');
+  return { current, bytes, mediaType: descriptor.mediaType };
 }
 
 /** Disabled local rehearsal. Every approved registry name resolves to one prebound adapter. */
@@ -52,7 +81,8 @@ export function createSingleTargetPublisher({ store, stagedArtifacts, registries
       if (admitted.state !== 'queued') return heldStatus(admitted);
       const claimed = store.claim(id);
       if (!claimed.owner) return claimed;
-      const { owner, approval: { request, build, previousDigest, registry: name } } = claimed;
+      const { owner, approval } = claimed;
+      const { request, build, registry: name } = approval;
       let observed;
       try {
         const registry = registries.get(name);
@@ -61,18 +91,20 @@ export function createSingleTargetPublisher({ store, stagedArtifacts, registries
         if (!await prerequisitesMatch(registry, request, build)) return store.park(id, owner, 'prerequisites');
         const desired = request.artifact.digest;
         const { reference } = request.target;
-        const current = await readDigest(registry, reference);
+        const { current, bytes, mediaType } = await prepareManifest(registry, approval, staged);
+        if (request.operation === 'promote-alias' && approval.referrers) {
+          const { containsProof } = await discover(registry, approval, staged.sourceProof);
+          if (!containsProof) return store.park(id, owner, 'prerequisites');
+        }
         if (current === desired) {
           observed = current;
         } else {
-          requireReceipt(current === previousDigest, 'Single-target prior reference changed.');
-          const descriptor = request.operation === 'publish-attestation' ? staged.sourceProof : staged.root;
-          const { bytes } = await staged.registry.manifest(descriptor.digest);
-          verifyCopyDescriptor(descriptor, bytes);
-          requireReceipt(descriptor.digest === desired, 'The staged manifest is inexact.');
           if (!store.beginWrite(id, owner)) return store.park(id, owner, 'paused');
-          await registry.put(reference, { bytes, mediaType: descriptor.mediaType });
-          observed = await readDigest(registry, reference);
+          await registry.put(reference, { bytes, mediaType });
+          if (request.operation === referrerIndexOperation) {
+            const discovery = await discover(registry, approval, staged.sourceProof);
+            observed = discovery.containsProof ? digestBytes(discovery.bytes) : null;
+          } else observed = await readDigest(registry, reference);
           requireReceipt(observed === desired, 'Single-target independent readback differs.');
         }
       } catch {

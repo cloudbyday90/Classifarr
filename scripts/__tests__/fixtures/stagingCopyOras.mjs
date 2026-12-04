@@ -31,5 +31,10 @@ export function openStagingCopyOras(directory) {
       return oras(['blob', 'push', '--plain-http', '--registry-config', config, '--media-type', mediaType,
         `${target}@${digest}`, file]);
     },
+    async discover(subject, mode) {
+      const { stdout } = await oras(['discover', '--plain-http', '--registry-config', config,
+        '--distribution-spec', mode === 'native' ? 'v1.1-referrers-api' : referrersMode, '--format', 'json', '--depth', '1', subject]);
+      return JSON.parse(stdout);
+    },
   };
 }

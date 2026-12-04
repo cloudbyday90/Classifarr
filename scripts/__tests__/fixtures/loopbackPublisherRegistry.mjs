@@ -2,10 +2,11 @@
 import { isV2Digest } from '../../lib/classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from '../../lib/classifarrReleaseReceiptWire.mjs';
 import { digestBytes, indexMediaType, manifestMediaType, openLocalRegistryExchange } from '../../lib/localStagingRegistry.mjs';
+import { readOciPublisherReferrers, referrersTag } from '../../lib/ociPublisherReferrers.mjs';
 
 export const publisherFixtureRepository = 'fixture/publisher';
 
-export function createLoopbackPublisherRegistry({ name, origin, version, imageDigest, proofDigest }) {
+export function createLoopbackPublisherRegistry({ name, origin, version, imageDigest, proofDigest, referrerIndexDigest }) {
   requireReceipt(typeof version === 'string' && /^v[0-9][a-z0-9.-]{0,126}$/u.exec(version)?.[0] === version &&
     isV2Digest(imageDigest) && isV2Digest(proofDigest) && imageDigest !== proofDigest, 'Expected pinned OCI references.');
   const { exchange } = openLocalRegistryExchange(origin, publisherFixtureRepository);
@@ -14,6 +15,10 @@ export function createLoopbackPublisherRegistry({ name, origin, version, imageDi
     ['latest', { mediaType: indexMediaType, digest: imageDigest }],
     [proofDigest, { mediaType: manifestMediaType, digest: proofDigest }],
   ]);
+  if (referrerIndexDigest !== undefined) {
+    requireReceipt(isV2Digest(referrerIndexDigest), 'Expected a pinned referrers index digest.');
+    manifests.set(referrersTag(imageDigest), { mediaType: indexMediaType, digest: referrerIndexDigest });
+  }
   const options = reference => {
     const expected = manifests.get(reference);
     requireReceipt(expected, 'Unexpected single-target registry reference.');
@@ -21,6 +26,10 @@ export function createLoopbackPublisherRegistry({ name, origin, version, imageDi
   };
   return {
     name,
+    referrers(subject) {
+      requireReceipt(subject === imageDigest, 'Unexpected discovery subject.');
+      return readOciPublisherReferrers(exchange, subject);
+    },
     async read(reference) {
       const { mediaType } = options(reference);
       const result = await exchange(`manifests/${reference}`, 'GET', { Accept: mediaType });

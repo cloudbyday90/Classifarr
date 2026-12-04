@@ -4,7 +4,7 @@ import { canonicalV2 } from './classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { openPublisherSqliteCustody } from './publisherSqliteCustody.mjs';
 import { publisherHash } from './releasePublisherRequest.mjs';
-import { createSingleTargetRequestVerifier } from './singleTargetPublisherRequest.mjs';
+import { createSingleTargetRequestVerifier, referrerIndexOperation } from './singleTargetPublisherRequest.mjs';
 
 const schema = `
   CREATE TABLE single_target_jobs (
@@ -21,13 +21,14 @@ const schema = `
 const requiredOperations = {
   'publish-version': [],
   'publish-attestation': ['publish-version'],
+  [referrerIndexOperation]: ['publish-version', 'publish-attestation'],
   'promote-alias': ['publish-version', 'publish-attestation'],
 };
 const status = ({ id, state, attempted, receipt }) =>
   ({ id, state, attempted: Boolean(attempted), receipt: receipt === null ? null : JSON.parse(receipt) });
 
-export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollments, initialize = false }) {
-  const verifier = createSingleTargetRequestVerifier(enrollments);
+export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollments, initialize = false, manifestOnlyRehearsal = false }) {
+  const verifier = createSingleTargetRequestVerifier(enrollments, { manifestOnlyRehearsal });
   const { db, transaction, record, setPaused, close } = openPublisherSqliteCustody({
     queuePath, witnessPath, initialize, fingerprint: verifier.fingerprint, schema,
   });
@@ -72,7 +73,10 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
       const approval = authorized(saved);
       const predecessor = db.prepare(`SELECT 1 FROM single_target_jobs WHERE registry = ? AND build_key = ?
         AND operation = ? AND state = 'settled'`);
-      if (!requiredOperations[saved.operation].every(operation => predecessor.get(saved.registry, saved.build_key, operation))) {
+      const required = requiredOperations[saved.operation];
+      const prerequisites = saved.operation === 'promote-alias' && approval.referrers === 'tag'
+        ? [...required, referrerIndexOperation] : required;
+      if (!prerequisites.every(operation => predecessor.get(saved.registry, saved.build_key, operation))) {
         return { ...status(saved), reason: 'prerequisites' };
       }
       const owner = randomUUID();
@@ -121,12 +125,12 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
   function settle(id, owner, observedDigest) {
     return transaction(current => {
       const saved = owned(id, owner);
-      const { request } = authorized(saved);
+      const { request, referrers } = authorized(saved);
       requireReceipt(request.artifact.digest === observedDigest, 'Single-target readback is inexact.');
       const { source, subject, target, operation, artifact, ociSubjectDigest } = request;
       const receipt = canonicalV2({ schema: 'classifarr.local-single-target-effect.v1', id, effect: saved.effect, source, subject,
         target, operation, artifact, ociSubjectDigest: ociSubjectDigest ?? null, observedDigest, requestHash: publisherHash(saved.wire),
-        outcome: saved.attempted ? 'verified_write' : 'already_present' });
+        outcome: saved.attempted ? 'verified_write' : 'already_present', ...(referrers ? { referrers } : {}) });
       db.prepare("UPDATE single_target_jobs SET state = 'settled', receipt = ? WHERE id = ?").run(receipt, id);
       record(current, { settled: id, receipt: publisherHash(receipt) });
       return status(job(id));

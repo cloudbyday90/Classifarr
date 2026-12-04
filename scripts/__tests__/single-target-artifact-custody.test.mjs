@@ -48,7 +48,7 @@ async function setup(t, { incomplete = false } = {}) {
     },
   };
   const queue = { queuePath: join(directory, 'queue.sqlite'), witnessPath: join(directory, 'queue-witness.sqlite'),
-    enrollments: scenarios.map(({ publicKey, approvals }) => ({ publicKey, approvals })) };
+    enrollments: scenarios.map(({ publicKey, approvals }) => ({ publicKey, approvals: approvals.slice(0, 1) })) };
   const artifacts = { path: join(directory, 'artifacts.sqlite'), witnessPath: join(directory, 'artifact-witness.sqlite'),
     pins: scenarios.map(({ pin }) => pin), provider };
   const registries = new Map(scenarios.map(({ name, calls, refs }) => [name, {

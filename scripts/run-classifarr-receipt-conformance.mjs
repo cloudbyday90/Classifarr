@@ -9,7 +9,8 @@ const checks = [
     'scripts/__tests__/classifarr-release-receipt.test.mjs', 'scripts/__tests__/classifarr-release-receipt-v2.test.mjs',
     'scripts/__tests__/classifarr-release-receipt-custody.test.mjs',
     'scripts/__tests__/github-receipt-namespace-inventory.test.mjs', 'scripts/__tests__/release-publisher-handoff.test.mjs',
-    'scripts/__tests__/single-target-publisher.test.mjs', 'scripts/__tests__/single-target-artifact-custody.test.mjs'],
+    'scripts/__tests__/single-target-publisher.test.mjs', 'scripts/__tests__/single-target-artifact-custody.test.mjs',
+    'scripts/__tests__/oci-publisher-referrers.test.mjs'],
   ['Python v1 conformance', ...python, 'scripts/__tests__/classifarr-release-receipt-conformance.py'],
   ['Python v2 conformance', ...python, 'scripts/__tests__/classifarr-release-receipt-v2-conformance.py'],
 ];

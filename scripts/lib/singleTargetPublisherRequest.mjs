@@ -3,9 +3,12 @@ import { KeyObject, sign, verify } from 'node:crypto';
 import { decodeReceiptEnvelope } from './classifarrReleaseReceiptV2.mjs';
 import { canonicalV2, hasV2Fields, isV2Digest } from './classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
+import { referrersTag } from './ociPublisherReferrers.mjs';
 import { publisherHash } from './releasePublisherRequest.mjs';
 
 export const singleTargetRequestSchema = 'classifarr.publisher-request.v1';
+export const referrerIndexOperation = 'publish-referrer-index';
+export const referrerIndexRequestSchema = 'classifarr.local-publisher-referrer-index.v1';
 const operations = ['publish-version', 'publish-attestation', 'promote-alias'];
 const versionRef = /^refs\/tags\/v[0-9][a-z0-9.-]{0,126}$/u;
 const dnsFixture = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+test$/u;
@@ -18,7 +21,7 @@ function matches(value, pattern) {
 }
 
 function signingBytes(request) {
-  return Buffer.from(`${singleTargetRequestSchema}\0${canonicalV2(request)}`);
+  return Buffer.from(`${request.schema}\0${canonicalV2(request)}`);
 }
 
 function isFixtureRepository({ registryAuthority, repositoryPath: path }) {
@@ -28,10 +31,12 @@ function isFixtureRepository({ registryAuthority, repositoryPath: path }) {
 
 function validateRequest(request) {
   const attestation = request?.operation === 'publish-attestation';
+  const index = request?.operation === referrerIndexOperation;
   const fields = ['schema', 'source', 'subject', 'operation', 'artifact', 'target'];
-  if (attestation) fields.push('ociSubjectDigest');
-  requireReceipt(hasV2Fields(request, fields) && request.schema === singleTargetRequestSchema &&
-    operations.includes(request.operation), 'Invalid single-target publisher request.');
+  if (attestation || index) fields.push('ociSubjectDigest');
+  requireReceipt(hasV2Fields(request, fields) && (index
+    ? request.schema === referrerIndexRequestSchema
+    : request.schema === singleTargetRequestSchema && operations.includes(request.operation)), 'Invalid single-target publisher request.');
   const { source, subject, operation, artifact, target } = request;
   requireReceipt(hasV2Fields(source, ['providerInstance', 'repositoryId', 'revision', 'workflowIdentity', 'workflowRef']) &&
     typeof source.providerInstance === 'string' && source.providerInstance.startsWith('https://') &&
@@ -46,14 +51,18 @@ function validateRequest(request) {
     matches(subject[subjectField], release ? draftIdentity : githubRevision) && matches(subject.buildAttemptId, draftIdentity),
   'Invalid single-target subject identity.');
   requireReceipt(hasV2Fields(artifact, ['digest', 'provenanceDigest']) && Object.values(artifact).every(isV2Digest) &&
-    hasV2Fields(target, ['registryAuthority', 'repositoryPath', 'reference']) && isFixtureRepository(target) &&
-    target.reference === (release ? 'latest' : attestation ? artifact.digest : source.workflowRef.slice('refs/tags/'.length)) &&
-    (!attestation || isV2Digest(request.ociSubjectDigest)), 'Invalid single-target artifact or registry reference.');
+    hasV2Fields(target, ['registryAuthority', 'repositoryPath', 'reference']) && isFixtureRepository(target),
+  'Invalid single-target artifact or registry reference.');
+  if (attestation || index) requireReceipt(isV2Digest(request.ociSubjectDigest), 'Invalid OCI subject digest.');
+  const expectedReference = index ? referrersTag(request.ociSubjectDigest)
+    : release ? 'latest' : attestation ? artifact.digest : source.workflowRef.slice('refs/tags/'.length);
+  requireReceipt(target.reference === expectedReference, 'Invalid single-target registry reference.');
 }
 
-function validateApproval({ request, build, previousDigest }) {
+function validateApproval({ request, build, previousDigest, referrers }) {
   validateRequest(request);
   const attestation = request.operation === 'publish-attestation';
+  const index = request.operation === referrerIndexOperation;
   const staging = typeof build?.stagingRepository === 'string' ? build.stagingRepository.indexOf('/') : -1;
   requireReceipt(hasV2Fields(build, ['stagingRepository', 'sourceRevision', 'tagObjectId', 'requested', 'attestationDigest']) &&
     staging > 0 && isFixtureRepository({ registryAuthority: build.stagingRepository.slice(0, staging),
@@ -62,10 +71,9 @@ function validateApproval({ request, build, previousDigest }) {
     matches(build.tagObjectId, githubRevision) &&
     (request.subject.kind === 'release' || request.subject.tagObjectId === build.tagObjectId) &&
     build.sourceRevision === request.source.revision && build.attestationDigest === request.artifact.provenanceDigest &&
-    (attestation
-      ? request.ociSubjectDigest === build.requested.index && request.artifact.digest === build.attestationDigest
-      : request.artifact.digest === build.requested.index) &&
-    (previousDigest === null || (request.operation === 'promote-alias' && isV2Digest(previousDigest))),
+    (attestation || index ? request.ociSubjectDigest === build.requested.index : request.artifact.digest === build.requested.index) &&
+    (!attestation || request.artifact.digest === build.attestationDigest) && (!index || referrers === 'tag') &&
+    (previousDigest === null || ((index || request.operation === 'promote-alias') && isV2Digest(previousDigest))),
   'Single-target approval does not bind the staged proof and prior reference.');
 }
 
@@ -76,7 +84,7 @@ export function encodeSingleTargetPublisherRequest(payload, privateKey) {
   return Buffer.from(canonicalV2({ payload, signature: sign(null, signingBytes(payload), privateKey).toString('base64url') }));
 }
 
-export function createSingleTargetRequestVerifier(enrollments) {
+export function createSingleTargetRequestVerifier(enrollments, { manifestOnlyRehearsal = false } = {}) {
   requireReceipt(Array.isArray(enrollments) && enrollments.length > 0 && enrollments.length <= 20,
     'Invalid single-target enrollment inventory.');
   const approved = new Map();
@@ -91,8 +99,13 @@ export function createSingleTargetRequestVerifier(enrollments) {
     keys.add(key);
     let scope;
     for (const entry of approvals) {
-      requireReceipt(hasV2Fields(entry, ['request', 'build', 'previousDigest']), 'Invalid single-target approval.');
+      const fields = ['request', 'build', 'previousDigest'];
+      if (entry?.referrers !== undefined) fields.push('referrers');
+      requireReceipt(hasV2Fields(entry, fields) &&
+        (entry.referrers === undefined || ['native', 'tag'].includes(entry.referrers)), 'Invalid single-target approval.');
       validateApproval(entry);
+      requireReceipt(entry.request.operation !== 'promote-alias' || entry.referrers || manifestOnlyRehearsal === true,
+        'Alias promotion requires an enrolled OCI discovery mode.');
       const { source: { providerInstance, repositoryId }, target: { registryAuthority, repositoryPath: path } } = entry.request;
       const source = canonicalV2({ providerInstance, repositoryId });
       const registry = `${registryAuthority}/${path}`;
@@ -100,9 +113,10 @@ export function createSingleTargetRequestVerifier(enrollments) {
         requireReceipt(!sourceScopes.has(source) && !registryScopes.has(registry), 'Overlapping single-target enrollment.');
         sourceScopes.add(source);
         registryScopes.add(registry);
-        scope = { source, registry };
+        scope = { source, registry, referrers: entry.referrers };
       }
-      requireReceipt(scope.source === source && scope.registry === registry, 'Single-target approval crosses its enrollment.');
+      requireReceipt(scope.source === source && scope.registry === registry && scope.referrers === entry.referrers,
+        'Single-target approval crosses its enrollment.');
       const pin = canonicalV2(entry.request);
       requireReceipt(!approved.has(pin), 'Duplicate single-target approval.');
       approved.set(pin, { key, publicKey, registry, entry: canonicalV2(entry) });
@@ -122,9 +136,9 @@ export function createSingleTargetRequestVerifier(enrollments) {
         signature.toString('base64url') === envelope.signature &&
         verify(null, signingBytes(envelope.payload), pin.publicKey, signature), 'Untrusted single-target publisher request.');
       const entry = JSON.parse(pin.entry);
-      const { source, target, operation, subject } = entry.request;
-      const id = publisherHash(canonicalV2({ schema: singleTargetRequestSchema, source, subject, target, operation }));
-      const effect = publisherHash(canonicalV2({ schema: singleTargetRequestSchema, target, operation,
+      const { schema, source, target, operation, subject } = entry.request;
+      const id = publisherHash(canonicalV2({ schema, source, subject, target, operation }));
+      const effect = publisherHash(canonicalV2({ schema, target, operation,
         release: subject.kind === 'release' ? subject.releaseId : null }));
       const buildKey = publisherHash(canonicalV2({ source, attempt: subject.buildAttemptId, build: entry.build }));
       return { ...entry, id, effect, buildKey, registry: pin.registry };

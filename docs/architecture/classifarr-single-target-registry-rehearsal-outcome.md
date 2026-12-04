@@ -35,3 +35,4 @@ Qualify OCI referrer discovery separately. Verify native discovery where
 available and require a separately authorized, verified index update for
 registries that use the compatibility tag. Prove that a lost index-write
 acknowledgement leaves promotion blocked.
+[OCI referrer publication outcome](classifarr-oci-referrer-publication-outcome.md)

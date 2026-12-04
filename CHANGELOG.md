@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI referrer publication rehearsal** — Verify native attestation discovery
+  and separately journal compatibility index writes. An unconfirmed index
+  write keeps alias promotion held after restart.
 - **Single-target registry and artifact custody rehearsal** — Verify exact
   writes against two disposable Distribution registries. Retain verified
   staged bytes across restart and hold effects whose replies are lost.

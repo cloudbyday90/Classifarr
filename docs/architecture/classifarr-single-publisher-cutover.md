@@ -118,6 +118,10 @@ The [local registry and custody rehearsal](classifarr-single-target-registry-reh
 proves these boundaries using a pinned synthetic provider and disposable
 Distribution instances.
 
+The [OCI referrer rehearsal](classifarr-oci-referrer-publication-outcome.md)
+qualifies native discovery and the separately journaled compatibility
+index write before alias promotion.
+
 ## Recommended workflow and permission changes
 
 | Surface | Recommended change |

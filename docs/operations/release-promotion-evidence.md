@@ -98,7 +98,8 @@ identity crosswalk and one admission gate across the two receipt versions.
 [Archived receipt and PostgreSQL journal](../architecture/classifarr-archived-receipt-journal-outcome.md) ·
 [Local publisher handoff](../architecture/classifarr-single-publisher-handoff-outcome.md) ·
 [Single-target publisher rehearsal](../architecture/classifarr-single-target-publisher-outcome.md) ·
-[Single-target OCI registry rehearsal](../architecture/classifarr-single-target-registry-rehearsal-outcome.md)
+[Single-target OCI registry rehearsal](../architecture/classifarr-single-target-registry-rehearsal-outcome.md) ·
+[OCI referrer publication](../architecture/classifarr-oci-referrer-publication-outcome.md)
 
 ## Acceptance for the implementation follow-up
 

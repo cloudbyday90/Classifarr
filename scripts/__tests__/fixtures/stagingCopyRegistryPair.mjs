@@ -6,8 +6,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openAliasLocalDocker } from './aliasPostgresContainer.mjs';
 
 const image = 'docker.io/library/registry@sha256:52b489ad8e6f40d1a676702e3ce398ec796ce38f08fbb786e1f324baa12d84b8';
+export const nativeReferrersImage =
+  'ghcr.io/project-zot/zot-linux-amd64@sha256:b68f727fe35c1eb45b2ae91519dfb0e33192d69b5104882c3e7809b7146c4a02';
 
-export async function openStagingCopyRegistryPair(t) {
+export async function openStagingCopyRegistryPair(t, { nativeConfig } = {}) {
   const { docker } = await openAliasLocalDocker();
   const prefix = `classifarr-stage-copy-${randomUUID()}`;
   const label = `io.classifarr.staging-copy-fixture=${prefix}`;
@@ -27,10 +29,13 @@ export async function openStagingCopyRegistryPair(t) {
   });
 
   async function start(role) {
+    const native = role === 'public' && nativeConfig !== undefined;
     const id = await docker('create', '--pull=never', '--name', `${prefix}-${role}`, '--label', label,
       '--publish', '127.0.0.1::5000', '--memory', '128m', '--cpus', '1', '--pids-limit', '64',
-      '-e', 'REGISTRY_STORAGE_DELETE_ENABLED=true', image);
+      ...(native ? [nativeReferrersImage, 'serve', '/tmp/classifarr-zot.json']
+        : ['-e', 'REGISTRY_STORAGE_DELETE_ENABLED=true', image]));
     assert.match(id, /^[a-f0-9]{64}$/u);
+    if (native) await docker('cp', nativeConfig, `${id}:/tmp/classifarr-zot.json`);
     await docker('start', id);
     const address = await docker('port', id, '5000/tcp');
     assert.match(address, /^127\.0\.0\.1:\d{1,5}$/u);

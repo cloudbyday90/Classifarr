@@ -45,7 +45,7 @@ export function openLocalRegistryExchange(origin, repository) {
   const name = `${base.host}/${repository}`;
 
   function exchange(path, method, headers = {}, bytes) {
-    requireReceipt(typeof path === 'string' && /^(?:manifests|blobs)\/[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$/u.exec(path)?.[0] === path &&
+    requireReceipt(typeof path === 'string' && /^(?:manifests|blobs|referrers)\/[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$/u.exec(path)?.[0] === path &&
       (method === 'GET' || (method === 'PUT' && path.startsWith('manifests/'))), 'Unexpected local OCI request.');
     return new Promise((resolve, reject) => {
       const req = request(new URL(`/v2/${repository}/${path}`, base), {
