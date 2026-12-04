@@ -1,0 +1,25 @@
+{
+  "archive": "sha256:45c3927047f187c7d25fa67ed0b8a0ca4c9626919a5c61373a65a4302a0628b5",
+  "target": "docker.io/fixtures/classifarr:latest",
+  "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "digest": "sha256:1bc04b5291c26a46d918139138b992d2de976d6851d0893b0476b85bfbdfc6e6",
+  "timestamp": "2026-12-04T12:00:00.000Z",
+  "operations": [
+    {
+      "ownerId": "22a76b5b-d0a3-4322-b04a-000000000001",
+      "operationId": "sha256:8ee6e0038adbb8a781d5f0e8ae53c7ec174b5ce29b34f38d751ce2a4111d6bba",
+      "resultHash": "sha256:2d712a845f1780bba8e7800731b2567e259aa886579500ccd23153454a19385c",
+      "fenced": true,
+      "hubRequest": "c9a48faa-b6c4-4ba6-9f24-000000000001",
+      "ghcrRequest": "c9a48faa-b6c4-4ba6-9f24-000000000002"
+    },
+    {
+      "ownerId": "22a76b5b-d0a3-4322-b04a-000000000002",
+      "operationId": "sha256:b54078ec3a81e768b76cce4131aebca7b25128d671915c2ae7256f2cc12bbcef",
+      "resultHash": null,
+      "fenced": false,
+      "hubRequest": "c9a48faa-b6c4-4ba6-9f24-000000000003",
+      "ghcrRequest": null
+    }
+  ]
+}

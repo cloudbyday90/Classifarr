@@ -16,7 +16,7 @@ export function observeLegacyWriterCheckpoint(child, sourceId) {
         reject(new Error('Legacy writer reported a different snapshot identity.'));
         return;
       }
-      candidate = { sourceId, dispatch: message.dispatch, receipt: message.receipt };
+      candidate = { sourceId, dispatch: message.dispatch, receipt: message.receipt, archive: message.archive };
       resolve();
     });
     child.once('error', reject);

@@ -43,7 +43,6 @@ export async function assessLegacyReceiptCutover({ pool, path, checkpoint, enrol
     return [scope.legacyTarget, scope];
   }));
   requireReceipt(scopes.size === enrollments.length, 'Expected distinct pinned fixture aliases.');
-  const trusted = indexTrust(trust);
   let evidence;
   try {
     evidence = await exportLegacyCutoverEvidence(pool, path, checkpoint);
@@ -51,7 +50,11 @@ export async function assessLegacyReceiptCutover({ pool, path, checkpoint, enrol
     return { schema, status: 'snapshot_unavailable', aliases: [...scopes.keys()].map(target => ({ target, status: 'held' })) };
   }
 
-  const { claims, receipts } = evidence;
+  return assessLegacyEvidence(scopes, evidence, trust);
+}
+
+export function assessLegacyEvidence(scopes, { claims, receipts }, trust) {
+  const trusted = indexTrust(trust);
   let plan;
   try {
     plan = planPostgresCustodyImport(scopes, claims, collectInventory(receipts, trusted));

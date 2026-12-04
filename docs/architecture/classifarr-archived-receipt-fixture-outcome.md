@@ -34,3 +34,4 @@ nor a production journal boundary.
 Bind the archived provider manifest to a disposable PostgreSQL journal
 snapshot with independently witnessed writer stop. Verify that the cutover
 assessment accounts for the settled claim and retains the unresolved hold.
+[Archived journal outcome](classifarr-archived-receipt-journal-outcome.md)

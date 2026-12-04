@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { receiptPhases, releaseReceiptMaxEnvelopeBytes, requireReceipt } from '../../lib/classifarrReleaseReceiptWire.mjs';
 import { requireStoppedCheckpoint } from './releaseReceiptCutoverCheckpoint.mjs';
 import { custodyInventoryLimit } from './releaseReceiptPostgresCustodyInventory.mjs';
-import { legacyClaims } from './releaseReceiptPostgresCustodySchema.mjs';
+import { legacyClaims, legacyWriterFenced } from './releaseReceiptPostgresCustodySchema.mjs';
 
 const receiptLimit = custodyInventoryLimit * receiptPhases.length;
 const sourceSchema = 'classifarr.legacy-release-custody-snapshot.v1';
@@ -18,6 +18,7 @@ const postgresSource = `SELECT id, NOT pg_is_in_recovery() AS primary,
   NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename = 'alias_writer') AS disconnected,
   current_setting('max_prepared_transactions') = '0' AS no_prepared
   FROM release_alias_custody.export_source LIMIT 2`;
+const writerFence = `SELECT (${legacyWriterFenced}) AS fenced`;
 
 function fingerprint(sourceId, domain, tuples) {
   requireReceipt(matches(sourceId, sourceIdentity), 'Expected a pinned custody snapshot identity.');
@@ -65,34 +66,55 @@ export function readLegacyReceiptRows(path, sourceId) {
   } finally { db.close(); }
 }
 
-async function requireStoppedWriter(connection, sourceId) {
+async function requireStoppedWriter(connection, sourceId, requireRevoked) {
   const { rows } = await connection.query(postgresSource);
   const state = rows[0];
   requireReceipt(rows.length === 1 && state.id === sourceId && state.primary && state.paused && state.disconnected &&
     state.no_prepared, 'Legacy dispatch source or writer stop could not be confirmed.');
+  if (requireRevoked) {
+    const fence = await connection.query(writerFence);
+    requireReceipt(fence.rows[0]?.fenced === true, 'Legacy writer grants were not fenced.');
+  }
 }
 
-/** Check the inputs against a separately retained checkpoint from the supervised writer. */
-export async function exportLegacyCutoverEvidence(pool, path, checkpoint) {
+async function readStoppedSnapshot(pool, checkpoint, { path, archive } = {}) {
   requireStoppedCheckpoint(checkpoint);
   const { sourceId, dispatch, receipt } = checkpoint;
-  requireReceipt(matches(sourceId, sourceIdentity) && matches(dispatch, fingerprintPattern) &&
-    matches(receipt, fingerprintPattern), 'Expected a complete, pinned legacy cutover checkpoint.');
+  requireReceipt(matches(sourceId, sourceIdentity) && matches(dispatch, fingerprintPattern),
+    'Expected a complete, pinned legacy cutover checkpoint.');
+  if (archive !== undefined) {
+    requireReceipt(matches(archive, fingerprintPattern) && checkpoint.archive === archive,
+      'Legacy checkpoint names a different provider archive.');
+  } else {
+    requireReceipt(matches(receipt, fingerprintPattern), 'Expected a pinned legacy receipt checkpoint.');
+  }
   const client = await pool.connect();
   let committed = false;
   try {
     await client.query(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
       SET LOCAL lock_timeout = '2s'; SET LOCAL statement_timeout = '4s'; SET LOCAL idle_in_transaction_session_timeout = '10s'`);
-    await requireStoppedWriter(client, sourceId);
+    await requireStoppedWriter(client, sourceId, archive !== undefined);
     const claims = await readLegacyDispatchRows(client);
-    const receipts = readLegacyReceiptRows(path, sourceId);
-    requireReceipt(journalFingerprint(sourceId, claims) === dispatch && receiptFingerprint(sourceId, receipts) === receipt,
+    const receipts = path === undefined ? [] : readLegacyReceiptRows(path, sourceId);
+    requireReceipt(journalFingerprint(sourceId, claims) === dispatch &&
+      (path === undefined || receiptFingerprint(sourceId, receipts) === receipt),
       'Legacy custody snapshots differ from the stopped writer checkpoint.');
     const committedRead = await client.query('COMMIT');
     requireReceipt(committedRead.command === 'COMMIT', 'Legacy source snapshot was not confirmed.');
     // Use a fresh PostgreSQL view to check that the role and source still agree.
-    await requireStoppedWriter(client, sourceId);
+    await requireStoppedWriter(client, sourceId, archive !== undefined);
     committed = true;
     return { claims, receipts };
   } finally { client.release(!committed); }
+}
+
+/** Check the inputs against a separately retained checkpoint from the supervised writer. */
+export async function exportLegacyCutoverEvidence(pool, path, checkpoint) {
+  requireReceipt(typeof path === 'string' && path.length > 0, 'Expected a legacy SQLite receipt path.');
+  return readStoppedSnapshot(pool, checkpoint, { path });
+}
+
+export async function exportStoppedArchiveDispatch(pool, checkpoint, archive) {
+  requireReceipt(typeof archive === 'string', 'Expected a pinned provider archive.');
+  return (await readStoppedSnapshot(pool, checkpoint, { archive })).claims;
 }

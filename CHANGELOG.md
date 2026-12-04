@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Archived receipt and PostgreSQL journal rehearsal** — Pair sealed GitHub
+  receipts with a stopped disposable writer's exact journal and keep the alias
+  held while a verified claim remains open.
 - **Local release publisher handoff** — Rehearse one paused-by-default queue
   for version images, attestations, and `latest` with signed intake, verified
   registry outcomes, and stale-restore detection.

@@ -40,3 +40,4 @@ on Windows.
 Pair the archived GitHub receipt inventory with a stopped disposable
 PostgreSQL journal in the same cutover assessment. Require exact ownership
 and current evidence from both stores before proposing hosted admission.
+[Archived journal outcome](classifarr-archived-receipt-journal-outcome.md)
