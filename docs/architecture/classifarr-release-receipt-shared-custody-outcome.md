@@ -30,11 +30,8 @@ The command passed 103 Node tests, including 23 shared custody checks, and six
 Python conformance tests on Windows. The rehearsal used synthetic signatures
 and a stub effect. Its evidence covers SQLite on one host.
 
-## Next recommended item
+## PostgreSQL follow-up
 
-Qualify a disposable PostgreSQL migration of the same admission boundary.
-Test that the old writer is quiescent before enrollment, that the PostgreSQL
-operation and target constraints fence legacy admission, and that the held
-states and exact receipts survive failover. The one-target SQLite rehearsal
-holds on any receipt outside its enrollment. A multi-target migration needs
-an authenticated way to assign those records to the correct target.
+The PostgreSQL rehearsal extends this boundary to two pinned aliases with
+authenticated inventory assignment and a disposable standby promotion.
+[PostgreSQL custody outcome](classifarr-release-receipt-postgres-custody-outcome.md)

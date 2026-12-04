@@ -90,7 +90,8 @@ one verifier. A separate disposable SQLite rehearsal qualifies an explicit
 identity crosswalk and one admission gate across the two receipt versions.
 [V2 wire design](../architecture/classifarr-release-receipt-v2-design.md) ·
 [V2 verification outcome](../architecture/classifarr-release-receipt-v2-outcome.md) ·
-[Shared custody outcome](../architecture/classifarr-release-receipt-shared-custody-outcome.md)
+[SQLite custody outcome](../architecture/classifarr-release-receipt-shared-custody-outcome.md) ·
+[PostgreSQL custody outcome](../architecture/classifarr-release-receipt-postgres-custody-outcome.md)
 
 ## Acceptance for the implementation follow-up
 

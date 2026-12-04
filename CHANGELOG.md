@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **PostgreSQL release receipt custody rehearsal** — Exercise bounded legacy
+  evidence import, a shared v1/v2 gate, and a fenced standby promotion locally.
 - **Offline release receipt custody** — Rehearse one durable alias gate for
   v1 and v2 receipts with signed evidence, restart checks, and a legacy fence.
 - **Offline release receipt v2** — Define a provider-neutral signed format,
