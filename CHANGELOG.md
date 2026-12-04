@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Single-target publisher rehearsal** — Bind each signed request to one
+  enrolled repository and save one receipt after exact registry readback.
+  Hold ambiguous writes across restart.
 - **Publisher enrollment contract** — Document versioned requests and two
   repository enrollments. Verify that a mismatched caller, destination, source
   revision, or artifact digest creates no publication record.

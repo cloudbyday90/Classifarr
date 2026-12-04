@@ -49,15 +49,13 @@ six Python checks with these cases.
 The proposed provider-neutral JSON Schema at PR head `abd27740` passed
 Draft 2020-12 meta-schema validation and 13 request-shape checks, including
 both structurally valid cross-target cases. The signed paired-registry worker
-still accepts only its existing envelope. The draft's single-target worker
-and its own durable receipts remain to be qualified.
+still accepts only its existing envelope.
 [JSON Schema validation vocabulary](https://json-schema.org/draft/2020-12/json-schema-validation)
 
 ## Next step
 
-For the draft contract, define the trusted source and operation identity for
-one target. Rehearse two independent enrollments against disposable targets
-with one durable receipt per effect and both cross-target denials. Use the
-completed archive and journal rehearsal to guide the separate read-only
+The draft's [single-target rehearsal](classifarr-single-target-publisher-outcome.md)
+qualified two independent enrollments and one receipt per effect. The
+completed archive and journal rehearsal informs the separate read-only
 inventory of hosted grants and outstanding work.
 [Archived journal outcome](classifarr-archived-receipt-journal-outcome.md)

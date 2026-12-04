@@ -96,10 +96,10 @@ The [proposed publisher request v1 JSON Schema](./classifarr-publisher-request-v
 
 The second repository uses the same request shape, with its own authenticated provenance, subject, artifact, and enrolled target. In the intended acceptance harness, both own-target requests are schema-valid and admitted. Swapping only their targets keeps the requests schema-valid but must produce an enrollment denial, with no write permit, registry call, or successful publication receipt. A missing attestation subject digest, a numeric repository ID, unknown fields, or an unknown request version instead fails schema validation. The exact trust policy and canonical serialization are implementation deliverables, not implied by the example.
 
-The draft names one registry target. The [signed local rehearsal contract](classifarr-publisher-enrollment-contract.md)
-authorizes a reviewed Docker Hub and GHCR pair. Keep the draft at shape
-validation until the enrollment design can prove each effect stays within the
-requested authority. A one-target submission cannot authorize a second write.
+The draft names one registry target. The [single-target rehearsal](classifarr-single-target-publisher-outcome.md)
+qualifies that authority using independently enrolled synthetic repositories.
+The [paired local contract](classifarr-publisher-enrollment-contract.md)
+continues to authorize its separately reviewed Docker Hub and GHCR pair.
 
 ## Recommended workflow and permission changes
 
