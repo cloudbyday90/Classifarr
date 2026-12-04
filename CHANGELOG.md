@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Offline release receipt v2** — Define a provider-neutral signed format,
+  a version-aware verifier, and shared Node and Python conformance fixtures.
 - **GHCR staged copy verification** — Qualify reading the preserved build
   and destination copy proofs from the same pinned registry digest locally.
 - **GHCR fixture upload denial** — Verify manifest reads and an explicit

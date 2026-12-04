@@ -8,11 +8,15 @@ function withinPhase(observation, previous, current) {
 }
 
 export function verifyReleaseReceiptSequence(envelopes, trust) {
+  return verifyReleaseReceiptPhaseChain(envelopes, raw => verifyReleaseReceipt(raw, trust));
+}
+
+export function verifyReleaseReceiptPhaseChain(envelopes, verifyReceipt) {
   requireReceipt(Array.isArray(envelopes) && envelopes.length > 0 && envelopes.length <= receiptPhases.length,
     'Expected an ordered receipt prefix.');
   const records = [];
   for (const [index, envelope] of envelopes.entries()) {
-    const record = verifyReleaseReceipt(envelope, trust);
+    const record = verifyReceipt(envelope);
     const { payload } = record;
     requireReceipt(payload.phase === receiptPhases[index], 'Unexpected receipt phase.');
     if (index > 0) {

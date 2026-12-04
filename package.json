@@ -119,6 +119,7 @@
     "coverage:ratchet:check": "node scripts/check-coverage-ratchet.mjs",
     "coverage:ratchet:update": "node scripts/update-coverage-baseline.mjs",
     "check-copyright": "node scripts/check-copyright.mjs",
+    "test:tooling:release-receipts": "node scripts/run-classifarr-receipt-conformance.mjs",
     "update-copyright": "node scripts/update-copyright.mjs",
     "add-copyright-headers": "node scripts/add-copyright-headers.mjs",
     "generate-contributors": "node scripts/generate-contributors.mjs",
