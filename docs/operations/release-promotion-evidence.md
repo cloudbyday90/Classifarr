@@ -86,10 +86,11 @@ independent downstream consumer is not required to run any acceptance tests.
 
 The wire portion is now qualified offline. It includes a separate v2
 schema, pinned cross-runtime vectors, and a reader that selects exactly
-one verifier. The operation mapping and common journal admission
-rehearsal remain the next step.
+one verifier. A separate disposable SQLite rehearsal qualifies an explicit
+identity crosswalk and one admission gate across the two receipt versions.
 [V2 wire design](../architecture/classifarr-release-receipt-v2-design.md) ·
-[V2 verification outcome](../architecture/classifarr-release-receipt-v2-outcome.md)
+[V2 verification outcome](../architecture/classifarr-release-receipt-v2-outcome.md) ·
+[Shared custody outcome](../architecture/classifarr-release-receipt-shared-custody-outcome.md)
 
 ## Acceptance for the implementation follow-up
 

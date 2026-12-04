@@ -6,7 +6,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const python = process.platform === 'win32' ? ['py', '-3'] : ['python3'];
 const checks = [
   ['Node receipt suites', process.execPath, '--test',
-    'scripts/__tests__/classifarr-release-receipt.test.mjs', 'scripts/__tests__/classifarr-release-receipt-v2.test.mjs'],
+    'scripts/__tests__/classifarr-release-receipt.test.mjs', 'scripts/__tests__/classifarr-release-receipt-v2.test.mjs',
+    'scripts/__tests__/classifarr-release-receipt-custody.test.mjs'],
   ['Python v1 conformance', ...python, 'scripts/__tests__/classifarr-release-receipt-conformance.py'],
   ['Python v2 conformance', ...python, 'scripts/__tests__/classifarr-release-receipt-v2-conformance.py'],
 ];

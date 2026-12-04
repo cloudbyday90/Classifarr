@@ -40,10 +40,9 @@ The command passed 80 Node tests and six Python tests, including the
 original v1 corpus. This qualifies the wire and reader only. Publisher
 activation and shared journal admission require separate evidence.
 
-## Next recommended item
+## Shared custody follow-up
 
-Define how independently pinned instance and registry identities map v1
-and v2 operations to one custody record. Then rehearse the mapping with
-a disposable journal, including concurrent contenders, held or uncertain
-records, restart and rollback. Ambiguous equivalence must leave the scope
-held. [Compatibility decision](../operations/release-promotion-evidence.md)
+The separate SQLite rehearsal now qualifies one explicitly enrolled target
+with concurrent contenders, held records, restart, and rollback. The outcome
+records the requirements for a durable shared-store migration.
+[Shared custody outcome](classifarr-release-receipt-shared-custody-outcome.md)

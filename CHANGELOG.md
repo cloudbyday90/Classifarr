@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Offline release receipt custody** — Rehearse one durable alias gate for
+  v1 and v2 receipts with signed evidence, restart checks, and a legacy fence.
 - **Offline release receipt v2** — Define a provider-neutral signed format,
   a version-aware verifier, and shared Node and Python conformance fixtures.
 - **GHCR staged copy verification** — Qualify reading the preserved build
