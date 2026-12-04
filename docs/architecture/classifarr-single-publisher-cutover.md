@@ -20,9 +20,81 @@ Use a single logical authority for writes, not a convention that callers are exp
 
 Use the same publisher build, request decoder, and admission logic for every enrolled repository. Classifarr is the first consumer of that implementation, not a special case. Adding a second repository must require only a reviewed enrollment entry and that repository's producer wiring against the same contract, not a code change, an exception, or a new publisher workflow. Runbrace remains an optional, read-only consumer of publication evidence and is not part of enrollment or publishing.
 
-- **Pin the request and enrollment contracts.** Publish a versioned request schema and example enrollment records in the first implementation PR. A request identifies the source provider instance, immutable repository ID, revision and workflow/ref, release or immutable tag/build attempt, operation, and immutable artifact/OCI digest. Verify authenticated provenance against those values. The server-side enrollment binds that source and its trusted caller policy to approved operations and exact registry authority, namespace/package, and target aliases. The publisher derives authority from enrollment; a caller-supplied target is only a claim to verify and cannot select credentials or expand scope. Store credential references, not credentials, in configuration.
+- **Pin the request and enrollment contracts.** Use the proposed schema and sample enrollments below as the initial contract; pin the validated schema and fixture corpus in the first implementation PR. A request identifies the source provider instance, immutable repository ID, revision and workflow/ref, release or immutable tag/build attempt, operation, and immutable artifact/OCI digest. Verify authenticated provenance against those values. The server-side enrollment binds that source and its trusted caller policy to approved operations and exact registry authority, namespace/package, and target aliases. The publisher derives authority from enrollment; a caller-supplied target is only a claim to verify and cannot select credentials or expand scope. Store credential references, not credentials, in configuration.
 - **Prove the positive and negative paths.** Run the same unchanged publisher build against Repo A → disposable target A and Repo B → disposable target B with only enrollment data and typed input differing. Both must produce their own durable receipt with the correct source and target. Using otherwise valid requests, prove Repo A → target B and Repo B → target A are refused before any write permit or registry call, including when a caller supplies the other target explicitly. Also deny an unenrolled repo and a mismatched authenticated source or artifact digest. Assert zero mutations and no successful publication receipt for denied requests.
 - **Keep staging and cutover separate.** The first slice is disabled by default and uses local stubs; label stub evidence separately from real provider evidence. Provider testing on disposable targets, removal of legacy write grants, and production activation are separate approvals. A passing enrollment test does not establish exclusive production write authority.
+
+### Draft wire contract and fixtures
+
+The [proposed publisher request v1 JSON Schema](./classifarr-publisher-request-v1.schema.json) defines the producer submission shape. It is separate from the signed publication receipt and does not change receipt v1, the provider-neutral receipt design, or journal history. Reject unknown versions and extra fields. IDs are opaque strings, not numbers. Treat matching field values as necessary but not sufficient: the source adapter must independently verify provenance, caller identity, revision and workflow against enrollment before durable acceptance. Resolve registry authority and credentials from enrollment; never use the request to choose a credential or route an arbitrary network call. Derive durable work identity from verified source, immutable subject and attempt, operation, and enrolled target. Compare request digests separately: an exact replay returns the existing outcome; changed bytes for the same identity cannot obtain a second permit.
+
+**Synthetic example: Repo A submits an alias promotion**
+
+```json
+{
+  "schema": "classifarr.publisher-request.v1",
+  "source": {
+    "providerInstance": "https://source.example.invalid",
+    "repositoryId": "repo-01",
+    "revision": "revision-a",
+    "workflowIdentity": "build-release",
+    "workflowRef": "refs/tags/v1.0.0"
+  },
+  "subject": {
+    "kind": "release",
+    "releaseId": "release-a",
+    "buildAttemptId": "build-a"
+  },
+  "operation": "promote-alias",
+  "artifact": {
+    "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "provenanceDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "target": {
+    "registryAuthority": "registry.example.invalid",
+    "repositoryPath": "disposable/a",
+    "reference": "latest"
+  }
+}
+```
+
+**Illustrative enrollment fixture (server-side, no secrets)**
+
+```json
+{
+  "sourceProviderInstance": "https://source.example.invalid",
+  "enrollments": [
+    {
+      "repositoryId": "repo-01",
+      "trustPolicyRef": "fixture-issuer-a",
+      "workflowIdentity": "build-release",
+      "workflowRefPolicyRef": "fixture-version-tags",
+      "allowedOperation": "promote-alias",
+      "allowedTarget": {
+        "registryAuthority": "registry.example.invalid",
+        "repositoryPath": "disposable/a",
+        "reference": "latest"
+      },
+      "writerCredentialRef": "disposable-a-writer"
+    },
+    {
+      "repositoryId": "repo-02",
+      "trustPolicyRef": "fixture-issuer-b",
+      "workflowIdentity": "build-release",
+      "workflowRefPolicyRef": "fixture-version-tags",
+      "allowedOperation": "promote-alias",
+      "allowedTarget": {
+        "registryAuthority": "registry.example.invalid",
+        "repositoryPath": "disposable/b",
+        "reference": "latest"
+      },
+      "writerCredentialRef": "disposable-b-writer"
+    }
+  ]
+}
+```
+
+The second repository uses the same request shape, with its own authenticated provenance, subject, artifact, and enrolled target. In the intended acceptance harness, both own-target requests are schema-valid and admitted. Swapping only their targets keeps the requests schema-valid but must produce an enrollment denial, with no write permit, registry call, or successful publication receipt. A missing attestation subject digest, a numeric repository ID, unknown fields, or an unknown request version instead fails schema validation. The exact trust policy and canonical serialization are implementation deliverables, not implied by the example.
 
 ## Recommended workflow and permission changes
 
