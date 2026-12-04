@@ -104,6 +104,22 @@ test('v1 refuses an unknown schema or a signature from another format', () => {
   assert.deepEqual(verifyReleaseReceiptSequence([encoded], localTrust), baseline);
 });
 
+test('v1 refuses an escaped duplicate field and invalid UTF-8', () => {
+  const raw = wire('intent');
+  const text = raw.toString('utf8');
+  const duplicate = text.replace('"phase":"intent"', '"phase":"intent","ph\\u0061se":"intent"');
+  assert.notEqual(duplicate, text);
+  assert.deepEqual(JSON.parse(duplicate), JSON.parse(text));
+  assert.throws(() => verifyReleaseReceipt(Buffer.from(duplicate), trust), /Noncanonical envelope/u);
+
+  const phase = raw.indexOf('"phase":"intent"');
+  assert.ok(phase >= 0);
+  const malformed = Buffer.from(raw);
+  malformed[phase + '"phase":"'.length] = 0xff;
+  assert.throws(() => verifyReleaseReceipt(malformed, trust));
+  assert.equal(verifyReleaseReceipt(raw, trust).hash, fixture.envelopes.intent.hash);
+});
+
 test('adjacent large publisher IDs with the same release ID and target verify under distinct bindings', () => {
   const firstBinding = trust.expectedBinding;
   const secondBinding = {

@@ -75,3 +75,14 @@ test uses an ephemeral key and a synthetic domain. Forty-five Node tests
 and three Python conformance tests passed using the original v1 corpus.
 [PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
 [Ed25519](https://www.rfc-editor.org/rfc/rfc8032.html)
+
+At `ae98c91e7cdb9e26f0f87aac724200cf8484cdbe`, the draft specifies the
+order of the future offline work. The provider-neutral contract and
+vectors come before mapping journal admission across versions. The
+existing v1 readers now have independent Node and Python tests for
+escaped duplicate member names and invalid UTF-8. The original signed
+intent retains its pinned hash. All 46 Node tests and four Python tests
+passed with the original shared corpus. A dual-version reader and shared
+write custody still require their own compatibility design and fixtures.
+[PR #601](https://github.com/cloudbyday90/Classifarr/pull/601) ·
+[JSON Canonicalization Scheme](https://www.rfc-editor.org/rfc/rfc8785.html)

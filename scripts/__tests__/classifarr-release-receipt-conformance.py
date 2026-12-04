@@ -222,6 +222,20 @@ class ClassifarrReleaseReceiptConformance(unittest.TestCase):
         first = verify_sequence(sequence, self.fixture["trust"])
         self.assertEqual(verify_sequence(sequence, self.fixture["trust"]), first)
 
+    def test_noncanonical_member_and_invalid_utf8(self):
+        raw = decode64(self.fixture["envelopes"]["intent"]["wire"])
+        trust = self.fixture["trust"]
+        marker = b'"phase":"intent"'
+        duplicate = raw.replace(marker, b'"phase":"intent","ph\\u0061se":"intent"', 1)
+        malformed = raw.replace(marker, b'"phase":"\xffntent"', 1)
+        self.assertNotEqual(duplicate, raw)
+        self.assertNotEqual(malformed, raw)
+        self.assertEqual(json.loads(duplicate), json.loads(raw))
+        for envelope in (duplicate, malformed):
+            with self.assertRaises(ValueError):
+                verify_sequence([envelope], trust)
+        self.assertEqual(verify_sequence([raw], trust)[1], [self.fixture["envelopes"]["intent"]["hash"]])
+
 
 if __name__ == "__main__":
     unittest.main()
