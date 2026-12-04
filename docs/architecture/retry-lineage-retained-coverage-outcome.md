@@ -35,3 +35,4 @@ identified. Available recovery backups lacked verified redaction
 provenance, and the findings above come from synthetic data. The next
 measurement needs a reviewed source before deciding whether to add a
 Command Center view or change historical coverage.
+[Current measurement plan](retry-lineage-current-coverage-design.md)
