@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Single-target registry and artifact custody rehearsal** — Verify exact
+  writes against two disposable Distribution registries. Retain verified
+  staged bytes across restart and hold effects whose replies are lost.
 - **Single-target publisher rehearsal** — Bind each signed request to one
   enrolled repository and save one receipt after exact registry readback.
   Hold ambiguous writes across restart.

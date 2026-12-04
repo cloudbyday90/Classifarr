@@ -1,45 +1,26 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { candidateTag, createLocalStagingRegistry, digestBytes, versionTag } from '../lib/localStagingRegistry.mjs';
+import { candidateTag, createLocalStagingRegistry, versionTag } from '../lib/localStagingRegistry.mjs';
 import { qualifyLocalStagingCopy } from '../lib/releaseStagingCopy.mjs';
 import { writeStagingCopyLayouts } from './fixtures/stagingCopyOciLayout.mjs';
 import { openStagingCopyRegistryPair } from './fixtures/stagingCopyRegistryPair.mjs';
-
-const run = promisify(execFile);
-const orasBinary = fileURLToPath(new URL('../../.tmp/release-staged-copy-tools/oras-1.4.0/oras.exe', import.meta.url));
-const orasDigest = 'sha256:8fe6d21668c18e0e27f895ba0e8537c0b7ccdd0188150e0351a2b7a6a37c02e2';
-const referrersMode = 'v1.1-referrers-tag';
+import { openStagingCopyOras } from './fixtures/stagingCopyOras.mjs';
 
 async function setup(t, { wrongPublicName = false, ...layoutOptions } = {}) {
-  assert.equal(digestBytes(readFileSync(orasBinary)), orasDigest, 'Expected the attested ORAS 1.4.0 Windows AMD64 binary.');
   const dir = mkdtempSync(join(tmpdir(), 'classifarr-stage-copy-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const config = join(dir, 'config.json');
-  writeFileSync(config, '{"auths":{}}');
-  const env = { SYSTEMROOT: process.env.SystemRoot, TEMP: dir, TMP: dir, USERPROFILE: dir, HOME: dir };
+  const { seed, copy: copyArtifact } = openStagingCopyOras(dir);
   const { stagingOrigin, publicOrigin } = await openStagingCopyRegistryPair(t);
   const staging = createLocalStagingRegistry(stagingOrigin, 'fixture/staging');
   const target = createLocalStagingRegistry(publicOrigin, 'fixture/public');
   const layout = writeStagingCopyLayouts(dir, {
     stagingName: staging.name, publicName: wrongPublicName ? `${target.name}-different` : target.name, ...layoutOptions,
   });
-
-  async function oras(args) {
-    await run(orasBinary, args, { env, timeout: 20_000, maxBuffer: 32 * 1024, windowsHide: true });
-  }
-
-  function seed(path, digest, destination, recursive = false) {
-    return oras(['cp', '--from-oci-layout', '--to-plain-http', '--to-distribution-spec', referrersMode, '--to-registry-config', config,
-      ...(recursive ? ['--recursive'] : []), `${path}@${digest}`, destination]);
-  }
 
   await seed(layout.staged, layout.root.digest, `${staging.name}:source-fixture`, true);
   let copies = 0, attaches = 0;
@@ -55,9 +36,7 @@ async function setup(t, { wrongPublicName = false, ...layoutOptions } = {}) {
       return qualifyLocalStagingCopy({ stagingOrigin, publicOrigin, ...layout,
         async copy(from, to) {
           copies++;
-          await oras(['cp', '--from-plain-http', '--to-plain-http', '--from-distribution-spec', referrersMode,
-            '--to-distribution-spec', referrersMode, '--from-registry-config', config, '--to-registry-config', config,
-            ...(recursive ? ['--recursive'] : []), from, to]);
+          await copyArtifact(from, to, recursive);
           if (removeLayer) {
             const response = await fetch(`${publicOrigin}/v2/fixture/public/blobs/${layout.layer.digest}`,
               { method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(3000) });

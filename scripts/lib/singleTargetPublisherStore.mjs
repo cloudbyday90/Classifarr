@@ -82,6 +82,14 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     });
   }
 
+  function readApproval(id) {
+    return transaction(() => {
+      const saved = job(id);
+      requireReceipt(saved, 'Unknown single-target effect.');
+      return authorized(saved);
+    }, { write: false });
+  }
+
   function beginWrite(id, owner) {
     return transaction(current => {
       requireReceipt(owned(id, owner).state === 'checking', 'Single-target write was already started.');
@@ -125,5 +133,5 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     });
   }
 
-  return { admit, claim, beginWrite, park, hold, settle, setPaused, close };
+  return { admit, readApproval, claim, beginWrite, park, hold, settle, setPaused, close };
 }

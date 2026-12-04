@@ -23,11 +23,33 @@ async function prerequisitesMatch(registry, request, build) {
 
 /** Disabled local rehearsal. Every approved registry name resolves to one prebound adapter. */
 export function createSingleTargetPublisher({ store, stagedArtifacts, registries }) {
+  async function verifyStage(approval) {
+    const { build } = approval;
+    const staged = await stagedArtifacts.get(singleTargetStageKey(build), approval);
+    requireReceipt(staged, 'Missing enrolled single-target staged artifact.');
+    await verifyStagedPublisherArtifact(build, staged);
+    return staged;
+  }
+  function heldStatus(admitted) {
+    if (admitted.state !== 'held' || !stagedArtifacts.status) return admitted;
+    const { reason } = stagedArtifacts.status(store.readApproval(admitted.id));
+    return reason ? { ...admitted, reason } : admitted;
+  }
+
   return {
+    async stage(raw) {
+      requireReceipt(typeof stagedArtifacts.status === 'function', 'Explicit staging requires durable artifact custody.');
+      const admitted = store.admit(raw);
+      if (admitted.state !== 'queued') return heldStatus(admitted);
+      const approval = store.readApproval(admitted.id);
+      await verifyStage(approval);
+      requireReceipt(stagedArtifacts.status(approval).state === 'staged', 'The artifact custody commit was not confirmed.');
+      return { ...admitted, artifact: 'verified' };
+    },
     async run(raw) {
       const admitted = store.admit(raw);
       const { id } = admitted;
-      if (admitted.state !== 'queued') return admitted;
+      if (admitted.state !== 'queued') return heldStatus(admitted);
       const claimed = store.claim(id);
       if (!claimed.owner) return claimed;
       const { owner, approval: { request, build, previousDigest, registry: name } } = claimed;
@@ -35,9 +57,7 @@ export function createSingleTargetPublisher({ store, stagedArtifacts, registries
       try {
         const registry = registries.get(name);
         requireReceipt(registry?.name === name, 'Missing prebound single-target registry.');
-        const staged = stagedArtifacts.get(singleTargetStageKey(build));
-        requireReceipt(staged, 'Missing enrolled single-target staged artifact.');
-        await verifyStagedPublisherArtifact(build, staged);
+        const staged = await verifyStage(claimed.approval);
         if (!await prerequisitesMatch(registry, request, build)) return store.park(id, owner, 'prerequisites');
         const desired = request.artifact.digest;
         const { reference } = request.target;
@@ -57,7 +77,7 @@ export function createSingleTargetPublisher({ store, stagedArtifacts, registries
         }
       } catch {
         // A lost response leaves this exact effect held, even when the adapter applied it.
-        return store.hold(id, owner);
+        return heldStatus(store.hold(id, owner));
       }
       return store.settle(id, owner, observed);
     },

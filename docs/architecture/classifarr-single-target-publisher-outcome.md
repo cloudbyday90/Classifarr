@@ -31,3 +31,4 @@ npm run test:tooling:release-receipts
 Test the same one-target worker against two disposable OCI Distribution
 registries. Qualify exact manifest and attestation readback, and verify that
 a lost response after a real registry write stays held across restart.
+[OCI registry rehearsal outcome](classifarr-single-target-registry-rehearsal-outcome.md)

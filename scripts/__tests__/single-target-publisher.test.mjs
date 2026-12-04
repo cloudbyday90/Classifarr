@@ -1,8 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
-import { copyFileSync, readFileSync } from 'node:fs';
+import { copyFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,48 +10,13 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { digestBytes } from '../lib/localStagingRegistry.mjs';
 import { createSingleTargetPublisher, singleTargetStageKey } from '../lib/singleTargetPublisher.mjs';
-import { createSingleTargetRequestVerifier, encodeSingleTargetPublisherRequest, singleTargetRequestSchema } from '../lib/singleTargetPublisherRequest.mjs';
+import { createSingleTargetRequestVerifier, encodeSingleTargetPublisherRequest } from '../lib/singleTargetPublisherRequest.mjs';
 import { openSingleTargetPublisherStore } from '../lib/singleTargetPublisherStore.mjs';
-import { writeStagingCopyLayouts } from './fixtures/stagingCopyOciLayout.mjs';
-
-const version = 'v1.0.0-fixture';
-const priorAlias = Buffer.from('prior fixture manifest');
+import { createSingleTargetScenario, priorPublisherAlias as priorAlias, publisherFixtureVersion as version } from './fixtures/singleTargetPublisherScenario.mjs';
 
 function producer(directory, owner) {
-  const keys = generateKeyPairSync('ed25519');
-  const stagingRepository = `staging.publisher.test/fixtures/${owner}`;
-  const name = `registry.publisher.test/fixtures/${owner}`;
-  const layout = writeStagingCopyLayouts(directory, { stagingName: stagingRepository, publicName: name });
-  const { root, sourceProof, sourceRevision, sourceKey } = layout;
-  const blob = digest => readFileSync(join(layout.staged, 'blobs', 'sha256', digest.slice(7)));
-  const manifests = JSON.parse(blob(root.digest)).manifests.filter(entry => entry.platform.os === 'linux');
-  const requested = { index: root.digest, ...Object.fromEntries(manifests.map(entry => [entry.platform.architecture, entry.digest])) };
-  const build = { stagingRepository, sourceRevision, tagObjectId: 'a'.repeat(40), requested, attestationDigest: sourceProof.digest };
-  const source = { providerInstance: 'https://source.publisher.test',
-    repositoryId: owner === 'one' ? '9007199254740992' : '9007199254740993',
-    revision: sourceRevision, workflowIdentity: 'fixture-build', workflowRef: `refs/tags/${version}` };
-  const subject = { kind: 'version-build', tagObjectId: build.tagObjectId, buildAttemptId: 'attempt-01' };
-  const artifact = { digest: root.digest, provenanceDigest: sourceProof.digest };
-  const target = { registryAuthority: 'registry.publisher.test', repositoryPath: `fixtures/${owner}`, reference: version };
-  const publish = { schema: singleTargetRequestSchema, source, subject, operation: 'publish-version', artifact, target };
-  const attest = { ...publish, operation: 'publish-attestation', ociSubjectDigest: root.digest,
-    artifact: { ...artifact, digest: sourceProof.digest }, target: { ...target, reference: sourceProof.digest } };
-  const promote = { ...publish, operation: 'promote-alias', target: { ...target, reference: 'latest' },
-    subject: { kind: 'release', releaseId: 'release-01', buildAttemptId: subject.buildAttemptId } };
-  const retryBuild = { ...publish, subject: { ...subject, buildAttemptId: 'attempt-02' } };
-  const nextRelease = { ...promote, subject: { ...promote.subject, releaseId: 'release-02' } };
-  const approvals = [publish, attest, promote, retryBuild, nextRelease].map(request => ({ request, build,
-    previousDigest: request.operation === 'promote-alias' ? digestBytes(priorAlias) : null }));
-  const stageReads = [];
-  const staged = { root, sourceProof, sourceKey, registry: {
-    name: stagingRepository,
-    manifest: async digest => {
-      stageReads.push(digest);
-      return { bytes: blob(digest) };
-    },
-    blob: async descriptor => blob(descriptor.digest),
-    referrers: async () => [sourceProof],
-  } };
+  const scenario = createSingleTargetScenario(directory, owner);
+  const { name } = scenario;
   const manifestsByRef = new Map([['latest', priorAlias]]);
   const calls = [];
   const registry = {
@@ -69,8 +33,7 @@ function producer(directory, owner) {
       if (registry.afterPut) await registry.afterPut(reference);
     },
   };
-  return { ...keys, name, approvals, registry, staged, stageReads, calls, manifestsByRef,
-    wire: index => encodeSingleTargetPublisherRequest(approvals[index].request, keys.privateKey) };
+  return { ...scenario, registry, calls, manifestsByRef };
 }
 
 async function setup(t) {

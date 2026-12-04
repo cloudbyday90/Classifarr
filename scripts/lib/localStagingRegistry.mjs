@@ -37,14 +37,16 @@ async function readResponse(response) {
   return { status: response.statusCode, headers: response.headersDistinct, bytes: Buffer.concat(chunks) };
 }
 
-/** Local rehearsal only. Paths and methods are constrained by the caller-facing methods. */
-export function createLocalStagingRegistry(origin, repository) {
+/** Shared transport for the closed set of loopback OCI fixture repositories. */
+export function openLocalRegistryExchange(origin, repository) {
   const base = typeof origin === 'string' ? URL.parse(origin) : null;
   requireReceipt(base?.protocol === 'http:' && base.hostname === '127.0.0.1' && base.port && base.origin === origin
-    && ['fixture/staging', 'fixture/public'].includes(repository), 'Expected a local staging-copy fixture.');
+    && ['fixture/staging', 'fixture/public', 'fixture/publisher'].includes(repository), 'Expected a local staging-copy fixture.');
   const name = `${base.host}/${repository}`;
 
   function exchange(path, method, headers = {}, bytes) {
+    requireReceipt(typeof path === 'string' && /^(?:manifests|blobs)\/[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$/u.exec(path)?.[0] === path &&
+      (method === 'GET' || (method === 'PUT' && path.startsWith('manifests/'))), 'Unexpected local OCI request.');
     return new Promise((resolve, reject) => {
       const req = request(new URL(`/v2/${repository}/${path}`, base), {
         method, headers, agent: false, signal: AbortSignal.timeout(4000), maxHeaderSize: 8192,
@@ -55,6 +57,13 @@ export function createLocalStagingRegistry(origin, repository) {
       req.end(bytes);
     });
   }
+  return { name, exchange };
+}
+
+/** Local rehearsal only. Paths and methods are constrained by the caller-facing methods. */
+export function createLocalStagingRegistry(origin, repository) {
+  requireReceipt(['fixture/staging', 'fixture/public'].includes(repository), 'Expected a local staging-copy repository.');
+  const { name, exchange } = openLocalRegistryExchange(origin, repository);
 
   async function readManifest(reference) {
     const result = await exchange(`manifests/${reference}`, 'GET', { Accept: `${indexMediaType}, ${manifestMediaType}` });
