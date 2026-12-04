@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Publisher enrollment contract** — Document versioned requests and two
+  repository enrollments. Verify that a mismatched caller, destination, source
+  revision, or artifact digest creates no publication record.
 - **Archived receipt and PostgreSQL journal rehearsal** — Pair sealed GitHub
   receipts with a stopped disposable writer's exact journal and keep the alias
   held while a verified claim remains open.

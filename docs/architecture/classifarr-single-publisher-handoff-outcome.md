@@ -35,9 +35,29 @@ regression suite passed nine tests on disposable loopback registries. The
 dependency tooling suite passed 321 checks and skipped one Linux-only check
 on Windows.
 
+## Draft PR #602 enrollment update
+
+The [request and enrollment contract](classifarr-publisher-enrollment-contract.md)
+adds the proposal's versioned request description and two example enrollments.
+The same worker settled requests for both enrolled repositories and retained
+the exact signed intake bytes with each verified provider status. Requests
+for the other repository's target, an unenrolled repository, a changed
+workflow revision, or a different artifact digest were refused before any
+queue record or registry call. The receipt gate passed 135 Node checks and
+six Python checks with these cases.
+
+The proposed provider-neutral JSON Schema at PR head `abd27740` passed
+Draft 2020-12 meta-schema validation and 13 request-shape checks, including
+both structurally valid cross-target cases. The signed paired-registry worker
+still accepts only its existing envelope. The draft's single-target worker
+and its own durable receipts remain to be qualified.
+[JSON Schema validation vocabulary](https://json-schema.org/draft/2020-12/json-schema-validation)
+
 ## Next step
 
-Pair the archived GitHub receipt inventory with a stopped disposable
-PostgreSQL journal in the same cutover assessment. Require exact ownership
-and current evidence from both stores before proposing hosted admission.
+For the draft contract, define the trusted source and operation identity for
+one target. Rehearse two independent enrollments against disposable targets
+with one durable receipt per effect and both cross-target denials. Use the
+completed archive and journal rehearsal to guide the separate read-only
+inventory of hosted grants and outstanding work.
 [Archived journal outcome](classifarr-archived-receipt-journal-outcome.md)

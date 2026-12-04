@@ -1,0 +1,87 @@
+[
+  {
+    "publicKeySpki": "MCowBQYDK2VwAyEA9PksGieUsNW7L70_wMA4OwYTAXRwgUBzfiKrd9K5O4o",
+    "requests": [
+      {
+        "schema": "classifarr.release-publisher-request.v1",
+        "publisher": {
+          "instance": "synthetic",
+          "repositoryId": "9007199254740992"
+        },
+        "operation": "publish_version_tag",
+        "destinations": {
+          "hub": {
+            "authority": "hub.registry.test",
+            "repository": "fixtures/one"
+          },
+          "ghcr": {
+            "authority": "ghcr.registry.test",
+            "repository": "fixtures/one"
+          }
+        },
+        "build": {
+          "workflow": ".github/workflows/ci.yml",
+          "workflowRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "runId": "9007199254740995",
+          "runAttempt": "1",
+          "tagObject": "cccccccccccccccccccccccccccccccccccccccc",
+          "versionTag": "v1.0.0-fixture",
+          "stagingRepository": "stage.registry.test/fixtures/one",
+          "requested": {
+            "index": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "amd64": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "arm64": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+          },
+          "attestationDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+        },
+        "releaseId": null,
+        "previousLatest": null
+      }
+    ]
+  },
+  {
+    "publicKeySpki": "MCowBQYDK2VwAyEAAFKqSdvDUAEr_1eVfRJMCtDMFPRB27Kxj9ZQNhhIRsQ",
+    "requests": [
+      {
+        "schema": "classifarr.release-publisher-request.v1",
+        "publisher": {
+          "instance": "synthetic",
+          "repositoryId": "9007199254740993"
+        },
+        "operation": "promote_alias",
+        "destinations": {
+          "hub": {
+            "authority": "hub.registry.test",
+            "repository": "fixtures/two"
+          },
+          "ghcr": {
+            "authority": "ghcr.registry.test",
+            "repository": "fixtures/two"
+          }
+        },
+        "build": {
+          "workflow": ".github/workflows/ci.yml",
+          "workflowRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "runId": "9007199254740995",
+          "runAttempt": "1",
+          "tagObject": "cccccccccccccccccccccccccccccccccccccccc",
+          "versionTag": "v1.0.0-fixture",
+          "stagingRepository": "stage.registry.test/fixtures/two",
+          "requested": {
+            "index": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "amd64": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "arm64": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+          },
+          "attestationDigest": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+        },
+        "releaseId": "9007199254740997",
+        "previousLatest": {
+          "hub": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "ghcr": null
+        }
+      }
+    ]
+  }
+]

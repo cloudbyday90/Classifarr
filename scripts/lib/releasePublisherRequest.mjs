@@ -93,7 +93,7 @@ export function createPublisherRequestVerifier(enrollments) {
       const pin = canonicalV2(payload);
       requireReceipt(canonicalV2(payload.publisher) === publisher && canonicalV2(payload.destinations) === pair &&
         !pins.has(pin), 'Publisher request is outside its enrollment or is duplicated.');
-      pins.set(pin, { publicKey, keyId });
+      pins.set(pin, { publicKey, keyId, approved: pin });
     }
   }
   return {
@@ -108,7 +108,8 @@ export function createPublisherRequestVerifier(enrollments) {
       const signature = Buffer.from(envelope.signature, 'base64url');
       requireReceipt(trust && signature.toString('base64url') === envelope.signature &&
         verify(null, publisherRequestBytes(envelope.payload), trust.publicKey, signature), 'Untrusted publisher request.');
-      return { ...identify(envelope.payload), payload: envelope.payload };
+      const payload = JSON.parse(trust.approved);
+      return { ...identify(payload), payload };
     },
   };
 }

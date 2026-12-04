@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Classifarr publisher request v1 (proposed)",
+  "description": "Proposed publish request shape only. Schema validation does not authenticate the producer, resolve enrollment, grant a write permit, or replace the signed receipt contract.",
+  "type": "object",
+  "required": [
+    "schema",
+    "source",
+    "subject",
+    "operation",
+    "artifact",
+    "target"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "classifarr.publisher-request.v1"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "providerInstance",
+        "repositoryId",
+        "revision",
+        "workflowIdentity",
+        "workflowRef"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "providerInstance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "repositoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "workflowIdentity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "workflowRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        }
+      }
+    },
+    "subject": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "releaseId",
+            "buildAttemptId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "release"
+            },
+            "releaseId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "buildAttemptId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "tagObjectId",
+            "buildAttemptId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "version-build"
+            },
+            "tagObjectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "buildAttemptId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        }
+      ]
+    },
+    "operation": {
+      "enum": [
+        "publish-version",
+        "publish-attestation",
+        "promote-alias"
+      ]
+    },
+    "artifact": {
+      "type": "object",
+      "required": [
+        "digest",
+        "provenanceDigest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "provenanceDigest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "registryAuthority",
+        "repositoryPath",
+        "reference"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "registryAuthority": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "repositoryPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
+    "ociSubjectDigest": {
+      "$ref": "#/$defs/digest"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "publish-attestation"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ociSubjectDigest"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "ociSubjectDigest"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "promote-alias"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "release"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "minLength": 71,
+      "maxLength": 71
+    }
+  }
+}

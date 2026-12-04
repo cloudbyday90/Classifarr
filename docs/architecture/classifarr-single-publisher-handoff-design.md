@@ -5,6 +5,9 @@ Reviewed December 4, 2026, for the first executable slice of
 paused and accepts only synthetic `.test` registry identities. It runs through
 test adapters on disposable stores.
 
+The [v1 request and enrollment contract](classifarr-publisher-enrollment-contract.md)
+defines the fields, signature bytes, and example repository pins.
+
 ## Recommended stack
 
 1. Pin an Ed25519 key, immutable producer identity, build attempt, workflow

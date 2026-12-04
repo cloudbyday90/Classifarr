@@ -1,16 +1,17 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { canonicalV2 } from '../lib/classifarrReleaseReceiptV2Contract.mjs';
 import { openPublisherQueue } from '../lib/releasePublisherQueue.mjs';
-import { encodePublisherRequest, publisherOperations, publisherRequestSchema } from '../lib/releasePublisherRequest.mjs';
+import { createPublisherRequestVerifier, encodePublisherRequest, publisherOperations, publisherRequestSchema } from '../lib/releasePublisherRequest.mjs';
 import { createLocalPublisherWorker } from '../lib/releasePublisherWorker.mjs';
 import { writeStagingCopyLayouts } from './fixtures/stagingCopyOciLayout.mjs';
 
@@ -98,7 +99,8 @@ async function setup(t) {
 }
 
 test('two isolated producers use one queue for version, attestation and latest', async t => {
-  const { one, two, queue, registries, worker } = await setup(t);
+  const { one, two, queue, registries, worker, paths } = await setup(t);
+  const expectedWires = new Map();
   queue.setPaused(false);
   for (const source of [one, two]) {
     const [hub, ghcr] = source.registryNames.map(name => registries.get(name));
@@ -112,9 +114,10 @@ test('two isolated producers use one queue for version, attestation and latest',
     const publisher = worker(queue);
     assert.equal((await publisher.run(admission[2].id)).reason, 'prerequisites');
     assert.equal((await publisher.run(admission[1].id)).reason, 'prerequisites');
-    for (const { id } of admission) {
+    for (const [index, { id }] of admission.entries()) {
       assert.equal((await publisher.run(id)).state, 'settled');
       assert.equal((await publisher.run(id)).state, 'settled');
+      expectedWires.set(id, source.wire(index));
     }
     for (const adapter of [hub, ghcr]) {
       assert.deepEqual(adapter.writes.map(entry => entry.kind), ['version', 'attestation', 'alias']);
@@ -123,20 +126,70 @@ test('two isolated producers use one queue for version, attestation and latest',
     assert.equal(admission[2].state, 'queued');
   }
   assert.notEqual(one.fixture.root.digest, two.fixture.root.digest);
+  const observer = new DatabaseSync(paths.queuePath, { readOnly: true });
+  try {
+    const receipt = observer.prepare('SELECT wire, state, hub, ghcr FROM jobs WHERE id = ?');
+    for (const [id, expected] of expectedWires) {
+      const saved = receipt.get(id);
+      assert.deepEqual(Buffer.from(saved.wire), expected);
+      assert.deepEqual([saved.state, saved.hub, saved.ghcr], ['settled', 'verified', 'verified']);
+    }
+  } finally {
+    observer.close();
+  }
 });
 
 test('intake refuses wrong signatures, noncanonical envelopes and overlapping target pairs', async t => {
   const { one, two, queue, enrollments, open } = await setup(t);
   assert.throws(() => queue.admit(encodePublisherRequest(two.requests[0], one.privateKey)), /Untrusted/u);
   assert.throws(() => queue.admit(Buffer.concat([one.wire(0), Buffer.from(' ')])), /Noncanonical/u);
-  const moved = { ...one.requests[0], destinations: two.requests[0].destinations };
-  assert.throws(() => queue.admit(encodePublisherRequest(moved, one.privateKey)), /Untrusted/u);
   const foreign = { ...two.requests[0], destinations: { ...two.requests[0].destinations, hub: one.requests[0].destinations.hub } };
   assert.throws(() => open(false, { enrollments: [enrollments[0], { publicKey: two.publicKey, requests: [foreign] }] }),
     /overlap/u);
   assert.throws(() => open(false, { enrollments: [enrollments[0]] }), /witness or enrollment differs/u);
   assert.equal(queue.admit(one.wire(0)).replayed, false);
   assert.throws(() => queue.admit(one.wire(3)), /conflicts/u);
+});
+
+test('both cross-repository routes and unpinned producer or artifact evidence fail before durable admission', async t => {
+  const { one, two, queue, paths, registries, stagedArtifacts } = await setup(t);
+  queue.setPaused(false);
+  for (const adapter of registries.values()) {
+    adapter.read = () => assert.fail('A refused request reached the destination registry.');
+    adapter.write = () => assert.fail('A refused request reached a write adapter.');
+  }
+  for (const { registry } of stagedArtifacts.values()) {
+    registry.manifest = () => assert.fail('A refused request reached the staging registry.');
+  }
+  for (const [origin, other] of [[one, two], [two, one]]) {
+    const original = origin.requests[0];
+    const { publisher, build } = original;
+    const unpinned = [
+      { ...original, destinations: other.requests[0].destinations },
+      { ...original, publisher: { ...publisher, repositoryId: '9007199254740994' } },
+      { ...original, build: { ...build, workflowRevision: '9'.repeat(40) } },
+      { ...original, build: { ...build, requested: { ...build.requested, index: other.fixture.root.digest } } },
+    ];
+    for (const request of unpinned) {
+      assert.throws(() => queue.admit(encodePublisherRequest(request, origin.privateKey)), /Untrusted/u);
+    }
+  }
+  const observer = new DatabaseSync(paths.queuePath, { readOnly: true });
+  try {
+    assert.equal(observer.prepare('SELECT count(*) AS count FROM jobs').get().count, 0);
+  } finally {
+    observer.close();
+  }
+});
+
+test('published enrollment examples load through the existing verifier', () => {
+  const path = new URL('../fixtures/classifarr-publisher-enrollments.example.json', import.meta.url);
+  const examples = JSON.parse(readFileSync(path, 'utf8'));
+  const enrollments = examples.map(({ publicKeySpki, requests }) => ({
+    publicKey: createPublicKey({ key: Buffer.from(publicKeySpki, 'base64url'), format: 'der', type: 'spki' }), requests,
+  }));
+  assert.equal(enrollments.length, 2);
+  assert.match(createPublisherRequestVerifier(enrollments).fingerprint, /^[a-f0-9]{64}$/u);
 });
 
 test('a staged proof for the same digest under a different name cannot authorize a write', async t => {
