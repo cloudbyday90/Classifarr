@@ -29,10 +29,8 @@ Three split-store integration tests, 103 Node receipt checks, and six Python
 conformance tests passed. The assessment qualifies the trusted local fixture
 and provides no hosted cutover authorization.
 
-## Next recommended item
+## Provider export follow-up
 
-Qualify a read-only inventory of a frozen receipt namespace on a disposable
-provider fixture. Explain how the provider proves pagination completeness and
-check that a ref changed during export, a missing page, or an unknown extra
-ref prevents a complete verdict. Use the same assessment only after the
-provider-specific export and writer stop have independent evidence.
+The loopback provider rehearsal now exercises page completeness, ref drift,
+and annotated receipt identity against an independent sealed inventory.
+[Provider receipt export outcome](classifarr-provider-receipt-export-outcome.md)

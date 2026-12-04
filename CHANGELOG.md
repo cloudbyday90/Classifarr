@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Read-only provider receipt export rehearsal** — Verify a sealed namespace
+  through bounded tag pages, exact annotated refs, and original signatures.
 - **Read-only release receipt cutover assessment** — Compare the legacy journal
   and signed receipts to one stopped writer's snapshots and report alias holds.
 - **PostgreSQL release receipt custody rehearsal** — Exercise bounded legacy
