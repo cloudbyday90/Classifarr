@@ -80,6 +80,30 @@ async function verifyReferrers(registry, root, observed, expected) {
   }
 }
 
+/** Verify the enrolled build before issuing a local publisher permit. */
+export async function verifyStagedPublisherArtifact(build, { registry, root, sourceProof, sourceKey }) {
+  requireReceipt(registry.name === build.stagingRepository && root.digest === build.requested.index &&
+    sourceProof.digest === build.attestationDigest, 'The staged artifact differs from its enrollment.');
+  // Verify adapter-returned blob bytes here as well as the manifest bytes checked by readManifest.
+  const checkedRegistry = {
+    manifest: reference => registry.manifest(reference),
+    async blob(descriptor) {
+      const bytes = await registry.blob(descriptor);
+      verifyCopyDescriptor(descriptor, bytes);
+      return bytes;
+    },
+  };
+  const index = decodeCopyJson(await verifyBuildGraph(checkedRegistry, root, build.sourceRevision));
+  for (const architecture of ['amd64', 'arm64']) {
+    const entry = index.manifests.find(item => item.platform?.os === 'linux' && item.platform?.architecture === architecture);
+    requireReceipt(entry?.digest === build.requested[architecture], 'A staged platform digest differs from its enrollment.');
+  }
+  await verifyReferrers(checkedRegistry, root, await registry.referrers(root.digest), [
+    { descriptor: sourceProof, name: build.stagingRepository, key: sourceKey, predicateType: provenanceType,
+      matchesPredicate: predicate => predicate?.sourceRevision === build.sourceRevision },
+  ]);
+}
+
 /** Single-writer, loopback-only rehearsal. The proof and tool callbacks are supplied by the fixture. */
 export async function qualifyLocalStagingCopy({ stagingOrigin, publicOrigin, root, sourceProof, sourceKey, destinationKey,
   sourceRevision, copy, attachPublicProof }) {

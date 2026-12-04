@@ -35,3 +35,6 @@ Use a single logical authority for writes, not a convention that callers are exp
 4. **Rollback must not create a second writer.** Pause new effects, settle or hold active work, verify journal and independent witness at the same current cut, and re-enable an old writer only if it sees and honors all current fences and generations after exclusive handover. If not, remain paused with durable intake; do not restore a stale snapshot or bypass the journal to recover availability.
 
 **First implementation PR:** add the disabled, configuration-driven handoff and disposable end-to-end tests. No live credential, workflow activation, cleanup, or consumer changes in that slice.
+
+The first slice is covered by the [local handoff design](classifarr-single-publisher-handoff-design.md)
+and [rehearsal outcome](classifarr-single-publisher-handoff-outcome.md).

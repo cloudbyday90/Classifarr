@@ -94,7 +94,8 @@ identity crosswalk and one admission gate across the two receipt versions.
 [PostgreSQL custody outcome](../architecture/classifarr-release-receipt-postgres-custody-outcome.md) ·
 [Read-only cutover assessment](../architecture/classifarr-release-receipt-cutover-assessment-outcome.md) ·
 [Provider receipt export](../architecture/classifarr-provider-receipt-export-outcome.md) ·
-[Archived provider fixture](../architecture/classifarr-archived-receipt-fixture-outcome.md)
+[Archived provider fixture](../architecture/classifarr-archived-receipt-fixture-outcome.md) ·
+[Local publisher handoff](../architecture/classifarr-single-publisher-handoff-outcome.md)
 
 ## Acceptance for the implementation follow-up
 

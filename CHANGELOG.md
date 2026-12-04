@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Local release publisher handoff** — Rehearse one paused-by-default queue
+  for version images, attestations, and `latest` with signed intake, verified
+  registry outcomes, and stale-restore detection.
 - **Archived provider receipt fixture** — Verify the five sealed synthetic
   receipts through a read-only GitHub observer after the writer freeze.
 - **Read-only provider receipt export rehearsal** — Verify a sealed namespace
