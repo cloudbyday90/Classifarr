@@ -91,7 +91,8 @@ identity crosswalk and one admission gate across the two receipt versions.
 [V2 wire design](../architecture/classifarr-release-receipt-v2-design.md) ·
 [V2 verification outcome](../architecture/classifarr-release-receipt-v2-outcome.md) ·
 [SQLite custody outcome](../architecture/classifarr-release-receipt-shared-custody-outcome.md) ·
-[PostgreSQL custody outcome](../architecture/classifarr-release-receipt-postgres-custody-outcome.md)
+[PostgreSQL custody outcome](../architecture/classifarr-release-receipt-postgres-custody-outcome.md) ·
+[Read-only cutover assessment](../architecture/classifarr-release-receipt-cutover-assessment-outcome.md)
 
 ## Acceptance for the implementation follow-up
 

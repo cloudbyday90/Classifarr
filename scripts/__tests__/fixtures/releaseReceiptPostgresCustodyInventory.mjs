@@ -33,7 +33,7 @@ function legacyState(row, { chain }) {
 export function planPostgresCustodyImport(scopes, claims, inventory) {
   const blocked = new Set();
   const imports = [];
-  const allHeld = () => ({ blocked: new Set(scopes.keys()), imports: [] });
+  const allHeld = () => ({ blocked: new Set(scopes.keys()), imports: [], unattributed: true });
   if (claims.length > custodyInventoryLimit || inventory.length > custodyInventoryLimit) return allHeld();
   const claimsByOperation = new Map(claims.map(row => [row.operationId, row]));
   if (claims.some(row => !scopes.has(row.target))) return allHeld();
@@ -56,5 +56,5 @@ export function planPostgresCustodyImport(scopes, claims, inventory) {
     else imports.push({ ...proof, ownerId: row.ownerId, state });
   }
   for (const row of claims) if (!received.has(row.operationId)) blocked.add(row.target);
-  return { blocked, imports: imports.filter(proof => !blocked.has(proof.target)) };
+  return { blocked, imports: imports.filter(proof => !blocked.has(proof.target)), unattributed: false };
 }

@@ -33,10 +33,9 @@ A hosted cutover still needs separate evidence covering every registry writer,
 the completeness of the exported inventory, and the authority to promote
 or fence a database node. [PostgreSQL failover guidance](https://www.postgresql.org/docs/18/warm-standby-failover.html)
 
-## Next recommended item
+## Read-only assessment follow-up
 
-Qualify a read-only export and cutover assessment for the legacy receipt
-store and dispatch journal together. Bind both to one stopped writer and
-stable source snapshot. Report which aliases are fully accounted for, which
-are held, and which evidence cannot be attributed before considering hosted
-cutover or publisher activation.
+The split-store rehearsal now qualifies a read-only legacy dispatch and
+receipt assessment against the stopped writer's exact snapshot. The outcome
+records its local limits and the next provider export qualification.
+[Cutover assessment outcome](classifarr-release-receipt-cutover-assessment-outcome.md)

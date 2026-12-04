@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Read-only release receipt cutover assessment** — Compare the legacy journal
+  and signed receipts to one stopped writer's snapshots and report alias holds.
 - **PostgreSQL release receipt custody rehearsal** — Exercise bounded legacy
   evidence import, a shared v1/v2 gate, and a fenced standby promotion locally.
 - **Offline release receipt custody** — Rehearse one durable alias gate for
