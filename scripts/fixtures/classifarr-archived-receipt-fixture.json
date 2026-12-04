@@ -1,0 +1,90 @@
+{
+  "manifest": {
+    "schema": "classifarr.provider-receipt-inventory.v1",
+    "repository": "cloudbyday90/classifarr-receipt-archive-fixture",
+    "repositoryId": 1483433101,
+    "targetCommit": "4b534f76a2cd5ab9d2dd386e3a34eddef2e25365",
+    "namespace": "classifarr-receipt-qualification-20261204-d760bea951e2",
+    "slots": [
+      {
+        "operationId": "sha256:8ee6e0038adbb8a781d5f0e8ae53c7ec174b5ce29b34f38d751ce2a4111d6bba",
+        "phase": "intent",
+        "sha": "710eb21932c1c7dd8dbc6513aa5dccad77897a9e",
+        "envelopeHash": "sha256:7d9e69c309afed1b40fb4ccec2ee9d5f18419ac945d33822c9cd1fea7ad941ef"
+      },
+      {
+        "operationId": "sha256:8ee6e0038adbb8a781d5f0e8ae53c7ec174b5ce29b34f38d751ce2a4111d6bba",
+        "phase": "write_started",
+        "sha": "385250e0634ce37984405608e81edcaa40e26f59",
+        "envelopeHash": "sha256:0f6e9d07f7b200afa3121beeecc893bd147c3d6fd55da5e50ff54696e54d2da6"
+      },
+      {
+        "operationId": "sha256:8ee6e0038adbb8a781d5f0e8ae53c7ec174b5ce29b34f38d751ce2a4111d6bba",
+        "phase": "result",
+        "sha": "5d785782488651bd749741ab101acce6a8150a9e",
+        "envelopeHash": "sha256:2d712a845f1780bba8e7800731b2567e259aa886579500ccd23153454a19385c"
+      },
+      {
+        "operationId": "sha256:b54078ec3a81e768b76cce4131aebca7b25128d671915c2ae7256f2cc12bbcef",
+        "phase": "intent",
+        "sha": "3a0ac8402743aa9c6c5b48a927564ec2e44e3b57",
+        "envelopeHash": "sha256:4160494d7add049b25d50213e95026a254910412029ee885514e669a1514ce4a"
+      },
+      {
+        "operationId": "sha256:b54078ec3a81e768b76cce4131aebca7b25128d671915c2ae7256f2cc12bbcef",
+        "phase": "write_started",
+        "sha": "b9c98b717c41eb67c6a175fc42e23d0eebd802bb",
+        "envelopeHash": "sha256:e085c7a75c9f8812ec3c1e1f3950d0d2f5d9348a0f3904597aa3194b93f91e71"
+      }
+    ]
+  },
+  "expectedDigest": "sha256:45c3927047f187c7d25fa67ed0b8a0ca4c9626919a5c61373a65a4302a0628b5",
+  "trust": [
+    {
+      "expectedBinding": {
+        "publisherRepository": "fixtures/classifarr",
+        "publisherRepositoryId": "9007199254740993",
+        "target": {
+          "registry": "docker.io",
+          "repository": "fixtures/classifarr",
+          "tag": "latest"
+        },
+        "releaseId": "9007199254740992",
+        "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "operation": "promote_alias",
+        "requested": {
+          "index": "sha256:1bc04b5291c26a46d918139138b992d2de976d6851d0893b0476b85bfbdfc6e6",
+          "amd64": "sha256:5861314d7fccb39c2192173240eab44fa35ca66426201ca2acd0630a6258dd51",
+          "arm64": "sha256:f69162950f235e3cdbbad33f1f912d1a504be90d8a37d002c735d6f3e3882265"
+        }
+      },
+      "notBefore": "2026-12-04T12:00:00.000Z",
+      "notAfter": "2026-12-04T12:00:00.000Z",
+      "now": "2026-12-04T12:00:00.000Z",
+      "publicKeySpki": "MCowBQYDK2VwAyEA2BkkC_xwj2hq35geAd3zcKCZLYhQYmsBnzikgPjdy58"
+    },
+    {
+      "expectedBinding": {
+        "publisherRepository": "fixtures/classifarr",
+        "publisherRepositoryId": "9007199254740993",
+        "target": {
+          "registry": "docker.io",
+          "repository": "fixtures/classifarr",
+          "tag": "latest"
+        },
+        "releaseId": "9007199254740993",
+        "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "operation": "promote_alias",
+        "requested": {
+          "index": "sha256:1bc04b5291c26a46d918139138b992d2de976d6851d0893b0476b85bfbdfc6e6",
+          "amd64": "sha256:5861314d7fccb39c2192173240eab44fa35ca66426201ca2acd0630a6258dd51",
+          "arm64": "sha256:f69162950f235e3cdbbad33f1f912d1a504be90d8a37d002c735d6f3e3882265"
+        }
+      },
+      "notBefore": "2026-12-04T12:00:00.000Z",
+      "notAfter": "2026-12-04T12:00:00.000Z",
+      "now": "2026-12-04T12:00:00.000Z",
+      "publicKeySpki": "MCowBQYDK2VwAyEA2BkkC_xwj2hq35geAd3zcKCZLYhQYmsBnzikgPjdy58"
+    }
+  ]
+}

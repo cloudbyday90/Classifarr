@@ -11,6 +11,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Archived provider receipt fixture** — Verify the five sealed synthetic
+  receipts through a read-only GitHub observer after the writer freeze.
 - **Read-only provider receipt export rehearsal** — Verify a sealed namespace
   through bounded tag pages, exact annotated refs, and original signatures.
 - **Read-only release receipt cutover assessment** — Compare the legacy journal

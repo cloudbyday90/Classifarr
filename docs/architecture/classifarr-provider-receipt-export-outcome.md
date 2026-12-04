@@ -28,10 +28,8 @@ npm run test:tooling:release-receipts
 The command passed 120 Node tests and six Python conformance tests. The
 existing six exact-slot adapter tests passed separately.
 
-## Next recommended item
+## Archived provider follow-up
 
-Qualify a dedicated provider namespace with an independently recorded writer
-stop and exact manifest. Verify that the provider returns the same complete
-set to a read-only observer, including the terminal page behavior and the
-annotated object IDs. Apply the PostgreSQL cutover assessment to this source
-only after the provider evidence establishes both its freeze and completeness.
+An archived public GitHub fixture now verifies the complete tag and receipt
+inventory through a separate anonymous observer.
+[Archived provider outcome](classifarr-archived-receipt-fixture-outcome.md)

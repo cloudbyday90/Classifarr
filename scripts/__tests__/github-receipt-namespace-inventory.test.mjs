@@ -117,6 +117,19 @@ test('refuses changed envelope bytes when the provider repeats the expected obje
   await assert.rejects(exportGitHubReceiptNamespace(inputs), /bytes differ/u);
 });
 
+test('an archived export requires independent archive readback at both ends of the inventory', async t => {
+  for (const archiveAtFirstRead of [false, true]) {
+    let reads = 0;
+    const { inputs, calls } = await serveGitHubReceiptInventory(t, { edit({ reply }) {
+      if (!reply.body?.full_name) return reply;
+      return { body: { ...reply.body, archived: ++reads === 1 && archiveAtFirstRead } };
+    } });
+    await assert.rejects(exportGitHubReceiptNamespace({ ...inputs, requireArchive: true }), /not verified as archived/u);
+    assert.equal(reads, archiveAtFirstRead ? 2 : 1);
+    assert.equal(calls.filter(call => call.path.includes('/git/tags/')).length, archiveAtFirstRead ? 8 : 0);
+  }
+});
+
 test('bounds the manifest before reading and rejects redirects and oversized response bodies', async t => {
   const { inputs, calls } = await serveGitHubReceiptInventory(t);
   await assert.rejects(exportGitHubReceiptNamespace({ ...inputs, expectedDigest: digest('changed') }), /seal/u);
@@ -148,7 +161,7 @@ test('the reader connects directly when the Node process has an active proxy', a
   t.after(() => new Promise(resolve => proxy.close(resolve)));
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     !/^(?:http_proxy|https_proxy|all_proxy|no_proxy|node_use_env_proxy)$/iu.test(name)));
-  const path = new URL('../lib/githubReceiptLoopbackReader.mjs', import.meta.url).href;
+  const path = new URL('../lib/githubReceiptHttpReader.mjs', import.meta.url).href;
   await promisify(execFile)(process.execPath, ['--input-type=module', '--eval', `
     import assert from 'node:assert/strict';
     import { get } from 'node:http';

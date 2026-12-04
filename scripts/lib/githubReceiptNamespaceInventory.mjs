@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { verifyReleaseReceiptSequence } from './classifarrReleaseReceiptSequence.mjs';
 import { receiptPhases, releaseReceiptOperationId, requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { receiptInventoryLimit, verifyReceiptTagPages } from './githubReceiptInventoryPages.mjs';
-import { createGitHubReceiptLoopbackReader } from './githubReceiptLoopbackReader.mjs';
+import { createGitHubReceiptLoopbackReader, createGitHubReceiptPublicReader, githubReceiptApiOrigin } from './githubReceiptHttpReader.mjs';
 import { isGitObjectId, isQualificationNamespace, qualificationReceiptTag, qualificationReferenceSha, readQualificationTagObject,
   requirePublicQualificationRepository, requireQualificationRepository } from './githubReceiptQualificationTags.mjs';
 
@@ -79,13 +79,12 @@ function verifyExportedSequences(records, trust) {
   return { operationCount: groups.size, unresolvedCount };
 }
 
-/** Disposable export. Receipt bytes stay in the caller's private assessment boundary. */
-export async function exportGitHubReceiptNamespace({ origin, manifest, expectedDigest, trust }) {
+async function exportNamespace({ origin, manifest, expectedDigest, trust, requireArchive }, createRead) {
   const subject = readManifest(manifest, expectedDigest);
   const trusted = trustByOperation(trust);
   requireReceipt([...subject.tags.values()].every(slot => trusted.has(slot.operationId)),
     'Receipt inventory has a slot without independent trust.');
-  const read = createGitHubReceiptLoopbackReader(origin);
+  const read = createRead(origin);
   const { repository, repositoryId, targetCommit, tags, namespace } = subject;
   const base = `/repos/${repository}`;
   const prefixRoute = `${base}/git/matching-refs/tags/${namespace}-`;
@@ -93,6 +92,7 @@ export async function exportGitHubReceiptNamespace({ origin, manifest, expectedD
     const { body, link } = await read(base);
     requireReceipt(link === null, 'Unexpected continuation on the receipt repository identity.');
     requirePublicQualificationRepository(body, repository, repositoryId);
+    requireReceipt(!requireArchive || body.archived === true, 'Receipt repository is not verified as archived.');
   }
 
   await requireRepository();
@@ -113,4 +113,15 @@ export async function exportGitHubReceiptNamespace({ origin, manifest, expectedD
   await readNamespaceRefs(read, prefixRoute, tags);
   await requireRepository();
   return { records, summary: { schema: summarySchema, status: 'complete', receiptCount: records.length, ...counts } };
+}
+
+/** Disposable export. Receipt bytes stay in the caller's private assessment boundary. */
+export async function exportGitHubReceiptNamespace({ origin, manifest, expectedDigest, trust, requireArchive = false }) {
+  return exportNamespace({ origin, manifest, expectedDigest, trust, requireArchive }, createGitHubReceiptLoopbackReader);
+}
+
+/** Hosted export is anonymous and requires archive on both identity reads. */
+export async function exportArchivedGitHubReceiptNamespace({ manifest, expectedDigest, trust }) {
+  return exportNamespace({ origin: githubReceiptApiOrigin, manifest, expectedDigest, trust, requireArchive: true },
+    createGitHubReceiptPublicReader);
 }

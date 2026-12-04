@@ -28,6 +28,7 @@
     "test:local:release-alias-failover": "node --test --test-timeout=120000 scripts/__tests__/release-alias-postgres-failover.integration.mjs",
     "test:local:release-receipt-custody": "node --test --test-timeout=120000 scripts/__tests__/release-receipt-postgres-custody.integration.mjs",
     "test:local:release-receipt-cutover": "node --test --test-timeout=120000 scripts/__tests__/release-receipt-cutover.integration.mjs",
+    "test:tooling:archived-receipt-fixture": "node scripts/verify-classifarr-archived-receipt-fixture.mjs",
     "test:local:release-staging-copy": "node --test --test-timeout=140000 scripts/__tests__/release-staging-copy.integration.mjs",
     "test:local:registry-oci-bundle": "node --test --test-timeout=90000 scripts/__tests__/registry-local-bundle.integration.mjs",
     "test:local:registry-oci-bundle:docker-hub": "node --test --test-timeout=90000 scripts/__tests__/registry-local-docker-hub-bundle.integration.mjs",
