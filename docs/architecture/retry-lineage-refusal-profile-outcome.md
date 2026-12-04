@@ -53,3 +53,8 @@ redacted snapshot to measure how often the two limits hide refusals that
 operators would need to see. Consider a selective historical index or a
 background Command Center assessment only if that evidence shows a
 coverage need. Recorded current evidence still grants no recovery authority.
+
+The follow-up qualified the exact retained denominator and the two coverage
+gaps in one read-only snapshot. A current redacted dataset remains needed
+for a deployment-shaped measurement.
+[Retained coverage outcome](retry-lineage-retained-coverage-outcome.md)

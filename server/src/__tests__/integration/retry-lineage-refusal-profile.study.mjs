@@ -1,7 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import { performance } from 'node:perf_hooks';
-import { assessRetryLineageRefusals } from '../../scripts/retryLineageRefusalAssessment.mjs';
+import {
+  assessRetainedRetryLineageRefusalCoverage, assessRetryLineageRefusals,
+} from '../../scripts/retryLineageRefusalAssessment.mjs';
 import { createReadinessDatabase } from '../helpers/readinessDatabase.mjs';
 import { olderRefusals, prepareRetryRefusalProfile, queueRows, seedRetryRefusalProfile } from '../helpers/retryLineageRefusalProfileFixture.mjs';
 
@@ -44,11 +46,25 @@ test('measure coverage and read latency at the default queue row cap', async () 
     }
     const [firstCall, ...repeated] = latencies;
     repeated.sort((left, right) => left - right);
+    const retained = await assessRetainedRetryLineageRefusalCoverage(database);
+    expect(retained.coverage).toMatchObject({ retainedQueueRows: population.total, retainedRefusals: population.refusals,
+      outsideQueueWindow: olderRefusals, beyondRefusalLimitInWindow: profile.recent - profile.assessed,
+      assessed: profile.assessed });
+    expect(retained.counts.completeOpenEvidence).toBe(profile.open);
     results.push({ profile: profile.name, totalQueueRows: population.total,
       retainedRefusals: population.refusals, recentRefusals: profile.recent, assessed: profile.assessed,
       completeOpenEvidence: profile.open, repetitions, firstCallMs: round(firstCall),
       medianMs: round((repeated[9] + repeated[10]) / 2), p95Ms: round(repeated[18]), maxMs: round(repeated.at(-1)) });
   }
+  const additional = 250_000 - queueRows;
+  await database.query(`INSERT INTO task_queue (id, task_type, status, payload)
+    SELECT id, 'classification', 'completed', '{}'::jsonb FROM generate_series(1, $1::integer) AS rows(id)`, [additional]);
+  expect((await assessRetainedRetryLineageRefusalCoverage(database)).coverage).toMatchObject({
+    retainedQueueRows: 250_000, retainedRefusals: 260, outsideQueueWindow: 80, beyondRefusalLimitInWindow: 80, assessed: 100,
+  });
+  await database.query("INSERT INTO task_queue (id, task_type, status, payload) VALUES ($1, 'classification', 'completed', '{}'::jsonb)",
+    [additional + 1]);
+  await expect(assessRetainedRetryLineageRefusalCoverage(database)).rejects.toThrow('retry_lineage_refusal_snapshot_over_limit');
   process.stdout.write(`${JSON.stringify({ version: 'retry_refusal_profile_v1', scope: 'disposable_synthetic',
     node: process.version, postgres: runtime.postgres, results })}\n`);
 });

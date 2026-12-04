@@ -5,7 +5,9 @@ import {
   requireLineageItemMatch, requireRetryLineage, retryLineageHistoryItem, retryLineageItem, RetryLineageRefusal,
   RETRY_LINEAGE_MAX_REFERENCES, RETRY_LINEAGE_REFUSAL_CATEGORIES as CATEGORY,
 } from '../services/classificationRetryLineageContract.mjs';
-import { readRefusalEvidence, readRefusalWindow } from './retryLineageRefusalAssessmentQueries.mjs';
+import {
+  readRefusalEvidence, readRefusalWindow, readRetainedRefusalPopulation, RETAINED_QUEUE_ROW_LIMIT,
+} from './retryLineageRefusalAssessmentQueries.mjs';
 
 const QUEUE_WINDOW = 1000;
 const ASSESSMENT_LIMIT = 100;
@@ -86,23 +88,54 @@ function aggregateEvidence(rows) {
   return counts;
 }
 
-/** Private diagnostic of retained evidence in one snapshot, without recovery or routing authority. */
-export async function assessRetryLineageRefusals(database, { signal } = {}) {
+function withAssessmentSnapshot(database, read, signal) {
   const deadline = AbortSignal.timeout(TIMEOUT_MS);
   const assessmentSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  return database.withTransaction(async client => {
-    const window = await readRefusalWindow(client, QUEUE_WINDOW, ASSESSMENT_LIMIT);
-    const rows = window.task_ids.length ? await readRefusalEvidence(client, window.task_ids) : [];
+  return database.withTransaction(read,
+    { signal: assessmentSignal, readOnly: true, isolationLevel: 'repeatable_read', timeoutMs: TIMEOUT_MS });
+}
+
+async function readAssessment(client) {
+  const window = await readRefusalWindow(client, QUEUE_WINDOW, ASSESSMENT_LIMIT);
+  const rows = window.task_ids.length ? await readRefusalEvidence(client, window.task_ids) : [];
+  return {
+    version: 'retry_lineage_refusal_assessment_v1',
+    observedAt: window.observed_at.toISOString(),
+    coverage: {
+      queueRowLimit: QUEUE_WINDOW, refusalLimit: ASSESSMENT_LIMIT, ownerLimit: RETRY_LINEAGE_MAX_REFERENCES,
+      queueRows: window.queue_rows, olderRowsOutsideWindow: window.older_rows_outside_window,
+      refusalsInWindow: window.refusal_count, assessed: rows.length,
+      moreRefusalsInWindow: window.refusal_count > rows.length,
+    },
+    counts: aggregateEvidence(rows),
+  };
+}
+
+/** Private diagnostic of retained evidence in one snapshot, without recovery or routing authority. */
+export async function assessRetryLineageRefusals(database, { signal } = {}) {
+  return withAssessmentSnapshot(database, readAssessment, signal);
+}
+
+/** Offline only. The caller supplies the explicitly approved isolated snapshot database. */
+export async function assessRetainedRetryLineageRefusalCoverage(database, { signal } = {}) {
+  return withAssessmentSnapshot(database, async client => {
+    const population = await readRetainedRefusalPopulation(client);
+    const { coverage, counts } = await readAssessment(client);
+    const { retained_queue_rows: retainedQueueRows, retained_refusals: retainedRefusals } = population;
+    if (coverage.queueRows !== Math.min(retainedQueueRows, QUEUE_WINDOW) ||
+        coverage.assessed !== Math.min(coverage.refusalsInWindow, ASSESSMENT_LIMIT) ||
+        coverage.refusalsInWindow > retainedRefusals) {
+      throw new Error('retry_lineage_refusal_snapshot_inconsistent');
+    }
     return {
-      version: 'retry_lineage_refusal_assessment_v1',
-      observedAt: window.observed_at.toISOString(),
+      version: 'retry_lineage_refusal_retained_coverage_v1',
+      observedAt: population.observed_at.toISOString(),
       coverage: {
-        queueRowLimit: QUEUE_WINDOW, refusalLimit: ASSESSMENT_LIMIT, ownerLimit: RETRY_LINEAGE_MAX_REFERENCES,
-        queueRows: window.queue_rows, olderRowsOutsideWindow: window.older_rows_outside_window,
-        refusalsInWindow: window.refusal_count, assessed: rows.length,
-        moreRefusalsInWindow: window.refusal_count > rows.length,
+        ...coverage, retainedQueueRowLimit: RETAINED_QUEUE_ROW_LIMIT, retainedQueueRows, retainedRefusals,
+        outsideQueueWindow: retainedRefusals - coverage.refusalsInWindow,
+        beyondRefusalLimitInWindow: coverage.refusalsInWindow - coverage.assessed,
       },
-      counts: aggregateEvidence(rows),
+      counts,
     };
-  }, { signal: assessmentSignal, readOnly: true, isolationLevel: 'repeatable_read', timeoutMs: TIMEOUT_MS });
+  }, signal);
 }

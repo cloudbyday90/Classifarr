@@ -60,6 +60,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Offline retry refusal coverage** — Add an exact retained denominator
+  and report both sample limits against the same read-only snapshot.
 - **Retry refusal assessment study** — Measure sample coverage and read latency
   on three disposable PostgreSQL profiles at the default queue row cap.
 - **Retry refusal assessment** — Qualify a bounded, read-only snapshot that

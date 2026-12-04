@@ -1,6 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterAll, afterEach, beforeAll, expect, test } from '@jest/globals';
-import { assessRetryLineageRefusals } from '../../scripts/retryLineageRefusalAssessment.mjs';
+import {
+  assessRetainedRetryLineageRefusalCoverage, assessRetryLineageRefusals,
+} from '../../scripts/retryLineageRefusalAssessment.mjs';
 import { readRefusalWindow } from '../../scripts/retryLineageRefusalAssessmentQueries.mjs';
 import { createReadinessDatabase } from '../helpers/readinessDatabase.mjs';
 
@@ -67,11 +69,15 @@ async function seedEvidence({ savedId = taskId, historyExists = true, proofExist
 }
 
 const read = options => assessRetryLineageRefusals(database, options);
+const readRetained = options => assessRetainedRetryLineageRefusalCoverage(database, options);
 
 test('an empty cohort returns aggregate zero counts', async () => {
   const report = await read();
   expect(report.coverage).toMatchObject({ refusalsInWindow: 0, assessed: 0, moreRefusalsInWindow: false });
+  expect(report.coverage).not.toHaveProperty('retainedRefusals');
   expect(report.counts).toMatchObject({ completeOpenEvidence: 0, proof: { valid: 0, missing: 0, invalid: 0 } });
+  expect((await readRetained()).coverage).toMatchObject({ retainedQueueRows: 0, retainedRefusals: 0,
+    outsideQueueWindow: 0, beyondRefusalLimitInWindow: 0 });
 });
 
 test('assesses an exact BIGINT numeric reference and reports only counts', async () => {
@@ -94,9 +100,14 @@ test('assesses an exact BIGINT numeric reference and reports only counts', async
     completion: { none: 1, recorded: 0, conflicting: 0, unavailable: 0 },
     completeOpenEvidence: 1,
   });
-  const output = JSON.stringify(report);
-  for (const sensitive of [taskId, historyId, String(tmdbId), String(requestId), fixture, completionToken]) {
-    expect(output).not.toContain(sensitive);
+  const retained = await readRetained();
+  expect(retained.coverage).toMatchObject({ retainedQueueRows: 5, retainedRefusals: 1,
+    outsideQueueWindow: 0, beyondRefusalLimitInWindow: 0 });
+  expect(retained.counts).toEqual(report.counts);
+  for (const output of [JSON.stringify(report), JSON.stringify(retained)]) {
+    for (const sensitive of [taskId, historyId, String(tmdbId), String(requestId), fixture, completionToken]) {
+      expect(output).not.toContain(sensitive);
+    }
   }
   expect(await readSource()).toEqual(before);
 });
@@ -168,10 +179,16 @@ test('queue scan and assessed-refusal caps are independent', async () => {
   expect(report.coverage).toMatchObject({ queueRows: 1000, olderRowsOutsideWindow: true,
     refusalsInWindow: 1000, assessed: 100, moreRefusalsInWindow: true });
   expect(report.counts).toMatchObject({ proof: { valid: 1, missing: 99 }, completeOpenEvidence: 1 });
+  const retained = await readRetained();
+  expect(retained.coverage).toMatchObject({ retainedQueueRows: 1001, retainedRefusals: 1001,
+    outsideQueueWindow: 1, beyondRefusalLimitInWindow: 900, assessed: 100 });
+  expect(retained.counts).toEqual(report.counts);
   await query(`UPDATE task_queue SET retry_lineage_refusal_category = NULL
     WHERE id > $1 AND payload->>'fixture' = $2`, [String(BigInt(taskId) - 1000n), fixture]);
   expect((await read()).coverage).toMatchObject({ queueRows: 1000, olderRowsOutsideWindow: true,
     refusalsInWindow: 0, assessed: 0, moreRefusalsInWindow: false });
+  expect((await readRetained()).coverage).toMatchObject({ retainedRefusals: 1,
+    outsideQueueWindow: 1, beyondRefusalLimitInWindow: 0, assessed: 0 });
 });
 
 test('the capped sample sorts numerically across a digit boundary before returning text IDs', async () => {
@@ -200,6 +217,26 @@ test('a concurrent owner edit cannot mix evidence snapshots', async () => {
   expect((await read()).counts).toMatchObject({ requestOwners: { differs: 1 }, completeOpenEvidence: 0 });
 });
 
+test('the retained census, window and evidence share one snapshot during queue and owner changes', async () => {
+  await seedTask();
+  await seedEvidence();
+  const observing = { withTransaction: (readEvidence, options) => database.withTransaction(client =>
+    readEvidence({ query: async (sql, values) => {
+      const result = await client.query(sql, values);
+      if (sql.includes('AS retained_queue_rows')) {
+        await seedTask({ id: neighborId });
+        await query('UPDATE media_requests SET tmdb_id=$1 WHERE id=$2', [tmdbId + 1, requestId]);
+      }
+      return result;
+    } }), options) };
+  const first = await assessRetainedRetryLineageRefusalCoverage(observing);
+  expect(first.coverage).toMatchObject({ retainedQueueRows: 1, retainedRefusals: 1, refusalsInWindow: 1, assessed: 1 });
+  expect(first.counts.completeOpenEvidence).toBe(1);
+  const second = await readRetained();
+  expect(second.coverage).toMatchObject({ retainedQueueRows: 2, retainedRefusals: 2, refusalsInWindow: 2, assessed: 2 });
+  expect(second.counts).toMatchObject({ proof: { valid: 1, missing: 1 }, completeOpenEvidence: 0 });
+});
+
 test('an already cancelled assessment rejects without returning a report', async () => {
   await expect(read({ signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
 });
@@ -216,4 +253,18 @@ test('cancellation after the cohort read discards the assessment', async () => {
     } }), options) };
   await expect(assessRetryLineageRefusals(observing, { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
   expect((await read()).counts.completeOpenEvidence).toBe(1);
+});
+
+test('cancellation after a retained census returns no partial report', async () => {
+  await seedTask();
+  const controller = new AbortController();
+  const observing = { withTransaction: (readEvidence, options) => database.withTransaction(client =>
+    readEvidence({ query: async (sql, values) => {
+      const result = await client.query(sql, values);
+      if (sql.includes('AS retained_queue_rows')) controller.abort();
+      return result;
+    } }), options) };
+  await expect(assessRetainedRetryLineageRefusalCoverage(observing, { signal: controller.signal }))
+    .rejects.toMatchObject({ name: 'AbortError' });
+  expect((await readRetained()).coverage.retainedRefusals).toBe(1);
 });

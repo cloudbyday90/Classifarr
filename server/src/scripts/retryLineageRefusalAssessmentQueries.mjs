@@ -3,6 +3,26 @@ import {
   RETRY_LINEAGE_MAX_REFERENCES, RETRY_LINEAGE_REFUSED, RETRY_LINEAGE_REFUSAL_CATEGORIES as CATEGORY,
 } from '../services/classificationRetryLineageContract.mjs';
 
+export const RETAINED_QUEUE_ROW_LIMIT = 250_000;
+
+export async function readRetainedRefusalPopulation(client) {
+  // An oversize snapshot is rejected. The census only needs exact counts when the whole queue fits.
+  const { rows: [population] } = await client.query(`
+  WITH sample AS MATERIALIZED (
+    SELECT task_type = 'classification' AND status = 'failed'
+      AND error_message = $2 AND retry_lineage_refusal_category = $3 AS is_refusal
+    FROM task_queue LIMIT ($1::integer + 1)
+  )
+  SELECT statement_timestamp() AS observed_at,
+    count(*)::integer AS retained_queue_rows,
+    (count(*) FILTER (WHERE is_refusal))::integer AS retained_refusals
+  FROM sample`, [RETAINED_QUEUE_ROW_LIMIT, RETRY_LINEAGE_REFUSED, CATEGORY.SOURCE]);
+  if (population.retained_queue_rows > RETAINED_QUEUE_ROW_LIMIT) {
+    throw new Error('retry_lineage_refusal_snapshot_over_limit');
+  }
+  return population;
+}
+
 export async function readRefusalWindow(client, queueLimit, refusalLimit) {
   const { rows: [window] } = await client.query(`
   WITH latest AS MATERIALIZED (
