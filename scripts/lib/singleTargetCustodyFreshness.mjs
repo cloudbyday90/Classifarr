@@ -82,8 +82,7 @@ export function openCustodyFreshness({ path, file, scope }, { readOnly = true } 
     const result = db.prepare(`UPDATE freshness SET phase = 'current', head = ?, intent = NULL
       WHERE id = 1 AND scope = ? AND phase = 'pending' AND sequence = ? AND head = ? AND intent = ?`)
       .run(head, fingerprint, pending.sequence, pending.head, pending.intent);
-    requireReceipt(result.changes === 1, 'The pending custody checkpoint changed.');
-    return { sequence: pending.sequence, phase: 'current', head, intent: null };
+    return result.changes === 1 ? { sequence: pending.sequence, phase: 'current', head, intent: null } : null;
   }
 
   function assertCurrent(snapshot) {

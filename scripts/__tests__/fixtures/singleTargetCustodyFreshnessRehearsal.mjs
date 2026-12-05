@@ -21,12 +21,17 @@ export async function prepareCustodyFreshnessRehearsal({ snapshot, handoff, prom
     return report;
   }
   const freshness = await run({ action: 'initialize', path: `${directory}/checkpoint.sqlite`, snapshot });
-  const input = { freshness, handoff, promotionWire };
+  const arm = checkpoint => run({ action: 'arm', freshness: checkpoint, handoff, promotionWire,
+    expected: { sequence: 1, head: snapshot.head } });
   return { freshness,
-    arm: () => run({ ...input, action: 'arm', expected: { sequence: 1, head: snapshot.head } }),
-    finalize: (pending, committedHead) => run({ ...input, action: 'finalize', pending, committedHead }),
-    read() {
-      const store = openCustodyFreshness(freshness);
+    arm: () => arm(freshness),
+    async otherPendingCheckpoint() {
+      const other = await run({ action: 'initialize', path: `${directory}/other.sqlite`, snapshot });
+      await arm(other);
+      return other;
+    },
+    read(checkpoint = freshness) {
+      const store = openCustodyFreshness(checkpoint);
       try { return store.read(); }
       finally { store.close(); }
     },

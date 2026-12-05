@@ -42,8 +42,10 @@ try {
   for (const path of [paths.queuePath, paths.witnessPath]) chmodSync(path, 0o640);
   const messages = on(process, 'message', { close: ['disconnect'] });
   const { root, sourceProof, staged } = source.layout;
+  const completionRequests = { paths, wire: source.wire(5).toString('base64'),
+    enrollments: [{ publicKey: source.publicKey.export({ type: 'spki', format: 'pem' }), approvals: source.approvals }] };
   process.send({ handoff, route: gatewayOptions, paths, files: gatewayCustodyFiles(paths), checkpoint: inspect(),
-    layout: { root, sourceProof, staged },
+    layout: { root, sourceProof, staged }, completionRequests,
     promotionWire: source.wire(2).toString('base64'),
     index: { tag: source.index.tag, bytes: source.index.bytes.toString('base64') } });
   for await (const [message] of messages) {

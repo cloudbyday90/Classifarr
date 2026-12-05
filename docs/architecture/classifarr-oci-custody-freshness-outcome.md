@@ -23,10 +23,8 @@ both pinned images cached locally.
 All 26 integration cases passed with two test files running at a time. The
 receipt conformance gate passed 156 Node and six Python checks.
 
-## Next recommendation
+## Follow-up
 
-Retain independently authenticated evidence of the exact admission completion
-before attempting checkpoint finalization. Kill the controller at that
-boundary and test whether fresh controllers can finish the same transition.
-Keep the checkpoint pending when completion evidence is absent or points to
-another operation.
+The [completion recovery rehearsal](classifarr-oci-custody-completion-outcome.md)
+retains signed evidence of the admission and verifies recovery by fresh
+controllers after controller loss.

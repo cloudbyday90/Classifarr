@@ -12,6 +12,7 @@ export const supervisorUid = 21001;
 export const coordinatorUid = 21002;
 export const gatewayUid = 21003;
 export const freshnessUid = 21004;
+export const completionObserverUid = 21005;
 export const localForkOptions = { env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 12_000 };
 
 export function assertIdentity(uid, gid = uid) {

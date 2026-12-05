@@ -49,7 +49,7 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
         assert.match(id, /^[a-f0-9]{64}$/u);
         assert.equal(await docker('inspect', id, '--format', '{{.Name}}'), `/${prefix}-${role}`);
         const volumes = (await docker('inspect', id, '--format', '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}')).split(/\s+/u);
-        assert.equal(volumes.length, role === 'runner' ? 2 : 1);
+        assert.equal(volumes.length, role === 'runner' ? 3 : 1);
         for (const volume of volumes) assert.match(volume, /^[a-f0-9]{64}$/u);
         await docker('rm', '-fv', id);
         for (const volume of volumes) assert.equal(await docker('volume', 'ls', '-q', '--filter', `name=${volume}`), '');
@@ -73,7 +73,7 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
     `--network=container:${registryId}`, '--read-only', '--security-opt=no-new-privileges', '--cap-drop=ALL',
     '--cap-add=CHOWN', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=KILL', '--memory=192m', '--cpus=1', '--pids-limit=80',
     '--mount', `type=bind,source=${scripts},target=/source,readonly`, '--mount', 'type=volume,target=/work',
-    '--mount', 'type=volume,target=/freshness',
+    '--mount', 'type=volume,target=/freshness', '--mount', 'type=volume,target=/completion',
     '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs');
   assert.match(runnerId, /^[a-f0-9]{64}$/u);
   const report = await startRunner(context, runnerId, authorization);

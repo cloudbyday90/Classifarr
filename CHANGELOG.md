@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI custody completion recovery rehearsal** — Save a signed admission
+  receipt before checkpoint finalization and kill the controller. Verify that
+  exactly one fresh controller can finalize with matching custody evidence.
 - **OCI custody freshness checkpoint rehearsal** — Persist a pending checkpoint
   outside the publisher SQLite pair before the covered admission. Refuse
   forwarding after a lost update or restore to two matching older copies.

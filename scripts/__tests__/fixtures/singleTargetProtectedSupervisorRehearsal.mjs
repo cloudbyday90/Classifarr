@@ -11,6 +11,7 @@ import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
 import { rehearseCustodyCommit } from './singleTargetCustodyCommitRehearsal.mjs';
+import { prepareCustodyCompletion } from './singleTargetCustodyCompletionRehearsal.mjs';
 import { custodyFreshnessProbes, prepareCustodyFreshnessRehearsal } from './singleTargetCustodyFreshnessRehearsal.mjs';
 import { createCustodyRestoreRehearsal } from './singleTargetCustodyRestoreRehearsal.mjs';
 import { rehearseCustodyRollback } from './singleTargetCustodyRollbackRehearsal.mjs';
@@ -114,22 +115,34 @@ test('the separated credential gateway keeps an accepted PUT held through exit a
   await restore.capture('before', freshCheckpoint.head);
   const pending = await freshness.arm();
   assert.deepEqual([pending.sequence, pending.phase, pending.head], [2, 'pending', freshCheckpoint.head]);
+  const otherCheckpoint = await freshness.otherPendingCheckpoint();
+  const completion = await prepareCustodyCompletion({ root, freshness: freshness.freshness, otherCheckpoint,
+    otherPublicKey: publicKey, requests: details.completionRequests, promotionWire: details.promotionWire, files });
   await probes.assertDenied();
   const committed = await rehearseCustodyCommit({ handoff: details.handoff, promotionWire: details.promotionWire,
     checkpoint: freshCheckpoint, held, freshness: freshness.freshness, pending });
   await restore.capture('current', committed.head);
   const heads = { before: freshCheckpoint.head, current: committed.head };
   await probes.assertDenied();
-  assert.deepEqual(await freshness.finalize(pending, freshCheckpoint.head), { accepted: false });
+  assert.deepEqual(await completion.recover(), { accepted: false });
+  assert.deepEqual(freshness.read(), pending);
+  await completion.save();
+  await completion.killController();
+  assert.deepEqual(await completion.recoverWithWrongObserver(), { accepted: false });
+  assert.deepEqual(await completion.recoverOtherCheckpoint(), { accepted: false });
+  assert.deepEqual(freshness.read(otherCheckpoint), pending);
   assert.deepEqual(freshness.read(), pending);
   await restore.withOlderPair(heads, async () => {
     await probes.assertDenied();
-    assert.deepEqual(await freshness.finalize(pending, committed.head), { accepted: false });
+    assert.deepEqual(await completion.recover(), { accepted: false });
     assert.deepEqual(freshness.read(), pending);
   });
   await probes.assertDenied();
-  const checkpointAfter = await freshness.finalize(pending, committed.head);
-  assert.deepEqual(checkpointAfter, { sequence: 2, phase: 'current', head: committed.head, intent: null });
+  const recoveries = await completion.raceRecovery();
+  const checkpointAfter = { sequence: 2, phase: 'current', head: committed.head, intent: null };
+  assert.deepEqual(recoveries.filter(result => result.phase === 'current'), [checkpointAfter]);
+  assert.deepEqual(recoveries.filter(result => result.accepted === false), [{ accepted: false }]);
+  assert.deepEqual(await completion.recover(), { accepted: false });
   const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
   assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
   await restore.withOlderPair(heads, probes.assertDenied);

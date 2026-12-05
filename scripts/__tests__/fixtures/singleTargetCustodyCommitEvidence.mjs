@@ -8,7 +8,10 @@ import { publisherHash } from '../../lib/releasePublisherRequest.mjs';
 import { createSingleTargetRequestVerifier } from '../../lib/singleTargetPublisherRequest.mjs';
 
 export function readCustodyCommitInput(handoff, promotionWire) {
-  const input = JSON.parse(readFileSync(handoff, 'utf8'));
+  return decodeCustodyCommitInput(JSON.parse(readFileSync(handoff, 'utf8')), promotionWire);
+}
+
+export function decodeCustodyCommitInput(input, promotionWire) {
   return { paths: input.paths, enrollments: input.enrollments.map(entry => ({ ...entry, publicKey: createPublicKey(entry.publicKey) })),
     wire: Buffer.from(promotionWire, 'base64'), heldWire: Buffer.from(input.wire, 'base64') };
 }
@@ -46,4 +49,14 @@ export function inspectCustodyAdmission({ paths, enrollments, wire, heldWire }) 
 export function custodyAdmissionIntent(wire, { held, dispatch }) {
   return publisherHash(gatewayCustodyJson({ schema: 'classifarr.local-custody-admission-intent.v1',
     request: publisherHash(wire), held, dispatch }));
+}
+
+export function custodyAdmissionCompletion(freshness, pending, wire, evidence) {
+  const { heads: [head, witness], job } = evidence;
+  if (pending.phase !== 'pending' || head !== witness || head === pending.head ||
+    gatewayCustodyJson(freshness.scope) !== gatewayCustodyJson(evidence.scope) ||
+    custodyAdmissionIntent(wire, evidence) !== pending.intent || job?.state !== 'queued' || job.attempted || job.receipt !== null) return null;
+  return { head, statement: Buffer.from(gatewayCustodyJson({ schema: 'classifarr.local-custody-admission-completion.v1',
+    checkpoint: publisherHash(gatewayCustodyJson(freshness)), sequence: pending.sequence,
+    previousHead: pending.head, intent: pending.intent, committedHead: head, job: job.id })) };
 }
