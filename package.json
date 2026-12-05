@@ -33,6 +33,7 @@
     "test:local:release-staging-copy": "node --test --test-timeout=140000 scripts/__tests__/release-staging-copy.integration.mjs",
     "test:local:single-target-registry": "node --test --test-timeout=140000 scripts/__tests__/single-target-registry.integration.mjs",
     "test:local:single-target-referrers": "node --test --test-timeout=140000 scripts/__tests__/single-target-referrers.integration.mjs scripts/__tests__/single-target-referrer-journal.integration.mjs",
+    "test:local:single-target-credentials": "node --test --test-timeout=140000 scripts/__tests__/single-target-credentials.integration.mjs",
     "test:local:registry-oci-bundle": "node --test --test-timeout=90000 scripts/__tests__/registry-local-bundle.integration.mjs",
     "test:local:registry-oci-bundle:docker-hub": "node --test --test-timeout=90000 scripts/__tests__/registry-local-docker-hub-bundle.integration.mjs",
     "benchmark:cross-encoder:prepare": "node scripts/prepare-cross-encoder-model.mjs",

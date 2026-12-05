@@ -27,7 +27,7 @@ async function seedDependencies(oras, { layout }, origin) {
   }
 }
 
-function enrollDiscovery(scenario, mode, siblingLayout) {
+export function enrollDiscovery(scenario, mode, siblingLayout) {
   if (!mode) return scenario;
   const approvals = scenario.approvals.map(approval => ({ ...approval, referrers: mode }));
   let index;

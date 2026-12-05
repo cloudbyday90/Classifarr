@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI writer credential rotation rehearsal** — Verify that a revoked writer
+  and a read-only recovery identity cannot change the protected registry.
+  Keep promotion blocked if an already forwarded write loses its acknowledgement.
 - **Durable OCI compatibility index acknowledgements** — Reserve the single
   PUT before sending it and persist its confirmed reply after the worker exits.
   Restarted recovery trusts the committed evidence. Unknown results keep

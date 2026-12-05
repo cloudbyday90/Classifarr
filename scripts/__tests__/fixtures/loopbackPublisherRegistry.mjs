@@ -6,10 +6,12 @@ import { readOciPublisherReferrers, referrersTag } from '../../lib/ociPublisherR
 
 export const publisherFixtureRepository = 'fixture/publisher';
 
-export function createLoopbackPublisherRegistry({ name, origin, version, imageDigest, proofDigest, referrerIndexDigest }) {
+export function createLoopbackPublisherRegistry({ name, origin, version, imageDigest, proofDigest, referrerIndexDigest, authorization }) {
   requireReceipt(typeof version === 'string' && /^v[0-9][a-z0-9.-]{0,126}$/u.exec(version)?.[0] === version &&
     isV2Digest(imageDigest) && isV2Digest(proofDigest) && imageDigest !== proofDigest, 'Expected pinned OCI references.');
-  const { exchange } = openLocalRegistryExchange(origin, publisherFixtureRepository);
+  const { exchange: request } = openLocalRegistryExchange(origin, publisherFixtureRepository);
+  const exchange = (path, method, headers = {}, bytes) =>
+    request(path, method, authorization ? { ...headers, Authorization: authorization } : headers, bytes);
   const manifests = new Map([
     [version, { mediaType: indexMediaType, digest: imageDigest }],
     ['latest', { mediaType: indexMediaType, digest: imageDigest }],

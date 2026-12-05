@@ -23,9 +23,8 @@ The receipt gate passed 156 Node and six Python checks. All 15 loopback
 integration cases passed across the journal, referrer, single-target registry
 and staged-copy suites.
 
-## Next recommendation
+## Follow-up
 
-Rehearse an exclusive registry writer and a separate read-only recovery
-identity with disposable credentials. Confirm that a replaced supervisor
-cannot write after its credentials are revoked. Keep an unresolved dispatch
-blocked until there is evidence about its actual outcome.
+The [credential rotation rehearsal](classifarr-oci-credential-rotation-outcome.md)
+qualified a separate read-only recovery identity and verified that a retired
+writer cannot dispatch again. A lost acknowledgement still blocks promotion.
