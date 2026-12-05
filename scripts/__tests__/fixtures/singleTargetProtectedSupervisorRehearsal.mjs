@@ -23,15 +23,16 @@ import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisor
 const distribution = 'http://127.0.0.1:5000';
 const actorTimeout = 35_000;
 const stopAt = process.argv[2];
-const admissionBarrierMode = {
+const aliasBarrierMode = {
   'admission-writer-rotation': 'rotate-writer',
   'admission-custody-pause': 'pause-custody',
   'admission-permit-withdrawal': 'hold-alias',
   'admission-overlapping-alias-puts': 'overlap-alias',
   'admission-client-disconnect': 'disconnect-client',
+  'admission-post-acceptance-disconnect': 'disconnect-after-acceptance',
 }[stopAt];
 const verifyPermitIssuance = stopAt === 'admission-permit-issuance';
-const exerciseAlias = Boolean(admissionBarrierMode) || stopAt === 'admission-put-race' || verifyPermitIssuance;
+const exerciseAlias = Boolean(aliasBarrierMode) || stopAt === 'admission-put-race' || verifyPermitIssuance;
 
 async function waitForRegistry() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -48,21 +49,21 @@ async function waitForRegistry() {
 async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply, freshness, admission, barrierMode }) {
   const launchPath = sealSupervisorLaunch(root, name, input, issued, { handoff: details.handoff, route: details.route,
     publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply, freshness, admission,
-    admissionBarrier: barrierMode });
+    aliasBarrier: barrierMode });
   const { child, exited } = startSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['observe', launchPath], undefined, actorTimeout);
   const forwarded = Promise.withResolvers();
-  const admissionChecked = Promise.withResolvers();
+  const aliasBarrierReady = Promise.withResolvers();
   child.on('message', report => {
     if (report.indexForwarded === true) forwarded.resolve();
-    if (report.admissionChecked === true) admissionChecked.resolve();
+    if (report.aliasBarrierReady === true) aliasBarrierReady.resolve();
   });
   const gateway = await receive(child, { upstreamAuthorization });
-  const admissionBarrier = barrierMode ? { mode: barrierMode, ready: admissionChecked.promise, async resume() {
-    const reply = await receive(child, 'resume-admission');
-    assert.equal(reply.admissionResumed, true, 'The gateway did not verify the requested admission release.');
+  const aliasBarrier = barrierMode ? { mode: barrierMode, ready: aliasBarrierReady.promise, async release() {
+    const reply = await receive(child, 'release-alias-barrier');
+    assert.equal(reply.aliasBarrierReleased, true, 'The supervisor did not verify release of the alias barrier.');
     return reply;
   } } : undefined;
-  return { gateway, forwarded: forwarded.promise, admissionBarrier, async stopAfterCommit() {
+  return { gateway, forwarded: forwarded.promise, aliasBarrier, async stopAfterCommit() {
     assert.deepEqual(await receive(child, 'shutdown'), { committed: true });
     await assert.rejects(fetch(gateway.origin, { signal: AbortSignal.timeout(2000) }), error => error.cause?.code === 'ECONNREFUSED');
     assert.ok(child.kill('SIGKILL'));
@@ -135,7 +136,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const port = Number(new URL(predecessor.gateway.origin).port);
   const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
     { details, upstreamAuthorization, port, freshness: freshness?.freshness, admission: protectedAdmission?.admission,
-      barrierMode: admissionBarrierMode });
+      barrierMode: aliasBarrierMode });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
   assert.equal(successor.gateway.status, exerciseAlias ? 'ready' : 'target_held');
   const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
@@ -153,7 +154,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   if (protectedAdmission) {
     try {
       if (exerciseAlias) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish,
-        admissionBarrier: successor.admissionBarrier, verifyPermitIssuance });
+        aliasBarrier: successor.aliasBarrier, verifyPermitIssuance });
       else {
         await protectedAdmission.verify(probes);
         assert.deepEqual(await publish('inspect-held'), held);

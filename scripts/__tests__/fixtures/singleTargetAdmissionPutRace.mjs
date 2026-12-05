@@ -14,7 +14,7 @@ function assertManifestAccepted({ status, headers }, digest) {
   assert.deepEqual(headers['docker-content-digest'], [digest]);
 }
 
-export async function rehearseAdmissionPutRace({ authority, gateway, publish, admissionBarrier, verifyPermitIssuance }) {
+export async function rehearseAdmissionPutRace({ authority, gateway, publish, aliasBarrier, verifyPermitIssuance }) {
   await authority.commitAfterReplyLoss();
   await authority.project('initialize');
   await authority.project('apply');
@@ -37,16 +37,17 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
   assert.equal(custody.permit?.reference, 'latest');
   assert.equal(custody.permit.id, authority.admission.pin.job.job_id);
   let expectedCustody = custody;
-  const overlappingPuts = admissionBarrier?.mode === 'overlap-alias';
-  if (admissionBarrier) {
-    const client = admissionBarrier.mode === 'disconnect-client' ? new AbortController() : undefined;
+  const overlappingPuts = aliasBarrier?.mode === 'overlap-alias';
+  const disconnectAfterAcceptance = aliasBarrier?.mode === 'disconnect-after-acceptance';
+  if (aliasBarrier) {
+    const client = aliasBarrier.mode === 'disconnect-client' || disconnectAfterAcceptance ? new AbortController() : undefined;
     const pending = put(writer, client?.signal);
-    await Promise.race([admissionBarrier.ready, pending.then(() => assert.fail('The PUT bypassed the admission barrier.'))]);
-    if (admissionBarrier.mode === 'hold-alias') {
+    await Promise.race([aliasBarrier.ready, pending.then(() => assert.fail('The PUT bypassed the alias barrier.'))]);
+    if (aliasBarrier.mode === 'hold-alias') {
       const held = await publish('hold-alias');
       assert.notEqual(held.head, custody.head);
       assert.deepEqual(held, { ...custody, head: held.head, active: 'held', permit: null });
-      await admissionBarrier.resume();
+      await aliasBarrier.release();
       await assertUnavailable(pending);
       await assertUnavailable(put(writer));
       await authority.project('verify-current');
@@ -56,17 +57,17 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
     if (client) {
       client.abort();
       await assert.rejects(pending, { name: 'AbortError' });
-      await admissionBarrier.resume();
+      await aliasBarrier.release();
       await authority.project('verify-current');
       assert.deepEqual(await publish('inspect'), custody);
     } else if (overlappingPuts) {
       assertManifestAccepted(await put(writer), digest);
       // A successful release proves the first request was still held when the second completed.
-      await admissionBarrier.resume();
+      await aliasBarrier.release();
       await assertUnavailable(pending);
       await authority.project('verify-current');
-    } else if (admissionBarrier.mode === 'rotate-writer') {
-      const { replacementWriter } = await admissionBarrier.resume();
+    } else if (aliasBarrier.mode === 'rotate-writer') {
+      const { replacementWriter } = await aliasBarrier.release();
       assert.ok(replacementWriter && replacementWriter !== writer, 'The writer credential did not change.');
       const rejected = await pending;
       assert.equal(rejected.status, 401);
@@ -76,11 +77,11 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
       await authority.project('verify-current');
       writer = replacementWriter;
     } else {
-      assert.equal(admissionBarrier.mode, 'pause-custody');
+      assert.equal(aliasBarrier.mode, 'pause-custody');
       const paused = await publish('pause-custody');
       assert.notEqual(paused.head, custody.head);
       assert.deepEqual(paused, { ...custody, head: paused.head, paused: true });
-      await admissionBarrier.resume();
+      await aliasBarrier.release();
       await assertUnavailable(pending);
       assert.deepEqual(await publish('inspect'), paused);
       await authority.project('verify-current');
@@ -99,10 +100,10 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
     await authority.project('apply');
   }
 
-  if (!overlappingPuts) assertManifestAccepted(await put(writer), digest);
+  if (!overlappingPuts && !disconnectAfterAcceptance) assertManifestAccepted(await put(writer), digest);
   const visible = await exchange('manifests/latest', 'GET', { Authorization: gateway.reader, Accept: mediaType });
   assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
-  if (!overlappingPuts) assert.equal((await put(writer)).status, 503);
+  if (!overlappingPuts) await assertUnavailable(put(writer));
   assert.deepEqual(await publish('inspect'), expectedCustody);
   const settled = await publish('settle-alias', undefined, digestBytes(visible.bytes));
   assert.equal(settled.state, 'settled');

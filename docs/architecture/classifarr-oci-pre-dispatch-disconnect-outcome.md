@@ -21,9 +21,8 @@ case passed in about 15 seconds. All 36 related checks, including the registry
 and staging-copy integrations, and 162 receipt conformance checks passed.
 The runners removed the disposable containers and anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Hold the gateway's client reply after Distribution accepts the alias PUT with
-201. Disconnect that caller, verify the exact registry readback independently,
-and verify that replay through the same gateway returns 503 with one total
-upstream write attempt. This exercises the opposite side of the dispatch boundary.
+The post-acceptance rehearsal verified exact readback and same-gateway replay
+refusal after the caller lost the reply.
+[Post-acceptance disconnect outcome](classifarr-oci-post-acceptance-disconnect-outcome.md)

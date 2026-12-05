@@ -156,6 +156,9 @@ test('two overlapping identical alias PUTs dispatch once under one permit', t =>
 test('an alias client disconnect before dispatch leaves the same permit usable', t =>
   rehearseProtectedGateway(t, { stopAt: 'admission-client-disconnect', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
 
+test('an alias client disconnect after registry acceptance leaves the permit consumed', t =>
+  rehearseProtectedGateway(t, { stopAt: 'admission-post-acceptance-disconnect', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
+
 test('an authority-backed permit must belong to the enrolled write job', () => {
   const configuration = { registry: 'registry.publisher.test/fixtures/one', route: 'route' };
   const checkpoint = { registry: configuration.registry, lineage: 'lineage', config: 'enrollment', active: null, paused: false };

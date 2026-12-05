@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI lost reply after alias acceptance rehearsal** — Disconnect the caller
+  after Distribution accepts the PUT. Verify exact readback and refuse replay
+  through the same gateway with one total upstream write.
 - **OCI client disconnect rehearsal** — Disconnect an alias PUT before dispatch.
   Verify that the gateway observes the close and the original permit still
   allows one exact retry.

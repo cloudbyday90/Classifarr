@@ -27,7 +27,7 @@ async function readManifest(request, length) {
 /** Closed loopback rehearsal. Native authentication protects the only upstream route. */
 export async function startSingleTargetCredentialGateway({ origin, upstreamAuthorization, manifests, subject,
   beforeIndexDispatch, beforeManifestDispatch, afterIndexPut, indexTag, port = 0, admits = () => true,
-  authorizeForwarding, onDisconnectedBeforeDispatch }) {
+  authorizeForwarding, onDisconnectedBeforeDispatch, afterAliasPut, onDisconnectedBeforeReply }) {
   const { exchange } = openLocalRegistryExchange(origin, publisherFixtureRepository);
   const indexPath = `manifests/${indexTag}`;
   const manifestRoutes = new Map(manifests.map(({ reference, digest, mediaType }) =>
@@ -88,6 +88,16 @@ export async function startSingleTargetCredentialGateway({ origin, upstreamAutho
       if (method === 'PUT' && path === indexPath && result.status === 201 && afterIndexPut && !await afterIndexPut()) {
         response.destroy();
         return;
+      }
+      if (method === 'PUT' && path === 'manifests/latest' && result.status === 201 && afterAliasPut) {
+        if (!await afterAliasPut(result, response, route.digest)) {
+          response.destroy();
+          return;
+        }
+        if (response.destroyed) {
+          onDisconnectedBeforeReply?.(response);
+          return;
+        }
       }
       for (const header of ['content-type', 'docker-content-digest', 'link', 'oci-filters-applied']) {
         if (result.headers[header]) response.setHeader(header, result.headers[header]);

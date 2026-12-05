@@ -11,14 +11,16 @@ import { checkGatewayAdmission } from './singleTargetAdmissionGatewayCheck.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { startSingleTargetCredentialGateway } from './singleTargetCredentialGateway.mjs';
 import { assessGatewayAdmission, gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
-import { createGatewayAdmissionBarrier } from './singleTargetGatewayAdmissionBarrier.mjs';
+import { createAliasBarrier } from './singleTargetAliasBarrier.mjs';
 import { assertFreshnessProtected, assertIdentity, assertJournalProtected, assertReadOnlyCustody, gatewayUid,
   readSupervisorLaunch } from './singleTargetSupervisorIdentity.mjs';
 
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
 const [handoff, authorityMode, launchPath] = process.argv.slice(2);
 const readOnly = authorityMode === 'supervised-registry';
-let freshness, authorizeForwarding, writeJobId, barrierMode, admissionBarrier;
+let freshness, authorizeForwarding, writeJobId, barrierMode, aliasBarrier;
+let disconnectBeforeDispatch = false;
+let disconnectAfterAcceptance = false;
 if (readOnly) {
   assertIdentity(gatewayUid);
   const launch = readSupervisorLaunch(launchPath);
@@ -32,14 +34,19 @@ if (readOnly) {
     const check = checkGatewayAdmission(launch.registry.admission);
     writeJobId = launch.registry.admission.pin.job.job_id;
     assert.match(writeJobId, /^[a-f0-9]{64}$/u, 'The admission requires an exact write job.');
-    barrierMode = launch.registry.admissionBarrier;
+    authorizeForwarding = check;
+    barrierMode = launch.registry.aliasBarrier;
     if (barrierMode !== undefined) {
-      assert.ok(['rotate-writer', 'pause-custody', 'hold-alias', 'overlap-alias', 'disconnect-client'].includes(barrierMode),
-        'Unexpected admission barrier mode.');
-      admissionBarrier = createGatewayAdmissionBarrier(message => process.send(message, () => {}),
-        { observeDisconnect: barrierMode === 'disconnect-client' });
-      authorizeForwarding = async (method, path, response) => await check() && active && await admissionBarrier.wait(method, path, response);
-    } else authorizeForwarding = check;
+      assert.ok(['rotate-writer', 'pause-custody', 'hold-alias', 'overlap-alias', 'disconnect-client',
+        'disconnect-after-acceptance'].includes(barrierMode), 'Unexpected alias barrier mode.');
+      disconnectBeforeDispatch = barrierMode === 'disconnect-client';
+      disconnectAfterAcceptance = barrierMode === 'disconnect-after-acceptance';
+      aliasBarrier = createAliasBarrier(message => process.send(message, () => {}),
+        { observeDisconnect: disconnectBeforeDispatch || disconnectAfterAcceptance });
+      if (!disconnectAfterAcceptance) {
+        authorizeForwarding = async (method, path, response) => await check() && active && await aliasBarrier.wait(method, path, response);
+      }
+    }
   }
 }
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
@@ -84,22 +91,28 @@ try {
     if (process.connected) process.send({ dispatching: true }, () => {});
     return pendingDispatch.promise;
   } : undefined;
+  const afterAliasPut = disconnectAfterAcceptance ? ({ headers }, response, digest) => {
+    assert.deepEqual(headers['docker-content-digest'], [digest]);
+    assert.ok(!response.headersSent && !response.writableEnded && !response.destroyed, 'The client reply must still be pending.');
+    return aliasBarrier.wait('PUT', 'manifests/latest', response);
+  } : undefined;
   gateway = await startSingleTargetCredentialGateway({ ...routeOptions, port,
-    afterIndexPut, beforeManifestDispatch, authorizeForwarding,
-    onDisconnectedBeforeDispatch: barrierMode === 'disconnect-client' ? admissionBarrier.reportSkipped : undefined,
+    afterIndexPut, beforeManifestDispatch, authorizeForwarding, afterAliasPut,
+    onDisconnectedBeforeDispatch: disconnectBeforeDispatch ? aliasBarrier.reportSkipped : undefined,
+    onDisconnectedBeforeReply: disconnectAfterAcceptance ? aliasBarrier.reportSkipped : undefined,
     admits: (method, path, dispatch) => active && admission.admits(method, path, dispatch) });
   const stopped = Promise.withResolvers();
   process.on('message', async message => {
     if (message.action === 'shutdown') stopped.resolve();
     if (message.action === 'release-dispatch') pendingDispatch.resolve();
-    if (message.action === 'resume-admission') {
+    if (message.action === 'release-alias-barrier') {
       let replacementWriter;
-      const admissionResumed = barrierMode === 'disconnect-client'
-        ? await admissionBarrier.releaseAfterDisconnect()
-        : admissionBarrier?.release(() => {
+      const aliasBarrierReleased = disconnectBeforeDispatch || disconnectAfterAcceptance
+        ? await aliasBarrier.releaseAfterDisconnect()
+        : aliasBarrier?.release(() => {
           if (barrierMode === 'rotate-writer') replacementWriter = gateway.rotateWriter();
         }) === true;
-      process.send({ admissionResumed, replacementWriter }, () => {});
+      process.send({ aliasBarrierReleased, replacementWriter }, () => {});
     }
   });
   const disconnected = once(process, 'disconnect');
@@ -107,7 +120,7 @@ try {
   await Promise.race([stopped.promise, disconnected]);
 } finally {
   active = false;
-  admissionBarrier?.cancel();
+  aliasBarrier?.cancel();
   pendingDispatch.resolve();
   pendingReply.resolve(false);
   await gateway?.close();

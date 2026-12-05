@@ -43,8 +43,8 @@ async function observe(launchPath) {
     if (holdReply) void gateway.forwarded.then(() => {
       if (process.connected) process.send({ indexForwarded: true });
     });
-    if (registry.admissionBarrier) void gateway.admissionChecked.then(() => {
-      if (process.connected) process.send({ admissionChecked: true });
+    if (registry.aliasBarrier) void gateway.aliasBarrierReady.then(() => {
+      if (process.connected) process.send({ aliasBarrierReady: true });
     });
   } else {
     // Only the disposable bootstrap can nominate the fixed executable and its UID.
@@ -61,14 +61,14 @@ async function observe(launchPath) {
   const { origin, status, reader, writer } = gateway;
   process.send(registry ? { origin, status, reader, writer } : { origin });
   let [action] = await command;
-  if (action === 'resume-admission' && registry?.admissionBarrier) {
-    const { admissionResumed, replacementWriter } = await gateway.resumeAdmission();
-    if (registry.admissionBarrier === 'rotate-writer') {
+  if (action === 'release-alias-barrier' && registry?.aliasBarrier) {
+    const { aliasBarrierReleased, replacementWriter } = await gateway.releaseAliasBarrier();
+    if (registry.aliasBarrier === 'rotate-writer') {
       assert.ok(typeof replacementWriter === 'string' && /^Bearer [A-Za-z0-9_-]{43}$/u.test(replacementWriter),
         'The gateway did not rotate its writer.');
-    } else assert.equal(replacementWriter, undefined, 'The writer should remain current when admission resumes.');
+    } else assert.equal(replacementWriter, undefined, 'The writer should remain current when the barrier is released.');
     command = nextCommand();
-    if (process.connected) process.send({ admissionResumed, replacementWriter });
+    if (process.connected) process.send({ aliasBarrierReleased, replacementWriter });
     [action] = await command;
   }
   if (action === undefined) return;

@@ -16,11 +16,11 @@ export async function startReplacementGateway({ onClose, handoff }, inputs,
   const exited = once(child, 'exit');
   const forwarded = Promise.withResolvers();
   const dispatching = Promise.withResolvers();
-  const admissionChecked = Promise.withResolvers();
+  const aliasBarrierReady = Promise.withResolvers();
   child.on('message', message => {
     if (message.indexForwarded === true) forwarded.resolve();
     if (message.dispatching === true) dispatching.resolve();
-    if (message.admissionChecked === true) admissionChecked.resolve();
+    if (message.aliasBarrierReady === true) aliasBarrierReady.resolve();
   });
   let stopping;
   function stop() {
@@ -37,10 +37,10 @@ export async function startReplacementGateway({ onClose, handoff }, inputs,
     child.send(inputs, () => {});
     const [result] = await Promise.race([ready, exited.then(() => assert.fail('The gateway exited before binding.'))]);
     return { ...result, pid: child.pid, stop, forwarded: forwarded.promise, dispatching: dispatching.promise,
-      admissionChecked: admissionChecked.promise,
-      async resumeAdmission() {
-        const reply = await receive(child, { action: 'resume-admission' });
-        assert.equal(reply.admissionResumed, true, 'The gateway did not resume an active admission barrier.');
+      aliasBarrierReady: aliasBarrierReady.promise,
+      async releaseAliasBarrier() {
+        const reply = await receive(child, { action: 'release-alias-barrier' });
+        assert.equal(reply.aliasBarrierReleased, true, 'The gateway did not verify release of the active alias barrier.');
         return reply;
       },
       releaseDispatch() { if (child.connected) child.send({ action: 'release-dispatch' }, () => {}); } };

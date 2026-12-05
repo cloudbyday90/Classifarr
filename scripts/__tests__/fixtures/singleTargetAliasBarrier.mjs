@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
-/** Pause only the enrolled alias write, after its asynchronous admission check. */
-export function createGatewayAdmissionBarrier(report, { observeDisconnect = false } = {}) {
+/** Hold one enrolled alias PUT at the boundary selected by the fixture. */
+export function createAliasBarrier(report, { observeDisconnect = false } = {}) {
   let used = false;
   let resume;
   let timeout;
@@ -47,7 +47,7 @@ export function createGatewayAdmissionBarrier(report, { observeDisconnect = fals
       }
       timeout = setTimeout(cancel, 1500);
       try {
-        report({ admissionChecked: true });
+        report({ aliasBarrierReady: true });
         return await pending.promise;
       } finally { if (!observeDisconnect) cancel(); }
     },
