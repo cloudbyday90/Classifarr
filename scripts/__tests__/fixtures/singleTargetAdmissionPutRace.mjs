@@ -9,6 +9,11 @@ async function assertUnavailable(result) {
   assert.equal(headers['www-authenticate'], undefined);
 }
 
+function assertManifestAccepted({ status, headers }, digest) {
+  assert.equal(status, 201);
+  assert.deepEqual(headers['docker-content-digest'], [digest]);
+}
+
 export async function rehearseAdmissionPutRace({ authority, gateway, publish, admissionBarrier, verifyPermitIssuance }) {
   await authority.commitAfterReplyLoss();
   await authority.project('initialize');
@@ -32,6 +37,7 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
   assert.equal(custody.permit?.reference, 'latest');
   assert.equal(custody.permit.id, authority.admission.pin.job.job_id);
   let expectedCustody = custody;
+  const overlappingPuts = admissionBarrier?.mode === 'overlap-alias';
   if (admissionBarrier) {
     const pending = put(writer);
     await Promise.race([admissionBarrier.ready, pending.then(() => assert.fail('The PUT bypassed the admission barrier.'))]);
@@ -46,7 +52,13 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
       assert.deepEqual(await publish('inspect'), held);
       return;
     }
-    if (admissionBarrier.mode === 'rotate-writer') {
+    if (overlappingPuts) {
+      assertManifestAccepted(await put(writer), digest);
+      // A successful release proves the first request was still held when the second completed.
+      await admissionBarrier.resume();
+      await assertUnavailable(pending);
+      await authority.project('verify-current');
+    } else if (admissionBarrier.mode === 'rotate-writer') {
       const { replacementWriter } = await admissionBarrier.resume();
       assert.ok(replacementWriter && replacementWriter !== writer, 'The writer credential did not change.');
       const rejected = await pending;
@@ -80,12 +92,10 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
     await authority.project('apply');
   }
 
-  const accepted = await put(writer);
-  assert.equal(accepted.status, 201);
-  assert.deepEqual(accepted.headers['docker-content-digest'], [digest]);
+  if (!overlappingPuts) assertManifestAccepted(await put(writer), digest);
   const visible = await exchange('manifests/latest', 'GET', { Authorization: gateway.reader, Accept: mediaType });
   assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
-  assert.equal((await put(writer)).status, 503);
+  if (!overlappingPuts) assert.equal((await put(writer)).status, 503);
   assert.deepEqual(await publish('inspect'), expectedCustody);
   const settled = await publish('settle-alias', undefined, digestBytes(visible.bytes));
   assert.equal(settled.state, 'settled');

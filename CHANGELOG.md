@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Overlapping OCI alias writes rehearsal** — Send two identical PUTs under
+  one permit. Verify that Distribution records one write and that the alias
+  returns the exact manifest bytes.
 - **OCI alias permit withdrawal rehearsal** — Withdraw the exact alias permit after
   authority and projection verification. Verify zero upstream write attempts
   while custody stays unpaused and one exact write under a fresh permit in a

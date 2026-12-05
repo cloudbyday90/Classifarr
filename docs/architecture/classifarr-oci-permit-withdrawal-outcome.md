@@ -21,9 +21,7 @@ cases passed in about 29 seconds combined. All 24 related checks and 162
 receipt conformance checks passed. The runner removed the disposable
 containers and anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Exercise two overlapping identical alias PUTs under one valid permit. Pause
-the first at the existing barrier, let the second complete, then release the
-first. Require one 201, one 503, one attempted and accepted upstream PUT, and
-an exact readback. This extends duplicate coverage to an in-flight competitor.
+The overlap rehearsal exercised two identical alias PUTs under one live
+permit. [Overlapping alias PUT outcome](classifarr-oci-overlapping-alias-put-outcome.md)

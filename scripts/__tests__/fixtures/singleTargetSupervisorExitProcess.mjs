@@ -66,7 +66,7 @@ async function observe(launchPath) {
     if (registry.admissionBarrier === 'rotate-writer') {
       assert.ok(typeof replacementWriter === 'string' && /^Bearer [A-Za-z0-9_-]{43}$/u.test(replacementWriter),
         'The gateway did not rotate its writer.');
-    } else assert.equal(replacementWriter, undefined, 'The writer should remain current during the custody change.');
+    } else assert.equal(replacementWriter, undefined, 'The writer should remain current when admission resumes.');
     command = nextCommand();
     if (process.connected) process.send({ admissionResumed, replacementWriter });
     [action] = await command;

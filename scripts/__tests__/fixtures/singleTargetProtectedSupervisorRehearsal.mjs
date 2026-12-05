@@ -27,6 +27,7 @@ const admissionBarrierMode = {
   'admission-writer-rotation': 'rotate-writer',
   'admission-custody-pause': 'pause-custody',
   'admission-permit-withdrawal': 'hold-alias',
+  'admission-overlapping-alias-puts': 'overlap-alias',
 }[stopAt];
 const verifyPermitIssuance = stopAt === 'admission-permit-issuance';
 const exerciseAlias = Boolean(admissionBarrierMode) || stopAt === 'admission-put-race' || verifyPermitIssuance;

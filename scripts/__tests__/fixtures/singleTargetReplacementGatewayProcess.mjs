@@ -34,7 +34,8 @@ if (readOnly) {
     assert.match(writeJobId, /^[a-f0-9]{64}$/u, 'The admission requires an exact write job.');
     barrierMode = launch.registry.admissionBarrier;
     if (barrierMode !== undefined) {
-      assert.ok(['rotate-writer', 'pause-custody', 'hold-alias'].includes(barrierMode), 'Unexpected admission barrier mode.');
+      assert.ok(['rotate-writer', 'pause-custody', 'hold-alias', 'overlap-alias'].includes(barrierMode),
+        'Unexpected admission barrier mode.');
       admissionBarrier = createGatewayAdmissionBarrier(message => process.send(message, () => {}));
       authorizeForwarding = async (method, path) => await check() && active && await admissionBarrier.wait(method, path);
     } else authorizeForwarding = check;
