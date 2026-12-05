@@ -22,10 +22,8 @@ All 25 integration cases passed, along with 156 Node and six Python receipt
 conformance checks. The isolated identity case is available through
 `npm run test:local:supervisor-exit-journal` with the pinned image cached locally.
 
-## Next recommendation
+## Follow-up
 
-Run the real credential-bearing gateway and Distribution behind the same Linux
-identity boundary. Give the gateway read-only custody access and keep the
-signing key and journal outside its identity. Interrupt handoff after an
-accepted registry write and prove that the journal can recover gateway ownership
-while the dispatch stays held pending its separate durable acknowledgement.
+The [protected supervisor rehearsal](classifarr-oci-protected-supervisor-outcome.md)
+covers the credential-bearing gateway, authenticated Distribution and
+read-only access to live custody files.

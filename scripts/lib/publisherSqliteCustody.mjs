@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, openSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { canonicalV2 } from './classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { publisherHash } from './releasePublisherRequest.mjs';
@@ -14,7 +15,7 @@ const custodySchema = `
     head TEXT NOT NULL, config TEXT NOT NULL) STRICT;
 `;
 
-function connect(queuePath, witnessPath, initialize) {
+function connect(queuePath, witnessPath, initialize, readOnly) {
   requireReceipt([queuePath, witnessPath].every(isAbsolute) && queuePath !== witnessPath,
     'Distinct absolute publisher database paths are required.');
   if (initialize) {
@@ -27,15 +28,18 @@ function connect(queuePath, witnessPath, initialize) {
   requireReceipt(queueFile.isFile() && witnessFile.isFile() && paths[0] !== paths[1] &&
     (queueFile.dev !== witnessFile.dev || queueFile.ino !== witnessFile.ino),
   'Publisher database and witness must be distinct files.');
-  const db = new DatabaseSync(paths[0]);
+  const db = new DatabaseSync(paths[0], { readOnly });
   try {
     db.exec('PRAGMA busy_timeout = 3000');
-    db.prepare('ATTACH DATABASE ? AS witness').run(paths[1]);
+    const witnessUri = pathToFileURL(paths[1]);
+    witnessUri.searchParams.set('mode', 'ro');
+    db.prepare('ATTACH DATABASE ? AS witness').run(readOnly ? witnessUri.href : paths[1]);
     for (const name of ['main', 'witness']) {
       requireReceipt(db.prepare(`PRAGMA ${name}.journal_mode`).get().journal_mode === 'delete',
         'Publisher databases require DELETE journal mode.');
-      db.exec(`PRAGMA ${name}.synchronous = EXTRA`);
+      if (!readOnly) db.exec(`PRAGMA ${name}.synchronous = EXTRA`);
     }
+    if (readOnly) db.exec('PRAGMA query_only = ON');
     return db;
   } catch (error) {
     db.close();
@@ -44,8 +48,9 @@ function connect(queuePath, witnessPath, initialize) {
 }
 
 /** Both databases live on disk and participate in every custody transition. */
-export function openPublisherSqliteCustody({ queuePath, witnessPath, initialize, fingerprint, schema }) {
-  const db = connect(queuePath, witnessPath, initialize);
+export function openPublisherSqliteCustody({ queuePath, witnessPath, initialize, fingerprint, schema, readOnly = false }) {
+  requireReceipt(!initialize || !readOnly, 'Read-only custody cannot be initialized.');
+  const db = connect(queuePath, witnessPath, initialize, readOnly);
   function checkWitness() {
     const local = db.prepare('SELECT lineage, head, config, paused FROM control WHERE id = 1').get();
     const witness = db.prepare('SELECT lineage, head, config FROM witness.control WHERE id = 1').get();
@@ -54,6 +59,7 @@ export function openPublisherSqliteCustody({ queuePath, witnessPath, initialize,
     return local;
   }
   function transaction(action, { check = true, write = true } = {}) {
+    requireReceipt(!write || !readOnly, 'Read-only custody cannot write.');
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
       const result = action(check ? checkWitness() : undefined);

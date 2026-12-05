@@ -7,9 +7,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { openAliasLocalDocker } from './aliasPostgresContainer.mjs';
 
-const image = 'docker.io/library/registry@sha256:52b489ad8e6f40d1a676702e3ce398ec796ce38f08fbb786e1f324baa12d84b8';
+export const distributionFixtureImage = 'docker.io/library/registry@sha256:52b489ad8e6f40d1a676702e3ce398ec796ce38f08fbb786e1f324baa12d84b8';
 export const nativeReferrersImage =
   'ghcr.io/project-zot/zot-linux-amd64@sha256:b68f727fe35c1eb45b2ae91519dfb0e33192d69b5104882c3e7809b7146c4a02';
+
+export async function countRegistryManifestPuts(context, id, reference, { successfulOnly = false } = {}) {
+  assert.match(id, /^[a-f0-9]{64}$/u);
+  assert.match(reference, /^(?:sha256-[0-9a-f]{64}|latest|v1\.0\.0-fixture)$/u);
+  const { stdout, stderr } = await promisify(execFile)('docker', ['--context', context, 'logs', id],
+    { timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true });
+  const entries = `${stdout}\n${stderr}`.split(/\r?\n/u).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+  assert.ok(entries.some(entry => [200, 201].includes(entry['http.response.status'])), 'Registry request logging was not available.');
+  return entries.filter(entry => entry['http.request.method'] === 'PUT' && entry['http.response.status'] !== undefined &&
+    (!successfulOnly || entry['http.response.status'] === 201) &&
+    entry['http.request.uri'] === `/v2/fixture/publisher/manifests/${reference}`).length;
+}
 
 export async function openStagingCopyRegistryPair(t, { nativeConfig, authFile, observeWrites = false } = {}) {
   const { context, docker } = await openAliasLocalDocker();
@@ -39,7 +51,7 @@ export async function openStagingCopyRegistryPair(t, { nativeConfig, authFile, o
       ...(native ? [nativeReferrersImage, 'serve', '/tmp/classifarr-zot.json']
         : ['-e', 'REGISTRY_STORAGE_DELETE_ENABLED=true', ...(observeWrites ? ['-e', 'REGISTRY_LOG_FORMATTER=json'] : []),
           ...(requiresAuth ? ['-e', 'REGISTRY_AUTH=htpasswd', '-e', 'REGISTRY_AUTH_HTPASSWD_REALM=publisher-fixture',
-            '-e', 'REGISTRY_AUTH_HTPASSWD_PATH=/tmp/classifarr-auth'] : []), image]));
+            '-e', 'REGISTRY_AUTH_HTPASSWD_PATH=/tmp/classifarr-auth'] : []), distributionFixtureImage]));
     assert.match(id, /^[a-f0-9]{64}$/u);
     if (native) await docker('cp', nativeConfig, `${id}:/tmp/classifarr-zot.json`);
     if (requiresAuth) await docker('cp', authFile, `${id}:/tmp/classifarr-auth`);
@@ -62,16 +74,10 @@ export async function openStagingCopyRegistryPair(t, { nativeConfig, authFile, o
   const stagingOrigin = await start('staging');
   const publicOrigin = await start('public');
 
-  async function manifestPutCount(origin, reference, { successfulOnly = false } = {}) {
+  function manifestPutCount(origin, reference, options) {
     const id = observed.get(origin);
-    assert.ok(id && /^(?:sha256-[0-9a-f]{64}|latest|v1\.0\.0-fixture)$/u.test(reference), 'Expected an observed fixture tag.');
-    const { stdout, stderr } = await promisify(execFile)('docker', ['--context', context, 'logs', id],
-      { timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true });
-    const entries = `${stdout}\n${stderr}`.split(/\r?\n/u).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
-    assert.ok(entries.some(entry => [200, 201].includes(entry['http.response.status'])), 'Registry request logging was not available.');
-    return entries.filter(entry => entry['http.request.method'] === 'PUT' && entry['http.response.status'] !== undefined &&
-      (!successfulOnly || entry['http.response.status'] === 201) &&
-      entry['http.request.uri'] === `/v2/fixture/publisher/manifests/${reference}`).length;
+    assert.ok(id, 'Expected an observed fixture registry.');
+    return countRegistryManifestPuts(context, id, reference, options);
   }
 
   return { stagingOrigin, publicOrigin, manifestPutCount };

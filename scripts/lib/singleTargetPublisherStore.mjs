@@ -32,10 +32,11 @@ const reconciliationSchema = `CREATE TABLE IF NOT EXISTS single_target_referrer_
   job_id TEXT PRIMARY KEY REFERENCES single_target_jobs(id), audit TEXT NOT NULL
 ) STRICT;`;
 
-export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollments, initialize = false, manifestOnlyRehearsal = false }) {
+export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollments, initialize = false,
+  manifestOnlyRehearsal = false, readOnly = false }) {
   const verifier = createSingleTargetRequestVerifier(enrollments, { manifestOnlyRehearsal });
   const { db, transaction, record, setPaused, close } = openPublisherSqliteCustody({
-    queuePath, witnessPath, initialize, fingerprint: verifier.fingerprint, schema,
+    queuePath, witnessPath, initialize, fingerprint: verifier.fingerprint, schema, readOnly,
   });
   const job = id => db.prepare('SELECT * FROM single_target_jobs WHERE id = ?').get(id);
   const referrerJournal = createSingleTargetReferrerJournal({ db, transaction, record, claimFor });

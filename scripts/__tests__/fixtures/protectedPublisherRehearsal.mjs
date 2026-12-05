@@ -18,36 +18,28 @@ import { openStagingCopyRegistryPair } from './stagingCopyRegistryPair.mjs';
 const requireServer = createRequire(new URL('../../../server/package.json', import.meta.url));
 const scratch = fileURLToPath(new URL('../../../.tmp/', import.meta.url));
 
-export async function openProtectedPublisherRehearsal(t) {
-  await mkdir(scratch, { recursive: true });
-  const directory = await mkdtemp(join(scratch, 'classifarr-registry-credentials-'));
-  const resources = [];
-  let store;
-  t.after(async () => {
-    const closed = await Promise.allSettled(resources.map(close => close()));
-    store?.close();
-    await rm(directory, { recursive: true, force: true });
-    for (const result of closed) if (result.status === 'rejected') throw result.reason;
-  });
-  const onClose = close => resources.push(close);
-  const password = randomBytes(32).toString('base64url');
-  const upstreamAuthorization = `Basic ${Buffer.from(`fixture:${password}`).toString('base64')}`;
-  const authFile = join(directory, 'htpasswd');
-  await writeFile(authFile, `fixture:${await requireServer('bcrypt').hash(password, 10)}\n`, { flag: 'wx', mode: 0o600 });
-  const { publicOrigin, manifestPutCount } = await openStagingCopyRegistryPair(t, { authFile, observeWrites: true });
-  const source = enrollDiscovery(createSingleTargetScenario(join(directory, 'source'), 'one', { previousDigest: null }), 'tag');
+export async function prepareProtectedPublisher({ directory, origin: publicOrigin, upstreamAuthorization, stageDirectory = join(directory, 'source') }) {
+  const source = enrollDiscovery(createSingleTargetScenario(stageDirectory, 'one', { previousDigest: null }), 'tag');
   const { name, publicKey, approvals, layout, index, staged } = source;
   const { root, sourceProof } = layout;
-  await seedProtectedPublisherRegistry({ layout, origin: publicOrigin, authorization: upstreamAuthorization });
+  if (upstreamAuthorization) {
+    await seedProtectedPublisherRegistry({ layout, origin: publicOrigin, authorization: upstreamAuthorization });
+  }
   const manifests = [[version, root], ['latest', root], [sourceProof.digest, sourceProof],
     [index.tag, { digest: index.digest, mediaType: indexMediaType }]]
     .map(([reference, { digest, mediaType }]) => ({ reference, digest, mediaType }));
   const gatewayOptions = { origin: publicOrigin, upstreamAuthorization, manifests, subject: root.digest, indexTag: index.tag };
   const paths = { queuePath: join(directory, 'queue.sqlite'), witnessPath: join(directory, 'witness.sqlite') };
   const enrollments = [{ publicKey, approvals }];
-  store = openSingleTargetPublisherStore({ ...paths, enrollments, initialize: true });
-  store.setPaused(false);
-  const handoff = writeReferrerWorkerInput({ directory, paths, enrollments }, source);
+  const store = openSingleTargetPublisherStore({ ...paths, enrollments, initialize: true });
+  let handoff;
+  try {
+    store.setPaused(false);
+    handoff = writeReferrerWorkerInput({ directory, paths, enrollments }, source);
+  } catch (error) {
+    store.close();
+    throw error;
+  }
 
   function publisher(gateway) {
     const registry = createLoopbackPublisherRegistry({ name, version, origin: gateway.origin, authorization: gateway.writer,
@@ -56,7 +48,33 @@ export async function openProtectedPublisherRehearsal(t) {
       registries: new Map([[name, registry]]) });
   }
 
-  return { source, store, paths, directory, handoff, gatewayOptions, publisher, onClose,
-    connect: (gateway, authorization) => startReferrerIdentity(onClose, handoff, { origin: gateway.origin, authorization }),
-    puts: (reference = index.tag, options) => manifestPutCount(publicOrigin, reference, options) };
+  return { source, store, paths, directory, handoff, gatewayOptions, publisher };
+}
+
+export async function createProtectedRegistryLogin(authFile) {
+  const password = randomBytes(32).toString('base64url');
+  const authorization = `Basic ${Buffer.from(`fixture:${password}`).toString('base64')}`;
+  await writeFile(authFile, `fixture:${await requireServer('bcrypt').hash(password, 10)}\n`, { flag: 'wx', mode: 0o600 });
+  return authorization;
+}
+
+export async function openProtectedPublisherRehearsal(t) {
+  await mkdir(scratch, { recursive: true });
+  const directory = await mkdtemp(join(scratch, 'classifarr-registry-credentials-'));
+  const resources = [];
+  let fixture;
+  t.after(async () => {
+    const closed = await Promise.allSettled(resources.map(close => close()));
+    fixture?.store.close();
+    await rm(directory, { recursive: true, force: true });
+    for (const result of closed) if (result.status === 'rejected') throw result.reason;
+  });
+  const onClose = close => resources.push(close);
+  const authFile = join(directory, 'htpasswd');
+  const upstreamAuthorization = await createProtectedRegistryLogin(authFile);
+  const { publicOrigin, manifestPutCount } = await openStagingCopyRegistryPair(t, { authFile, observeWrites: true });
+  fixture = await prepareProtectedPublisher({ directory, origin: publicOrigin, upstreamAuthorization });
+  return { ...fixture, onClose,
+    connect: (gateway, authorization) => startReferrerIdentity(onClose, fixture.handoff, { origin: gateway.origin, authorization }),
+    puts: (reference = fixture.source.index.tag, options) => manifestPutCount(publicOrigin, reference, options) };
 }

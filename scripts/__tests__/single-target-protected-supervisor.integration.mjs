@@ -1,0 +1,84 @@
+/* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { openAliasLocalDocker } from './fixtures/aliasPostgresContainer.mjs';
+import { createProtectedRegistryLogin } from './fixtures/protectedPublisherRehearsal.mjs';
+import { countRegistryManifestPuts, distributionFixtureImage } from './fixtures/stagingCopyRegistryPair.mjs';
+
+const nodeImage = 'node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
+const scripts = fileURLToPath(new URL('../', import.meta.url));
+const scratch = fileURLToPath(new URL('../../.tmp/', import.meta.url));
+
+async function startRunner(context, id, authorization) {
+  const child = spawn('docker', ['--context', context, 'start', '-ai', id], { windowsHide: true });
+  const output = [];
+  let size = 0;
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => {
+    size += bytes.length;
+    if (size <= 16_384) output.push(bytes);
+  });
+  child.stdin.on('error', () => {});
+  child.stdin.end(`${authorization}\n`);
+  const timer = setTimeout(() => child.kill(), 40_000);
+  try {
+    const [exit] = await once(child, 'close');
+    const report = Buffer.concat(output).toString('utf8').replaceAll(authorization, '[redacted]');
+    assert.ok(exit === 0 && size <= 16_384, `The protected supervisor fixture failed.\n${report}`);
+    return report;
+  } finally { clearTimeout(timer); }
+}
+
+test('authenticated Distribution and the separated gateway preserve an unresolved registry write', async t => {
+  const { context, docker } = await openAliasLocalDocker();
+  const prefix = `classifarr-protected-exit-${randomUUID()}`;
+  const label = `io.classifarr.protected-exit-fixture=${prefix}`;
+  await mkdir(scratch, { recursive: true });
+  const directory = await mkdtemp(join(scratch, 'classifarr-protected-exit-'));
+  const authFile = join(directory, 'htpasswd');
+  t.after(async () => {
+    try {
+      for (const role of ['runner', 'registry']) {
+        const id = await docker('ps', '-aq', '--no-trunc', '--filter', `label=${label}`, '--filter', `name=^/${prefix}-${role}$`);
+        if (!id) continue;
+        assert.match(id, /^[a-f0-9]{64}$/u);
+        assert.equal(await docker('inspect', id, '--format', '{{.Name}}'), `/${prefix}-${role}`);
+        const volume = await docker('inspect', id, '--format', '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}');
+        assert.match(volume, /^[a-f0-9]{64}$/u);
+        await docker('rm', '-fv', id);
+        assert.equal(await docker('volume', 'ls', '-q', '--filter', `name=${volume}`), '');
+      }
+      assert.equal(await docker('ps', '-aq', '--filter', `label=${label}`), '');
+    } finally {
+      await rm(authFile, { force: true });
+      await rmdir(directory);
+    }
+  });
+  const authorization = await createProtectedRegistryLogin(authFile);
+  const registryId = await docker('create', '--pull=never', '--name', `${prefix}-registry`, '--label', label,
+    '--network=none', '--memory=128m', '--cpus=1', '--pids-limit=64',
+    '-e', 'REGISTRY_HTTP_ADDR=127.0.0.1:5000', '-e', 'REGISTRY_LOG_FORMATTER=json',
+    '-e', 'REGISTRY_AUTH=htpasswd', '-e', 'REGISTRY_AUTH_HTPASSWD_REALM=protected-exit-fixture',
+    '-e', 'REGISTRY_AUTH_HTPASSWD_PATH=/tmp/classifarr-auth', distributionFixtureImage);
+  assert.match(registryId, /^[a-f0-9]{64}$/u);
+  await docker('cp', authFile, `${registryId}:/tmp/classifarr-auth`);
+  await docker('start', registryId);
+  const runnerId = await docker('create', '-i', '--pull=never', '--name', `${prefix}-runner`, '--label', label,
+    `--network=container:${registryId}`, '--read-only', '--security-opt=no-new-privileges', '--cap-drop=ALL',
+    '--cap-add=CHOWN', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=KILL', '--memory=192m', '--cpus=1', '--pids-limit=80',
+    '--mount', `type=bind,source=${scripts},target=/source,readonly`, '--mount', 'type=volume,target=/work',
+    '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs');
+  assert.match(runnerId, /^[a-f0-9]{64}$/u);
+  const report = await startRunner(context, runnerId, authorization);
+  assert.equal(await docker('inspect', runnerId, '--format', '{{.State.ExitCode}}'), '0');
+  const indexTag = /^verified-index (sha256-[a-f0-9]{64})$/mu.exec(report)?.[1];
+  assert.ok(indexTag, 'The protected supervisor fixture did not verify its index.');
+  assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
+  assert.equal(await countRegistryManifestPuts(context, registryId, indexTag, { successfulOnly: true }), 1);
+  assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), 0);
+});

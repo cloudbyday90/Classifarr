@@ -1,32 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
-import { once } from 'node:events';
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { coordinatorUid, localForkOptions, receive, supervisorUid } from './singleTargetSupervisorIdentity.mjs';
-
-function startActor(script, flags, uid) {
-  const child = fork(new URL(`./${script}`, import.meta.url), flags,
-    uid === undefined ? localForkOptions : { ...localForkOptions, uid, gid: uid });
-  return { child, exited: once(child, 'close') };
-}
-
-async function runActor(script, flags, uid, input) {
-  const { child, exited } = startActor(script, flags, uid);
-  const report = await receive(child, input);
-  assert.deepEqual(await exited, [0, null]);
-  return report;
-}
-
-function directory(root, name, uid, gid, mode) {
-  const path = join(root, name);
-  mkdirSync(path);
-  chmodSync(path, mode);
-  chownSync(path, uid, gid);
-  return path;
-}
+import { coordinatorUid, receive, runSupervisorActor as runActor, startSupervisorActor as startActor,
+  sealSupervisorLaunch as sealLaunch, supervisorDirectory as directory, supervisorUid } from './singleTargetSupervisorIdentity.mjs';
 
 function authorityInput(root, name, publicKey, journal) {
   const path = directory(root, name, coordinatorUid, coordinatorUid, 0o700);
@@ -39,13 +17,6 @@ function authorityInput(root, name, publicKey, journal) {
 
 function coordinate(input, extra) {
   return runActor('singleTargetSupervisorCoordinatorProcess.mjs', [], coordinatorUid, { ...input, ...extra });
-}
-
-function sealLaunch(root, name, input, issued) {
-  const path = join(root, `${name}.json`);
-  writeFileSync(path, JSON.stringify({ ...issued, paths: input.journal, publicKey: input.scope.exitObserverKey,
-    authorityPath: input.paths.queuePath }), { flag: 'wx', mode: 0o444 });
-  return path;
 }
 
 async function startSupervisor(launchPath) {

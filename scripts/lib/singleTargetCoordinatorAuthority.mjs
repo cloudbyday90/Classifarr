@@ -32,9 +32,9 @@ function observationBytes(witness, row) {
 }
 
 /** Independent custody for one enrolled gateway target. Only setup initializes it. */
-export function openSingleTargetCoordinatorAuthority({ queuePath, witnessPath, scope, initialize = false }) {
+export function openSingleTargetCoordinatorAuthority({ queuePath, witnessPath, scope, initialize = false, readOnly = false }) {
   const observerKey = scope.exitObserverKey === undefined ? null : exitObserverKey(scope.exitObserverKey);
-  const { db, transaction, record, close } = openPublisherSqliteCustody({ queuePath, witnessPath, initialize, schema,
+  const { db, transaction, record, close } = openPublisherSqliteCustody({ queuePath, witnessPath, initialize, schema, readOnly,
     fingerprint: digest({ schema: 'classifarr.local-coordinator-authority.v2', scope }) });
   const issued = new WeakMap();
   function current() {

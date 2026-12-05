@@ -6,9 +6,11 @@ import { once } from 'node:events';
 import { gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 
 export async function startReplacementGateway({ onClose, handoff }, inputs,
-  { observe, authorityMode = 'replacement-rehearsal' } = {}) {
-  const child = fork(new URL('./singleTargetReplacementGatewayProcess.mjs', import.meta.url), [handoff, authorityMode], {
-    env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 40_000, windowsHide: true,
+  { observe, authorityMode = 'replacement-rehearsal', identity, launchPath } = {}) {
+  const args = launchPath === undefined ? [handoff, authorityMode] : [handoff, authorityMode, launchPath];
+  const child = fork(new URL('./singleTargetReplacementGatewayProcess.mjs', import.meta.url), args, {
+    uid: identity?.uid, gid: identity?.gid, env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    timeout: 40_000, windowsHide: true,
   });
   const exited = once(child, 'exit');
   const forwarded = Promise.withResolvers();

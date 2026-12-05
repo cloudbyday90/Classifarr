@@ -1,15 +1,28 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import assert from 'node:assert/strict';
 import { createPublicKey } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { openSync, readFileSync } from 'node:fs';
+import { gatewayCustodyJson } from '../../lib/gatewayCustodyEncoding.mjs';
 import { singleTargetCoordinatorGrantSchema } from '../../lib/singleTargetCoordinatorAuthority.mjs';
 import { openSingleTargetPublisherStore } from '../../lib/singleTargetPublisherStore.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { startSingleTargetCredentialGateway } from './singleTargetCredentialGateway.mjs';
 import { assessGatewayAdmission, gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
+import { assertIdentity, assertJournalProtected, assertReadOnlyCustody, gatewayUid,
+  readSupervisorLaunch } from './singleTargetSupervisorIdentity.mjs';
 
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
-const [handoff, authorityMode] = process.argv.slice(2);
+const [handoff, authorityMode, launchPath] = process.argv.slice(2);
+const readOnly = authorityMode === 'supervised-registry';
+if (readOnly) {
+  assertIdentity(gatewayUid);
+  const launch = readSupervisorLaunch(launchPath);
+  assert.ok(gatewayCustodyJson(launch.grant) === gatewayCustodyJson(grant), 'The gateway received a different launch grant.');
+  assertJournalProtected(launch.paths);
+  assert.throws(() => openSync(launch.paths.journalPath, 'r'), { code: 'EACCES' });
+  assertReadOnlyCustody(paths, authorityContext.paths);
+}
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
 const enrollments = input.enrollments.map(entry => ({ ...entry, publicKey: createPublicKey(entry.publicKey) }));
 const wire = Buffer.from(input.wire, 'base64');
@@ -26,12 +39,13 @@ try {
     custodyFiles: () => gatewayCustodyFiles(paths),
     authorizes(candidate) {
       if (authorityMode === 'replacement-rehearsal') return candidate.schema === undefined && !authorityContext;
-      if (authorityMode !== 'durable-coordinator' || candidate.schema !== singleTargetCoordinatorGrantSchema || !authorityContext) return false;
-      authority ??= openCurrentCoordinatorAuthority(authorityContext);
+      if ((!readOnly && authorityMode !== 'durable-coordinator') || candidate.schema !== singleTargetCoordinatorGrantSchema ||
+          !authorityContext) return false;
+      authority ??= openCurrentCoordinatorAuthority(authorityContext, { readOnly });
       return authority.authorizes(candidate);
     },
     inspect() {
-      store ??= openSingleTargetPublisherStore({ queuePath: paths.queuePath, witnessPath: paths.witnessPath, enrollments });
+      store ??= openSingleTargetPublisherStore({ ...paths, enrollments, readOnly });
       return store.inspectRegistryCustody(wire);
     },
   });

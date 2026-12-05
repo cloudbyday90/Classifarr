@@ -1,0 +1,114 @@
+/* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { once } from 'node:events';
+import { indexMediaType, openLocalRegistryExchange } from '../../lib/localStagingRegistry.mjs';
+import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
+import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
+import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
+import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisorLaunch, startSupervisorActor,
+  supervisorDirectory, supervisorUid } from './singleTargetSupervisorIdentity.mjs';
+
+const distribution = 'http://127.0.0.1:5000';
+const actorTimeout = 35_000;
+
+async function waitForRegistry() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      const result = await fetch(`${distribution}/v2/`, { redirect: 'error', signal: AbortSignal.timeout(350) });
+      await result.body?.cancel();
+      if (result.status === 401) return;
+    } catch { /* Distribution is starting in its private namespace. */ }
+    await delay(100);
+  }
+  assert.fail('The protected Distribution fixture did not become ready.');
+}
+
+async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply }) {
+  const launchPath = sealSupervisorLaunch(root, name, input, issued, { handoff: details.handoff, route: details.route,
+    publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply });
+  const { child, exited } = startSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['observe', launchPath], undefined, actorTimeout);
+  const forwarded = Promise.withResolvers();
+  child.on('message', report => { if (report.indexForwarded === true) forwarded.resolve(); });
+  const gateway = await receive(child, { upstreamAuthorization });
+  return { gateway, forwarded: forwarded.promise, async stopAfterCommit() {
+    assert.deepEqual(await receive(child, 'shutdown'), { committed: true });
+    await assert.rejects(fetch(gateway.origin, { signal: AbortSignal.timeout(2000) }), error => error.cause?.code === 'ECONNREFUSED');
+    assert.ok(child.kill('SIGKILL'));
+    assert.deepEqual(await exited, [null, 'SIGKILL']);
+  } };
+}
+
+test('the separated credential gateway keeps an accepted PUT held after supervisor recovery', { timeout: 34_000 }, async () => {
+  assert.equal(process.platform, 'linux');
+  assert.equal(process.getuid(), 0);
+  process.setgroups([]);
+  const lines = createInterface({ input: process.stdin, terminal: false });
+  const [upstreamAuthorization] = await once(lines, 'line');
+  lines.close();
+  assert.ok(/^Basic [A-Za-z0-9+/=]{20,100}$/u.test(upstreamAuthorization), 'The fixture registry login is unavailable.');
+  await waitForRegistry();
+
+  const root = mkdtempSync('/work/protected-exit-');
+  chmodSync(root, 0o755);
+  const privateDir = supervisorDirectory(root, 'supervisor-key', supervisorUid, supervisorUid, 0o700);
+  const journalDir = supervisorDirectory(root, 'supervisor-journal', supervisorUid, coordinatorUid, 0o2750);
+  const publisherDir = supervisorDirectory(root, 'publisher', coordinatorUid, gatewayUid, 0o2750);
+  const stageDirectory = supervisorDirectory(root, 'stage', coordinatorUid, coordinatorUid, 0o755);
+  const authorityDir = supervisorDirectory(root, 'authority', coordinatorUid, gatewayUid, 0o2750);
+  const keyPath = join(privateDir, 'observer.pem');
+  const journalPath = join(journalDir, 'original.sqlite');
+  const nextJournal = join(journalDir, 'successor.sqlite');
+  const { publicKey } = await runSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['provision'], supervisorUid,
+    { keyPath, journals: [journalPath, nextJournal] });
+  const issuer = startSupervisorActor('singleTargetProtectedPublisherProcess.mjs', [], coordinatorUid, actorTimeout);
+  const details = await receive(issuer.child, { origin: distribution, directory: publisherDir, stageDirectory });
+  await seedProtectedPublisherRegistry({ layout: details.layout, origin: distribution, authorization: upstreamAuthorization });
+  const publish = (action, gateway) => receive(issuer.child, { action, gateway });
+  const paths = { queuePath: join(authorityDir, 'authority.sqlite'), witnessPath: join(authorityDir, 'witness.sqlite') };
+  const { checkpoint, files, route, index } = details;
+  const scope = { registry: checkpoint.registry, lineage: checkpoint.lineage, enrollment: checkpoint.config,
+    route: gatewayRouteFingerprint(route), files, exitObserverKey: publicKey };
+  const original = { paths, scope, checkpoint, journal: { keyPath, journalPath }, readOnlyGateway: true };
+  const coordinate = command => runSupervisorActor('singleTargetSupervisorCoordinatorProcess.mjs', [], coordinatorUid, command);
+  const issued = await coordinate({ ...original, initialize: true });
+  const predecessor = await openGateway(root, 'original', original, issued, { details, upstreamAuthorization, holdReply: true });
+  assert.equal(predecessor.gateway.status, 'ready');
+  assert.deepEqual(await publish('prepare', predecessor.gateway), { ready: true });
+  const effect = publish('index', predecessor.gateway);
+  await Promise.race([predecessor.forwarded, effect.then(() => assert.fail('Distribution did not accept the index before exit.'))]);
+  await predecessor.stopAfterCommit();
+  const held = await effect;
+  assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
+
+  const freshCheckpoint = await publish('inspect');
+  assert.equal(freshCheckpoint.active, 'held');
+  const recovery = { ...original, checkpoint: freshCheckpoint, grant: issued.grant, evidence: journalPath };
+  const contenders = await Promise.all([coordinate(recovery), coordinate(recovery)]);
+  const winners = contenders.filter(result => result.reserved);
+  assert.equal(winners.length, 1);
+  assert.equal(winners[0].generation, 2);
+  const port = Number(new URL(predecessor.gateway.origin).port);
+  const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
+    { details, upstreamAuthorization, port });
+  assert.equal(successor.gateway.origin, predecessor.gateway.origin);
+  assert.equal(successor.gateway.status, 'target_held');
+  const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
+  const indexPath = `manifests/${index.tag}`;
+  const bytes = Buffer.from(index.bytes, 'base64');
+  assert.equal((await exchange(indexPath, 'GET', { Authorization: predecessor.gateway.writer })).status, 401);
+  const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
+  assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
+  const retried = await exchange(indexPath, 'PUT', { Authorization: successor.gateway.writer,
+    'Content-Type': indexMediaType, 'Content-Length': bytes.length }, bytes);
+  assert.equal(retried.status, 503);
+  assert.deepEqual(await publish('verify-held', successor.gateway), { held, promotion: 'target_held' });
+  await successor.stopAfterCommit();
+  issuer.child.send({ action: 'shutdown' });
+  assert.deepEqual(await issuer.exited, [0, null]);
+  process.stdout.write(`verified-index ${index.tag}\n`);
+});

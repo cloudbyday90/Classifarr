@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI protected supervisor rehearsal** — Run the credential gateway against
+  authenticated Distribution with read-only custody. Recover gateway ownership
+  from its signed exit journal while keeping an unacknowledged index PUT held.
 - **OCI supervisor exit journal rehearsal** — Qualify separate Linux identities
   for the supervisor, gateway and coordinator. Verify recovery from the exact
   exit proof after the supervisor dies before handoff. Preserve exact numeric

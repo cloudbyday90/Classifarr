@@ -5,6 +5,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'no
 import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { initializeSupervisorExitJournal, saveSupervisorExitProof } from '../../lib/singleTargetSupervisorExitJournal.mjs';
+import { startReplacementGateway } from './singleTargetReplacementGateway.mjs';
 import { assertIdentity, gatewayUid, localForkOptions, readSupervisorLaunch, receive, supervisorUid } from './singleTargetSupervisorIdentity.mjs';
 
 function provision({ keyPath, journals }) {
@@ -19,27 +20,46 @@ async function observe(launchPath) {
   let launch;
   try { launch = readSupervisorLaunch(launchPath); }
   catch { process.send({ status: 'launch_unavailable' }); return; }
-  const { paths, publicKey, observation, authorityPath, grantHash } = launch;
-  // Only the disposable bootstrap can nominate the fixed executable and its UID.
-  const gateway = fork(new URL('./singleTargetSupervisorGatewayProcess.mjs', import.meta.url), [launchPath], {
-    ...localForkOptions, uid: gatewayUid, gid: gatewayUid,
-  });
-  const gatewayClosed = once(gateway, 'close');
-  process.setgroups([]);
-  process.setgid(supervisorUid);
-  process.setuid(supervisorUid);
-  assertIdentity(supervisorUid);
-  assert.throws(() => readFileSync(authorityPath), { code: 'EACCES' });
-
+  const { paths, publicKey, observation, authorityPath, grantHash, registry, grant } = launch;
   const disconnected = once(process, 'disconnect');
-  const ready = await receive(gateway);
-  assert.equal(ready.grantHash, grantHash);
+  let gatewayClosed;
+  function observeChild(child) {
+    gatewayClosed = once(child, 'close');
+    process.setgroups([]);
+    process.setgid(supervisorUid);
+    process.setuid(supervisorUid);
+    assertIdentity(supervisorUid);
+    assert.throws(() => readFileSync(authorityPath), { code: 'EACCES' });
+  }
+  let gateway;
+  if (registry) {
+    const [{ upstreamAuthorization }] = await once(process, 'message');
+    assert.ok(/^Basic [A-Za-z0-9+/=]{20,100}$/u.test(upstreamAuthorization), 'The fixture registry login is unavailable.');
+    const { handoff, route, publisherPaths, authorityContext, port, holdReply } = registry;
+    gateway = await startReplacementGateway({ handoff, onClose() {} }, {
+      configuration: grant.configuration, grant, routeOptions: { ...route, upstreamAuthorization },
+      paths: publisherPaths, authorityContext, port, holdReply,
+    }, { observe: observeChild, authorityMode: 'supervised-registry', identity: { uid: gatewayUid, gid: gatewayUid }, launchPath });
+    if (holdReply) void gateway.forwarded.then(() => {
+      if (process.connected) process.send({ indexForwarded: true });
+    });
+  } else {
+    // Only the disposable bootstrap can nominate the fixed executable and its UID.
+    const child = fork(new URL('./singleTargetSupervisorGatewayProcess.mjs', import.meta.url), [launchPath], {
+      ...localForkOptions, uid: gatewayUid, gid: gatewayUid,
+    });
+    observeChild(child);
+    const ready = await receive(child);
+    assert.equal(ready.grantHash, grantHash);
+    gateway = { origin: ready.origin, stop() { if (child.connected) child.send('shutdown'); } };
+  }
   const shutdown = once(process, 'message');
-  process.send({ origin: ready.origin });
+  const { origin, status, reader, writer } = gateway;
+  process.send(registry ? { origin, status, reader, writer } : { origin });
   const [action] = await Promise.race([shutdown, disconnected]);
   if (action === undefined) return;
   assert.equal(action, 'shutdown');
-  gateway.send('shutdown');
+  await gateway.stop();
   assert.deepEqual(await gatewayClosed, [0, null]);
 
   const key = createPrivateKey(readFileSync(paths.keyPath));

@@ -4,13 +4,13 @@ import { gatewayCustodyJson } from '../../lib/gatewayCustodyEncoding.mjs';
 import { openSingleTargetCoordinatorAuthority } from '../../lib/singleTargetCoordinatorAuthority.mjs';
 import { gatewayCustodyFiles } from './singleTargetGatewayAdmission.mjs';
 
-export function openCurrentCoordinatorAuthority({ paths, files, scope }) {
+export function openCurrentCoordinatorAuthority({ paths, files, scope }, { readOnly = false } = {}) {
   const expected = gatewayCustodyJson(files);
   function inspectFiles() {
     requireReceipt(gatewayCustodyJson(gatewayCustodyFiles(paths)) === expected, 'The coordinator authority files differ from enrollment.');
   }
   inspectFiles();
-  const authority = openSingleTargetCoordinatorAuthority({ queuePath: paths.queuePath, witnessPath: paths.witnessPath, scope });
+  const authority = openSingleTargetCoordinatorAuthority({ ...paths, scope, readOnly });
   return {
     ...authority,
     reserve(checkpoint, observerPublicKey) { inspectFiles(); return authority.reserve(checkpoint, observerPublicKey); },
