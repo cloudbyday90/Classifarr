@@ -26,5 +26,5 @@ export async function rehearseCustodyCommit({ handoff, promotionWire, checkpoint
   assert.deepEqual(committed.job, expected);
   assert.deepEqual([committed.held, committed.dispatch], [before.held, before.dispatch]);
   assert.deepEqual(await Promise.all([run('replay'), run('replay')]), [expected, expected]);
-  return async () => assert.deepEqual(await run('inspect'), committed);
+  return { head: committed.heads[0], async assertRetained() { assert.deepEqual(await run('inspect'), committed); } };
 }

@@ -21,9 +21,8 @@ locally.
 All 26 integration cases passed with two test files running at a time. The
 receipt conformance gate passed 156 Node and six Python checks.
 
-## Next recommendation
+## Follow-up
 
-Restore the pre-admission publisher database and witness one at a time in the
-disposable rehearsal. Verify that the already-running gateway detects either
-stale copy before forwarding. Reopen the current pair and confirm the committed
-alias row and the original registry hold.
+The [one-sided custody restore rehearsal](classifarr-oci-custody-restore-outcome.md)
+checks the running gateway with each pre-admission copy and verifies the
+committed alias admission and registry hold after repair.

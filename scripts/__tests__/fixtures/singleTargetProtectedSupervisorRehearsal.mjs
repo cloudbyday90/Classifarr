@@ -11,6 +11,7 @@ import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
 import { rehearseCustodyCommit } from './singleTargetCustodyCommitRehearsal.mjs';
+import { createCustodyRestoreRehearsal } from './singleTargetCustodyRestoreRehearsal.mjs';
 import { rehearseCustodyRollback } from './singleTargetCustodyRollbackRehearsal.mjs';
 import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisorLaunch, startSupervisorActor,
   supervisorDirectory, supervisorUid } from './singleTargetSupervisorIdentity.mjs';
@@ -105,15 +106,20 @@ test('the separated credential gateway keeps an accepted PUT held through exit a
   assert.equal((await exchange(indexPath, 'GET', { Authorization: predecessor.gateway.writer })).status, 401);
   await rehearseCustodyRollback({ paths: details.paths, checkpoint: freshCheckpoint, exchange,
     reader: successor.gateway.reader, writer: successor.gateway.writer, indexPath, bytes });
-  const assertCommitRetained = await rehearseCustodyCommit({ handoff: details.handoff, promotionWire: details.promotionWire,
+  const restore = createCustodyRestoreRehearsal({ paths: details.paths, files, indexPath, bytes });
+  await restore.capture('before', freshCheckpoint.head);
+  const committed = await rehearseCustodyCommit({ handoff: details.handoff, promotionWire: details.promotionWire,
     checkpoint: freshCheckpoint, held });
+  await restore.capture('current', committed.head);
   const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
   assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
+  await restore.verify({ before: freshCheckpoint.head, current: committed.head, exchange,
+    reader: successor.gateway.reader, writer: successor.gateway.writer });
   const retried = await exchange(indexPath, 'PUT', { Authorization: successor.gateway.writer,
     'Content-Type': indexMediaType, 'Content-Length': bytes.length }, bytes);
   assert.equal(retried.status, 503);
   assert.deepEqual(await publish('verify-held', successor.gateway), { held, promotion: 'target_held' });
-  await assertCommitRetained();
+  await committed.assertRetained();
   await successor.stopAfterCommit();
   issuer.child.send({ action: 'shutdown' });
   assert.deepEqual(await issuer.exited, [0, null]);

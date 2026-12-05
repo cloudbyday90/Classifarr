@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI one-sided custody restore rehearsal** — Restore an older publisher
+  primary and witness one at a time. Verify the running gateway refuses both
+  mismatches and resumes reads when the committed pair is restored.
 - **OCI custody commit acknowledgement rehearsal** — Kill the writer after
   alias admission commits and before it reports success. Verify exact replay
   preserves the single queued job and the existing registry write hold.

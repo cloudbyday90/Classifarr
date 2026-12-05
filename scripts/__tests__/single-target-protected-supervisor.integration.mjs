@@ -34,7 +34,7 @@ async function startRunner(context, id, authorization) {
   } finally { clearTimeout(timer); }
 }
 
-test('authenticated Distribution and the separated gateway preserve an unresolved write across custody crashes', async t => {
+test('authenticated Distribution and the separated gateway preserve an unresolved write across custody crashes and restores', async t => {
   const { context, docker } = await openAliasLocalDocker();
   const prefix = `classifarr-protected-exit-${randomUUID()}`;
   const label = `io.classifarr.protected-exit-fixture=${prefix}`;
@@ -81,7 +81,7 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag, { successfulOnly: true }), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), 0);
-  // Discovery reads the tag once. Successful probes bracket rollback and follow post-commit recovery.
-  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), 4);
-  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), 2);
+  // Discovery, the two rollback probes, post-commit readback and the two current-pair restore probes.
+  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), 6);
+  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), 4);
 });
