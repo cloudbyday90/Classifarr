@@ -14,7 +14,7 @@ const [input] = await Promise.race([launch, disconnected]);
 let authority;
 try {
   if (input?.action === 'launch') {
-    const { grant, authorityContext, routeOptions, paths, port, holdReply } = input;
+    const { grant, authorityContext, routeOptions, paths, port, holdReply, holdExitRecord } = input;
     authority = openCurrentCoordinatorAuthority(authorityContext);
     const observation = authority.exitObservationBytes(grant, observerPublicKey);
     let closed;
@@ -36,7 +36,16 @@ try {
       await stopGateway?.();
     }
     const [code, signal] = await closed;
-    if (code === 0 && signal === null) authority.recordGatewayExit(grant, sign(null, observation, privateKey));
+    if (code === 0 && signal === null) {
+      const signature = sign(null, observation, privateKey);
+      if (holdExitRecord) {
+        // The test parent kills this observer here. A disconnect alone also discards the volatile proof.
+        if (process.connected) process.send({ exitRecordPending: true }, () => {});
+        await disconnected;
+      } else {
+        authority.recordGatewayExit(grant, signature);
+      }
+    }
   }
 } finally {
   authority?.close();

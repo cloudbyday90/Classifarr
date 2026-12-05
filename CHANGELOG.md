@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI exit observer loss rehearsal** — Verify that a clean gateway exit
+  leaves ownership and an unacknowledged registry write held when the observer
+  dies before it saves the signed proof.
 - **OCI predecessor exit evidence rehearsal** — Record the exact gateway's
   clean exit through an independently enrolled observer. Allow a fresh
   coordinator to retire that owner while preserving holds on unacknowledged

@@ -20,9 +20,7 @@ qualification used sibling processes under a trusted local fixture account.
 All 23 loopback integration cases passed, along with 156 Node and six Python
 receipt conformance checks.
 
-## Next recommendation
+## Follow-up
 
-Rehearse observer loss before its exit record commits, including a restart after
-the gateway becomes unreachable. Confirm that the claim remains held, then assess
-whether a separately administered supervisor can retain trustworthy evidence
-without granting a restarted coordinator authority to infer the exit.
+The [observer loss rehearsal](classifarr-oci-observer-loss-outcome.md) checks
+restart after the gateway closes and the observer dies before saving the proof.
