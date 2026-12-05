@@ -21,9 +21,8 @@ cached locally.
 All 26 integration cases passed with two test files running at a time. The
 receipt conformance gate passed 156 Node and six Python checks.
 
-## Next recommendation
+## Follow-up
 
-Rehearse the other side of the commit boundary. Terminate the writable custody
-process after both files commit and before it reports success. Verify that a
-fresh process can recognize the exact committed transition without repeating it
-or changing the separate registry acknowledgement requirement.
+The [custody commit acknowledgement rehearsal](classifarr-oci-custody-commit-outcome.md)
+covers a writer killed after commit, exact replay and the surviving registry
+write hold.

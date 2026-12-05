@@ -44,6 +44,7 @@ try {
   const { root, sourceProof, staged } = source.layout;
   process.send({ handoff, route: gatewayOptions, paths, files: gatewayCustodyFiles(paths), checkpoint: inspect(),
     layout: { root, sourceProof, staged },
+    promotionWire: source.wire(2).toString('base64'),
     index: { tag: source.index.tag, bytes: source.index.bytes.toString('base64') } });
   for await (const [message] of messages) {
     if (message.action === 'shutdown') break;

@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI custody commit acknowledgement rehearsal** — Kill the writer after
+  alias admission commits and before it reports success. Verify exact replay
+  preserves the single queued job and the existing registry write hold.
 - **OCI custody rollback rehearsal** — Crash a writer after SQLite spills
   uncommitted pages to both custody files. Verify the read-only gateway blocks
   forwarding until the writable owner restores both copies, while the original
