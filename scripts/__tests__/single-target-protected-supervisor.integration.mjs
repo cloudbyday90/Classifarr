@@ -76,6 +76,11 @@ async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
     '--mount', 'type=volume,target=/freshness', '--mount', 'type=volume,target=/completion',
     '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs', stopAt);
   assert.match(runnerId, /^[a-f0-9]{64}$/u);
+  const volumeMounts = await docker('inspect', runnerId, '--format',
+    '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Destination .Name}}{{end}}{{end}}');
+  const volumesByDestination = new Map(volumeMounts.split(/\r?\n/u).map(line => line.trim().split(/\s+/u)));
+  assert.deepEqual([...volumesByDestination.keys()].sort(), ['/completion', '/freshness', '/work']);
+  assert.equal(new Set(volumesByDestination.values()).size, 3);
   const report = await startRunner(context, runnerId, authorization);
   assert.equal(await docker('inspect', runnerId, '--format', '{{.State.ExitCode}}'), '0');
   const [, boundary, indexTag] = /^verified-observer-loss (before-insert|after-commit) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { initializeCustodyCompletionJournal, matchesCustodyCompletion, saveCustodyCompletion } from '../../lib/singleTargetCustodyCompletionJournal.mjs';
 import { openCustodyFreshness } from '../../lib/singleTargetCustodyFreshness.mjs';
 import { custodyAdmissionCompletion, custodyAdmissionIntent, decodeCustodyCommitInput, inspectCustodyAdmission } from './singleTargetCustodyCommitEvidence.mjs';
+import { inventoryCustodyEvidence } from './singleTargetCustodyEvidenceInventory.mjs';
 import { gatewayCustodyFiles } from './singleTargetGatewayAdmission.mjs';
 import { assertFreshnessProtected, assertIdentity, assertJournalProtected, assertReadOnlyCustody, completionObserverUid,
-  freshnessUid, gatewayUid } from './singleTargetSupervisorIdentity.mjs';
+  custodyVerifierUid, freshnessUid, gatewayUid } from './singleTargetSupervisorIdentity.mjs';
 
 function provision({ keyPath, journalPath }) {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -63,13 +63,6 @@ async function observe(input, stopAt) {
   } finally { checkpoint.close(); }
 }
 
-function journalIsEmpty(input) {
-  assertJournalProtected(input);
-  const db = new DatabaseSync(input.journalPath, { readOnly: true });
-  try { return db.prepare('SELECT NOT EXISTS (SELECT 1 FROM completion) AS empty').get().empty === 1; }
-  finally { db.close(); }
-}
-
 async function recover(input, pauseBeforeFinalize) {
   const { freshness, options, journalPath, publicKey } = input;
   assertJournalProtected(input);
@@ -95,16 +88,18 @@ try {
     assertIdentity(completionObserverUid, gatewayUid);
     const [paths] = await once(process, 'message');
     process.send(provision(paths));
+  } else if (action === 'inventory') {
+    assertIdentity(custodyVerifierUid, gatewayUid);
+    const input = readLaunch(launch);
+    process.send(inventoryCustodyEvidence(input, inspect(input)));
   } else {
-    assert.ok(['observe', 'pause', 'recover', 'check-empty'].includes(action));
+    assert.ok(['observe', 'pause', 'recover'].includes(action));
     assertIdentity(action === 'observe' ? completionObserverUid : freshnessUid, gatewayUid);
     const input = readLaunch(launch);
     assertReadOnlyCustody(input.options.paths);
     if (action === 'observe') {
       assert.ok([undefined, 'before-insert', 'after-commit'].includes(stopAt));
       await observe(input, stopAt);
-    } else if (action === 'check-empty') {
-      process.send({ empty: journalIsEmpty(input) });
     } else {
       process.send(await recover(input, action === 'pause') ?? { accepted: false });
     }

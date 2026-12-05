@@ -114,27 +114,38 @@ test(`the separated credential gateway handles completion observer loss ${stopAt
     reader: successor.gateway.reader, writer: successor.gateway.writer, indexPath, bytes });
   const restore = createCustodyRestoreRehearsal({ paths: details.paths, files });
   const probes = custodyFreshnessProbes({ exchange, indexPath, bytes, reader: successor.gateway.reader, writer: successor.gateway.writer });
-  if (stopAt === 'after-commit') await restore.capture('before', freshCheckpoint.head);
+  await restore.capture('before', freshCheckpoint.head);
   const pending = await freshness.arm();
   assert.deepEqual([pending.sequence, pending.phase, pending.head], [2, 'pending', freshCheckpoint.head]);
   const otherCheckpoint = await freshness.otherPendingCheckpoint();
   const completion = await prepareCustodyCompletion({ root, freshness: freshness.freshness, otherCheckpoint,
     otherPublicKey: publicKey, requests: details.completionRequests, promotionWire: details.promotionWire, files, stopAt });
+  const beforeAdmission = stopAt === 'before-insert' ? await completion.inventory() : null;
   await probes.assertDenied();
   const committed = await rehearseCustodyCommit({ handoff: details.handoff, promotionWire: details.promotionWire,
     checkpoint: freshCheckpoint, held, freshness: freshness.freshness, pending });
   await completion.killObserver();
   assert.deepEqual(freshness.read(), pending);
+  await restore.capture('current', committed.head);
+  const heads = { before: freshCheckpoint.head, current: committed.head };
   await probes.assertDenied();
   let checkpointAfter = pending;
   if (stopAt === 'before-insert') {
-    await completion.assertJournalEmpty();
+    assert.ok(beforeAdmission.previousHead && !beforeAdmission.aliasQueued && beforeAdmission.receiptEmpty,
+      'Expected a pending intent with the previous custody pair and an empty journal.');
+    const afterAdmission = await completion.inventory();
+    assert.ok(!afterAdmission.previousHead && afterAdmission.aliasQueued && afterAdmission.receiptEmpty,
+      'Expected the queued alias and an advanced pair with an empty journal.');
+    assert.ok(afterAdmission.checkpoint === beforeAdmission.checkpoint && afterAdmission.custody !== beforeAdmission.custody,
+      'Only the observed custody state should change after admission.');
+    await restore.withOlderPair(heads, async () => {
+      assert.deepEqual(await completion.inventory(), beforeAdmission);
+      await probes.assertDenied();
+    });
     assert.deepEqual(await Promise.all([completion.recover(), completion.recover()]), [{ accepted: false }, { accepted: false }]);
-    await completion.assertJournalEmpty();
+    assert.deepEqual(await completion.inventory(), afterAdmission);
     await probes.assertDenied();
   } else {
-    await restore.capture('current', committed.head);
-    const heads = { before: freshCheckpoint.head, current: committed.head };
     await completion.killController();
     assert.deepEqual(await completion.recoverWithWrongObserver(), { accepted: false });
     assert.deepEqual(await completion.recoverOtherCheckpoint(), { accepted: false });

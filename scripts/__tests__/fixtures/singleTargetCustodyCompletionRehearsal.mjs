@@ -4,12 +4,15 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { completionObserverUid, freshnessUid, gatewayUid, localForkOptions, receive, supervisorDirectory } from './singleTargetSupervisorIdentity.mjs';
+import { completionObserverUid, custodyVerifierUid, freshnessUid, gatewayUid, localForkOptions, receive, supervisorDirectory } from './singleTargetSupervisorIdentity.mjs';
 
 const script = new URL('./singleTargetCustodyCompletionProcess.mjs', import.meta.url);
+const actorUids = { provision: completionObserverUid, observe: completionObserverUid, inventory: custodyVerifierUid,
+  recover: freshnessUid, pause: freshnessUid };
 
 function start(action, ...args) {
-  const uid = action === 'observe' || action === 'provision' ? completionObserverUid : freshnessUid;
+  const uid = actorUids[action];
+  assert.ok(uid, 'Expected an enrolled custody fixture role.');
   const child = fork(script, [action, ...args], { ...localForkOptions, uid, gid: gatewayUid });
   return { child, exited: once(child, 'close') };
 }
@@ -34,10 +37,10 @@ export async function prepareCustodyCompletion({ root, freshness, otherCheckpoin
   observer.child.on('message', report => reports.push(report));
   assert.deepEqual(await receive(observer.child), { observing: true });
 
-  async function runController(action, launchPath) {
-    const controller = start(action, launchPath);
-    const result = await receive(controller.child);
-    assert.deepEqual(await controller.exited, [0, null]);
+  async function runActor(action, launchPath) {
+    const actor = start(action, launchPath);
+    const result = await receive(actor.child);
+    assert.deepEqual(await actor.exited, [0, null]);
     return result;
   }
 
@@ -68,11 +71,9 @@ export async function prepareCustodyCompletion({ root, freshness, otherCheckpoin
         return result;
       }));
     },
-    async assertJournalEmpty() {
-      assert.deepEqual(await runController('check-empty', launch), { empty: true });
-    },
-    recover: () => runController('recover', launch),
-    recoverOtherCheckpoint: () => runController('recover', otherLaunch),
-    recoverWithWrongObserver: () => runController('recover', wrongObserverLaunch),
+    inventory: () => runActor('inventory', launch),
+    recover: () => runActor('recover', launch),
+    recoverOtherCheckpoint: () => runActor('recover', otherLaunch),
+    recoverWithWrongObserver: () => runActor('recover', wrongObserverLaunch),
   };
 }

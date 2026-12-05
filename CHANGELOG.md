@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI custody evidence inventory rehearsal** — Compare a pending admission,
+  the committed pair after observer loss, and a matching older restore with a
+  read-only verifier. Verify that the independent records still require a hold.
 - **OCI custody observer loss rehearsal** — Kill the receipt observer before
   insertion and after commit. Verify that an empty journal keeps the gateway
   held and that a saved receipt permits exact checkpoint recovery without

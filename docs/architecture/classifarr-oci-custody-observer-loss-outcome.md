@@ -33,11 +33,8 @@ All 27 related integration tests passed. Receipt conformance passed 156 Node
 and six Python checks. Both protected fixtures removed their test containers
 and volumes.
 
-## Next recommendation
+## Follow-up
 
-Inventory which records survive pre-insert loss and who can write or restore
-each one. Compare the pending-before-commit state, the committed pair with an
-empty journal, and a coherent older restore through a read-only verifier. The
-current SQLite witness shares the coordinator's write authority and stores
-the resulting head. Use the inventory to define what an independently
-retained witness must prove before it can authorize any recovery.
+The [custody evidence inventory](classifarr-oci-custody-evidence-inventory-outcome.md)
+compares the surviving records and their write ownership across admission,
+observer loss, and restore.
