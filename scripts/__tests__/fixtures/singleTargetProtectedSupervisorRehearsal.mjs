@@ -10,6 +10,7 @@ import { indexMediaType, openLocalRegistryExchange } from '../../lib/localStagin
 import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
+import { rehearseCustodyRollback } from './singleTargetCustodyRollbackRehearsal.mjs';
 import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisorLaunch, startSupervisorActor,
   supervisorDirectory, supervisorUid } from './singleTargetSupervisorIdentity.mjs';
 
@@ -43,7 +44,7 @@ async function openGateway(root, name, input, issued, { details, upstreamAuthori
   } };
 }
 
-test('the separated credential gateway keeps an accepted PUT held after supervisor recovery', { timeout: 34_000 }, async () => {
+test('the separated credential gateway keeps an accepted PUT held through exit and custody recovery', { timeout: 34_000 }, async () => {
   assert.equal(process.platform, 'linux');
   assert.equal(process.getuid(), 0);
   process.setgroups([]);
@@ -101,8 +102,8 @@ test('the separated credential gateway keeps an accepted PUT held after supervis
   const indexPath = `manifests/${index.tag}`;
   const bytes = Buffer.from(index.bytes, 'base64');
   assert.equal((await exchange(indexPath, 'GET', { Authorization: predecessor.gateway.writer })).status, 401);
-  const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
-  assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
+  await rehearseCustodyRollback({ paths: details.paths, checkpoint: freshCheckpoint, exchange,
+    reader: successor.gateway.reader, writer: successor.gateway.writer, indexPath, bytes });
   const retried = await exchange(indexPath, 'PUT', { Authorization: successor.gateway.writer,
     'Content-Type': indexMediaType, 'Content-Length': bytes.length }, bytes);
   assert.equal(retried.status, 503);

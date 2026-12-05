@@ -11,16 +11,22 @@ export const distributionFixtureImage = 'docker.io/library/registry@sha256:52b48
 export const nativeReferrersImage =
   'ghcr.io/project-zot/zot-linux-amd64@sha256:b68f727fe35c1eb45b2ae91519dfb0e33192d69b5104882c3e7809b7146c4a02';
 
-export async function countRegistryManifestPuts(context, id, reference, { successfulOnly = false } = {}) {
+export async function countRegistryManifestRequests(context, id, reference, method, { successfulOnly = false } = {}) {
   assert.match(id, /^[a-f0-9]{64}$/u);
   assert.match(reference, /^(?:sha256-[0-9a-f]{64}|latest|v1\.0\.0-fixture)$/u);
+  assert.ok(method === 'GET' || method === 'PUT');
   const { stdout, stderr } = await promisify(execFile)('docker', ['--context', context, 'logs', id],
     { timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true });
   const entries = `${stdout}\n${stderr}`.split(/\r?\n/u).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
   assert.ok(entries.some(entry => [200, 201].includes(entry['http.response.status'])), 'Registry request logging was not available.');
-  return entries.filter(entry => entry['http.request.method'] === 'PUT' && entry['http.response.status'] !== undefined &&
-    (!successfulOnly || entry['http.response.status'] === 201) &&
+  const success = method === 'PUT' ? 201 : 200;
+  return entries.filter(entry => entry['http.request.method'] === method && entry['http.response.status'] !== undefined &&
+    (!successfulOnly || entry['http.response.status'] === success) &&
     entry['http.request.uri'] === `/v2/fixture/publisher/manifests/${reference}`).length;
+}
+
+export function countRegistryManifestPuts(context, id, reference, options) {
+  return countRegistryManifestRequests(context, id, reference, 'PUT', options);
 }
 
 export async function openStagingCopyRegistryPair(t, { nativeConfig, authFile, observeWrites = false } = {}) {

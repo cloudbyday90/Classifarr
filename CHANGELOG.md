@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI custody rollback rehearsal** — Crash a writer after SQLite spills
+  uncommitted pages to both custody files. Verify the read-only gateway blocks
+  forwarding until the writable owner restores both copies, while the original
+  unacknowledged registry write stays held.
 - **OCI protected supervisor rehearsal** — Run the credential gateway against
   authenticated Distribution with read-only custody. Recover gateway ownership
   from its signed exit journal while keeping an unacknowledged index PUT held.

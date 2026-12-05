@@ -27,10 +27,8 @@ test sweeps had exhausted short fixture deadlines on the shared Docker daemon.
 The protected scenario now gives its long-lived actors a separate bounded
 deadline.
 
-## Next recommendation
+## Follow-up
 
-Interrupt the custody writer inside an open rollback-journal transaction and
-exercise the restricted gateway while recovery is pending. Verify that the
-gateway denies forwarding, the writable owner recovers both custody copies, and
-the original registry dispatch remains held until its own acknowledgement can
-be proven.
+The [custody rollback rehearsal](classifarr-oci-custody-rollback-outcome.md)
+covers a writer crash after both copies spill changed pages, gateway admission
+during SQLite recovery, and the surviving registry write hold.

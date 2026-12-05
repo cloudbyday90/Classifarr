@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { openAliasLocalDocker } from './fixtures/aliasPostgresContainer.mjs';
 import { createProtectedRegistryLogin } from './fixtures/protectedPublisherRehearsal.mjs';
-import { countRegistryManifestPuts, distributionFixtureImage } from './fixtures/stagingCopyRegistryPair.mjs';
+import { countRegistryManifestPuts, countRegistryManifestRequests, distributionFixtureImage } from './fixtures/stagingCopyRegistryPair.mjs';
 
 const nodeImage = 'node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
 const scripts = fileURLToPath(new URL('../', import.meta.url));
@@ -34,7 +34,7 @@ async function startRunner(context, id, authorization) {
   } finally { clearTimeout(timer); }
 }
 
-test('authenticated Distribution and the separated gateway preserve an unresolved registry write', async t => {
+test('authenticated Distribution and the separated gateway preserve an unresolved write through custody rollback', async t => {
   const { context, docker } = await openAliasLocalDocker();
   const prefix = `classifarr-protected-exit-${randomUUID()}`;
   const label = `io.classifarr.protected-exit-fixture=${prefix}`;
@@ -81,4 +81,7 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag, { successfulOnly: true }), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), 0);
+  // Discovery reads the compatibility tag once. The other two reads precede the crash and follow recovery.
+  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), 3);
+  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), 2);
 });
