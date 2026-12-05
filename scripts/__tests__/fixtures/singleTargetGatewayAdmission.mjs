@@ -17,11 +17,14 @@ export function gatewayCustodyFiles({ queuePath, witnessPath }) {
 }
 
 /** Scope the startup decision independently from jobs the newly admitted writer starts later. */
-export function assessGatewayAdmission({ configuration, grant, route, inspect, custodyFiles }) {
+export function assessGatewayAdmission({ configuration, grant, route, inspect, custodyFiles, authorizes = () => true }) {
   const denied = status => ({ status, admits: () => false });
+  function isCurrent() {
+    try { return authorizes(grant); } catch { return false; }
+  }
   if (!configuration || !grant?.configuration || !grant.checkpoint || !Array.isArray(grant.files) ||
     canonicalV2(configuration) !== canonicalV2(grant.configuration) ||
-    configuration.route !== route || configuration.registry !== grant.checkpoint.registry) {
+    configuration.route !== route || configuration.registry !== grant.checkpoint.registry || !isCurrent()) {
     return denied('stale_authorization');
   }
 
@@ -40,6 +43,7 @@ export function assessGatewayAdmission({ configuration, grant, route, inspect, c
     status,
     admits(method, path, dispatch = false) {
       try {
+        if (!isCurrent()) return false;
         const current = inspectOriginal();
         if (current.registry !== initial.registry || current.lineage !== initial.lineage || current.config !== initial.config) return false;
         if (method === 'GET') return true;

@@ -5,13 +5,18 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 
-async function startGateway({ onClose, handoff }, inputs) {
-  const child = fork(new URL('./singleTargetReplacementGatewayProcess.mjs', import.meta.url), [handoff], {
+export async function startReplacementGateway({ onClose, handoff }, inputs,
+  { observe, authorityMode = 'replacement-rehearsal' } = {}) {
+  const child = fork(new URL('./singleTargetReplacementGatewayProcess.mjs', import.meta.url), [handoff, authorityMode], {
     env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 40_000, windowsHide: true,
   });
   const exited = once(child, 'exit');
   const forwarded = Promise.withResolvers();
-  child.on('message', message => { if (message.indexForwarded === true) forwarded.resolve(); });
+  const dispatching = Promise.withResolvers();
+  child.on('message', message => {
+    if (message.indexForwarded === true) forwarded.resolve();
+    if (message.dispatching === true) dispatching.resolve();
+  });
   let stopping;
   function stop() {
     stopping ??= (async () => {
@@ -22,10 +27,12 @@ async function startGateway({ onClose, handoff }, inputs) {
   }
   onClose(stop);
   const ready = once(child, 'message');
-  child.send(inputs, () => {});
   try {
+    observe?.(child);
+    child.send(inputs, () => {});
     const [result] = await Promise.race([ready, exited.then(() => assert.fail('The gateway exited before binding.'))]);
-    return { ...result, pid: child.pid, stop, forwarded: forwarded.promise };
+    return { ...result, pid: child.pid, stop, forwarded: forwarded.promise, dispatching: dispatching.promise,
+      releaseDispatch() { if (child.connected) child.send({ action: 'release-dispatch' }, () => {}); } };
   } catch (error) {
     await stop().catch(() => {});
     throw error;
@@ -49,7 +56,7 @@ export function createGatewayReplacementRehearsal(fixture) {
         const current = Object.freeze({ registry: checkpoint.registry, route: gatewayRouteFingerprint(fixture.gatewayOptions),
           instance: randomUUID(), generation: ++generation });
         const grant = { configuration: current, checkpoint, files };
-        running = await startGateway(fixture, { configuration: configuration ?? current, grant, paths, port, holdReply,
+        running = await startReplacementGateway(fixture, { configuration: configuration ?? current, grant, paths, port, holdReply,
           routeOptions: fixture.gatewayOptions });
         const actualPort = Number(new URL(running.origin).port);
         assert.ok(port === 0 || port === actualPort, 'The gateway replaced a different listener.');

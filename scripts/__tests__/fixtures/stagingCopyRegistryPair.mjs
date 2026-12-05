@@ -64,11 +64,11 @@ export async function openStagingCopyRegistryPair(t, { nativeConfig, authFile, o
 
   async function manifestPutCount(origin, reference, { successfulOnly = false } = {}) {
     const id = observed.get(origin);
-    assert.ok(id && /^(?:sha256-[0-9a-f]{64}|latest)$/u.test(reference), 'Expected an observed fixture tag.');
+    assert.ok(id && /^(?:sha256-[0-9a-f]{64}|latest|v1\.0\.0-fixture)$/u.test(reference), 'Expected an observed fixture tag.');
     const { stdout, stderr } = await promisify(execFile)('docker', ['--context', context, 'logs', id],
       { timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true });
     const entries = `${stdout}\n${stderr}`.split(/\r?\n/u).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
-    assert.ok(entries.some(entry => entry['http.response.status'] === 200), 'Registry request logging was not available.');
+    assert.ok(entries.some(entry => [200, 201].includes(entry['http.response.status'])), 'Registry request logging was not available.');
     return entries.filter(entry => entry['http.request.method'] === 'PUT' && entry['http.response.status'] !== undefined &&
       (!successfulOnly || entry['http.response.status'] === 201) &&
       entry['http.request.uri'] === `/v2/fixture/publisher/manifests/${reference}`).length;

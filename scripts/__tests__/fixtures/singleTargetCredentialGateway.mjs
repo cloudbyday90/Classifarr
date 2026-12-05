@@ -26,7 +26,7 @@ async function readManifest(request, length) {
 
 /** Closed loopback rehearsal. Native authentication protects the only upstream route. */
 export async function startSingleTargetCredentialGateway({ origin, upstreamAuthorization, manifests, subject,
-  beforeIndexDispatch, afterIndexPut, indexTag, port = 0, admits = () => true }) {
+  beforeIndexDispatch, beforeManifestDispatch, afterIndexPut, indexTag, port = 0, admits = () => true }) {
   const { exchange } = openLocalRegistryExchange(origin, publisherFixtureRepository);
   const indexPath = `manifests/${indexTag}`;
   const manifestRoutes = new Map(manifests.map(({ reference, digest, mediaType }) =>
@@ -68,6 +68,7 @@ export async function startSingleTargetCredentialGateway({ origin, upstreamAutho
         headers['Content-Length'] = bytes.length;
         headers['Content-Type'] = route.mediaType;
         if (path === indexPath) await beforeIndexDispatch?.();
+        if (beforeManifestDispatch) await beforeManifestDispatch(path);
       } else if (request.headers.accept) headers.Accept = request.headers.accept;
 
       const checkBeforeDispatch = check(request);

@@ -24,8 +24,8 @@ integration cases passed, including the replacement, credential rotation,
 journal, referrer, single-target registry and staged-copy suites. Disposable
 containers and their anonymous volumes were removed.
 
-## Next recommendation
+## Follow-up
 
-Rehearse coordinator restart with a durable authority generation independent of
-the gateway and queue snapshots. Verify startup denial for old grants, stale
-authority and unknown predecessor ownership before admitting another writer.
+The [coordinator restart rehearsal](classifarr-oci-coordinator-restart-outcome.md)
+qualified independently durable writer generations and ownership across
+coordinator process restart.

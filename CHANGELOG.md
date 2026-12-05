@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI coordinator restart rehearsal** — Persist writer generations and
+  ownership in a separately witnessed authority. Reject old grants and retain
+  the ownership hold after an unverified predecessor exit.
 - **OCI gateway replacement rehearsal** — Verify current authorization and
   original journal custody before reopening writer admission. Consume each
   live permit once and keep an unresolved write blocked across replacement.
