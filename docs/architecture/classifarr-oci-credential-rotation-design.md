@@ -15,7 +15,7 @@ with disposable secrets. A network deployment requires authenticated TLS.
 Rotation atomically replaces the one writer credential in the gateway. Check
 authorization again after receiving a write body, before the sole upstream
 dispatch. Requests already forwarded can complete after rotation. A complete
-digest-bound acknowledgement and the original writer's observed exit still
+digest-bound acknowledgement and the supervised worker's observed exit still
 determine whether a reserved write can be reconciled. Credential rotation and
 visible bytes cannot release an uncertain reservation.
 

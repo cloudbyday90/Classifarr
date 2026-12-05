@@ -34,6 +34,7 @@ export async function openSingleTargetCredentialGateway(t, { origin, upstreamAut
   const referrersRoute = `/v2/${publisherFixtureRepository}/referrers/${subject}`;
   const reader = secret();
   let writer = secret();
+  let putAttempts = 0;
 
   function check(request) {
     const { authorization } = request.headersDistinct;
@@ -45,6 +46,7 @@ export async function openSingleTargetCredentialGateway(t, { origin, upstreamAut
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 4000, headersTimeout: 3000,
     connectionsCheckingInterval: 100, keepAliveTimeout: 1000 }, async (request, response) => {
     const { method, url } = request;
+    if (method === 'PUT') putAttempts++;
     response.setHeader('Connection', 'close');
     const end = status => { response.writeHead(status); response.end(); };
     try {
@@ -91,6 +93,6 @@ export async function openSingleTargetCredentialGateway(t, { origin, upstreamAut
   }));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { origin: `http://127.0.0.1:${server.address().port}`, reader, writer,
+  return { origin: `http://127.0.0.1:${server.address().port}`, reader, writer, putAttempts: () => putAttempts,
     rotateWriter() { writer = secret(); return writer; } };
 }

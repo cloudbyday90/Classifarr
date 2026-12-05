@@ -93,8 +93,12 @@ test('rotation fences a live writer and a separate recovery identity remains rea
   const { exchange } = openLocalRegistryExchange(publicOrigin, publisherFixtureRepository);
   assert.equal((await exchange(`manifests/${source.index.tag}`, 'GET')).status, 401);
   assert.equal(await puts(source.index.tag, { successfulOnly: true }), 1);
+  const beforeRecovery = gateway.putAttempts();
   assert.deepEqual(await recovery('read'), { mode: 'tag', bytes: source.index.bytes.toString('base64') });
   assert.equal((await recovery('recover')).receipt?.outcome, 'reconciled_write');
+  assert.equal(gateway.putAttempts(), beforeRecovery);
+  assert.equal(await puts(source.index.tag, { successfulOnly: true }), 1);
+  assert.equal(await puts('latest'), 0);
   const replacement = await connect(replacementCredential);
   assert.equal((await replacement('promote', { wire: source.wire(2).toString('base64') })).state, 'settled');
   assert.equal(await puts('latest'), 1);
@@ -119,10 +123,12 @@ test('rotation after forwarding cannot reconcile an index when the writer loses 
   const held = await effect;
   assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
   assert.deepEqual(store.admit(source.wire(5)), held);
+  const beforeRecovery = gateway.putAttempts();
   assert.deepEqual(await recovery('read'), { mode: 'tag', bytes: source.index.bytes.toString('base64') });
   assert.deepEqual(await recovery('recover'), { outcome: 'no_durable_acknowledgement' });
   const replacement = await connect(replacementCredential);
   assert.equal((await replacement('promote', { wire: source.wire(2).toString('base64') })).reason, 'target_held');
+  assert.equal(gateway.putAttempts(), beforeRecovery);
   assert.equal(await puts(), 1);
   assert.equal(await puts('latest'), 0);
 });
