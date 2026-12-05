@@ -13,8 +13,11 @@ export function openCurrentCoordinatorAuthority({ paths, files, scope }) {
   const authority = openSingleTargetCoordinatorAuthority({ queuePath: paths.queuePath, witnessPath: paths.witnessPath, scope });
   return {
     ...authority,
-    reserve(checkpoint) { inspectFiles(); return authority.reserve(checkpoint); },
+    reserve(checkpoint, observerPublicKey) { inspectFiles(); return authority.reserve(checkpoint, observerPublicKey); },
     retire(grant) { inspectFiles(); authority.retire(grant); },
+    exitObservationBytes(grant, observerPublicKey) { inspectFiles(); return authority.exitObservationBytes(grant, observerPublicKey); },
+    recordGatewayExit(grant, signature) { inspectFiles(); authority.recordGatewayExit(grant, signature); },
+    retireObserved() { inspectFiles(); return authority.retireObserved(); },
     authorizes(grant) { inspectFiles(); return authority.authorizes(grant); },
   };
 }

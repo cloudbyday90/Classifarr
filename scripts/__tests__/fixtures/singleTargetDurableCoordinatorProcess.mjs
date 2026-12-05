@@ -10,7 +10,8 @@ import { gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGate
 import { startReplacementGateway } from './singleTargetReplacementGateway.mjs';
 
 const handoff = process.argv[2];
-const [{ authorityContext, routeOptions, port, holdReply, holdDispatch, replayGrant, omitAuthorityContext }] = await once(process, 'message');
+const [{ authorityContext, routeOptions, port, holdReply, holdDispatch, replayGrant, omitAuthorityContext,
+  observerPublicKey, recoverObserved }] = await once(process, 'message');
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
 const enrollments = input.enrollments.map(entry => ({ ...entry, publicKey: createPublicKey(entry.publicKey) }));
 let authority;
@@ -19,7 +20,10 @@ let grant;
 let gateway;
 
 async function start() {
-  try { authority = openCurrentCoordinatorAuthority(authorityContext); }
+  try {
+    authority = openCurrentCoordinatorAuthority(authorityContext);
+    if (recoverObserved) authority.retireObserved();
+  }
   catch { return { status: 'authority_unavailable' }; }
   const { generation, outstanding } = authority.status();
   if (outstanding) return { status: 'owner_outstanding', generation };
@@ -31,9 +35,10 @@ async function start() {
     store = openSingleTargetPublisherStore({ queuePath: input.paths.queuePath, witnessPath: input.paths.witnessPath, enrollments });
     checkpoint = store.inspectRegistryCustody(Buffer.from(input.wire, 'base64'));
   } catch { return { status: 'custody_unavailable', generation }; }
-  grant = authority.reserve(checkpoint);
+  grant = authority.reserve(checkpoint, observerPublicKey);
   // The transaction also checks ownership when two processes read an empty slot.
   if (!grant) return { status: 'owner_outstanding', generation: authority.status().generation };
+  if (observerPublicKey !== undefined) return { status: 'reserved', generation: grant.configuration.generation, grant };
   const candidate = replayGrant ?? grant;
   gateway = await startReplacementGateway({ handoff, onClose() {} }, {
     configuration: candidate.configuration,

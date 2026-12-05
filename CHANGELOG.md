@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI predecessor exit evidence rehearsal** — Record the exact gateway's
+  clean exit through an independently enrolled observer. Allow a fresh
+  coordinator to retire that owner while preserving holds on unacknowledged
+  registry writes.
 - **OCI coordinator restart rehearsal** — Persist writer generations and
   ownership in a separately witnessed authority. Reject old grants and retain
   the ownership hold after an unverified predecessor exit.

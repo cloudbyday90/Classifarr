@@ -9,6 +9,7 @@ import { publisherFixtureRepository } from './fixtures/loopbackPublisherRegistry
 import { openProtectedPublisherRehearsal } from './fixtures/protectedPublisherRehearsal.mjs';
 import { openCurrentCoordinatorAuthority } from './fixtures/singleTargetCoordinatorCustody.mjs';
 import { prepareDurableCoordinatorRehearsal } from './fixtures/singleTargetDurableCoordinator.mjs';
+import { startGatewayExitObserver } from './fixtures/singleTargetGatewayExitObserver.mjs';
 import { publisherFixtureVersion as version } from './fixtures/singleTargetPublisherScenario.mjs';
 
 function portOf(gateway) { return Number(new URL(gateway.origin).port); }
@@ -137,6 +138,96 @@ test('coordinator loss before the registry reply preserves unknown ownership', a
     Authorization: upstream.upstreamAuthorization, Accept: indexMediaType,
   });
   assert.deepEqual([visible.status, visible.bytes], [200, source.index.bytes]);
+  assert.equal(await puts(), 1);
+  assert.equal(await puts('latest'), 0);
+});
+
+test('independent exit survives both processes and clears only the exact owner', async t => {
+  const fixture = await openProtectedPublisherRehearsal(t);
+  const observer = await startGatewayExitObserver(fixture);
+  const { start, authorityContext } = prepareDurableCoordinatorRehearsal(fixture, observer.observerPublicKey);
+  const predecessor = await start({ observerPublicKey: observer.observerPublicKey });
+  assert.equal(predecessor.status, 'reserved');
+  const gateway = await observer.launch(authorityContext, predecessor.grant);
+  assert.equal(gateway.status, 'ready');
+  const port = portOf(gateway);
+  await predecessor.stop({ crash: true });
+  const blocked = await start({ port, recoverObserved: true });
+  assert.deepEqual([blocked.status, blocked.generation, blocked.origin], ['owner_outstanding', 1, undefined]);
+  await blocked.stop();
+  assert.equal((await probeVersion(gateway, 'GET')).status, 404);
+
+  const authority = openCurrentCoordinatorAuthority(authorityContext);
+  try {
+    assert.throws(() => authority.recordGatewayExit(predecessor.grant, Buffer.alloc(64)), /Invalid gateway exit signature/u);
+    assert.equal(authority.retireObserved(), false);
+  } finally { authority.close(); }
+  await observer.stop();
+  assert.deepEqual(authorityStatus(authorityContext), { generation: 1, outstanding: true });
+
+  const database = new DatabaseSync(authorityContext.paths.queuePath);
+  const { signature } = database.prepare('SELECT signature FROM gateway_exit_observations WHERE generation = 1').get();
+  assert.equal(signature.length, 64);
+  const setSignature = database.prepare('UPDATE gateway_exit_observations SET signature = ? WHERE generation = 1');
+  try {
+    setSignature.run(Buffer.alloc(64));
+    const corrupted = await start({ port, recoverObserved: true });
+    assert.deepEqual([corrupted.status, corrupted.origin], ['authority_unavailable', undefined]);
+    await corrupted.stop();
+    assert.deepEqual(authorityStatus(authorityContext), { generation: 1, outstanding: true });
+  } finally {
+    setSignature.run(signature);
+    database.close();
+  }
+
+  const candidates = await Promise.all([start({ port, recoverObserved: true }), start({ port, recoverObserved: true })]);
+  const replacement = candidates.find(result => result.status === 'ready');
+  const contender = candidates.find(result => result.status === 'owner_outstanding');
+  assert.ok(replacement && contender);
+  assert.equal(replacement.generation, 2);
+  assert.equal(replacement.origin, gateway.origin);
+  await contender.stop();
+  const newAuthority = openCurrentCoordinatorAuthority(authorityContext);
+  try {
+    assert.throws(() => newAuthority.recordGatewayExit(predecessor.grant, Buffer.from(signature)), /differs from the current owner/u);
+    assert.equal(newAuthority.retireObserved(), false);
+    assert.equal(newAuthority.authorizes(replacement.grant), true);
+  } finally { newAuthority.close(); }
+  assert.equal((await probeVersion(replacement, 'GET', { authorization: gateway.writer })).status, 401);
+  assert.equal((await fixture.publisher(replacement).run(fixture.source.wire(0))).state, 'settled');
+  assert.equal(await fixture.puts(version), 1);
+});
+
+test('a retired predecessor leaves an accepted index without a durable reply held', async t => {
+  const fixture = await openProtectedPublisherRehearsal(t);
+  const { source, store, puts } = fixture;
+  const observer = await startGatewayExitObserver(fixture);
+  const { start, authorityContext } = prepareDurableCoordinatorRehearsal(fixture, observer.observerPublicKey);
+  const predecessor = await start({ observerPublicKey: observer.observerPublicKey });
+  const gateway = await observer.launch(authorityContext, predecessor.grant, { holdReply: true });
+  assert.equal(gateway.status, 'ready');
+  const publisher = fixture.publisher(gateway);
+  for (const operation of [0, 1]) assert.equal((await publisher.run(source.wire(operation))).state, 'settled');
+  const writer = await fixture.connect(gateway, gateway.writer);
+  const effect = writer('index');
+  await Promise.race([gateway.forwarded, effect.then(() => assert.fail('The observer did not hold the registry reply.'))]);
+  await predecessor.stop({ crash: true });
+  await observer.stop();
+  const held = await effect;
+  assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
+
+  const replacement = await start({ port: portOf(gateway), recoverObserved: true });
+  assert.deepEqual([replacement.status, replacement.generation], ['target_held', 2]);
+  const { exchange } = openLocalRegistryExchange(replacement.origin, publisherFixtureRepository);
+  const path = `manifests/${source.index.tag}`;
+  const headers = { Authorization: replacement.writer, Accept: indexMediaType };
+  const visible = await exchange(path, 'GET', headers);
+  assert.deepEqual([visible.status, visible.bytes], [200, source.index.bytes]);
+  assert.equal((await exchange(path, 'PUT', { ...headers, 'Content-Type': indexMediaType,
+    'Content-Length': source.index.bytes.length }, source.index.bytes)).status, 503);
+  assert.deepEqual(store.admit(source.wire(5)), held);
+  assert.throws(() => store.readReferrerReconciliation(held.id), /no durable drain acknowledgement/u);
+  assert.equal((await fixture.publisher(replacement).run(source.wire(2))).reason, 'target_held');
   assert.equal(await puts(), 1);
   assert.equal(await puts('latest'), 0);
 });

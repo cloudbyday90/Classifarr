@@ -26,8 +26,8 @@ integration cases passed across coordinator restart, gateway replacement,
 credential rotation, the dispatch journal, referrers, the single-target
 registry and staged copy. Disposable containers and volumes were removed.
 
-## Next recommendation
+## Follow-up
 
-Rehearse an independent, durable observation of predecessor retirement. Require
-that evidence to identify the exact gateway before clearing an outstanding owner,
-and keep the separate OCI acknowledgement requirement for unresolved writes.
+The [predecessor exit rehearsal](classifarr-oci-predecessor-exit-outcome.md)
+qualifies independent, durable proof of the exact gateway's exit alongside the
+separate OCI acknowledgement requirement for unresolved writes.
