@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
 import { indexMediaType, openLocalRegistryExchange } from '../../lib/localStagingRegistry.mjs';
 import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
+import { rehearseAcceptedAliasReplacement } from './singleTargetAcceptedAliasReplacement.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
 import { prepareAdmissionGateway } from './singleTargetAdmissionGatewayRehearsal.mjs';
@@ -30,7 +31,9 @@ const aliasBarrierMode = {
   'admission-overlapping-alias-puts': 'overlap-alias',
   'admission-client-disconnect': 'disconnect-client',
   'admission-post-acceptance-disconnect': 'disconnect-after-acceptance',
+  'admission-unresolved-alias-replacement': 'disconnect-after-acceptance',
 }[stopAt];
+const replaceAcceptedAlias = stopAt === 'admission-unresolved-alias-replacement';
 const verifyPermitIssuance = stopAt === 'admission-permit-issuance';
 const exerciseAlias = Boolean(aliasBarrierMode) || stopAt === 'admission-put-race' || verifyPermitIssuance;
 
@@ -93,8 +96,12 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const keyPath = join(privateDir, 'observer.pem');
   const journalPath = join(journalDir, 'original.sqlite');
   const nextJournal = join(journalDir, 'successor.sqlite');
+  const successorJournal = { keyPath, journalPath: nextJournal };
+  const replacementJournal = replaceAcceptedAlias ? join(journalDir, 'replacement.sqlite') : undefined;
+  const journals = [journalPath, nextJournal];
+  if (replacementJournal) journals.push(replacementJournal);
   const { publicKey } = await runSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['provision'], supervisorUid,
-    { keyPath, journals: [journalPath, nextJournal] });
+    { keyPath, journals });
   const issuer = startSupervisorActor('singleTargetProtectedPublisherProcess.mjs', [], coordinatorUid, actorTimeout);
   const details = await receive(issuer.child, { origin: distribution, directory: publisherDir, stageDirectory });
   await seedProtectedPublisherRegistry({ layout: details.layout, origin: distribution, authorization: upstreamAuthorization });
@@ -105,6 +112,15 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
     route: gatewayRouteFingerprint(route), files, exitObserverKey: publicKey };
   const original = { paths, scope, checkpoint, journal: { keyPath, journalPath }, readOnlyGateway: true };
   const coordinate = command => runSupervisorActor('singleTargetSupervisorCoordinatorProcess.mjs', [], coordinatorUid, command);
+  async function reserveReplacement(recovery) {
+    const contenders = await Promise.all([coordinate(recovery), coordinate(recovery)]);
+    const winners = contenders.filter(result => result.reserved);
+    assert.equal(winners.length, 1);
+    const [winner] = winners;
+    assert.equal(winner.generation, recovery.grant.configuration.generation + 1);
+    assert.deepEqual(winner.grant.checkpoint, recovery.checkpoint);
+    return winner;
+  }
   const issued = await coordinate({ ...original, initialize: true });
   const predecessor = await openGateway(root, 'original', original, issued, { details, upstreamAuthorization, holdReply: !exerciseAlias });
   assert.equal(predecessor.gateway.status, 'ready');
@@ -123,18 +139,14 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
 
   const freshCheckpoint = await publish('inspect');
   assert.equal(freshCheckpoint.active, exerciseAlias ? null : 'held');
-  const recovery = { ...original, checkpoint: freshCheckpoint, grant: issued.grant, evidence: journalPath };
-  const contenders = await Promise.all([coordinate(recovery), coordinate(recovery)]);
-  const winners = contenders.filter(result => result.reserved);
-  assert.equal(winners.length, 1);
-  assert.equal(winners[0].generation, 2);
+  const successorGrant = await reserveReplacement({ ...original, checkpoint: freshCheckpoint, grant: issued.grant, evidence: journalPath });
   const freshness = exerciseAlias ? null : await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
     promotionWire: details.promotionWire });
   const protectedAdmission = exerciseAlias || stopAt === 'admission-authority'
     ? await prepareAdmissionGateway({ root, details, checkpoint: freshCheckpoint, password: databasePassword,
       allowReadBarrier: stopAt === 'admission-put-race' }) : null;
   const port = Number(new URL(predecessor.gateway.origin).port);
-  const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
+  const successor = await openGateway(root, 'successor', { ...original, journal: successorJournal }, successorGrant,
     { details, upstreamAuthorization, port, freshness: freshness?.freshness, admission: protectedAdmission?.admission,
       barrierMode: aliasBarrierMode });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
@@ -144,16 +156,29 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const bytes = Buffer.from(index.bytes, 'base64');
   assert.equal((await exchange(indexPath, 'GET', { Authorization: predecessor.gateway.writer })).status, 401);
   const probes = custodyFreshnessProbes({ exchange, indexPath, bytes, reader: successor.gateway.reader, writer: successor.gateway.writer });
-  async function finish() {
-    await successor.stopAfterCommit();
+  async function finish(lastGateway = successor) {
+    await lastGateway.stopAfterCommit();
     issuer.child.send({ action: 'shutdown' });
     assert.deepEqual(await issuer.exited, [0, null]);
     process.stdout.write(`verified-protected-gateway ${stopAt} ${index.tag}\n`);
   }
 
   if (protectedAdmission) {
+    let lastGateway = successor;
     try {
-      if (exerciseAlias) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish,
+      if (replaceAcceptedAlias) {
+        lastGateway = await rehearseAcceptedAliasReplacement({ authority: protectedAdmission, previous: successor, publish,
+          async replace(checkpoint) {
+            const recovery = { ...original, checkpoint, grant: successorGrant.grant,
+              journal: successorJournal, evidence: successorJournal.journalPath };
+            assert.deepEqual(await coordinate(recovery), { generation: successorGrant.generation, outstanding: true });
+            await successor.stopAfterCommit();
+            const replacementGrant = await reserveReplacement(recovery);
+            return openGateway(root, 'replacement', { ...original, journal: { keyPath, journalPath: replacementJournal } },
+              replacementGrant, { details, upstreamAuthorization, port, admission: protectedAdmission.admission });
+          },
+        });
+      } else if (exerciseAlias) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish,
         aliasBarrier: successor.aliasBarrier, verifyPermitIssuance });
       else {
         await protectedAdmission.verify(probes);
@@ -161,7 +186,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
         assert.deepEqual(await publish('inspect'), freshCheckpoint);
       }
     } finally { await protectedAdmission.close(); }
-    await finish();
+    await finish(lastGateway);
     return;
   }
 

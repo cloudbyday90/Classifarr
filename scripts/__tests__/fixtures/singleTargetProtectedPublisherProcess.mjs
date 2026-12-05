@@ -60,6 +60,16 @@ async function run({ action, gateway, observedDigest }) {
       assert.deepEqual(store.claim(id), held);
       return inspect();
     }
+    case 'verify-unresolved-alias': {
+      assert.ok(aliasClaim);
+      const { id, owner } = aliasClaim;
+      const custody = inspect();
+      assert.equal(custody.active, 'write_started');
+      assert.deepEqual([custody.permit?.id, custody.permit?.owner], [id, owner]);
+      assert.deepEqual(store.admit(source.wire(2)), { id, state: 'write_started', attempted: true, receipt: null });
+      assert.deepEqual(inspect(), custody);
+      return custody;
+    }
     case 'settle-alias': {
       assert.ok(aliasClaim);
       return store.settle(aliasClaim.id, aliasClaim.owner, observedDigest);

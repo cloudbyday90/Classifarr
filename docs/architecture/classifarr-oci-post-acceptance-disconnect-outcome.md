@@ -22,11 +22,8 @@ including the registry and staging-copy integrations, and 162 receipt
 conformance checks passed. The runners removed their disposable containers
 and anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Replace the gateway while the accepted alias job is still `write_started`.
-Use the existing authenticated supervisor exit and coordinator replacement.
-Require the successor to start held, return 401 for the retired credential
-and 503 for a replay with its fresh writer, and return the exact manifest to
-its reader. Keep the original job unresolved and require one total upstream
-alias PUT.
+The replacement rehearsal verified readback and replay refusal across gateway
+generations while keeping the accepted job unresolved.
+[Unresolved alias replacement outcome](classifarr-oci-unresolved-alias-replacement-outcome.md)

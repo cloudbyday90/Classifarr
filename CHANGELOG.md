@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI gateway replacement with an unresolved alias write** — Replace the
+  gateway after a lost reply. Verify exact readback, refuse replay with the
+  fresh writer, and retain the unresolved job with one total upstream PUT.
 - **OCI lost reply after alias acceptance rehearsal** — Disconnect the caller
   after Distribution accepts the PUT. Verify exact readback and refuse replay
   through the same gateway with one total upstream write.

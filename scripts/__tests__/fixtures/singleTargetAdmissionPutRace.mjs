@@ -14,7 +14,10 @@ function assertManifestAccepted({ status, headers }, digest) {
   assert.deepEqual(headers['docker-content-digest'], [digest]);
 }
 
-export async function rehearseAdmissionPutRace({ authority, gateway, publish, aliasBarrier, verifyPermitIssuance }) {
+export async function rehearseAdmissionPutRace({ authority, gateway, publish, aliasBarrier, verifyPermitIssuance,
+  leaveAcceptedAliasUnresolved = false }) {
+  const disconnectAfterAcceptance = aliasBarrier?.mode === 'disconnect-after-acceptance';
+  if (leaveAcceptedAliasUnresolved) assert.ok(disconnectAfterAcceptance, 'An unresolved alias requires a verified lost reply.');
   await authority.commitAfterReplyLoss();
   await authority.project('initialize');
   await authority.project('apply');
@@ -38,7 +41,6 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, al
   assert.equal(custody.permit.id, authority.admission.pin.job.job_id);
   let expectedCustody = custody;
   const overlappingPuts = aliasBarrier?.mode === 'overlap-alias';
-  const disconnectAfterAcceptance = aliasBarrier?.mode === 'disconnect-after-acceptance';
   if (aliasBarrier) {
     const client = aliasBarrier.mode === 'disconnect-client' || disconnectAfterAcceptance ? new AbortController() : undefined;
     const pending = put(writer, client?.signal);
@@ -60,6 +62,7 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, al
       await aliasBarrier.release();
       await authority.project('verify-current');
       assert.deepEqual(await publish('inspect'), custody);
+      if (leaveAcceptedAliasUnresolved) return { bytes, digest, mediaType, custody };
     } else if (overlappingPuts) {
       assertManifestAccepted(await put(writer), digest);
       // A successful release proves the first request was still held when the second completed.
