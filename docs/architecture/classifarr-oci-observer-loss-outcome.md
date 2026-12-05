@@ -20,10 +20,8 @@ retained evidence from the enrolled observer.
 All 24 loopback cases and the receipt conformance gate passed. The receipt gate
 ran 156 Node and six Python checks.
 
-## Next recommendation
+## Follow-up
 
-Qualify a supervisor under a separate service identity on a disposable host.
-Have it record and verify a signed exact-child exit in its own durable journal
-before handing it to the authority. Test recovery when the handoff is interrupted
-after the journal commit, and continued holds when the journal is incomplete or
-contains evidence for another grant.
+The [supervisor exit journal rehearsal](classifarr-oci-supervisor-exit-journal-outcome.md)
+qualifies separate service identities and recovery from a committed proof after
+an interrupted handoff.

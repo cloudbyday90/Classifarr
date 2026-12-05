@@ -2,8 +2,8 @@
 import { createPublicKey } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { canonicalV2 } from '../../lib/classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from '../../lib/classifarrReleaseReceiptWire.mjs';
+import { gatewayCustodyJson } from '../../lib/gatewayCustodyEncoding.mjs';
 import { openSingleTargetPublisherStore } from '../../lib/singleTargetPublisherStore.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
@@ -31,7 +31,7 @@ async function start() {
   let checkpoint;
   try {
     requireReceipt(gatewayRouteFingerprint(routeOptions) === scope.route &&
-      canonicalV2(gatewayCustodyFiles(input.paths)) === canonicalV2(scope.files), 'The coordinator custody differs from enrollment.');
+      gatewayCustodyJson(gatewayCustodyFiles(input.paths)) === gatewayCustodyJson(scope.files), 'The coordinator custody differs from enrollment.');
     store = openSingleTargetPublisherStore({ queuePath: input.paths.queuePath, witnessPath: input.paths.witnessPath, enrollments });
     checkpoint = store.inspectRegistryCustody(Buffer.from(input.wire, 'base64'));
   } catch { return { status: 'custody_unavailable', generation }; }

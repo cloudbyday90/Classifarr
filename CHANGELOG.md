@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI supervisor exit journal rehearsal** — Qualify separate Linux identities
+  for the supervisor, gateway and coordinator. Verify recovery from the exact
+  exit proof after the supervisor dies before handoff. Preserve exact numeric
+  generations and Boolean checkpoints in the local custody encoding.
 - **OCI exit observer loss rehearsal** — Verify that a clean gateway exit
   leaves ownership and an unacknowledged registry write held when the observer
   dies before it saves the signed proof.

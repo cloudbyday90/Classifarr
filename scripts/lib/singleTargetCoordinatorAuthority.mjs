@@ -1,12 +1,13 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { ChildProcess } from 'node:child_process';
 import { createPublicKey, randomUUID, verify } from 'node:crypto';
-import { canonicalV2 } from './classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
+import { gatewayCustodyJson } from './gatewayCustodyEncoding.mjs';
 import { openPublisherSqliteCustody } from './publisherSqliteCustody.mjs';
 import { publisherHash } from './releasePublisherRequest.mjs';
 
 export const singleTargetCoordinatorGrantSchema = 'classifarr.local-coordinator-grant.v1';
+export const singleTargetGatewayExitSchema = 'classifarr.local-gateway-clean-exit.v2';
 const schema = `
   CREATE TABLE gateway_authority (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL,
     owner TEXT, grant_hash TEXT, CHECK ((owner IS NULL) = (grant_hash IS NULL))) STRICT;
@@ -14,7 +15,7 @@ const schema = `
     signature BLOB CHECK (signature IS NULL OR length(signature) = 64)) STRICT;
   INSERT INTO gateway_authority VALUES (1, 0, NULL, NULL);
 `;
-const digest = value => publisherHash(canonicalV2(value));
+const digest = value => publisherHash(gatewayCustodyJson(value));
 
 function exitObserverKey(pem) {
   requireReceipt(typeof pem === 'string' && pem.length <= 128, 'Expected an Ed25519 observer public key.');
@@ -25,7 +26,7 @@ function exitObserverKey(pem) {
 }
 
 function observationBytes(witness, row) {
-  return Buffer.from(canonicalV2({ schema: 'classifarr.local-gateway-clean-exit.v1',
+  return Buffer.from(gatewayCustodyJson({ schema: singleTargetGatewayExitSchema,
     authority: witness.lineage, enrollment: witness.config, generation: row.generation,
     owner: row.owner, grant: row.grant_hash }));
 }
@@ -34,7 +35,7 @@ function observationBytes(witness, row) {
 export function openSingleTargetCoordinatorAuthority({ queuePath, witnessPath, scope, initialize = false }) {
   const observerKey = scope.exitObserverKey === undefined ? null : exitObserverKey(scope.exitObserverKey);
   const { db, transaction, record, close } = openPublisherSqliteCustody({ queuePath, witnessPath, initialize, schema,
-    fingerprint: digest({ schema: 'classifarr.local-coordinator-authority.v1', scope }) });
+    fingerprint: digest({ schema: 'classifarr.local-coordinator-authority.v2', scope }) });
   const issued = new WeakMap();
   function current() {
     const row = db.prepare('SELECT generation, owner, grant_hash FROM gateway_authority WHERE id = 1').get();
@@ -100,10 +101,10 @@ export function openSingleTargetCoordinatorAuthority({ queuePath, witnessPath, s
     });
   }
 
-  function retireObserved() {
+  function retireObserved(grant) {
     return transaction(witness => {
       const row = current();
-      if (row.owner === null) return false;
+      if (row.owner === null || (grant !== undefined && !matches(row, grant))) return false;
       const saved = exitObservation(row.generation);
       if (!saved?.signature) return false;
       requireReceipt(observerKey && verify(null, observationBytes(witness, row), observerKey, saved.signature),

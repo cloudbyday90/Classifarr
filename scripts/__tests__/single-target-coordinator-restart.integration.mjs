@@ -48,6 +48,13 @@ test('clean coordinator restart preserves monotonic authority and rejects a comp
   const contender = attempts.find(result => result.status === 'owner_outstanding');
   assert.ok(predecessor && contender);
   assert.deepEqual([predecessor.generation, contender.generation], [1, 1]);
+  const authority = openCurrentCoordinatorAuthority(authorityContext);
+  try {
+    const changed = structuredClone(predecessor.grant);
+    assert.equal(changed.checkpoint.paused, false);
+    changed.checkpoint.paused = true;
+    assert.equal(authority.authorizes(changed), false);
+  } finally { authority.close(); }
   await contender.stop();
   const port = portOf(predecessor);
   const earlierPrimary = await readFile(authorityContext.paths.queuePath);

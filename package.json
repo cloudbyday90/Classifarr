@@ -34,6 +34,7 @@
     "test:local:single-target-registry": "node --test --test-timeout=140000 scripts/__tests__/single-target-registry.integration.mjs",
     "test:local:single-target-referrers": "node --test --test-timeout=140000 scripts/__tests__/single-target-referrers.integration.mjs scripts/__tests__/single-target-referrer-journal.integration.mjs",
     "test:local:single-target-credentials": "node --test --test-timeout=140000 scripts/__tests__/single-target-credentials.integration.mjs scripts/__tests__/single-target-gateway-replacement.integration.mjs scripts/__tests__/single-target-coordinator-restart.integration.mjs",
+    "test:local:supervisor-exit-journal": "node --test --test-timeout=25000 scripts/__tests__/single-target-supervisor-exit-journal.integration.mjs",
     "test:local:registry-oci-bundle": "node --test --test-timeout=90000 scripts/__tests__/registry-local-bundle.integration.mjs",
     "test:local:registry-oci-bundle:docker-hub": "node --test --test-timeout=90000 scripts/__tests__/registry-local-docker-hub-bundle.integration.mjs",
     "benchmark:cross-encoder:prepare": "node scripts/prepare-cross-encoder-model.mjs",

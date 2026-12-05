@@ -1,10 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { realpathSync, statSync } from 'node:fs';
-import { canonicalV2 } from '../../lib/classifarrReleaseReceiptV2Contract.mjs';
+import { gatewayCustodyJson } from '../../lib/gatewayCustodyEncoding.mjs';
 import { publisherHash } from '../../lib/releasePublisherRequest.mjs';
 
 export function gatewayRouteFingerprint({ origin, manifests, subject, indexTag }) {
-  return publisherHash(canonicalV2({ origin, manifests, subject, indexTag }));
+  return publisherHash(gatewayCustodyJson({ origin, manifests, subject, indexTag }));
 }
 
 export function gatewayCustodyFiles({ queuePath, witnessPath }) {
@@ -23,19 +23,19 @@ export function assessGatewayAdmission({ configuration, grant, route, inspect, c
     try { return authorizes(grant); } catch { return false; }
   }
   if (!configuration || !grant?.configuration || !grant.checkpoint || !Array.isArray(grant.files) ||
-    canonicalV2(configuration) !== canonicalV2(grant.configuration) ||
+    gatewayCustodyJson(configuration) !== gatewayCustodyJson(grant.configuration) ||
     configuration.route !== route || configuration.registry !== grant.checkpoint.registry || !isCurrent()) {
     return denied('stale_authorization');
   }
 
-  const files = canonicalV2(grant.files);
+  const files = gatewayCustodyJson(grant.files);
   function inspectOriginal() {
-    if (canonicalV2(custodyFiles()) !== files) throw new Error('The gateway custody files differ from the grant.');
+    if (gatewayCustodyJson(custodyFiles()) !== files) throw new Error('The gateway custody files differ from the grant.');
     return inspect();
   }
   let initial;
   try { initial = inspectOriginal(); } catch { return denied('invalid_custody'); }
-  if (canonicalV2(initial) !== canonicalV2(grant.checkpoint)) return denied('invalid_custody');
+  if (gatewayCustodyJson(initial) !== gatewayCustodyJson(grant.checkpoint)) return denied('invalid_custody');
   const status = initial.active ? 'target_held' : initial.paused ? 'paused' : 'ready';
   const dispatched = new Set();
 
@@ -49,7 +49,7 @@ export function assessGatewayAdmission({ configuration, grant, route, inspect, c
         if (method === 'GET') return true;
         if (method !== 'PUT' || status !== 'ready' || current.paused || !current.permit ||
           path !== `manifests/${current.permit.reference}`) return false;
-        const binding = canonicalV2(current.permit);
+        const binding = gatewayCustodyJson(current.permit);
         if (dispatched.has(binding)) return false;
         if (dispatch) dispatched.add(binding);
         return true;
