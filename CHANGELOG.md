@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI admission authority rehearsal** — Commit one exact signed admission in
+  isolated PostgreSQL and verify that its SQLite projection can be rebuilt
+  after a lost reply, primary restart, or older local restore.
 - **OCI custody evidence inventory rehearsal** — Compare a pending admission,
   the committed pair after observer loss, and a matching older restore with a
   read-only verifier. Verify that the independent records still require a hold.

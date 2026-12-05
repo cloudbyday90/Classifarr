@@ -31,12 +31,8 @@ index reads after one controller finalized. Run both cases with
 All 27 integration tests and the 156 Node and six Python receipt conformance
 checks passed. The runner removed its disposable containers and volumes.
 
-## Next recommendation
+## Follow-up
 
-Decide which store should own admission. An independently administered
-admission authority could commit the exact request, previous head, resulting
-head, and unique transition in the same transaction, then let the publisher
-rebuild its local projection idempotently. Qualify that contract first against
-a lost commit reply, a missing projection, and an older restore. If SQLite
-continues to own admission, keep the pre-receipt crash gap held until an
-independent record can prove the exact commit.
+The [admission authority rehearsal](classifarr-oci-admission-authority-outcome.md)
+qualifies a single PostgreSQL commit and rebuilds its SQLite projection after
+submitter loss, primary restart, and a local restore.
