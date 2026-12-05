@@ -11,11 +11,12 @@ import { singleTargetGatewayExitSchema } from '../../lib/singleTargetCoordinator
 export const supervisorUid = 21001;
 export const coordinatorUid = 21002;
 export const gatewayUid = 21003;
+export const freshnessUid = 21004;
 export const localForkOptions = { env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 12_000 };
 
-export function assertIdentity(uid) {
+export function assertIdentity(uid, gid = uid) {
   assert.equal(process.getuid(), uid);
-  assert.equal(process.getgid(), uid);
+  assert.equal(process.getgid(), gid);
   const status = readFileSync('/proc/self/status', 'utf8');
   for (const capability of ['CapPrm', 'CapEff', 'CapAmb']) {
     assert.match(status, new RegExp(`^${capability}:\\s+0{16}$`, 'mu'));
@@ -51,6 +52,11 @@ export function assertReadOnlyCustody(...pairs) {
     }
     assert.throws(() => writeFileSync(join(dirname(queuePath), 'outside'), '', { flag: 'wx' }), { code: 'EACCES' });
   }
+}
+
+export function assertFreshnessProtected(path) {
+  assert.throws(() => openSync(path, 'r+'), { code: 'EACCES' });
+  assert.throws(() => writeFileSync(join(dirname(path), 'outside'), '', { flag: 'wx' }), { code: 'EACCES' });
 }
 
 export async function receive(child, command) {

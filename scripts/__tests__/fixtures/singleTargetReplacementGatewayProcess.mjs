@@ -4,17 +4,19 @@ import { createPublicKey } from 'node:crypto';
 import { once } from 'node:events';
 import { openSync, readFileSync } from 'node:fs';
 import { gatewayCustodyJson } from '../../lib/gatewayCustodyEncoding.mjs';
+import { openCustodyFreshness } from '../../lib/singleTargetCustodyFreshness.mjs';
 import { singleTargetCoordinatorGrantSchema } from '../../lib/singleTargetCoordinatorAuthority.mjs';
 import { openSingleTargetPublisherStore } from '../../lib/singleTargetPublisherStore.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { startSingleTargetCredentialGateway } from './singleTargetCredentialGateway.mjs';
 import { assessGatewayAdmission, gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
-import { assertIdentity, assertJournalProtected, assertReadOnlyCustody, gatewayUid,
+import { assertFreshnessProtected, assertIdentity, assertJournalProtected, assertReadOnlyCustody, gatewayUid,
   readSupervisorLaunch } from './singleTargetSupervisorIdentity.mjs';
 
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
 const [handoff, authorityMode, launchPath] = process.argv.slice(2);
 const readOnly = authorityMode === 'supervised-registry';
+let freshness;
 if (readOnly) {
   assertIdentity(gatewayUid);
   const launch = readSupervisorLaunch(launchPath);
@@ -22,12 +24,15 @@ if (readOnly) {
   assertJournalProtected(launch.paths);
   assert.throws(() => openSync(launch.paths.journalPath, 'r'), { code: 'EACCES' });
   assertReadOnlyCustody(paths, authorityContext.paths);
+  freshness = launch.registry.freshness;
+  if (freshness) assertFreshnessProtected(freshness.path);
 }
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
 const enrollments = input.enrollments.map(entry => ({ ...entry, publicKey: createPublicKey(entry.publicKey) }));
 const wire = Buffer.from(input.wire, 'base64');
 let store;
 let authority;
+let freshnessStore;
 let gateway;
 let active = true;
 const pendingReply = Promise.withResolvers();
@@ -46,7 +51,12 @@ try {
     },
     inspect() {
       store ??= openSingleTargetPublisherStore({ ...paths, enrollments, readOnly });
-      return store.inspectRegistryCustody(wire);
+      const snapshot = store.inspectRegistryCustody(wire);
+      if (freshness) {
+        freshnessStore ??= openCustodyFreshness(freshness);
+        freshnessStore.assertCurrent(snapshot);
+      }
+      return snapshot;
     },
   });
   const afterIndexPut = holdReply ? () => {
@@ -75,6 +85,7 @@ try {
   pendingReply.resolve(false);
   await gateway?.close();
   authority?.close();
+  freshnessStore?.close();
   store?.close();
   if (process.connected) process.disconnect();
 }

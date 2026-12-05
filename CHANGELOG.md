@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI custody freshness checkpoint rehearsal** — Persist a pending checkpoint
+  outside the publisher SQLite pair before the covered admission. Refuse
+  forwarding after a lost update or restore to two matching older copies.
 - **OCI one-sided custody restore rehearsal** — Restore an older publisher
   primary and witness one at a time. Verify the running gateway refuses both
   mismatches and resumes reads when the committed pair is restored.

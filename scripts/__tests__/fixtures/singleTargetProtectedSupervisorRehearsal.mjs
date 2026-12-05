@@ -11,6 +11,7 @@ import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
 import { rehearseCustodyCommit } from './singleTargetCustodyCommitRehearsal.mjs';
+import { custodyFreshnessProbes, prepareCustodyFreshnessRehearsal } from './singleTargetCustodyFreshnessRehearsal.mjs';
 import { createCustodyRestoreRehearsal } from './singleTargetCustodyRestoreRehearsal.mjs';
 import { rehearseCustodyRollback } from './singleTargetCustodyRollbackRehearsal.mjs';
 import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisorLaunch, startSupervisorActor,
@@ -31,9 +32,9 @@ async function waitForRegistry() {
   assert.fail('The protected Distribution fixture did not become ready.');
 }
 
-async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply }) {
+async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply, freshness }) {
   const launchPath = sealSupervisorLaunch(root, name, input, issued, { handoff: details.handoff, route: details.route,
-    publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply });
+    publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply, freshness });
   const { child, exited } = startSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['observe', launchPath], undefined, actorTimeout);
   const forwarded = Promise.withResolvers();
   child.on('message', report => { if (report.indexForwarded === true) forwarded.resolve(); });
@@ -95,9 +96,11 @@ test('the separated credential gateway keeps an accepted PUT held through exit a
   const winners = contenders.filter(result => result.reserved);
   assert.equal(winners.length, 1);
   assert.equal(winners[0].generation, 2);
+  const freshness = await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
+    promotionWire: details.promotionWire });
   const port = Number(new URL(predecessor.gateway.origin).port);
   const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
-    { details, upstreamAuthorization, port });
+    { details, upstreamAuthorization, port, freshness: freshness.freshness });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
   assert.equal(successor.gateway.status, 'target_held');
   const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
@@ -106,20 +109,38 @@ test('the separated credential gateway keeps an accepted PUT held through exit a
   assert.equal((await exchange(indexPath, 'GET', { Authorization: predecessor.gateway.writer })).status, 401);
   await rehearseCustodyRollback({ paths: details.paths, checkpoint: freshCheckpoint, exchange,
     reader: successor.gateway.reader, writer: successor.gateway.writer, indexPath, bytes });
-  const restore = createCustodyRestoreRehearsal({ paths: details.paths, files, indexPath, bytes });
+  const restore = createCustodyRestoreRehearsal({ paths: details.paths, files });
+  const probes = custodyFreshnessProbes({ exchange, indexPath, bytes, reader: successor.gateway.reader, writer: successor.gateway.writer });
   await restore.capture('before', freshCheckpoint.head);
+  const pending = await freshness.arm();
+  assert.deepEqual([pending.sequence, pending.phase, pending.head], [2, 'pending', freshCheckpoint.head]);
+  await probes.assertDenied();
   const committed = await rehearseCustodyCommit({ handoff: details.handoff, promotionWire: details.promotionWire,
-    checkpoint: freshCheckpoint, held });
+    checkpoint: freshCheckpoint, held, freshness: freshness.freshness, pending });
   await restore.capture('current', committed.head);
+  const heads = { before: freshCheckpoint.head, current: committed.head };
+  await probes.assertDenied();
+  assert.deepEqual(await freshness.finalize(pending, freshCheckpoint.head), { accepted: false });
+  assert.deepEqual(freshness.read(), pending);
+  await restore.withOlderPair(heads, async () => {
+    await probes.assertDenied();
+    assert.deepEqual(await freshness.finalize(pending, committed.head), { accepted: false });
+    assert.deepEqual(freshness.read(), pending);
+  });
+  await probes.assertDenied();
+  const checkpointAfter = await freshness.finalize(pending, committed.head);
+  assert.deepEqual(checkpointAfter, { sequence: 2, phase: 'current', head: committed.head, intent: null });
   const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
   assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
-  await restore.verify({ before: freshCheckpoint.head, current: committed.head, exchange,
-    reader: successor.gateway.reader, writer: successor.gateway.writer });
+  await restore.withOlderPair(heads, probes.assertDenied);
+  await probes.assertAvailable();
+  await restore.verify(heads, probes);
   const retried = await exchange(indexPath, 'PUT', { Authorization: successor.gateway.writer,
     'Content-Type': indexMediaType, 'Content-Length': bytes.length }, bytes);
   assert.equal(retried.status, 503);
   assert.deepEqual(await publish('verify-held', successor.gateway), { held, promotion: 'target_held' });
   await committed.assertRetained();
+  assert.deepEqual(freshness.read(), checkpointAfter);
   await successor.stopAfterCommit();
   issuer.child.send({ action: 'shutdown' });
   assert.deepEqual(await issuer.exited, [0, null]);

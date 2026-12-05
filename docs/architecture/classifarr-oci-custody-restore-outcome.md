@@ -21,9 +21,8 @@ cached locally.
 All 26 integration cases passed with two test files running at a time. The
 receipt conformance gate passed 156 Node and six Python checks.
 
-## Next recommendation
+## Follow-up
 
-Qualify a trusted freshness checkpoint outside the SQLite pair. Restore both
-members to the same earlier committed generation and verify that the
-independent checkpoint can stop the gateway before forwarding. Exercise both
-lost checkpoint updates and partial custody restores in the disposable runner.
+The [custody freshness checkpoint rehearsal](classifarr-oci-custody-freshness-outcome.md)
+covers two matching older copies and a checkpoint left pending after the
+custody writer's reply is lost.

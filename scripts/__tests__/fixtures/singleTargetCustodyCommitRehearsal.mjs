@@ -4,8 +4,8 @@ import { coordinatorUid, receive, runSupervisorActor, startSupervisorActor } fro
 
 const script = 'singleTargetCustodyCommitProcess.mjs';
 
-export async function rehearseCustodyCommit({ handoff, promotionWire, checkpoint, held }) {
-  const input = { handoff, promotionWire };
+export async function rehearseCustodyCommit({ handoff, promotionWire, checkpoint, held, freshness, pending }) {
+  const input = { handoff, promotionWire, freshness, pending };
   const run = action => runSupervisorActor(script, [], coordinatorUid, { ...input, action });
   const before = await run('inspect');
   assert.deepEqual(before.heads, [checkpoint.head, checkpoint.head]);

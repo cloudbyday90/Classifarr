@@ -34,7 +34,7 @@ async function startRunner(context, id, authorization) {
   } finally { clearTimeout(timer); }
 }
 
-test('authenticated Distribution and the separated gateway preserve an unresolved write across custody crashes and restores', async t => {
+test('authenticated Distribution and the separated gateway preserve an unresolved write through custody recovery', async t => {
   const { context, docker } = await openAliasLocalDocker();
   const prefix = `classifarr-protected-exit-${randomUUID()}`;
   const label = `io.classifarr.protected-exit-fixture=${prefix}`;
@@ -48,10 +48,11 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
         if (!id) continue;
         assert.match(id, /^[a-f0-9]{64}$/u);
         assert.equal(await docker('inspect', id, '--format', '{{.Name}}'), `/${prefix}-${role}`);
-        const volume = await docker('inspect', id, '--format', '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}');
-        assert.match(volume, /^[a-f0-9]{64}$/u);
+        const volumes = (await docker('inspect', id, '--format', '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}')).split(/\s+/u);
+        assert.equal(volumes.length, role === 'runner' ? 2 : 1);
+        for (const volume of volumes) assert.match(volume, /^[a-f0-9]{64}$/u);
         await docker('rm', '-fv', id);
-        assert.equal(await docker('volume', 'ls', '-q', '--filter', `name=${volume}`), '');
+        for (const volume of volumes) assert.equal(await docker('volume', 'ls', '-q', '--filter', `name=${volume}`), '');
       }
       assert.equal(await docker('ps', '-aq', '--filter', `label=${label}`), '');
     } finally {
@@ -72,6 +73,7 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
     `--network=container:${registryId}`, '--read-only', '--security-opt=no-new-privileges', '--cap-drop=ALL',
     '--cap-add=CHOWN', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=KILL', '--memory=192m', '--cpus=1', '--pids-limit=80',
     '--mount', `type=bind,source=${scripts},target=/source,readonly`, '--mount', 'type=volume,target=/work',
+    '--mount', 'type=volume,target=/freshness',
     '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs');
   assert.match(runnerId, /^[a-f0-9]{64}$/u);
   const report = await startRunner(context, runnerId, authorization);
@@ -81,7 +83,7 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag, { successfulOnly: true }), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), 0);
-  // Discovery, the two rollback probes, post-commit readback and the two current-pair restore probes.
-  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), 6);
-  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), 4);
+  // Discovery, rollback and commit readbacks, and the three healthy current-pair restore probes.
+  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), 7);
+  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), 5);
 });
