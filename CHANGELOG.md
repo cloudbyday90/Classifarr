@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI compatibility index reconciliation rehearsal** — Verify the original
+  writer stopped and its request completed, then record independent index and
+  proof readback before releasing a local hold. The rehearsal issues no retry PUT.
 - **OCI referrer publication rehearsal** — Verify native attestation discovery
   and separately journal compatibility index writes. An unconfirmed index
   write keeps alias promotion held after restart.

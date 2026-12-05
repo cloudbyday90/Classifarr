@@ -9,12 +9,25 @@ import { writeStagingCopyLayouts } from './stagingCopyOciLayout.mjs';
 export const publisherFixtureVersion = 'v1.0.0-fixture';
 export const priorPublisherAlias = Buffer.from('prior fixture manifest');
 
+export function openPublisherFixtureStage({ staged, root, sourceProof, sourceKey }, stagingRepository, stageReads = []) {
+  const blob = digest => readFileSync(join(staged, 'blobs', 'sha256', digest.slice(7)));
+  return { root, sourceProof, sourceKey, registry: {
+    name: stagingRepository,
+    manifest: async digest => {
+      stageReads.push(digest);
+      return { bytes: blob(digest) };
+    },
+    blob: async descriptor => blob(descriptor.digest),
+    referrers: async () => [sourceProof],
+  } };
+}
+
 export function createSingleTargetScenario(directory, owner, { previousDigest = digestBytes(priorPublisherAlias) } = {}) {
   const keys = generateKeyPairSync('ed25519');
   const stagingRepository = `staging.publisher.test/fixtures/${owner}`;
   const name = `registry.publisher.test/fixtures/${owner}`;
   const layout = writeStagingCopyLayouts(directory, { stagingName: stagingRepository, publicName: name });
-  const { root, sourceProof, sourceRevision, sourceKey } = layout;
+  const { root, sourceProof, sourceRevision } = layout;
   const blob = digest => readFileSync(join(layout.staged, 'blobs', 'sha256', digest.slice(7)));
   const manifests = JSON.parse(blob(root.digest)).manifests.filter(entry => entry.platform.os === 'linux');
   const requested = { index: root.digest, ...Object.fromEntries(manifests.map(entry => [entry.platform.architecture, entry.digest])) };
@@ -35,14 +48,6 @@ export function createSingleTargetScenario(directory, owner, { previousDigest = 
   const approvals = [publish, attest, promote, retryBuild, nextRelease].map(request => ({ request, build,
     previousDigest: request.operation === 'promote-alias' ? previousDigest : null }));
   const stageReads = [];
-  const staged = { root, sourceProof, sourceKey, registry: {
-    name: stagingRepository,
-    manifest: async digest => {
-      stageReads.push(digest);
-      return { bytes: blob(digest) };
-    },
-    blob: async descriptor => blob(descriptor.digest),
-    referrers: async () => [sourceProof],
-  } };
+  const staged = openPublisherFixtureStage(layout, stagingRepository, stageReads);
   return { ...keys, name, approvals, staged, stageReads, layout, wire: index => encodeSingleTargetPublisherRequest(approvals[index].request, keys.privateKey) };
 }

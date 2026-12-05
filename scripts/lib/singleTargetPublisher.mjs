@@ -100,11 +100,14 @@ export function createSingleTargetPublisher({ store, stagedArtifacts, registries
           observed = current;
         } else {
           if (!store.beginWrite(id, owner)) return store.park(id, owner, 'paused');
-          await registry.put(reference, { bytes, mediaType });
           if (request.operation === referrerIndexOperation) {
+            await registry.put(reference, { bytes, mediaType }, { id, owner });
             const discovery = await discover(registry, approval, staged.sourceProof);
             observed = discovery.containsProof ? digestBytes(discovery.bytes) : null;
-          } else observed = await readDigest(registry, reference);
+          } else {
+            await registry.put(reference, { bytes, mediaType });
+            observed = await readDigest(registry, reference);
+          }
           requireReceipt(observed === desired, 'Single-target independent readback differs.');
         }
       } catch {

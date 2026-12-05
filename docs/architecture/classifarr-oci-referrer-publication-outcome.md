@@ -29,9 +29,8 @@ npm run test:local:single-target-referrers
 npm run test:tooling:release-receipts
 ```
 
-## Next step
+## Follow-up
 
-Qualify reconciliation of a held compatibility index separately. Verify
-that the exact writer has stopped and its request has drained. Require
-independent index and proof readback plus a durable reconciliation record
-before considering promotion.
+The [reconciliation rehearsal](classifarr-oci-referrer-reconciliation-outcome.md)
+qualified original writer closure and dispatch drain, independent index and
+proof readback, and durable reconciliation before promotion.

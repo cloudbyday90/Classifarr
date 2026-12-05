@@ -4,6 +4,8 @@ import { canonicalV2 } from './classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { openPublisherSqliteCustody } from './publisherSqliteCustody.mjs';
 import { publisherHash } from './releasePublisherRequest.mjs';
+import { requireReferrerDrain } from './singleTargetReferrerDrain.mjs';
+import { requireVerifiedReferrerAudit } from './singleTargetReferrerReconciliation.mjs';
 import { createSingleTargetRequestVerifier, referrerIndexOperation } from './singleTargetPublisherRequest.mjs';
 
 const schema = `
@@ -26,6 +28,9 @@ const requiredOperations = {
 };
 const status = ({ id, state, attempted, receipt }) =>
   ({ id, state, attempted: Boolean(attempted), receipt: receipt === null ? null : JSON.parse(receipt) });
+const reconciliationSchema = `CREATE TABLE IF NOT EXISTS single_target_referrer_audits (
+  job_id TEXT PRIMARY KEY REFERENCES single_target_jobs(id), audit TEXT NOT NULL
+) STRICT;`;
 
 export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollments, initialize = false, manifestOnlyRehearsal = false }) {
   const verifier = createSingleTargetRequestVerifier(enrollments, { manifestOnlyRehearsal });
@@ -122,20 +127,78 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     });
   }
 
+  function complete(current, saved, observedDigest, reconciliationAudit) {
+    const { request, referrers } = authorized(saved);
+    requireReceipt(request.artifact.digest === observedDigest, 'Single-target readback is inexact.');
+    const { id, effect } = saved;
+    const { source, subject, target, operation, artifact, ociSubjectDigest } = request;
+    const outcome = reconciliationAudit ? 'reconciled_write' : saved.attempted ? 'verified_write' : 'already_present';
+    const receipt = canonicalV2({ schema: 'classifarr.local-single-target-effect.v1', id, effect, source, subject,
+      target, operation, artifact, ociSubjectDigest: ociSubjectDigest ?? null, observedDigest, requestHash: publisherHash(saved.wire),
+      outcome, ...(referrers ? { referrers } : {}), ...(reconciliationAudit ? { reconciliationAudit } : {}) });
+    db.prepare("UPDATE single_target_jobs SET state = 'settled', receipt = ? WHERE id = ?").run(receipt, id);
+    record(current, { settled: id, receipt: publisherHash(receipt) });
+    return status(job(id));
+  }
+
   function settle(id, owner, observedDigest) {
+    return transaction(current => complete(current, owned(id, owner), observedDigest));
+  }
+
+  function referrerClaim(current, saved) {
+    requireReceipt(saved?.attempted === 1 && saved.owner && saved.operation === referrerIndexOperation,
+      'An attempted compatibility index write is required.');
+    const { request, build, registry, referrers } = authorized(saved);
+    requireReceipt(referrers === 'tag', 'Only the enrolled compatibility index can be reconciled.');
+    return { lineage: current.lineage, id: saved.id, owner: saved.owner, effect: saved.effect, registry,
+      reference: request.target.reference, requestHash: publisherHash(saved.wire), subjectDigest: request.ociSubjectDigest,
+      proofDigest: build.attestationDigest, indexDigest: request.artifact.digest };
+  }
+
+  function readReferrerWrite(id) {
     return transaction(current => {
-      const saved = owned(id, owner);
-      const { request, referrers } = authorized(saved);
-      requireReceipt(request.artifact.digest === observedDigest, 'Single-target readback is inexact.');
-      const { source, subject, target, operation, artifact, ociSubjectDigest } = request;
-      const receipt = canonicalV2({ schema: 'classifarr.local-single-target-effect.v1', id, effect: saved.effect, source, subject,
-        target, operation, artifact, ociSubjectDigest: ociSubjectDigest ?? null, observedDigest, requestHash: publisherHash(saved.wire),
-        outcome: saved.attempted ? 'verified_write' : 'already_present', ...(referrers ? { referrers } : {}) });
-      db.prepare("UPDATE single_target_jobs SET state = 'settled', receipt = ? WHERE id = ?").run(receipt, id);
-      record(current, { settled: id, receipt: publisherHash(receipt) });
-      return status(job(id));
+      const saved = job(id);
+      requireReceipt(saved?.state === 'write_started', 'The referrer write has no active permit.');
+      return referrerClaim(current, saved);
+    }, { write: false });
+  }
+
+  function matchReferrerClaim(current, proof) {
+    const { dispatchId, ...claim } = requireReferrerDrain(proof);
+    const saved = job(claim.id);
+    requireReceipt(canonicalV2(referrerClaim(current, saved)) === canonicalV2(claim) &&
+      ['held', 'settled'].includes(saved.state), 'The drained referrer claim differs from storage.');
+    return saved;
+  }
+
+  function replayReconciliation(saved, claim) {
+    if (saved.state !== 'settled') return null;
+    const result = status(saved);
+    requireReceipt(result.receipt?.outcome === 'reconciled_write', 'The referrer write settled independently.');
+    const row = db.prepare('SELECT audit FROM single_target_referrer_audits WHERE job_id = ?').get(saved.id);
+    requireReceipt(row && publisherHash(row.audit) === result.receipt.reconciliationAudit &&
+      canonicalV2(JSON.parse(row.audit).claim) === canonicalV2(claim), 'The saved referrer audit differs from the drained claim.');
+    return result;
+  }
+
+  function readReferrerReconciliation(proof) {
+    return transaction(current => replayReconciliation(matchReferrerClaim(current, proof), proof), { write: false });
+  }
+
+  function reconcileReferrerWrite(evidence) {
+    const audit = requireVerifiedReferrerAudit(evidence);
+    const { claim } = audit;
+    return transaction(current => {
+      const saved = matchReferrerClaim(current, claim);
+      const replay = replayReconciliation(saved, claim);
+      if (replay) return replay;
+      const encoded = canonicalV2(audit);
+      db.exec(reconciliationSchema);
+      db.prepare('INSERT INTO single_target_referrer_audits VALUES (?, ?)').run(saved.id, encoded);
+      return complete(current, saved, claim.indexDigest, publisherHash(encoded));
     });
   }
 
-  return { admit, readApproval, claim, beginWrite, park, hold, settle, setPaused, close };
+  return { admit, readApproval, claim, beginWrite, park, hold, settle, readReferrerWrite,
+    readReferrerReconciliation, reconcileReferrerWrite, setPaused, close };
 }

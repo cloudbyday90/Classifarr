@@ -121,6 +121,9 @@ Distribution instances.
 The [OCI referrer rehearsal](classifarr-oci-referrer-publication-outcome.md)
 qualifies native discovery and the separately journaled compatibility
 index write before alias promotion.
+The [reconciliation rehearsal](classifarr-oci-referrer-reconciliation-outcome.md)
+qualifies recovery of a held compatibility index with an independently
+confirmed dispatch, exact readback, and a durable audit.
 
 ## Recommended workflow and permission changes
 
