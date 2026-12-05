@@ -21,9 +21,8 @@ The receipt gate passed 156 Node checks and six Python checks. All 17 loopback
 integration cases passed across the credential, journal, referrer, single-target
 registry and staged-copy suites. The disposable registries were removed.
 
-## Next recommendation
+## Follow-up
 
-Rehearse replacement of the gateway itself. Keep the endpoint closed until
-the new gateway can verify the current writer authorization and the existing
-journal. Exercise an older gateway configuration, a journal mismatch and a
-restart while a dispatch remains unresolved.
+The [gateway replacement rehearsal](classifarr-oci-gateway-replacement-outcome.md)
+qualified same-address process replacement with a current grant, original
+journal custody, and one-shot forwarding of live permits.

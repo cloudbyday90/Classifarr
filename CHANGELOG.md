@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI gateway replacement rehearsal** — Verify current authorization and
+  original journal custody before reopening writer admission. Consume each
+  live permit once and keep an unresolved write blocked across replacement.
 - **OCI writer credential rotation rehearsal** — Verify that a revoked writer
   and a read-only recovery identity cannot change the protected registry.
   Keep promotion blocked if an already forwarded write loses its acknowledgement.

@@ -100,6 +100,25 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     }, { write: false });
   }
 
+  function inspectRegistryCustody(raw) {
+    const { registry } = verifier.verify(raw);
+    return transaction(current => {
+      const { lineage, head, config, paused } = current;
+      const active = db.prepare(`SELECT * FROM single_target_jobs WHERE registry = ?
+        AND state IN ('checking', 'write_started', 'held')`).get(registry);
+      let permit = null;
+      if (active?.state === 'write_started') {
+        requireReceipt(typeof active.owner === 'string' && active.owner.length > 0, 'The active gateway permit has no owner.');
+        const { request } = authorized(active);
+        const needsReservation = request.operation === referrerIndexOperation;
+        const reservation = needsReservation ? referrerJournal.readPending(current, active.id) : null;
+        if (!needsReservation || reservation) permit = { id: active.id, owner: active.owner,
+          reference: request.target.reference, dispatchId: reservation?.dispatchId ?? null };
+      }
+      return { registry, lineage, head, config, paused: Boolean(paused), active: active?.state ?? null, permit };
+    }, { write: false });
+  }
+
   function beginWrite(id, owner) {
     return transaction(current => {
       requireReceipt(owned(id, owner).state === 'checking', 'Single-target write was already started.');
@@ -199,7 +218,7 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     });
   }
 
-  return { admit, readApproval, claim, beginWrite, park, hold, settle, readReferrerWrite,
+  return { admit, readApproval, inspectRegistryCustody, claim, beginWrite, park, hold, settle, readReferrerWrite,
     reserveReferrerDispatch: referrerJournal.reserve, confirmReferrerDrain: referrerJournal.confirm,
     readReferrerReconciliation, reconcileReferrerWrite, setPaused, close };
 }

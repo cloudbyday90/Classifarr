@@ -1,64 +1,19 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { indexMediaType, openLocalRegistryExchange } from '../lib/localStagingRegistry.mjs';
-import { createSingleTargetPublisher, singleTargetStageKey } from '../lib/singleTargetPublisher.mjs';
-import { openSingleTargetPublisherStore } from '../lib/singleTargetPublisherStore.mjs';
-import { createLoopbackPublisherRegistry, publisherFixtureRepository } from './fixtures/loopbackPublisherRegistry.mjs';
-import { seedProtectedPublisherRegistry } from './fixtures/seedProtectedPublisherRegistry.mjs';
+import { openLocalRegistryExchange } from '../lib/localStagingRegistry.mjs';
+import { publisherFixtureRepository } from './fixtures/loopbackPublisherRegistry.mjs';
+import { openProtectedPublisherRehearsal } from './fixtures/protectedPublisherRehearsal.mjs';
 import { openSingleTargetCredentialGateway } from './fixtures/singleTargetCredentialGateway.mjs';
-import { createSingleTargetScenario, publisherFixtureVersion as version } from './fixtures/singleTargetPublisherScenario.mjs';
-import { writeReferrerWorkerInput } from './fixtures/singleTargetReferrerSupervisor.mjs';
-import { startReferrerIdentity } from './fixtures/singleTargetRegistryIdentity.mjs';
-import { enrollDiscovery } from './fixtures/singleTargetRegistryRehearsal.mjs';
-import { openStagingCopyRegistryPair } from './fixtures/stagingCopyRegistryPair.mjs';
-
-const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
-const scratch = fileURLToPath(new URL('../../.tmp/', import.meta.url));
 
 async function prepareCase(t, options) {
-  await mkdir(scratch, { recursive: true });
-  const directory = await mkdtemp(join(scratch, 'classifarr-registry-credentials-'));
-  const closeIdentities = [];
-  let store;
-  t.after(async () => {
-    const closed = await Promise.allSettled(closeIdentities.map(close => close()));
-    store?.close();
-    await rm(directory, { recursive: true, force: true });
-    for (const result of closed) if (result.status === 'rejected') throw result.reason;
-  });
-  const password = randomBytes(32).toString('base64url');
-  const backendAuthorization = `Basic ${Buffer.from(`fixture:${password}`).toString('base64')}`;
-  const authFile = join(directory, 'htpasswd');
-  await writeFile(authFile, `fixture:${await requireServer('bcrypt').hash(password, 10)}\n`, { flag: 'wx', mode: 0o600 });
-  const { publicOrigin, manifestPutCount } = await openStagingCopyRegistryPair(t, { authFile, observeWrites: true });
-  const source = enrollDiscovery(createSingleTargetScenario(join(directory, 'source'), 'one', { previousDigest: null }), 'tag');
-  const { name, publicKey, approvals, layout, index, staged } = source;
-  const { root, sourceProof } = layout;
-  await seedProtectedPublisherRegistry({ layout, origin: publicOrigin, authorization: backendAuthorization });
-  const manifests = [[version, root], ['latest', root], [sourceProof.digest, sourceProof],
-    [index.tag, { digest: index.digest, mediaType: indexMediaType }]]
-    .map(([reference, { digest, mediaType }]) => ({ reference, digest, mediaType }));
-  const gateway = await openSingleTargetCredentialGateway(t, { origin: publicOrigin, upstreamAuthorization: backendAuthorization,
-    manifests, subject: root.digest, indexTag: index.tag, ...options });
-  const paths = { queuePath: join(directory, 'queue.sqlite'), witnessPath: join(directory, 'witness.sqlite') };
-  const enrollments = [{ publicKey, approvals }];
-  store = openSingleTargetPublisherStore({ ...paths, enrollments, initialize: true });
-  store.setPaused(false);
-  const registry = createLoopbackPublisherRegistry({ name, version, origin: gateway.origin, authorization: gateway.writer,
-    imageDigest: root.digest, proofDigest: sourceProof.digest, referrerIndexDigest: index.digest });
-  const publisher = createSingleTargetPublisher({ store, stagedArtifacts: new Map([[singleTargetStageKey(approvals[0].build), staged]]),
-    registries: new Map([[name, registry]]) });
+  const fixture = await openProtectedPublisherRehearsal(t);
+  const { source } = fixture;
+  const gateway = await openSingleTargetCredentialGateway(t, { ...fixture.gatewayOptions, ...options });
+  const publisher = fixture.publisher(gateway);
   for (const operation of [0, 1]) assert.equal((await publisher.run(source.wire(operation))).state, 'settled');
-  const handoff = writeReferrerWorkerInput({ directory, paths, enrollments }, source);
-  return { source, store, gateway, publicOrigin,
-    connect: authorization => startReferrerIdentity(close => closeIdentities.push(close), handoff, { origin: gateway.origin, authorization }),
-    puts: (reference = index.tag, options) => manifestPutCount(publicOrigin, reference, options) };
+  return { ...fixture, gateway, publicOrigin: fixture.gatewayOptions.origin,
+    connect: authorization => fixture.connect(gateway, authorization) };
 }
 
 test('rotation fences a live writer and a separate recovery identity remains read-only', async t => {

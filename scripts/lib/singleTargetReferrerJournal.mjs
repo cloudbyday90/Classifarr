@@ -41,12 +41,14 @@ export function createSingleTargetReferrerJournal({ db, transaction, record, cla
     });
   }
 
-  function readDrained(current, id) {
+  function readDispatch(id) {
     requireReceipt(typeof id === 'string', 'A referrer job identity is required.');
     const hasJournal = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'single_target_referrer_dispatches'").get();
-    const saved = hasJournal && db.prepare('SELECT binding, drained FROM single_target_referrer_dispatches WHERE job_id = ?').get(id);
-    requireReceipt(saved?.drained === 1, 'The referrer dispatch has no durable drain acknowledgement.');
-    const claim = claimFor(current, id, ['held', 'settled']);
+    return hasJournal && db.prepare('SELECT binding, drained FROM single_target_referrer_dispatches WHERE job_id = ?').get(id);
+  }
+
+  function exactDispatch(current, id, saved, states) {
+    const claim = claimFor(current, id, states);
     const { dispatchId } = JSON.parse(saved.binding);
     const dispatch = { ...claim, dispatchId };
     requireReceipt(typeof dispatchId === 'string' && canonicalV2(dispatch) === saved.binding,
@@ -54,5 +56,16 @@ export function createSingleTargetReferrerJournal({ db, transaction, record, cla
     return Object.freeze(dispatch);
   }
 
-  return { reserve, confirm, readDrained };
+  function readDrained(current, id) {
+    const saved = readDispatch(id);
+    requireReceipt(saved?.drained === 1, 'The referrer dispatch has no durable drain acknowledgement.');
+    return exactDispatch(current, id, saved, ['held', 'settled']);
+  }
+
+  function readPending(current, id) {
+    const saved = readDispatch(id);
+    return saved?.drained === 0 ? exactDispatch(current, id, saved, ['write_started']) : null;
+  }
+
+  return { reserve, confirm, readDrained, readPending };
 }

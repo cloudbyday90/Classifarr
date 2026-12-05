@@ -25,8 +25,8 @@ async function readManifest(request, length) {
 }
 
 /** Closed loopback rehearsal. Native authentication protects the only upstream route. */
-export async function openSingleTargetCredentialGateway(t, { origin, upstreamAuthorization, manifests, subject,
-  beforeIndexDispatch, afterIndexPut, indexTag }) {
+export async function startSingleTargetCredentialGateway({ origin, upstreamAuthorization, manifests, subject,
+  beforeIndexDispatch, afterIndexPut, indexTag, port = 0, admits = () => true }) {
   const { exchange } = openLocalRegistryExchange(origin, publisherFixtureRepository);
   const indexPath = `manifests/${indexTag}`;
   const manifestRoutes = new Map(manifests.map(({ reference, digest, mediaType }) =>
@@ -56,6 +56,7 @@ export async function openSingleTargetCredentialGateway(t, { origin, upstreamAut
       if (!route && (method !== 'GET' || url !== referrersRoute)) return end(404);
       const checkBeforeBody = check(request);
       if (checkBeforeBody !== 200) return end(checkBeforeBody);
+      if (!admits(method, path)) return end(503);
       const headers = { Authorization: upstreamAuthorization };
       let bytes;
       if (method === 'PUT') {
@@ -71,6 +72,7 @@ export async function openSingleTargetCredentialGateway(t, { origin, upstreamAut
 
       const checkBeforeDispatch = check(request);
       if (checkBeforeDispatch !== 200) return end(checkBeforeDispatch);
+      if (!admits(method, path, true)) return end(503);
       const result = await exchange(path, method, headers, bytes);
       if (method === 'PUT' && path === indexPath && result.status === 201 && afterIndexPut && !await afterIndexPut()) {
         response.destroy();
@@ -87,12 +89,20 @@ export async function openSingleTargetCredentialGateway(t, { origin, upstreamAut
     }
   });
   server.maxConnections = 12;
-  t.after(() => new Promise((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
-    server.closeAllConnections();
-  }));
-  server.listen(0, '127.0.0.1');
+  function close() {
+    return new Promise((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
+  }
+  server.listen(port, '127.0.0.1');
   await once(server, 'listening');
-  return { origin: `http://127.0.0.1:${server.address().port}`, reader, writer, putAttempts: () => putAttempts,
+  return { origin: `http://127.0.0.1:${server.address().port}`, reader, writer, close, putAttempts: () => putAttempts,
     rotateWriter() { writer = secret(); return writer; } };
+}
+
+export async function openSingleTargetCredentialGateway(t, options) {
+  const gateway = await startSingleTargetCredentialGateway(options);
+  t.after(gateway.close);
+  return gateway;
 }
