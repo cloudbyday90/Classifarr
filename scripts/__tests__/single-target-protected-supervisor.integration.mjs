@@ -114,7 +114,7 @@ async function rehearseProtectedGateway(t, { stopAt, indexReads, aliasReads, ali
   assert.equal(new Set(volumesByDestination.values()).size, 3);
   const report = await startRunner(context, runnerId, { upstreamAuthorization: authorization, databasePassword });
   assert.equal(await docker('inspect', runnerId, '--format', '{{.State.ExitCode}}'), '0');
-  const [, boundary, indexTag] = /^verified-protected-gateway (before-insert|after-commit|admission-authority|admission-put-race) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
+  const [, boundary, indexTag] = /^verified-protected-gateway ([a-z-]+) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
   assert.equal(boundary, stopAt, 'The protected supervisor fixture did not verify the requested crash boundary.');
   assert.ok(indexTag, 'The protected supervisor fixture did not verify its index.');
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
@@ -137,6 +137,9 @@ test('authority and exact local projection gate the protected gateway after subm
 test('an eligible alias PUT refuses a projection change during the authority check', t =>
   // Initial discovery and the two exact readbacks used to reconcile the predecessor's index.
   rehearseProtectedGateway(t, { stopAt: 'admission-put-race', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
+
+test('an eligible alias PUT refuses the retired writer after authority and projection verification', t =>
+  rehearseProtectedGateway(t, { stopAt: 'admission-writer-rotation', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
 
 test('an authority-backed permit must belong to the enrolled write job', () => {
   const configuration = { registry: 'registry.publisher.test/fixtures/one', route: 'route' };

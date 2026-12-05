@@ -11,13 +11,14 @@ import { checkGatewayAdmission } from './singleTargetAdmissionGatewayCheck.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { startSingleTargetCredentialGateway } from './singleTargetCredentialGateway.mjs';
 import { assessGatewayAdmission, gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
+import { createGatewayRotationBarrier } from './singleTargetGatewayRotationBarrier.mjs';
 import { assertFreshnessProtected, assertIdentity, assertJournalProtected, assertReadOnlyCustody, gatewayUid,
   readSupervisorLaunch } from './singleTargetSupervisorIdentity.mjs';
 
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
 const [handoff, authorityMode, launchPath] = process.argv.slice(2);
 const readOnly = authorityMode === 'supervised-registry';
-let freshness, authorizeForwarding, writeJobId;
+let freshness, authorizeForwarding, writeJobId, rotation;
 if (readOnly) {
   assertIdentity(gatewayUid);
   const launch = readSupervisorLaunch(launchPath);
@@ -28,8 +29,13 @@ if (readOnly) {
   freshness = launch.registry.freshness;
   if (freshness) assertFreshnessProtected(freshness.path);
   if (launch.registry.admission) {
-    authorizeForwarding = checkGatewayAdmission(launch.registry.admission);
+    const check = checkGatewayAdmission(launch.registry.admission);
     writeJobId = launch.registry.admission.pin.job.job_id;
+    assert.match(writeJobId, /^[a-f0-9]{64}$/u, 'The admission requires an exact write job.');
+    if (launch.registry.rotateWriterDuringPut === true) {
+      rotation = createGatewayRotationBarrier(message => process.send(message, () => {}));
+      authorizeForwarding = async (method, path) => await check() && active && await rotation.wait(method, path);
+    } else authorizeForwarding = check;
   }
 }
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
@@ -81,12 +87,18 @@ try {
   process.on('message', message => {
     if (message.action === 'shutdown') stopped.resolve();
     if (message.action === 'release-dispatch') pendingDispatch.resolve();
+    if (message.action === 'rotate-writer-and-resume') {
+      if (!rotation?.rotateAndResume(() => process.send({ replacementWriter: gateway.rotateWriter() }, () => {}))) {
+        process.send({ rotationRefused: true }, () => {});
+      }
+    }
   });
   const disconnected = once(process, 'disconnect');
   process.send({ origin: gateway.origin, writer: gateway.writer, reader: gateway.reader, status: admission.status });
   await Promise.race([stopped.promise, disconnected]);
 } finally {
   active = false;
+  rotation?.cancel();
   pendingDispatch.resolve();
   pendingReply.resolve(false);
   await gateway?.close();

@@ -34,6 +34,7 @@ async function run(action, { socketPath, projectionPath: path, pin: encodedPin }
     const event = await readAdmissionFromSocket(socketPath, pin);
     assert.ok(event, 'Projection requires a fresh authority result.');
     if (action === 'apply') assert.equal(projection.apply(event), 'projected');
+    else if (action === 'verify-current') assert.equal(projection.matches(), true);
     else {
       assert.equal(action, 'verify-conflict');
       const existing = projection.inspect();

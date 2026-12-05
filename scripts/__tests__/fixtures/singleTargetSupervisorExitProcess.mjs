@@ -43,6 +43,9 @@ async function observe(launchPath) {
     if (holdReply) void gateway.forwarded.then(() => {
       if (process.connected) process.send({ indexForwarded: true });
     });
+    if (registry.rotateWriterDuringPut === true) void gateway.writerRotationReady.then(() => {
+      if (process.connected) process.send({ writerRotationReady: true });
+    });
   } else {
     // Only the disposable bootstrap can nominate the fixed executable and its UID.
     const child = fork(new URL('./singleTargetSupervisorGatewayProcess.mjs', import.meta.url), [launchPath], {
@@ -53,10 +56,17 @@ async function observe(launchPath) {
     assert.equal(ready.grantHash, grantHash);
     gateway = { origin: ready.origin, stop() { if (child.connected) child.send('shutdown'); } };
   }
-  const shutdown = once(process, 'message');
+  const nextCommand = () => Promise.race([once(process, 'message'), disconnected]);
+  let command = nextCommand();
   const { origin, status, reader, writer } = gateway;
   process.send(registry ? { origin, status, reader, writer } : { origin });
-  const [action] = await Promise.race([shutdown, disconnected]);
+  let [action] = await command;
+  if (action === 'rotate-writer-and-resume' && registry?.rotateWriterDuringPut === true) {
+    const replacementWriter = await gateway.rotateWriterAndResume();
+    command = nextCommand();
+    if (process.connected) process.send({ replacementWriter });
+    [action] = await command;
+  }
   if (action === undefined) return;
   assert.equal(action, 'shutdown');
   await gateway.stop();

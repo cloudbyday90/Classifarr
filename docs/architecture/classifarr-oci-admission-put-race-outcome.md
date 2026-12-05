@@ -28,9 +28,8 @@ The eligible PUT case passed in about 15 seconds. All 19 related test checks
 and 162 receipt conformance checks passed. The runner removed its disposable
 containers and anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Pause an eligible PUT after the real broker and projection checks pass.
-Rotate the writer before the final credential and permit checks. Verify 401,
-zero upstream attempts, and one exact retry with the replacement credential.
-A later projection change needs a separate revocation boundary.
+The [writer rotation rehearsal](classifarr-oci-writer-rotation-outcome.md)
+pauses an eligible PUT after the broker and projection checks pass. Only the
+retry with the replacement writer credential reaches Distribution.

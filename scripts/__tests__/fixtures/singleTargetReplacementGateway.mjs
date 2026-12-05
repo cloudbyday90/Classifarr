@@ -4,6 +4,7 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
+import { receive } from './singleTargetSupervisorIdentity.mjs';
 
 export async function startReplacementGateway({ onClose, handoff }, inputs,
   { observe, authorityMode = 'replacement-rehearsal', identity, launchPath } = {}) {
@@ -15,9 +16,11 @@ export async function startReplacementGateway({ onClose, handoff }, inputs,
   const exited = once(child, 'exit');
   const forwarded = Promise.withResolvers();
   const dispatching = Promise.withResolvers();
+  const writerRotationReady = Promise.withResolvers();
   child.on('message', message => {
     if (message.indexForwarded === true) forwarded.resolve();
     if (message.dispatching === true) dispatching.resolve();
+    if (message.writerRotationReady === true) writerRotationReady.resolve();
   });
   let stopping;
   function stop() {
@@ -34,6 +37,13 @@ export async function startReplacementGateway({ onClose, handoff }, inputs,
     child.send(inputs, () => {});
     const [result] = await Promise.race([ready, exited.then(() => assert.fail('The gateway exited before binding.'))]);
     return { ...result, pid: child.pid, stop, forwarded: forwarded.promise, dispatching: dispatching.promise,
+      writerRotationReady: writerRotationReady.promise,
+      async rotateWriterAndResume() {
+        const { replacementWriter } = await receive(child, { action: 'rotate-writer-and-resume' });
+        assert.ok(typeof replacementWriter === 'string' && /^Bearer [A-Za-z0-9_-]{43}$/u.test(replacementWriter),
+          'The gateway did not rotate its writer.');
+        return replacementWriter;
+      },
       releaseDispatch() { if (child.connected) child.send({ action: 'release-dispatch' }, () => {}); } };
   } catch (error) {
     await stop().catch(() => {});

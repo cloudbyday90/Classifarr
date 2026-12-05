@@ -48,7 +48,11 @@ export async function startSingleTargetCredentialGateway({ origin, upstreamAutho
     const { method, url } = request;
     if (method === 'PUT') putAttempts++;
     response.setHeader('Connection', 'close');
-    const end = status => { response.writeHead(status); response.end(); };
+    const end = status => {
+      if (status === 401) response.setHeader('WWW-Authenticate', 'Bearer realm="classifarr-fixture"');
+      response.writeHead(status);
+      response.end();
+    };
     try {
       const route = manifestRoutes.get(url);
       const path = url.slice(`/v2/${publisherFixtureRepository}/`.length);

@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI writer credential rotation rehearsal** — Rotate the protected gateway
+  writer after authority and projection verification. Verify the retired
+  request receives a Bearer challenge and only the replacement reaches the registry.
 - **OCI alias PUT race rehearsal** — Pause a genuine alias PUT after its
   PostgreSQL lookup, change the local projection, and verify the gateway
   refuses it before forwarding. Bind authority-backed permits to the enrolled job.
