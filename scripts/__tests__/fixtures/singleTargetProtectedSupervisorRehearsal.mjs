@@ -20,6 +20,7 @@ import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisor
 
 const distribution = 'http://127.0.0.1:5000';
 const actorTimeout = 35_000;
+const stopAt = process.argv[2];
 
 async function waitForRegistry() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -48,7 +49,8 @@ async function openGateway(root, name, input, issued, { details, upstreamAuthori
   } };
 }
 
-test('the separated credential gateway keeps an accepted PUT held through exit and custody recovery', { timeout: 34_000 }, async () => {
+test(`the separated credential gateway handles completion observer loss ${stopAt}`, { timeout: 34_000 }, async () => {
+  assert.ok(['before-insert', 'after-commit'].includes(stopAt));
   assert.equal(process.platform, 'linux');
   assert.equal(process.getuid(), 0);
   process.setgroups([]);
@@ -112,50 +114,57 @@ test('the separated credential gateway keeps an accepted PUT held through exit a
     reader: successor.gateway.reader, writer: successor.gateway.writer, indexPath, bytes });
   const restore = createCustodyRestoreRehearsal({ paths: details.paths, files });
   const probes = custodyFreshnessProbes({ exchange, indexPath, bytes, reader: successor.gateway.reader, writer: successor.gateway.writer });
-  await restore.capture('before', freshCheckpoint.head);
+  if (stopAt === 'after-commit') await restore.capture('before', freshCheckpoint.head);
   const pending = await freshness.arm();
   assert.deepEqual([pending.sequence, pending.phase, pending.head], [2, 'pending', freshCheckpoint.head]);
   const otherCheckpoint = await freshness.otherPendingCheckpoint();
   const completion = await prepareCustodyCompletion({ root, freshness: freshness.freshness, otherCheckpoint,
-    otherPublicKey: publicKey, requests: details.completionRequests, promotionWire: details.promotionWire, files });
+    otherPublicKey: publicKey, requests: details.completionRequests, promotionWire: details.promotionWire, files, stopAt });
   await probes.assertDenied();
   const committed = await rehearseCustodyCommit({ handoff: details.handoff, promotionWire: details.promotionWire,
     checkpoint: freshCheckpoint, held, freshness: freshness.freshness, pending });
-  await restore.capture('current', committed.head);
-  const heads = { before: freshCheckpoint.head, current: committed.head };
+  await completion.killObserver();
+  assert.deepEqual(freshness.read(), pending);
   await probes.assertDenied();
-  assert.deepEqual(await completion.recover(), { accepted: false });
-  assert.deepEqual(freshness.read(), pending);
-  await completion.save();
-  await completion.killController();
-  assert.deepEqual(await completion.recoverWithWrongObserver(), { accepted: false });
-  assert.deepEqual(await completion.recoverOtherCheckpoint(), { accepted: false });
-  assert.deepEqual(freshness.read(otherCheckpoint), pending);
-  assert.deepEqual(freshness.read(), pending);
-  await restore.withOlderPair(heads, async () => {
+  let checkpointAfter = pending;
+  if (stopAt === 'before-insert') {
+    await completion.assertJournalEmpty();
+    assert.deepEqual(await Promise.all([completion.recover(), completion.recover()]), [{ accepted: false }, { accepted: false }]);
+    await completion.assertJournalEmpty();
     await probes.assertDenied();
-    assert.deepEqual(await completion.recover(), { accepted: false });
+  } else {
+    await restore.capture('current', committed.head);
+    const heads = { before: freshCheckpoint.head, current: committed.head };
+    await completion.killController();
+    assert.deepEqual(await completion.recoverWithWrongObserver(), { accepted: false });
+    assert.deepEqual(await completion.recoverOtherCheckpoint(), { accepted: false });
+    assert.deepEqual(freshness.read(otherCheckpoint), pending);
     assert.deepEqual(freshness.read(), pending);
-  });
-  await probes.assertDenied();
-  const recoveries = await completion.raceRecovery();
-  const checkpointAfter = { sequence: 2, phase: 'current', head: committed.head, intent: null };
-  assert.deepEqual(recoveries.filter(result => result.phase === 'current'), [checkpointAfter]);
-  assert.deepEqual(recoveries.filter(result => result.accepted === false), [{ accepted: false }]);
-  assert.deepEqual(await completion.recover(), { accepted: false });
-  const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
-  assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
-  await restore.withOlderPair(heads, probes.assertDenied);
-  await probes.assertAvailable();
-  await restore.verify(heads, probes);
-  const retried = await exchange(indexPath, 'PUT', { Authorization: successor.gateway.writer,
-    'Content-Type': indexMediaType, 'Content-Length': bytes.length }, bytes);
-  assert.equal(retried.status, 503);
+    await restore.withOlderPair(heads, async () => {
+      await probes.assertDenied();
+      assert.deepEqual(await completion.recover(), { accepted: false });
+      assert.deepEqual(freshness.read(), pending);
+    });
+    await probes.assertDenied();
+    const recoveries = await completion.raceRecovery();
+    checkpointAfter = { sequence: 2, phase: 'current', head: committed.head, intent: null };
+    assert.deepEqual(recoveries.filter(result => result.phase === 'current'), [checkpointAfter]);
+    assert.deepEqual(recoveries.filter(result => result.accepted === false), [{ accepted: false }]);
+    assert.deepEqual(await completion.recover(), { accepted: false });
+    const visible = await exchange(indexPath, 'GET', { Authorization: successor.gateway.reader, Accept: indexMediaType });
+    assert.deepEqual([visible.status, visible.bytes], [200, bytes]);
+    await restore.withOlderPair(heads, probes.assertDenied);
+    await probes.assertAvailable();
+    await restore.verify(heads, probes);
+    const retried = await exchange(indexPath, 'PUT', { Authorization: successor.gateway.writer,
+      'Content-Type': indexMediaType, 'Content-Length': bytes.length }, bytes);
+    assert.equal(retried.status, 503);
+  }
   assert.deepEqual(await publish('verify-held', successor.gateway), { held, promotion: 'target_held' });
   await committed.assertRetained();
   assert.deepEqual(freshness.read(), checkpointAfter);
   await successor.stopAfterCommit();
   issuer.child.send({ action: 'shutdown' });
   assert.deepEqual(await issuer.exited, [0, null]);
-  process.stdout.write(`verified-index ${index.tag}\n`);
+  process.stdout.write(`verified-observer-loss ${stopAt} ${index.tag}\n`);
 });

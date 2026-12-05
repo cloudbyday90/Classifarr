@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI custody observer loss rehearsal** — Kill the receipt observer before
+  insertion and after commit. Verify that an empty journal keeps the gateway
+  held and that a saved receipt permits exact checkpoint recovery without
+  another registry write.
 - **OCI custody completion recovery rehearsal** — Save a signed admission
   receipt before checkpoint finalization and kill the controller. Verify that
   exactly one fresh controller can finalize with matching custody evidence.

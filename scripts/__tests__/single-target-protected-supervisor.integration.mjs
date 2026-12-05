@@ -34,7 +34,7 @@ async function startRunner(context, id, authorization) {
   } finally { clearTimeout(timer); }
 }
 
-test('authenticated Distribution and the separated gateway preserve an unresolved write through custody recovery', async t => {
+async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
   const { context, docker } = await openAliasLocalDocker();
   const prefix = `classifarr-protected-exit-${randomUUID()}`;
   const label = `io.classifarr.protected-exit-fixture=${prefix}`;
@@ -74,16 +74,22 @@ test('authenticated Distribution and the separated gateway preserve an unresolve
     '--cap-add=CHOWN', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=KILL', '--memory=192m', '--cpus=1', '--pids-limit=80',
     '--mount', `type=bind,source=${scripts},target=/source,readonly`, '--mount', 'type=volume,target=/work',
     '--mount', 'type=volume,target=/freshness', '--mount', 'type=volume,target=/completion',
-    '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs');
+    '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs', stopAt);
   assert.match(runnerId, /^[a-f0-9]{64}$/u);
   const report = await startRunner(context, runnerId, authorization);
   assert.equal(await docker('inspect', runnerId, '--format', '{{.State.ExitCode}}'), '0');
-  const indexTag = /^verified-index (sha256-[a-f0-9]{64})$/mu.exec(report)?.[1];
+  const [, boundary, indexTag] = /^verified-observer-loss (before-insert|after-commit) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
+  assert.equal(boundary, stopAt, 'The protected supervisor fixture did not verify the requested crash boundary.');
   assert.ok(indexTag, 'The protected supervisor fixture did not verify its index.');
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag, { successfulOnly: true }), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), 0);
-  // Discovery, rollback and commit readbacks, and the three healthy current-pair restore probes.
-  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), 7);
-  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), 5);
-});
+  assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), indexReads);
+  assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), aliasReads);
+}
+
+test('observer loss before receipt insertion leaves the protected gateway held', t =>
+  rehearseObserverLoss(t, { stopAt: 'before-insert', indexReads: 3, aliasReads: 2 }));
+
+test('observer loss after receipt commit preserves recovery without another registry write', t =>
+  rehearseObserverLoss(t, { stopAt: 'after-commit', indexReads: 7, aliasReads: 5 }));

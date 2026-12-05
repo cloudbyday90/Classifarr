@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { initializeCustodyCompletionJournal, matchesCustodyCompletion, saveCustodyCompletion } from '../../lib/singleTargetCustodyCompletionJournal.mjs';
 import { openCustodyFreshness } from '../../lib/singleTargetCustodyFreshness.mjs';
 import { custodyAdmissionCompletion, custodyAdmissionIntent, decodeCustodyCommitInput, inspectCustodyAdmission } from './singleTargetCustodyCommitEvidence.mjs';
@@ -30,7 +31,13 @@ function inspect({ options, files }) {
   return inspectCustodyAdmission(options);
 }
 
-async function observe(input) {
+async function waitForObserverExit(boundary) {
+  const disconnected = once(process, 'disconnect');
+  process.send({ atObserverBarrier: boundary });
+  await disconnected;
+}
+
+async function observe(input, stopAt) {
   const { freshness, options, keyPath, journalPath, publicKey } = input;
   assertFreshnessProtected(freshness.path);
   const checkpoint = openCustodyFreshness(freshness);
@@ -49,9 +56,18 @@ async function observe(input) {
     assert.deepEqual(checkpoint.read(), pending);
     const completion = custodyAdmissionCompletion(freshness, pending, options.wire, inspect(input));
     assert.ok(completion, 'The observed admission did not produce the enrolled completion.');
+    if (stopAt === 'before-insert') return await waitForObserverExit(stopAt);
     saveCustodyCompletion(journalPath, completion.statement, readFileSync(keyPath), publicKey);
+    if (stopAt === 'after-commit') return await waitForObserverExit(stopAt);
     process.send({ saved: true });
   } finally { checkpoint.close(); }
+}
+
+function journalIsEmpty(input) {
+  assertJournalProtected(input);
+  const db = new DatabaseSync(input.journalPath, { readOnly: true });
+  try { return db.prepare('SELECT NOT EXISTS (SELECT 1 FROM completion) AS empty').get().empty === 1; }
+  finally { db.close(); }
 }
 
 async function recover(input, pauseBeforeFinalize) {
@@ -74,18 +90,24 @@ async function recover(input, pauseBeforeFinalize) {
 }
 
 try {
-  const [, , action, launch] = process.argv;
+  const [, , action, launch, stopAt] = process.argv;
   if (action === 'provision') {
     assertIdentity(completionObserverUid, gatewayUid);
     const [paths] = await once(process, 'message');
     process.send(provision(paths));
   } else {
-    assert.ok(['observe', 'pause', 'recover'].includes(action));
+    assert.ok(['observe', 'pause', 'recover', 'check-empty'].includes(action));
     assertIdentity(action === 'observe' ? completionObserverUid : freshnessUid, gatewayUid);
     const input = readLaunch(launch);
     assertReadOnlyCustody(input.options.paths);
-    if (action === 'observe') await observe(input);
-    else process.send(await recover(input, action === 'pause') ?? { accepted: false });
+    if (action === 'observe') {
+      assert.ok([undefined, 'before-insert', 'after-commit'].includes(stopAt));
+      await observe(input, stopAt);
+    } else if (action === 'check-empty') {
+      process.send({ empty: journalIsEmpty(input) });
+    } else {
+      process.send(await recover(input, action === 'pause') ?? { accepted: false });
+    }
   }
 } finally {
   if (process.connected) process.disconnect();

@@ -24,10 +24,8 @@ The focused case passed in 17 seconds. All 26 integration cases passed with
 two test files running at a time. Receipt conformance passed 156 Node and six
 Python checks. Fixture containers and their disposable volumes were removed.
 
-## Next recommendation
+## Follow-up
 
-Kill the observer after its post-commit verification and before receipt
-insertion. Verify that a fresh controller keeps the checkpoint pending, then
-test the opposite boundary after insertion and before the observer's reply.
-Use those results to evaluate what independent, durable commit evidence could
-support recovery when the observer exits before saving.
+The [observer loss rehearsal](classifarr-oci-custody-observer-loss-outcome.md)
+verifies that the checkpoint stays pending before receipt insertion and can be
+finalized from the saved receipt after its commit.

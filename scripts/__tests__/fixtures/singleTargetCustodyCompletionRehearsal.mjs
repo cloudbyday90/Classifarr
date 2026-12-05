@@ -8,13 +8,13 @@ import { completionObserverUid, freshnessUid, gatewayUid, localForkOptions, rece
 
 const script = new URL('./singleTargetCustodyCompletionProcess.mjs', import.meta.url);
 
-function start(action, launch) {
+function start(action, ...args) {
   const uid = action === 'observe' || action === 'provision' ? completionObserverUid : freshnessUid;
-  const child = fork(script, launch ? [action, launch] : [action], { ...localForkOptions, uid, gid: gatewayUid });
+  const child = fork(script, [action, ...args], { ...localForkOptions, uid, gid: gatewayUid });
   return { child, exited: once(child, 'close') };
 }
 
-export async function prepareCustodyCompletion({ root, freshness, otherCheckpoint, otherPublicKey, requests, promotionWire, files }) {
+export async function prepareCustodyCompletion({ root, freshness, otherCheckpoint, otherPublicKey, requests, promotionWire, files, stopAt }) {
   const keyPath = join(supervisorDirectory('/completion', 'private', completionObserverUid, gatewayUid, 0o700), 'observer.pem');
   const journalPath = join(supervisorDirectory('/completion', 'journal', completionObserverUid, gatewayUid, 0o2750), 'receipt.sqlite');
   const provision = start('provision');
@@ -29,11 +29,13 @@ export async function prepareCustodyCompletion({ root, freshness, otherCheckpoin
   const launch = seal('completion', freshness);
   const otherLaunch = seal('other-completion', otherCheckpoint);
   const wrongObserverLaunch = seal('completion-wrong-observer', freshness, otherPublicKey);
-  const observer = start('observe', launch);
+  const observer = start('observe', launch, stopAt);
+  const reports = [];
+  observer.child.on('message', report => reports.push(report));
   assert.deepEqual(await receive(observer.child), { observing: true });
 
-  async function recover(launchPath) {
-    const controller = start('recover', launchPath);
+  async function runController(action, launchPath) {
+    const controller = start(action, launchPath);
     const result = await receive(controller.child);
     assert.deepEqual(await controller.exited, [0, null]);
     return result;
@@ -46,9 +48,12 @@ export async function prepareCustodyCompletion({ root, freshness, otherCheckpoin
   }
 
   return {
-    async save() {
-      assert.deepEqual(await receive(observer.child, 'committed'), { saved: true });
-      assert.deepEqual(await observer.exited, [0, null]);
+    async killObserver() {
+      const barrier = { atObserverBarrier: stopAt };
+      assert.deepEqual(await receive(observer.child, 'committed'), barrier);
+      assert.ok(observer.child.kill('SIGKILL'));
+      assert.deepEqual(await observer.exited, [null, 'SIGKILL']);
+      assert.deepEqual(reports, [{ observing: true }, barrier]);
     },
     async killController() {
       const controller = await beforeFinalize();
@@ -63,8 +68,11 @@ export async function prepareCustodyCompletion({ root, freshness, otherCheckpoin
         return result;
       }));
     },
-    recover: () => recover(launch),
-    recoverOtherCheckpoint: () => recover(otherLaunch),
-    recoverWithWrongObserver: () => recover(wrongObserverLaunch),
+    async assertJournalEmpty() {
+      assert.deepEqual(await runController('check-empty', launch), { empty: true });
+    },
+    recover: () => runController('recover', launch),
+    recoverOtherCheckpoint: () => runController('recover', otherLaunch),
+    recoverWithWrongObserver: () => runController('recover', wrongObserverLaunch),
   };
 }
