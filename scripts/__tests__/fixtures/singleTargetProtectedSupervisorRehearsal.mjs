@@ -28,6 +28,7 @@ const admissionBarrierMode = {
   'admission-custody-pause': 'pause-custody',
   'admission-permit-withdrawal': 'hold-alias',
   'admission-overlapping-alias-puts': 'overlap-alias',
+  'admission-client-disconnect': 'disconnect-client',
 }[stopAt];
 const verifyPermitIssuance = stopAt === 'admission-permit-issuance';
 const exerciseAlias = Boolean(admissionBarrierMode) || stopAt === 'admission-put-race' || verifyPermitIssuance;
@@ -58,7 +59,7 @@ async function openGateway(root, name, input, issued, { details, upstreamAuthori
   const gateway = await receive(child, { upstreamAuthorization });
   const admissionBarrier = barrierMode ? { mode: barrierMode, ready: admissionChecked.promise, async resume() {
     const reply = await receive(child, 'resume-admission');
-    assert.equal(reply.admissionResumed, true, 'The gateway admission barrier expired before release.');
+    assert.equal(reply.admissionResumed, true, 'The gateway did not verify the requested admission release.');
     return reply;
   } } : undefined;
   return { gateway, forwarded: forwarded.promise, admissionBarrier, async stopAfterCommit() {

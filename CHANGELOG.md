@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI client disconnect rehearsal** — Disconnect an alias PUT before dispatch.
+  Verify that the gateway observes the close and the original permit still
+  allows one exact retry.
 - **Overlapping OCI alias writes rehearsal** — Send two identical PUTs under
   one permit. Verify that Distribution records one write and that the alias
   returns the exact manifest bytes.

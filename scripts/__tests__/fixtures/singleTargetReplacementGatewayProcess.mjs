@@ -34,10 +34,11 @@ if (readOnly) {
     assert.match(writeJobId, /^[a-f0-9]{64}$/u, 'The admission requires an exact write job.');
     barrierMode = launch.registry.admissionBarrier;
     if (barrierMode !== undefined) {
-      assert.ok(['rotate-writer', 'pause-custody', 'hold-alias', 'overlap-alias'].includes(barrierMode),
+      assert.ok(['rotate-writer', 'pause-custody', 'hold-alias', 'overlap-alias', 'disconnect-client'].includes(barrierMode),
         'Unexpected admission barrier mode.');
-      admissionBarrier = createGatewayAdmissionBarrier(message => process.send(message, () => {}));
-      authorizeForwarding = async (method, path) => await check() && active && await admissionBarrier.wait(method, path);
+      admissionBarrier = createGatewayAdmissionBarrier(message => process.send(message, () => {}),
+        { observeDisconnect: barrierMode === 'disconnect-client' });
+      authorizeForwarding = async (method, path, response) => await check() && active && await admissionBarrier.wait(method, path, response);
     } else authorizeForwarding = check;
   }
 }
@@ -85,16 +86,19 @@ try {
   } : undefined;
   gateway = await startSingleTargetCredentialGateway({ ...routeOptions, port,
     afterIndexPut, beforeManifestDispatch, authorizeForwarding,
+    onDisconnectedBeforeDispatch: barrierMode === 'disconnect-client' ? admissionBarrier.reportSkipped : undefined,
     admits: (method, path, dispatch) => active && admission.admits(method, path, dispatch) });
   const stopped = Promise.withResolvers();
-  process.on('message', message => {
+  process.on('message', async message => {
     if (message.action === 'shutdown') stopped.resolve();
     if (message.action === 'release-dispatch') pendingDispatch.resolve();
     if (message.action === 'resume-admission') {
       let replacementWriter;
-      const admissionResumed = admissionBarrier?.release(() => {
-        if (barrierMode === 'rotate-writer') replacementWriter = gateway.rotateWriter();
-      }) === true;
+      const admissionResumed = barrierMode === 'disconnect-client'
+        ? await admissionBarrier.releaseAfterDisconnect()
+        : admissionBarrier?.release(() => {
+          if (barrierMode === 'rotate-writer') replacementWriter = gateway.rotateWriter();
+        }) === true;
       process.send({ admissionResumed, replacementWriter }, () => {});
     }
   });

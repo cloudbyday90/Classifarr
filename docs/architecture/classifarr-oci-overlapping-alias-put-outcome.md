@@ -20,9 +20,8 @@ overlap case passed in about 15 seconds. All 25 related checks and 162 receipt
 conformance checks passed. The runner removed its disposable containers and
 anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Disconnect the first client before dispatch while it waits at the barrier.
-Require the gateway to confirm the response closed before releasing the
-barrier. Verify that the same credential and permit can still dispatch one
-exact retry, and use the registry count and readback to confirm the result.
+The disconnect rehearsal verified that the original permit remains usable
+after the waiting client closes its connection.
+[Pre-dispatch disconnect outcome](classifarr-oci-pre-dispatch-disconnect-outcome.md)

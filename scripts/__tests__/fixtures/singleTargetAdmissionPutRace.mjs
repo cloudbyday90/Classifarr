@@ -22,8 +22,8 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
   const bytes = Buffer.from(encoded, 'base64');
   assert.equal(digestBytes(bytes), digest);
   const { exchange } = openLocalRegistryExchange(gateway.origin, publisherFixtureRepository);
-  const put = writer => exchange('manifests/latest', 'PUT', { Authorization: writer,
-    'Content-Type': mediaType, 'Content-Length': bytes.length }, bytes);
+  const put = (writer, signal) => exchange('manifests/latest', 'PUT', { Authorization: writer,
+    'Content-Type': mediaType, 'Content-Length': bytes.length }, bytes, { signal });
 
   let writer = gateway.writer;
   if (verifyPermitIssuance) {
@@ -39,7 +39,8 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
   let expectedCustody = custody;
   const overlappingPuts = admissionBarrier?.mode === 'overlap-alias';
   if (admissionBarrier) {
-    const pending = put(writer);
+    const client = admissionBarrier.mode === 'disconnect-client' ? new AbortController() : undefined;
+    const pending = put(writer, client?.signal);
     await Promise.race([admissionBarrier.ready, pending.then(() => assert.fail('The PUT bypassed the admission barrier.'))]);
     if (admissionBarrier.mode === 'hold-alias') {
       const held = await publish('hold-alias');
@@ -52,7 +53,13 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
       assert.deepEqual(await publish('inspect'), held);
       return;
     }
-    if (overlappingPuts) {
+    if (client) {
+      client.abort();
+      await assert.rejects(pending, { name: 'AbortError' });
+      await admissionBarrier.resume();
+      await authority.project('verify-current');
+      assert.deepEqual(await publish('inspect'), custody);
+    } else if (overlappingPuts) {
       assertManifestAccepted(await put(writer), digest);
       // A successful release proves the first request was still held when the second completed.
       await admissionBarrier.resume();

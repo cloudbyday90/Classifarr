@@ -153,6 +153,9 @@ test('an alias PUT reaches the registry only after a fresh permit is issued', t 
 test('two overlapping identical alias PUTs dispatch once under one permit', t =>
   rehearseProtectedGateway(t, { stopAt: 'admission-overlapping-alias-puts', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
 
+test('an alias client disconnect before dispatch leaves the same permit usable', t =>
+  rehearseProtectedGateway(t, { stopAt: 'admission-client-disconnect', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
+
 test('an authority-backed permit must belong to the enrolled write job', () => {
   const configuration = { registry: 'registry.publisher.test/fixtures/one', route: 'route' };
   const checkpoint = { registry: configuration.registry, lineage: 'lineage', config: 'enrollment', active: null, paused: false };

@@ -44,16 +44,21 @@ export function openLocalRegistryExchange(origin, repository) {
     && ['fixture/staging', 'fixture/public', 'fixture/publisher'].includes(repository), 'Expected a local staging-copy fixture.');
   const name = `${base.host}/${repository}`;
 
-  function exchange(path, method, headers = {}, bytes) {
+  function exchange(path, method, headers = {}, bytes, { signal } = {}) {
     requireReceipt(typeof path === 'string' && /^(?:manifests|blobs|referrers)\/[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$/u.exec(path)?.[0] === path &&
       (method === 'GET' || (method === 'PUT' && path.startsWith('manifests/'))), 'Unexpected local OCI request.');
     return new Promise((resolve, reject) => {
+      const deadline = AbortSignal.timeout(4000);
       const req = request(new URL(`/v2/${repository}/${path}`, base), {
-        method, headers, agent: false, signal: AbortSignal.timeout(4000), maxHeaderSize: 8192,
+        method, headers, agent: false, signal: signal ? AbortSignal.any([signal, deadline]) : deadline, maxHeaderSize: 8192,
       }, response => { readResponse(response).then(resolve, reject); });
       req.maxHeadersCount = 0;
       req.once('upgrade', (_, socket) => { socket.destroy(); reject(new Error('Unexpected registry upgrade.')); });
-      req.once('error', () => reject(new Error('The local registry request failed.')));
+      req.once('error', error => {
+        if (error.code === 'ABORT_ERR' && signal?.aborted && error.cause === signal.reason) {
+          reject(new DOMException('The local registry request was aborted.', 'AbortError'));
+        } else reject(new Error('The local registry request failed.'));
+      });
       req.end(bytes);
     });
   }
