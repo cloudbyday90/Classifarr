@@ -13,7 +13,7 @@ import { publisherHash } from '../lib/releasePublisherRequest.mjs';
 import { createSingleTargetRequestVerifier } from '../lib/singleTargetPublisherRequest.mjs';
 import { startAliasPostgresContainer } from './fixtures/aliasPostgresContainer.mjs';
 import { enrollAliasAdmission, pinAliasAdmission, readAliasAdmission, submitAliasAdmission } from './fixtures/singleTargetAdmissionAuthority.mjs';
-import { admissionAuthoritySchema, authorityOwner, authorityReader, authoritySubmitter } from './fixtures/singleTargetAdmissionAuthoritySchema.mjs';
+import { authorityOwner, authorityReader, authoritySubmitter, provisionAdmissionAuthority } from './fixtures/singleTargetAdmissionAuthoritySchema.mjs';
 import { openAliasAdmissionProjection } from './fixtures/singleTargetAdmissionProjection.mjs';
 import { createSingleTargetScenario } from './fixtures/singleTargetPublisherScenario.mjs';
 import { receive } from './fixtures/singleTargetSupervisorIdentity.mjs';
@@ -85,12 +85,7 @@ test('one independently owned admission survives reply loss and rebuilds its loc
     return pool;
   }
   const admin = connect({ ...connection, ...connectionBounds });
-  await admin.query(`BEGIN;
-    CREATE ROLE ${authoritySubmitter} LOGIN PASSWORD '${submitConnection.password}';
-    CREATE ROLE ${authorityReader} LOGIN PASSWORD '${readConnection.password}';
-    ALTER ROLE ${authoritySubmitter} SET synchronous_commit = 'local';
-    ${admissionAuthoritySchema}
-    COMMIT;`);
+  await provisionAdmissionAuthority(admin, submitConnection.password, readConnection.password);
   assert.deepEqual((await admin.query(`SELECT current_setting('server_version_num') AS version,
     current_setting('fsync') AS fsync`)).rows[0], { version: '180006', fsync: 'on' });
   const source = createSingleTargetScenario(join(directory, 'staged'), 'one');

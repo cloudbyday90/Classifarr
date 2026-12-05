@@ -27,6 +27,10 @@ export async function submitAliasAdmission(client, authority, previousHead, wire
   return row.transition_id;
 }
 
+export function expectedAliasAdmission(pin) {
+  return { sequence: 1, head: pin.resulting_head, transition_id: pin.transition_id, ...pin.job, wire: Buffer.from(pin.wire) };
+}
+
 export async function readAliasAdmission(reader, pin) {
   const { rows: [row] } = await reader.query('SELECT * FROM oci_admission.projection WHERE authority = $1', [pin.scope.authority]);
   assert.ok(row && Object.entries(pin.scope).every(([field, value]) => row[field] === value),
@@ -39,6 +43,5 @@ export async function readAliasAdmission(reader, pin) {
   assert.ok(row.sequence === 1 && row.head === pin.resulting_head && row.transition_id === pin.transition_id &&
     row.job_id === pin.job.job_id && row.effect_id === pin.job.effect_id && row.wire instanceof Uint8Array && pin.wire.equals(row.wire),
   'The committed admission differs from enrollment.');
-  return { sequence: row.sequence, head: row.head, transition_id: row.transition_id,
-    job_id: row.job_id, effect_id: row.effect_id, wire: Buffer.from(row.wire) };
+  return expectedAliasAdmission(pin);
 }

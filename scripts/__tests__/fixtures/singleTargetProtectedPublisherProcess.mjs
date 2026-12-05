@@ -26,12 +26,14 @@ async function run({ action, gateway }) {
       return writer('index');
     }
     case 'inspect': return inspect();
+    case 'inspect-held':
     case 'verify-held': {
       const anonymous = await fetch(`${origin}/v2/`, { redirect: 'error', signal: AbortSignal.timeout(2000) });
       await anonymous.body?.cancel();
       assert.equal(anonymous.status, 401);
       const held = store.admit(source.wire(5));
       assert.throws(() => store.readReferrerReconciliation(held.id), /no durable drain acknowledgement/u);
+      if (action === 'inspect-held') return held;
       return { held, promotion: (await publisher(gateway).run(source.wire(2))).reason };
     }
     default: throw new Error('Unexpected protected publisher fixture action.');

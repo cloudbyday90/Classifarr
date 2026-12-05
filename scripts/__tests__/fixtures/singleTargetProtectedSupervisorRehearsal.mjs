@@ -10,6 +10,7 @@ import { indexMediaType, openLocalRegistryExchange } from '../../lib/localStagin
 import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
+import { prepareAdmissionGateway } from './singleTargetAdmissionGatewayRehearsal.mjs';
 import { rehearseCustodyCommit } from './singleTargetCustodyCommitRehearsal.mjs';
 import { prepareCustodyCompletion } from './singleTargetCustodyCompletionRehearsal.mjs';
 import { custodyFreshnessProbes, prepareCustodyFreshnessRehearsal } from './singleTargetCustodyFreshnessRehearsal.mjs';
@@ -34,9 +35,9 @@ async function waitForRegistry() {
   assert.fail('The protected Distribution fixture did not become ready.');
 }
 
-async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply, freshness }) {
+async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply, freshness, admission }) {
   const launchPath = sealSupervisorLaunch(root, name, input, issued, { handoff: details.handoff, route: details.route,
-    publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply, freshness });
+    publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply, freshness, admission });
   const { child, exited } = startSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['observe', launchPath], undefined, actorTimeout);
   const forwarded = Promise.withResolvers();
   child.on('message', report => { if (report.indexForwarded === true) forwarded.resolve(); });
@@ -49,14 +50,15 @@ async function openGateway(root, name, input, issued, { details, upstreamAuthori
   } };
 }
 
-test(`the separated credential gateway handles completion observer loss ${stopAt}`, { timeout: 34_000 }, async () => {
-  assert.ok(['before-insert', 'after-commit'].includes(stopAt));
+test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, async () => {
+  assert.ok(['before-insert', 'after-commit', 'admission-authority'].includes(stopAt));
   assert.equal(process.platform, 'linux');
   assert.equal(process.getuid(), 0);
   process.setgroups([]);
   const lines = createInterface({ input: process.stdin, terminal: false });
-  const [upstreamAuthorization] = await once(lines, 'line');
+  const [launchInput] = await once(lines, 'line');
   lines.close();
+  const { upstreamAuthorization, databasePassword } = JSON.parse(launchInput);
   assert.ok(/^Basic [A-Za-z0-9+/=]{20,100}$/u.test(upstreamAuthorization), 'The fixture registry login is unavailable.');
   await waitForRegistry();
 
@@ -101,19 +103,38 @@ test(`the separated credential gateway handles completion observer loss ${stopAt
   assert.equal(winners[0].generation, 2);
   const freshness = await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
     promotionWire: details.promotionWire });
+  const protectedAdmission = stopAt === 'admission-authority'
+    ? await prepareAdmissionGateway({ root, details, checkpoint: freshCheckpoint, password: databasePassword }) : null;
   const port = Number(new URL(predecessor.gateway.origin).port);
   const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
-    { details, upstreamAuthorization, port, freshness: freshness.freshness });
+    { details, upstreamAuthorization, port, freshness: freshness.freshness, admission: protectedAdmission?.admission });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
   assert.equal(successor.gateway.status, 'target_held');
   const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
   const indexPath = `manifests/${index.tag}`;
   const bytes = Buffer.from(index.bytes, 'base64');
   assert.equal((await exchange(indexPath, 'GET', { Authorization: predecessor.gateway.writer })).status, 401);
+  const probes = custodyFreshnessProbes({ exchange, indexPath, bytes, reader: successor.gateway.reader, writer: successor.gateway.writer });
+  async function finish() {
+    await successor.stopAfterCommit();
+    issuer.child.send({ action: 'shutdown' });
+    assert.deepEqual(await issuer.exited, [0, null]);
+    process.stdout.write(`verified-protected-gateway ${stopAt} ${index.tag}\n`);
+  }
+
+  if (protectedAdmission) {
+    try {
+      await protectedAdmission.verify(probes);
+      assert.deepEqual(await publish('inspect-held'), held);
+      assert.deepEqual(await publish('inspect'), freshCheckpoint);
+    } finally { await protectedAdmission.close(); }
+    await finish();
+    return;
+  }
+
   await rehearseCustodyRollback({ paths: details.paths, checkpoint: freshCheckpoint, exchange,
     reader: successor.gateway.reader, writer: successor.gateway.writer, indexPath, bytes });
   const restore = createCustodyRestoreRehearsal({ paths: details.paths, files });
-  const probes = custodyFreshnessProbes({ exchange, indexPath, bytes, reader: successor.gateway.reader, writer: successor.gateway.writer });
   await restore.capture('before', freshCheckpoint.head);
   const pending = await freshness.arm();
   assert.deepEqual([pending.sequence, pending.phase, pending.head], [2, 'pending', freshCheckpoint.head]);
@@ -174,8 +195,5 @@ test(`the separated credential gateway handles completion observer loss ${stopAt
   assert.deepEqual(await publish('verify-held', successor.gateway), { held, promotion: 'target_held' });
   await committed.assertRetained();
   assert.deepEqual(freshness.read(), checkpointAfter);
-  await successor.stopAfterCommit();
-  issuer.child.send({ action: 'shutdown' });
-  assert.deepEqual(await issuer.exited, [0, null]);
-  process.stdout.write(`verified-observer-loss ${stopAt} ${index.tag}\n`);
+  await finish();
 });

@@ -3,19 +3,21 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { openAliasLocalDocker } from './fixtures/aliasPostgresContainer.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { aliasPostgresImage, openAliasLocalDocker } from './fixtures/aliasPostgresContainer.mjs';
 import { createProtectedRegistryLogin } from './fixtures/protectedPublisherRehearsal.mjs';
 import { countRegistryManifestPuts, countRegistryManifestRequests, distributionFixtureImage } from './fixtures/stagingCopyRegistryPair.mjs';
 
 const nodeImage = 'node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
 const scripts = fileURLToPath(new URL('../', import.meta.url));
 const scratch = fileURLToPath(new URL('../../.tmp/', import.meta.url));
+const dependencies = fileURLToPath(new URL('../../server/node_modules', import.meta.url));
 
-async function startRunner(context, id, authorization) {
+async function startRunner(context, id, input) {
   const child = spawn('docker', ['--context', context, 'start', '-ai', id], { windowsHide: true });
   const output = [];
   let size = 0;
@@ -24,26 +26,49 @@ async function startRunner(context, id, authorization) {
     if (size <= 16_384) output.push(bytes);
   });
   child.stdin.on('error', () => {});
-  child.stdin.end(`${authorization}\n`);
+  child.stdin.end(`${JSON.stringify(input)}\n`);
   const timer = setTimeout(() => child.kill(), 40_000);
   try {
     const [exit] = await once(child, 'close');
-    const report = Buffer.concat(output).toString('utf8').replaceAll(authorization, '[redacted]');
+    let report = Buffer.concat(output).toString('utf8');
+    for (const secret of Object.values(input)) if (secret) report = report.replaceAll(secret, '[redacted]');
     assert.ok(exit === 0 && size <= 16_384, `The protected supervisor fixture failed.\n${report}`);
     return report;
   } finally { clearTimeout(timer); }
 }
 
-async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
+async function startAdmissionDatabase(docker, { name, label, registryId, passwordFile, password }) {
+  await writeFile(passwordFile, `${password}\n`, { flag: 'wx', mode: 0o600 });
+  const id = await docker('create', '--pull=never', '--name', name, '--label', label, `--network=container:${registryId}`,
+    '--memory=256m', '--cpus=1', '--pids-limit=96', '-e', 'POSTGRES_USER=alias_fixture', '-e', 'POSTGRES_DB=alias_fixture',
+    '-e', 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256',
+    '-e', 'POSTGRES_PASSWORD_FILE=/tmp/admission-password', aliasPostgresImage);
+  assert.match(id, /^[a-f0-9]{64}$/u);
+  await docker('cp', passwordFile, `${id}:/tmp/admission-password`);
+  await docker('start', id);
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      await docker('exec', id, 'pg_isready', '-h', '127.0.0.1', '-U', 'alias_fixture', '-d', 'alias_fixture', '-t', '1');
+      return;
+    } catch (error) {
+      if (error.code !== 1 && error.code !== 2) throw error;
+      await delay(250);
+    }
+  }
+  assert.fail('The protected admission database did not become ready.');
+}
+
+async function rehearseProtectedGateway(t, { stopAt, indexReads, aliasReads }) {
   const { context, docker } = await openAliasLocalDocker();
   const prefix = `classifarr-protected-exit-${randomUUID()}`;
   const label = `io.classifarr.protected-exit-fixture=${prefix}`;
   await mkdir(scratch, { recursive: true });
   const directory = await mkdtemp(join(scratch, 'classifarr-protected-exit-'));
   const authFile = join(directory, 'htpasswd');
+  const passwordFile = join(directory, 'admission-password');
   t.after(async () => {
     try {
-      for (const role of ['runner', 'registry']) {
+      for (const role of ['runner', 'database', 'registry']) {
         const id = await docker('ps', '-aq', '--no-trunc', '--filter', `label=${label}`, '--filter', `name=^/${prefix}-${role}$`);
         if (!id) continue;
         assert.match(id, /^[a-f0-9]{64}$/u);
@@ -57,6 +82,7 @@ async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
       assert.equal(await docker('ps', '-aq', '--filter', `label=${label}`), '');
     } finally {
       await rm(authFile, { force: true });
+      await rm(passwordFile, { force: true });
       await rmdir(directory);
     }
   });
@@ -69,11 +95,15 @@ async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
   assert.match(registryId, /^[a-f0-9]{64}$/u);
   await docker('cp', authFile, `${registryId}:/tmp/classifarr-auth`);
   await docker('start', registryId);
+  const databasePassword = stopAt === 'admission-authority' ? randomUUID() : undefined;
+  if (databasePassword) await startAdmissionDatabase(docker, { name: `${prefix}-database`, label, registryId, passwordFile,
+    password: databasePassword });
   const runnerId = await docker('create', '-i', '--pull=never', '--name', `${prefix}-runner`, '--label', label,
     `--network=container:${registryId}`, '--read-only', '--security-opt=no-new-privileges', '--cap-drop=ALL',
     '--cap-add=CHOWN', '--cap-add=SETUID', '--cap-add=SETGID', '--cap-add=KILL', '--memory=192m', '--cpus=1', '--pids-limit=80',
     '--mount', `type=bind,source=${scripts},target=/source,readonly`, '--mount', 'type=volume,target=/work',
     '--mount', 'type=volume,target=/freshness', '--mount', 'type=volume,target=/completion',
+    ...(databasePassword ? ['--mount', `type=bind,source=${dependencies},target=/server/node_modules,readonly`] : []),
     '--entrypoint', 'node', nodeImage, '/source/__tests__/fixtures/singleTargetProtectedSupervisorRehearsal.mjs', stopAt);
   assert.match(runnerId, /^[a-f0-9]{64}$/u);
   const volumeMounts = await docker('inspect', runnerId, '--format',
@@ -81,9 +111,9 @@ async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
   const volumesByDestination = new Map(volumeMounts.split(/\r?\n/u).map(line => line.trim().split(/\s+/u)));
   assert.deepEqual([...volumesByDestination.keys()].sort(), ['/completion', '/freshness', '/work']);
   assert.equal(new Set(volumesByDestination.values()).size, 3);
-  const report = await startRunner(context, runnerId, authorization);
+  const report = await startRunner(context, runnerId, { upstreamAuthorization: authorization, databasePassword });
   assert.equal(await docker('inspect', runnerId, '--format', '{{.State.ExitCode}}'), '0');
-  const [, boundary, indexTag] = /^verified-observer-loss (before-insert|after-commit) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
+  const [, boundary, indexTag] = /^verified-protected-gateway (before-insert|after-commit|admission-authority) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
   assert.equal(boundary, stopAt, 'The protected supervisor fixture did not verify the requested crash boundary.');
   assert.ok(indexTag, 'The protected supervisor fixture did not verify its index.');
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
@@ -94,7 +124,10 @@ async function rehearseObserverLoss(t, { stopAt, indexReads, aliasReads }) {
 }
 
 test('observer loss before receipt insertion leaves the protected gateway held', t =>
-  rehearseObserverLoss(t, { stopAt: 'before-insert', indexReads: 3, aliasReads: 2 }));
+  rehearseProtectedGateway(t, { stopAt: 'before-insert', indexReads: 3, aliasReads: 2 }));
 
 test('observer loss after receipt commit preserves recovery without another registry write', t =>
-  rehearseObserverLoss(t, { stopAt: 'after-commit', indexReads: 7, aliasReads: 5 }));
+  rehearseProtectedGateway(t, { stopAt: 'after-commit', indexReads: 7, aliasReads: 5 }));
+
+test('authority and exact local projection gate the protected gateway after submission loss', t =>
+  rehearseProtectedGateway(t, { stopAt: 'admission-authority', indexReads: 4, aliasReads: 3 }));

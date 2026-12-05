@@ -21,10 +21,12 @@ test('rotation fences a live writer and a separate recovery identity remains rea
   const release = Promise.withResolvers();
   let indexRequests = 0;
   const { source, gateway, publicOrigin, connect, puts } = await prepareCase(t, {
-    async beforeIndexDispatch() {
-      if (++indexRequests !== 2) return;
-      entered.resolve();
-      await release.promise;
+    async authorizeForwarding(method, path) {
+      if (method === 'PUT' && /^manifests\/sha256-/u.test(path) && ++indexRequests === 2) {
+        entered.resolve();
+        await release.promise;
+      }
+      return true;
     },
   });
   const retired = await connect(gateway.writer);

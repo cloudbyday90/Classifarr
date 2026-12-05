@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI authority-backed gateway rehearsal** — Require a fresh PostgreSQL
+  admission and exact SQLite projection before forwarding. Verify that
+  authority loss and an older or conflicting projection preserve the write hold.
 - **OCI admission authority rehearsal** — Commit one exact signed admission in
   isolated PostgreSQL and verify that its SQLite projection can be rebuilt
   after a lost reply, primary restart, or older local restore.

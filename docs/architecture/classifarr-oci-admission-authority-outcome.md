@@ -25,11 +25,8 @@ Run the focused cases with `npm run test:local:admission-authority`. The
 affected PostgreSQL and protected gateway integration sweep passed 15 checks.
 Receipt conformance passed 156 Node and six Python checks.
 
-## Next recommendation
+## Follow-up
 
-Connect the scoped authority to the protected publisher and gateway rehearsal.
-Keep writer credentials and database sessions inside the authority. Require
-an exact fresh authority read and matching projection before forwarding. Test
-authority unavailability and a conflicting or older projection while the
-original registry dispatch remains held. An admitted alias still needs its
-independent dispatch checks before any registry write.
+The [authority-backed gateway rehearsal](classifarr-oci-admission-gateway-outcome.md)
+requires a fresh authority read and exact projection before forwarding. It
+preserves the original write hold during admission recovery and authority loss.

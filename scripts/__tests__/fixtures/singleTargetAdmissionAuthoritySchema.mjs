@@ -51,3 +51,15 @@ GRANT USAGE ON SCHEMA oci_admission TO ${authoritySubmitter}, ${authorityReader}
 GRANT EXECUTE ON FUNCTION oci_admission.admit(uuid, text, bytea) TO ${authoritySubmitter};
 GRANT SELECT ON oci_admission.projection TO ${authorityReader};
 `;
+
+export async function provisionAdmissionAuthority(admin, submitterPassword, readerPassword) {
+  for (const password of [submitterPassword, readerPassword]) {
+    if (!/^[a-f0-9-]{36}$/u.test(password)) throw new Error('Expected a generated admission credential.');
+  }
+  await admin.query(`BEGIN;
+    CREATE ROLE ${authoritySubmitter} LOGIN PASSWORD '${submitterPassword}';
+    CREATE ROLE ${authorityReader} LOGIN PASSWORD '${readerPassword}';
+    ALTER ROLE ${authoritySubmitter} SET synchronous_commit = 'local';
+    ${admissionAuthoritySchema}
+    COMMIT;`);
+}

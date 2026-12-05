@@ -7,6 +7,7 @@ import { gatewayCustodyJson } from '../../lib/gatewayCustodyEncoding.mjs';
 import { openCustodyFreshness } from '../../lib/singleTargetCustodyFreshness.mjs';
 import { singleTargetCoordinatorGrantSchema } from '../../lib/singleTargetCoordinatorAuthority.mjs';
 import { openSingleTargetPublisherStore } from '../../lib/singleTargetPublisherStore.mjs';
+import { checkGatewayAdmission } from './singleTargetAdmissionGatewayCheck.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { startSingleTargetCredentialGateway } from './singleTargetCredentialGateway.mjs';
 import { assessGatewayAdmission, gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
@@ -16,7 +17,7 @@ import { assertFreshnessProtected, assertIdentity, assertJournalProtected, asser
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
 const [handoff, authorityMode, launchPath] = process.argv.slice(2);
 const readOnly = authorityMode === 'supervised-registry';
-let freshness;
+let freshness, authorizeForwarding;
 if (readOnly) {
   assertIdentity(gatewayUid);
   const launch = readSupervisorLaunch(launchPath);
@@ -26,6 +27,7 @@ if (readOnly) {
   assertReadOnlyCustody(paths, authorityContext.paths);
   freshness = launch.registry.freshness;
   if (freshness) assertFreshnessProtected(freshness.path);
+  if (launch.registry.admission) authorizeForwarding = checkGatewayAdmission(launch.registry.admission);
 }
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
 const enrollments = input.enrollments.map(entry => ({ ...entry, publicKey: createPublicKey(entry.publicKey) }));
@@ -70,7 +72,8 @@ try {
     return pendingDispatch.promise;
   } : undefined;
   gateway = await startSingleTargetCredentialGateway({ ...routeOptions, port,
-    afterIndexPut, beforeManifestDispatch, admits: (method, path, dispatch) => active && admission.admits(method, path, dispatch) });
+    afterIndexPut, beforeManifestDispatch, authorizeForwarding,
+    admits: (method, path, dispatch) => active && admission.admits(method, path, dispatch) });
   const stopped = Promise.withResolvers();
   process.on('message', message => {
     if (message.action === 'shutdown') stopped.resolve();
