@@ -49,6 +49,7 @@ test('compatibility discovery preserves descriptors and reconciles exactly one d
 
   const dispatching = Promise.withResolvers();
   const allowWrite = Promise.withResolvers();
+  const { id } = store.admit(two.wire(5));
   const supervised = startReferrerWorker(harness, two, { beforeWrite() {
     dispatching.resolve();
     return allowWrite.promise;
@@ -56,12 +57,16 @@ test('compatibility discovery preserves descriptors and reconciles exactly one d
   try {
     assert.throws(() => superviseLocalReferrerWrite({ child: supervised.child }), /already supervised/u);
     await Promise.race([dispatching.promise, supervised.closed.then(() => assert.fail('Writer stopped before dispatch.'))]);
-    assert.throws(supervised.proveDrain, /not drained/u);
+    const competitor = open();
+    const original = competitor.readReferrerWrite(id);
+    assert.throws(() => competitor.reserveReferrerDispatch(original), /already reserved/u);
+    assert.throws(() => competitor.confirmReferrerDrain(original), /verified supervisor acknowledgement/u);
+    assert.throws(() => competitor.readReferrerReconciliation(id), /no durable drain/u);
     assert.equal((await publisher.run(two.wire(2))).reason, 'target_held');
   } finally { allowWrite.resolve(); }
   const held = await supervised.result();
   assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
-  const drain = supervised.proveDrain();
+  const { claim: drain } = store.readReferrerReconciliation(id);
   const observed = await two.observer().referrers(two.layout.root.digest);
   assert.deepEqual(observed, { mode: 'tag', bytes: two.index.bytes });
   assert.equal((await discover(two)).referrers[0].digest, two.layout.sourceProof.digest);
@@ -78,8 +83,8 @@ test('compatibility discovery preserves descriptors and reconciles exactly one d
 
   const registry = two.observer();
   const observer = Object.freeze({ name: registry.name, read: registry.read, referrers: registry.referrers });
-  const recovery = { store: reopened, drain, observer, staged: two.staged };
-  await assert.rejects(reconcileLocalReferrerIndex({ ...recovery, drain: { ...drain } }), /Verified referrer drain/u);
+  const recovery = { store: reopened, id, observer, staged: two.staged };
+  await assert.rejects(reconcileLocalReferrerIndex({ ...recovery, id: { ...drain } }), /job identity/u);
   await assert.rejects(reconcileLocalReferrerIndex({ ...recovery, observer: one.observer() }), /differs from the claim/u);
   await assert.rejects(reconcileLocalReferrerIndex({ ...recovery, observer: { ...observer, read: async () => null } }),
     /descriptor did not match/u);
@@ -112,7 +117,7 @@ test('compatibility discovery preserves descriptors and reconciles exactly one d
     const concurrentReading = Promise.withResolvers();
     const committed = Promise.withResolvers();
     const lostCommitReply = { ...reopened, reconcileReferrerWrite(audit) {
-      assert.equal(reopened.readReferrerReconciliation(drain), null);
+      assert.equal(reopened.readReferrerReconciliation(id).replay, null);
       reopened.reconcileReferrerWrite(audit);
       throw new Error('Synthetic loss of reconciliation commit reply');
     } };
@@ -141,7 +146,7 @@ test('compatibility discovery preserves descriptors and reconciles exactly one d
     assert.equal(await observer.read('latest'), null);
 
     const fresh = open();
-    assert.deepEqual(await reconcileLocalReferrerIndex({ store: fresh, drain }), recovered);
+    assert.deepEqual(await reconcileLocalReferrerIndex({ store: fresh, id }), recovered);
     await otherWriter.put(two.index.tag, { bytes: empty, mediaType: indexMediaType });
     assert.equal((await worker(fresh).run(two.wire(2))).reason, 'prerequisites');
     await registry.put(two.index.tag, { bytes: two.index.bytes, mediaType: indexMediaType });
@@ -176,14 +181,21 @@ test('native OCI discovery qualifies promotion without a compatibility write', a
 
 test('a registry reply lost before the supervisor can confirm it leaves a visible index held', async t => {
   const harness = await setupSingleTargetRegistry(t, { modes: ['tag', 'tag'] });
-  const { scenarios: [, source], store, worker, close } = harness;
+  const { scenarios: [legacy, source], store, worker, close } = harness;
   store.setPaused(false);
-  for (const operation of [0, 1]) assert.equal((await worker(store).run(source.wire(operation))).state, 'settled');
+  for (const scenario of [source, legacy]) {
+    for (const operation of [0, 1]) assert.equal((await worker(store).run(scenario.wire(operation))).state, 'settled');
+  }
+  legacy.dropReply(legacy.index.tag);
+  const legacyHeld = await worker(store).run(legacy.wire(5));
+  assert.deepEqual([legacyHeld.state, legacyHeld.attempted], ['held', true]);
+  assert.throws(() => store.readReferrerReconciliation(legacyHeld.id), /no durable drain/u);
+
   source.dropReply(source.index.tag);
   const supervised = startReferrerWorker(harness, source);
   const held = await supervised.result();
   assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
-  assert.throws(supervised.proveDrain, /not drained/u);
+  assert.throws(() => store.readReferrerReconciliation(held.id), /no durable drain/u);
   assert.deepEqual(await source.observer().referrers(source.layout.root.digest), { mode: 'tag', bytes: source.index.bytes });
   close(store);
   const [replayed, blocked] = await inspectHeldRegistryEffects(harness, [source.wire(5), source.wire(2)]);

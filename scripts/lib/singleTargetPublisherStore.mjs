@@ -4,7 +4,7 @@ import { canonicalV2 } from './classifarrReleaseReceiptV2Contract.mjs';
 import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { openPublisherSqliteCustody } from './publisherSqliteCustody.mjs';
 import { publisherHash } from './releasePublisherRequest.mjs';
-import { requireReferrerDrain } from './singleTargetReferrerDrain.mjs';
+import { createSingleTargetReferrerJournal } from './singleTargetReferrerJournal.mjs';
 import { requireVerifiedReferrerAudit } from './singleTargetReferrerReconciliation.mjs';
 import { createSingleTargetRequestVerifier, referrerIndexOperation } from './singleTargetPublisherRequest.mjs';
 
@@ -38,6 +38,7 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     queuePath, witnessPath, initialize, fingerprint: verifier.fingerprint, schema,
   });
   const job = id => db.prepare('SELECT * FROM single_target_jobs WHERE id = ?').get(id);
+  const referrerJournal = createSingleTargetReferrerJournal({ db, transaction, record, claimFor });
   function authorized(saved) {
     const approval = verifier.verify(Buffer.from(saved.wire));
     requireReceipt(saved.id === approval.id && saved.registry === approval.registry && saved.effect === approval.effect &&
@@ -156,19 +157,13 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
   }
 
   function readReferrerWrite(id) {
-    return transaction(current => {
-      const saved = job(id);
-      requireReceipt(saved?.state === 'write_started', 'The referrer write has no active permit.');
-      return referrerClaim(current, saved);
-    }, { write: false });
+    return transaction(current => claimFor(current, id, ['write_started']), { write: false });
   }
 
-  function matchReferrerClaim(current, proof) {
-    const { dispatchId, ...claim } = requireReferrerDrain(proof);
-    const saved = job(claim.id);
-    requireReceipt(canonicalV2(referrerClaim(current, saved)) === canonicalV2(claim) &&
-      ['held', 'settled'].includes(saved.state), 'The drained referrer claim differs from storage.');
-    return saved;
+  function claimFor(current, id, states) {
+    const saved = job(id);
+    requireReceipt(states.includes(saved?.state), 'The referrer write has no active permit in the required state.');
+    return referrerClaim(current, saved);
   }
 
   function replayReconciliation(saved, claim) {
@@ -181,15 +176,20 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
     return result;
   }
 
-  function readReferrerReconciliation(proof) {
-    return transaction(current => replayReconciliation(matchReferrerClaim(current, proof), proof), { write: false });
+  function readReferrerReconciliation(id) {
+    return transaction(current => {
+      const claim = referrerJournal.readDrained(current, id);
+      return { claim, replay: replayReconciliation(job(id), claim) };
+    }, { write: false });
   }
 
   function reconcileReferrerWrite(evidence) {
     const audit = requireVerifiedReferrerAudit(evidence);
     const { claim } = audit;
     return transaction(current => {
-      const saved = matchReferrerClaim(current, claim);
+      const committed = referrerJournal.readDrained(current, claim.id);
+      requireReceipt(canonicalV2(committed) === canonicalV2(claim), 'The reconciliation differs from the durable acknowledgement.');
+      const saved = job(claim.id);
       const replay = replayReconciliation(saved, claim);
       if (replay) return replay;
       const encoded = canonicalV2(audit);
@@ -200,5 +200,6 @@ export function openSingleTargetPublisherStore({ queuePath, witnessPath, enrollm
   }
 
   return { admit, readApproval, claim, beginWrite, park, hold, settle, readReferrerWrite,
+    reserveReferrerDispatch: referrerJournal.reserve, confirmReferrerDrain: referrerJournal.confirm,
     readReferrerReconciliation, reconcileReferrerWrite, setPaused, close };
 }

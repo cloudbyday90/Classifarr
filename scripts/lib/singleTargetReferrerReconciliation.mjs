@@ -4,7 +4,6 @@ import { requireReceipt } from './classifarrReleaseReceiptWire.mjs';
 import { decodeCopyJson, digestBytes, manifestMediaType, verifyCopyDescriptor } from './localStagingRegistry.mjs';
 import { includesExactReferrer } from './ociPublisherReferrers.mjs';
 import { verifyStagedPublisherArtifact } from './releaseStagingCopy.mjs';
-import { requireReferrerDrain } from './singleTargetReferrerDrain.mjs';
 
 const verifiedAudits = new WeakSet();
 
@@ -20,9 +19,8 @@ export function requireVerifiedReferrerAudit(audit) {
 }
 
 /** Explicit, read-only registry recovery for the local compatibility index rehearsal. */
-export async function reconcileLocalReferrerIndex({ store, drain, observer, staged }) {
-  const claim = requireReferrerDrain(drain);
-  const replay = store.readReferrerReconciliation(claim);
+export async function reconcileLocalReferrerIndex({ store, id, observer, staged }) {
+  const { claim, replay } = store.readReferrerReconciliation(id);
   if (replay) return replay;
   requireReceipt(observer?.name === claim.registry, 'The referrer observer differs from the claim.');
   requireReceipt(staged, 'Missing enrolled single-target staged artifact.');
@@ -42,8 +40,8 @@ export async function reconcileLocalReferrerIndex({ store, drain, observer, stag
     return store.reconcileReferrerWrite(audit);
   } catch (error) {
     // If the commit reply was lost, only the matching durable decision can settle it.
-    const confirmed = store.readReferrerReconciliation(claim);
-    if (confirmed) return confirmed;
+    const confirmed = store.readReferrerReconciliation(id);
+    if (confirmed.replay && canonicalV2(confirmed.claim) === canonicalV2(claim)) return confirmed.replay;
     throw error;
   }
 }

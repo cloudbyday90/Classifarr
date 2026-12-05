@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Durable OCI compatibility index acknowledgements** — Reserve the single
+  PUT before sending it and persist its confirmed reply after the worker exits.
+  Restarted recovery trusts the committed evidence. Unknown results keep
+  promotion blocked.
 - **OCI compatibility index reconciliation rehearsal** — Verify the original
   writer stopped and its request completed, then record independent index and
   proof readback before releasing a local hold. The rehearsal issues no retry PUT.

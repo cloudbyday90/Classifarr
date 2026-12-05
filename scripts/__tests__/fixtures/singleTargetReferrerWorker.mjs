@@ -6,9 +6,12 @@ import { createSingleTargetPublisher, singleTargetStageKey } from '../../lib/sin
 import { openSingleTargetPublisherStore } from '../../lib/singleTargetPublisherStore.mjs';
 import { openPublisherFixtureStage } from './singleTargetPublisherScenario.mjs';
 
+const disconnected = new AbortController();
+process.once('disconnect', () => disconnected.abort());
+
 async function exchange(message) {
-  const reply = once(process, 'message');
-  process.send(message);
+  const reply = once(process, 'message', { signal: disconnected.signal });
+  if (process.connected) process.send(message, error => { if (error) disconnected.abort(); });
   const [result] = await reply;
   if (result.type !== 'read-result') throw new Error('The supervised registry reply was lost.');
   return { ...result, bytes: result.bytes === null ? null : Buffer.from(result.bytes, 'base64') };
@@ -27,12 +30,12 @@ const registry = {
     bytes: bytes.toString('base64') }),
 };
 try {
-  await once(process, 'message'); // Both the broker and verifier must be listening before admission.
+  await once(process, 'message', { signal: disconnected.signal }); // The broker must be listening before admission.
   const worker = createSingleTargetPublisher({ store, stagedArtifacts: new Map([[singleTargetStageKey(input.build), staged]]),
     registries: new Map([[input.name, registry]]) });
   const result = await worker.run(Buffer.from(input.wire, 'base64'));
-  process.send({ type: 'result', result });
+  if (process.connected) process.send({ type: 'result', result });
 } finally {
   store.close();
-  process.disconnect();
+  if (process.connected) process.disconnect();
 }

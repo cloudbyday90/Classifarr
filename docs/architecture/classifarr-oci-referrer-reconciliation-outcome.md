@@ -25,10 +25,8 @@ The receipt conformance gate passed 156 Node and six Python checks. The three
 referrer cases, one single-target registry case and nine staged-copy cases
 passed against disposable loopback registries.
 
-## Recommended next step
+## Follow-up
 
-Qualify delivery of the supervisor's exact acknowledgement across a supervisor
-restart with a durable transport journal. Test crashes before and after the
-journal commit and require unresolved dispatches to stay held. The current
-drain proof depends on the surviving supervisor. It establishes no per-writer
-drain guarantee for hosted registries.
+The [durable acknowledgement rehearsal](classifarr-oci-referrer-dispatch-journal-outcome.md)
+verified that a fresh process can recover a committed acknowledgement. A
+dispatch with an unknown outcome still blocks promotion.

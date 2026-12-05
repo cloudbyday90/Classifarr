@@ -53,7 +53,7 @@ function enrollDiscovery(scenario, mode, siblingLayout) {
     wire: operation => encodeSingleTargetPublisherRequest(approvals[operation].request, scenario.privateKey) };
 }
 
-export async function setupSingleTargetRegistry(t, { modes = [] } = {}) {
+export async function setupSingleTargetRegistry(t, { modes = [], observeWrites = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'classifarr-single-registry-'));
   const stores = new Set();
   t.after(async () => {
@@ -71,7 +71,7 @@ export async function setupSingleTargetRegistry(t, { modes = [] } = {}) {
       log: { level: 'error' },
     }));
   }
-  const { stagingOrigin, publicOrigin } = await openStagingCopyRegistryPair(t, { nativeConfig });
+  const { stagingOrigin, publicOrigin, manifestPutCount } = await openStagingCopyRegistryPair(t, { nativeConfig, observeWrites });
   assert.notEqual(stagingOrigin, publicOrigin);
   const scenarios = ['one', 'two'].map((name, position) => {
     const origin = [stagingOrigin, publicOrigin][position];
@@ -130,6 +130,7 @@ export async function setupSingleTargetRegistry(t, { modes = [] } = {}) {
     return store;
   };
   return { scenarios, open, paths, enrollments, directory, manifestOnlyRehearsal, store: open(true),
+    indexPutCount: source => manifestPutCount(source.origin, source.index.tag),
     close: store => { stores.delete(store); store.close(); },
     discover: source => oras.discover(`${new URL(source.origin).host}/${publisherFixtureRepository}@${source.layout.root.digest}`, source.mode),
     worker: store => createSingleTargetPublisher({ store, stagedArtifacts, registries }) };
