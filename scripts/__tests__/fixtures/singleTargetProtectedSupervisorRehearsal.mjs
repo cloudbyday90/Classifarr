@@ -23,8 +23,11 @@ import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisor
 const distribution = 'http://127.0.0.1:5000';
 const actorTimeout = 35_000;
 const stopAt = process.argv[2];
-const rotateWriterDuringPut = stopAt === 'admission-writer-rotation';
-const racePut = rotateWriterDuringPut || stopAt === 'admission-put-race';
+const admissionBarrierMode = {
+  'admission-writer-rotation': 'rotate-writer',
+  'admission-custody-pause': 'pause-custody',
+}[stopAt];
+const racePut = Boolean(admissionBarrierMode) || stopAt === 'admission-put-race';
 
 async function waitForRegistry() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -38,22 +41,24 @@ async function waitForRegistry() {
   assert.fail('The protected Distribution fixture did not become ready.');
 }
 
-async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply, freshness, admission, rotateWriter }) {
+async function openGateway(root, name, input, issued, { details, upstreamAuthorization, port, holdReply, freshness, admission, barrierMode }) {
   const launchPath = sealSupervisorLaunch(root, name, input, issued, { handoff: details.handoff, route: details.route,
     publisherPaths: details.paths, authorityContext: issued.authorityContext, port, holdReply, freshness, admission,
-    rotateWriterDuringPut: rotateWriter });
+    admissionBarrier: barrierMode });
   const { child, exited } = startSupervisorActor('singleTargetSupervisorExitProcess.mjs', ['observe', launchPath], undefined, actorTimeout);
   const forwarded = Promise.withResolvers();
-  const rotationReady = Promise.withResolvers();
+  const admissionChecked = Promise.withResolvers();
   child.on('message', report => {
     if (report.indexForwarded === true) forwarded.resolve();
-    if (report.writerRotationReady === true) rotationReady.resolve();
+    if (report.admissionChecked === true) admissionChecked.resolve();
   });
   const gateway = await receive(child, { upstreamAuthorization });
-  const writerRotation = rotateWriter ? { ready: rotationReady.promise, async rotateAndResume() {
-    return (await receive(child, 'rotate-writer-and-resume')).replacementWriter;
+  const admissionBarrier = barrierMode ? { mode: barrierMode, ready: admissionChecked.promise, async resume() {
+    const reply = await receive(child, 'resume-admission');
+    assert.equal(reply.admissionResumed, true, 'The gateway admission barrier expired before release.');
+    return reply;
   } } : undefined;
-  return { gateway, forwarded: forwarded.promise, writerRotation, async stopAfterCommit() {
+  return { gateway, forwarded: forwarded.promise, admissionBarrier, async stopAfterCommit() {
     assert.deepEqual(await receive(child, 'shutdown'), { committed: true });
     await assert.rejects(fetch(gateway.origin, { signal: AbortSignal.timeout(2000) }), error => error.cause?.code === 'ECONNREFUSED');
     assert.ok(child.kill('SIGKILL'));
@@ -126,7 +131,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const port = Number(new URL(predecessor.gateway.origin).port);
   const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
     { details, upstreamAuthorization, port, freshness: freshness?.freshness, admission: protectedAdmission?.admission,
-      rotateWriter: rotateWriterDuringPut });
+      barrierMode: admissionBarrierMode });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
   assert.equal(successor.gateway.status, racePut ? 'ready' : 'target_held');
   const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
@@ -144,7 +149,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   if (protectedAdmission) {
     try {
       if (racePut) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish,
-        writerRotation: successor.writerRotation });
+        admissionBarrier: successor.admissionBarrier });
       else {
         await protectedAdmission.verify(probes);
         assert.deepEqual(await publish('inspect-held'), held);

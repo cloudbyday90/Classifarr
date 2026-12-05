@@ -32,6 +32,12 @@ async function run({ action, gateway, observedDigest }) {
       return reader('recover');
     }
     case 'inspect': return inspect();
+    case 'pause-custody':
+    case 'unpause-custody': {
+      const paused = action === 'pause-custody';
+      assert.deepEqual(store.setPaused(paused), { paused });
+      return inspect();
+    }
     case 'claim-alias': {
       assert.equal(aliasClaim, undefined);
       const { id } = store.admit(source.wire(2));

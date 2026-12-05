@@ -22,10 +22,7 @@ case passed in about 15 seconds. All 21 related checks and 162 receipt
 conformance checks passed. The runner removed its disposable containers and
 anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Pause the publisher's live custody after the same authority and projection
-checks, with the credential and enrolled job still valid. Require 503 and
-zero upstream attempts. Unpause through the existing custody API and verify
-one successful retry with the same credential and permit. This isolates the
-final custody decision from credential rotation.
+The custody pause rehearsal tested the final decision with the same credential
+and permit. [Custody pause outcome](classifarr-oci-custody-pause-outcome.md)

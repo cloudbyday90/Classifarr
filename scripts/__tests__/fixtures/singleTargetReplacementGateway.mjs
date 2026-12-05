@@ -16,11 +16,11 @@ export async function startReplacementGateway({ onClose, handoff }, inputs,
   const exited = once(child, 'exit');
   const forwarded = Promise.withResolvers();
   const dispatching = Promise.withResolvers();
-  const writerRotationReady = Promise.withResolvers();
+  const admissionChecked = Promise.withResolvers();
   child.on('message', message => {
     if (message.indexForwarded === true) forwarded.resolve();
     if (message.dispatching === true) dispatching.resolve();
-    if (message.writerRotationReady === true) writerRotationReady.resolve();
+    if (message.admissionChecked === true) admissionChecked.resolve();
   });
   let stopping;
   function stop() {
@@ -37,12 +37,11 @@ export async function startReplacementGateway({ onClose, handoff }, inputs,
     child.send(inputs, () => {});
     const [result] = await Promise.race([ready, exited.then(() => assert.fail('The gateway exited before binding.'))]);
     return { ...result, pid: child.pid, stop, forwarded: forwarded.promise, dispatching: dispatching.promise,
-      writerRotationReady: writerRotationReady.promise,
-      async rotateWriterAndResume() {
-        const { replacementWriter } = await receive(child, { action: 'rotate-writer-and-resume' });
-        assert.ok(typeof replacementWriter === 'string' && /^Bearer [A-Za-z0-9_-]{43}$/u.test(replacementWriter),
-          'The gateway did not rotate its writer.');
-        return replacementWriter;
+      admissionChecked: admissionChecked.promise,
+      async resumeAdmission() {
+        const reply = await receive(child, { action: 'resume-admission' });
+        assert.equal(reply.admissionResumed, true, 'The gateway did not resume an active admission barrier.');
+        return reply;
       },
       releaseDispatch() { if (child.connected) child.send({ action: 'release-dispatch' }, () => {}); } };
   } catch (error) {

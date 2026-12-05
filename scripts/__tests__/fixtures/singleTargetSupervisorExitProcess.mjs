@@ -43,8 +43,8 @@ async function observe(launchPath) {
     if (holdReply) void gateway.forwarded.then(() => {
       if (process.connected) process.send({ indexForwarded: true });
     });
-    if (registry.rotateWriterDuringPut === true) void gateway.writerRotationReady.then(() => {
-      if (process.connected) process.send({ writerRotationReady: true });
+    if (registry.admissionBarrier) void gateway.admissionChecked.then(() => {
+      if (process.connected) process.send({ admissionChecked: true });
     });
   } else {
     // Only the disposable bootstrap can nominate the fixed executable and its UID.
@@ -61,10 +61,14 @@ async function observe(launchPath) {
   const { origin, status, reader, writer } = gateway;
   process.send(registry ? { origin, status, reader, writer } : { origin });
   let [action] = await command;
-  if (action === 'rotate-writer-and-resume' && registry?.rotateWriterDuringPut === true) {
-    const replacementWriter = await gateway.rotateWriterAndResume();
+  if (action === 'resume-admission' && registry?.admissionBarrier) {
+    const { admissionResumed, replacementWriter } = await gateway.resumeAdmission();
+    if (registry.admissionBarrier === 'rotate-writer') {
+      assert.ok(typeof replacementWriter === 'string' && /^Bearer [A-Za-z0-9_-]{43}$/u.test(replacementWriter),
+        'The gateway did not rotate its writer.');
+    } else assert.ok(replacementWriter === undefined, 'The custody test replaced the writer.');
     command = nextCommand();
-    if (process.connected) process.send({ replacementWriter });
+    if (process.connected) process.send({ admissionResumed, replacementWriter });
     [action] = await command;
   }
   if (action === undefined) return;

@@ -11,14 +11,14 @@ import { checkGatewayAdmission } from './singleTargetAdmissionGatewayCheck.mjs';
 import { openCurrentCoordinatorAuthority } from './singleTargetCoordinatorCustody.mjs';
 import { startSingleTargetCredentialGateway } from './singleTargetCredentialGateway.mjs';
 import { assessGatewayAdmission, gatewayCustodyFiles, gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
-import { createGatewayRotationBarrier } from './singleTargetGatewayRotationBarrier.mjs';
+import { createGatewayAdmissionBarrier } from './singleTargetGatewayAdmissionBarrier.mjs';
 import { assertFreshnessProtected, assertIdentity, assertJournalProtected, assertReadOnlyCustody, gatewayUid,
   readSupervisorLaunch } from './singleTargetSupervisorIdentity.mjs';
 
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
 const [handoff, authorityMode, launchPath] = process.argv.slice(2);
 const readOnly = authorityMode === 'supervised-registry';
-let freshness, authorizeForwarding, writeJobId, rotation;
+let freshness, authorizeForwarding, writeJobId, barrierMode, admissionBarrier;
 if (readOnly) {
   assertIdentity(gatewayUid);
   const launch = readSupervisorLaunch(launchPath);
@@ -32,9 +32,11 @@ if (readOnly) {
     const check = checkGatewayAdmission(launch.registry.admission);
     writeJobId = launch.registry.admission.pin.job.job_id;
     assert.match(writeJobId, /^[a-f0-9]{64}$/u, 'The admission requires an exact write job.');
-    if (launch.registry.rotateWriterDuringPut === true) {
-      rotation = createGatewayRotationBarrier(message => process.send(message, () => {}));
-      authorizeForwarding = async (method, path) => await check() && active && await rotation.wait(method, path);
+    barrierMode = launch.registry.admissionBarrier;
+    if (barrierMode !== undefined) {
+      assert.ok(['rotate-writer', 'pause-custody'].includes(barrierMode), 'Unexpected admission barrier mode.');
+      admissionBarrier = createGatewayAdmissionBarrier(message => process.send(message, () => {}));
+      authorizeForwarding = async (method, path) => await check() && active && await admissionBarrier.wait(method, path);
     } else authorizeForwarding = check;
   }
 }
@@ -87,10 +89,12 @@ try {
   process.on('message', message => {
     if (message.action === 'shutdown') stopped.resolve();
     if (message.action === 'release-dispatch') pendingDispatch.resolve();
-    if (message.action === 'rotate-writer-and-resume') {
-      if (!rotation?.rotateAndResume(() => process.send({ replacementWriter: gateway.rotateWriter() }, () => {}))) {
-        process.send({ rotationRefused: true }, () => {});
-      }
+    if (message.action === 'resume-admission') {
+      let replacementWriter;
+      const admissionResumed = admissionBarrier?.release(() => {
+        if (barrierMode === 'rotate-writer') replacementWriter = gateway.rotateWriter();
+      }) === true;
+      process.send({ admissionResumed, replacementWriter }, () => {});
     }
   });
   const disconnected = once(process, 'disconnect');
@@ -98,7 +102,7 @@ try {
   await Promise.race([stopped.promise, disconnected]);
 } finally {
   active = false;
-  rotation?.cancel();
+  admissionBarrier?.cancel();
   pendingDispatch.resolve();
   pendingReply.resolve(false);
   await gateway?.close();

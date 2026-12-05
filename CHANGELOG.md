@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI publisher custody pause rehearsal** — Pause custody after an eligible
+  alias PUT verifies its authority and projection. Verify refusal before
+  forwarding and one exact write with the same credential and permit after unpause.
 - **OCI writer credential rotation rehearsal** — Rotate the protected gateway
   writer after authority and projection verification. Verify the retired
   request receives a Bearer challenge and only the replacement reaches the registry.
