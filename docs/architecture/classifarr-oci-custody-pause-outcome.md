@@ -21,9 +21,7 @@ Run the supervisor integration tests locally with
 about 15 seconds. All 22 related checks and 162 receipt conformance checks
 passed. The runner removed its disposable containers and anonymous volumes.
 
-## Next recommendation
+## Follow-up
 
-Withdraw the exact active permit while the publisher stays unpaused. Keep the
-credential and projection valid, require 503 and zero upstream attempts, and
-verify that a later write succeeds only with a newly authorized permit. This
-isolates the final permit check from the pause flag.
+The permit withdrawal rehearsal exercised the final permit check while custody
+stayed unpaused. [Permit withdrawal outcome](classifarr-oci-permit-withdrawal-outcome.md)

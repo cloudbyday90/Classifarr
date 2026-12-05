@@ -38,15 +38,27 @@ async function run({ action, gateway, observedDigest }) {
       assert.deepEqual(store.setPaused(paused), { paused });
       return inspect();
     }
+    case 'read-alias-manifest': {
+      const { digest, mediaType } = source.layout.root;
+      const { bytes } = await source.staged.registry.manifest(digest);
+      return { digest, mediaType, bytes: bytes.toString('base64') };
+    }
     case 'claim-alias': {
       assert.equal(aliasClaim, undefined);
       const { id } = store.admit(source.wire(2));
       const { owner } = store.claim(id);
       assert.ok(owner && store.beginWrite(id, owner), 'The enrolled alias has no live write permit.');
       aliasClaim = { id, owner };
-      const { digest, mediaType } = source.layout.root;
-      const { bytes } = await source.staged.registry.manifest(digest);
-      return { digest, mediaType, bytes: bytes.toString('base64'), custody: inspect() };
+      return inspect();
+    }
+    case 'hold-alias': {
+      assert.ok(aliasClaim);
+      const { id, owner } = aliasClaim;
+      const held = store.hold(id, owner);
+      assert.deepEqual(held, { id, state: 'held', attempted: true, receipt: null });
+      assert.deepEqual(store.admit(source.wire(2)), held);
+      assert.deepEqual(store.claim(id), held);
+      return inspect();
     }
     case 'settle-alias': {
       assert.ok(aliasClaim);

@@ -144,6 +144,12 @@ test('an eligible alias PUT refuses the retired writer after authority and proje
 test('an eligible alias PUT refuses paused custody after authority and projection verification', t =>
   rehearseProtectedGateway(t, { stopAt: 'admission-custody-pause', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
 
+test('an eligible alias PUT refuses a withdrawn permit while custody remains unpaused', t =>
+  rehearseProtectedGateway(t, { stopAt: 'admission-permit-withdrawal', indexReads: 3, aliasReads: 0 }));
+
+test('an alias PUT reaches the registry only after a fresh permit is issued', t =>
+  rehearseProtectedGateway(t, { stopAt: 'admission-permit-issuance', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
+
 test('an authority-backed permit must belong to the enrolled write job', () => {
   const configuration = { registry: 'registry.publisher.test/fixtures/one', route: 'route' };
   const checkpoint = { registry: configuration.registry, lineage: 'lineage', config: 'enrollment', active: null, paused: false };

@@ -3,25 +3,49 @@ import assert from 'node:assert/strict';
 import { digestBytes, openLocalRegistryExchange } from '../../lib/localStagingRegistry.mjs';
 import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 
-export async function rehearseAdmissionPutRace({ authority, gateway, publish, admissionBarrier }) {
+async function assertUnavailable(result) {
+  const { status, headers } = await result;
+  assert.equal(status, 503);
+  assert.equal(headers['www-authenticate'], undefined);
+}
+
+export async function rehearseAdmissionPutRace({ authority, gateway, publish, admissionBarrier, verifyPermitIssuance }) {
   await authority.commitAfterReplyLoss();
   await authority.project('initialize');
   await authority.project('apply');
-  const { digest, mediaType, bytes: encoded, custody } = await publish('claim-alias');
+  const { digest, mediaType, bytes: encoded } = await publish('read-alias-manifest');
   const bytes = Buffer.from(encoded, 'base64');
   assert.equal(digestBytes(bytes), digest);
-  assert.equal(custody.active, 'write_started');
-  assert.equal(custody.permit?.reference, 'latest');
-  assert.equal(custody.permit.id, authority.admission.pin.job.job_id);
   const { exchange } = openLocalRegistryExchange(gateway.origin, publisherFixtureRepository);
   const put = writer => exchange('manifests/latest', 'PUT', { Authorization: writer,
     'Content-Type': mediaType, 'Content-Length': bytes.length }, bytes);
 
   let writer = gateway.writer;
+  if (verifyPermitIssuance) {
+    const idle = await publish('inspect');
+    assert.deepEqual([idle.paused, idle.active, idle.permit], [false, null, null]);
+    await assertUnavailable(put(writer));
+    assert.deepEqual(await publish('inspect'), idle);
+  }
+  const custody = await publish('claim-alias');
+  assert.deepEqual([custody.paused, custody.active], [false, 'write_started']);
+  assert.equal(custody.permit?.reference, 'latest');
+  assert.equal(custody.permit.id, authority.admission.pin.job.job_id);
   let expectedCustody = custody;
   if (admissionBarrier) {
     const pending = put(writer);
     await Promise.race([admissionBarrier.ready, pending.then(() => assert.fail('The PUT bypassed the admission barrier.'))]);
+    if (admissionBarrier.mode === 'hold-alias') {
+      const held = await publish('hold-alias');
+      assert.notEqual(held.head, custody.head);
+      assert.deepEqual(held, { ...custody, head: held.head, active: 'held', permit: null });
+      await admissionBarrier.resume();
+      await assertUnavailable(pending);
+      await assertUnavailable(put(writer));
+      await authority.project('verify-current');
+      assert.deepEqual(await publish('inspect'), held);
+      return;
+    }
     if (admissionBarrier.mode === 'rotate-writer') {
       const { replacementWriter } = await admissionBarrier.resume();
       assert.ok(replacementWriter && replacementWriter !== writer, 'The writer credential did not change.');
@@ -38,9 +62,7 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
       assert.notEqual(paused.head, custody.head);
       assert.deepEqual(paused, { ...custody, head: paused.head, paused: true });
       await admissionBarrier.resume();
-      const rejected = await pending;
-      assert.equal(rejected.status, 503);
-      assert.equal(rejected.headers['www-authenticate'], undefined);
+      await assertUnavailable(pending);
       assert.deepEqual(await publish('inspect'), paused);
       await authority.project('verify-current');
 
@@ -49,7 +71,7 @@ export async function rehearseAdmissionPutRace({ authority, gateway, publish, ad
       assert.notEqual(expectedCustody.head, custody.head);
       assert.deepEqual(expectedCustody, { ...custody, head: expectedCustody.head });
     }
-  } else {
+  } else if (!verifyPermitIssuance) {
     const rejected = await authority.changeDuringRead(() => put(writer), () => authority.project('conflict'));
     assert.equal(rejected.status, 503);
     assert.deepEqual(await publish('inspect'), custody);

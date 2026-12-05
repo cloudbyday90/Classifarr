@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI alias permit withdrawal rehearsal** — Withdraw the exact alias permit after
+  authority and projection verification. Verify zero upstream write attempts
+  while custody stays unpaused and one exact write under a fresh permit in a
+  separate control.
 - **OCI publisher custody pause rehearsal** — Pause custody after an eligible
   alias PUT verifies its authority and projection. Verify refusal before
   forwarding and one exact write with the same credential and permit after unpause.

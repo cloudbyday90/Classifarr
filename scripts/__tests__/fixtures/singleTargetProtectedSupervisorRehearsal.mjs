@@ -26,8 +26,10 @@ const stopAt = process.argv[2];
 const admissionBarrierMode = {
   'admission-writer-rotation': 'rotate-writer',
   'admission-custody-pause': 'pause-custody',
+  'admission-permit-withdrawal': 'hold-alias',
 }[stopAt];
-const racePut = Boolean(admissionBarrierMode) || stopAt === 'admission-put-race';
+const verifyPermitIssuance = stopAt === 'admission-permit-issuance';
+const exerciseAlias = Boolean(admissionBarrierMode) || stopAt === 'admission-put-race' || verifyPermitIssuance;
 
 async function waitForRegistry() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -67,7 +69,7 @@ async function openGateway(root, name, input, issued, { details, upstreamAuthori
 }
 
 test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, async () => {
-  assert.ok(racePut || ['before-insert', 'after-commit', 'admission-authority'].includes(stopAt));
+  assert.ok(exerciseAlias || ['before-insert', 'after-commit', 'admission-authority'].includes(stopAt));
   assert.equal(process.platform, 'linux');
   assert.equal(process.getuid(), 0);
   process.setgroups([]);
@@ -101,11 +103,11 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const original = { paths, scope, checkpoint, journal: { keyPath, journalPath }, readOnlyGateway: true };
   const coordinate = command => runSupervisorActor('singleTargetSupervisorCoordinatorProcess.mjs', [], coordinatorUid, command);
   const issued = await coordinate({ ...original, initialize: true });
-  const predecessor = await openGateway(root, 'original', original, issued, { details, upstreamAuthorization, holdReply: !racePut });
+  const predecessor = await openGateway(root, 'original', original, issued, { details, upstreamAuthorization, holdReply: !exerciseAlias });
   assert.equal(predecessor.gateway.status, 'ready');
   assert.deepEqual(await publish('prepare', predecessor.gateway), { ready: true });
   const effect = publish('index', predecessor.gateway);
-  if (racePut) {
+  if (exerciseAlias) {
     assert.equal((await effect).state, 'held');
     const reconciled = await publish('reconcile-index', predecessor.gateway);
     assert.deepEqual([reconciled.state, reconciled.receipt?.outcome], ['settled', 'reconciled_write']);
@@ -114,18 +116,18 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   }
   await predecessor.stopAfterCommit();
   const held = await effect;
-  if (!racePut) assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
+  if (!exerciseAlias) assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
 
   const freshCheckpoint = await publish('inspect');
-  assert.equal(freshCheckpoint.active, racePut ? null : 'held');
+  assert.equal(freshCheckpoint.active, exerciseAlias ? null : 'held');
   const recovery = { ...original, checkpoint: freshCheckpoint, grant: issued.grant, evidence: journalPath };
   const contenders = await Promise.all([coordinate(recovery), coordinate(recovery)]);
   const winners = contenders.filter(result => result.reserved);
   assert.equal(winners.length, 1);
   assert.equal(winners[0].generation, 2);
-  const freshness = racePut ? null : await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
+  const freshness = exerciseAlias ? null : await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
     promotionWire: details.promotionWire });
-  const protectedAdmission = racePut || stopAt === 'admission-authority'
+  const protectedAdmission = exerciseAlias || stopAt === 'admission-authority'
     ? await prepareAdmissionGateway({ root, details, checkpoint: freshCheckpoint, password: databasePassword,
       allowReadBarrier: stopAt === 'admission-put-race' }) : null;
   const port = Number(new URL(predecessor.gateway.origin).port);
@@ -133,7 +135,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
     { details, upstreamAuthorization, port, freshness: freshness?.freshness, admission: protectedAdmission?.admission,
       barrierMode: admissionBarrierMode });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
-  assert.equal(successor.gateway.status, racePut ? 'ready' : 'target_held');
+  assert.equal(successor.gateway.status, exerciseAlias ? 'ready' : 'target_held');
   const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
   const indexPath = `manifests/${index.tag}`;
   const bytes = Buffer.from(index.bytes, 'base64');
@@ -148,8 +150,8 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
 
   if (protectedAdmission) {
     try {
-      if (racePut) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish,
-        admissionBarrier: successor.admissionBarrier });
+      if (exerciseAlias) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish,
+        admissionBarrier: successor.admissionBarrier, verifyPermitIssuance });
       else {
         await protectedAdmission.verify(probes);
         assert.deepEqual(await publish('inspect-held'), held);
