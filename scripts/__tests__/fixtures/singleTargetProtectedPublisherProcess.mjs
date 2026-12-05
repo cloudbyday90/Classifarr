@@ -13,8 +13,9 @@ const fixture = await prepareProtectedPublisher({ directory, origin, stageDirect
 const { paths, gatewayOptions, handoff, source, store, publisher } = fixture;
 const inspect = () => store.inspectRegistryCustody(source.wire(5));
 const resources = [];
+let aliasClaim;
 
-async function run({ action, gateway }) {
+async function run({ action, gateway, observedDigest }) {
   switch (action) {
     case 'prepare': {
       for (const op of [0, 1]) assert.equal((await publisher(gateway).run(source.wire(op))).state, 'settled');
@@ -25,7 +26,26 @@ async function run({ action, gateway }) {
         { origin: gateway.origin, authorization: gateway.writer });
       return writer('index');
     }
+    case 'reconcile-index': {
+      const reader = await startReferrerIdentity(close => resources.push(close), handoff,
+        { origin: gateway.origin, authorization: gateway.reader });
+      return reader('recover');
+    }
     case 'inspect': return inspect();
+    case 'claim-alias': {
+      assert.equal(aliasClaim, undefined);
+      const { id } = store.admit(source.wire(2));
+      const { owner } = store.claim(id);
+      assert.ok(owner && store.beginWrite(id, owner), 'The enrolled alias has no live write permit.');
+      aliasClaim = { id, owner };
+      const { digest, mediaType } = source.layout.root;
+      const { bytes } = await source.staged.registry.manifest(digest);
+      return { digest, mediaType, bytes: bytes.toString('base64'), custody: inspect() };
+    }
+    case 'settle-alias': {
+      assert.ok(aliasClaim);
+      return store.settle(aliasClaim.id, aliasClaim.owner, observedDigest);
+    }
     case 'inspect-held':
     case 'verify-held': {
       const anonymous = await fetch(`${origin}/v2/`, { redirect: 'error', signal: AbortSignal.timeout(2000) });

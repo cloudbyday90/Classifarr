@@ -11,6 +11,7 @@ import { publisherFixtureRepository } from './loopbackPublisherRegistry.mjs';
 import { gatewayRouteFingerprint } from './singleTargetGatewayAdmission.mjs';
 import { seedProtectedPublisherRegistry } from './seedProtectedPublisherRegistry.mjs';
 import { prepareAdmissionGateway } from './singleTargetAdmissionGatewayRehearsal.mjs';
+import { rehearseAdmissionPutRace } from './singleTargetAdmissionPutRace.mjs';
 import { rehearseCustodyCommit } from './singleTargetCustodyCommitRehearsal.mjs';
 import { prepareCustodyCompletion } from './singleTargetCustodyCompletionRehearsal.mjs';
 import { custodyFreshnessProbes, prepareCustodyFreshnessRehearsal } from './singleTargetCustodyFreshnessRehearsal.mjs';
@@ -22,6 +23,7 @@ import { coordinatorUid, gatewayUid, receive, runSupervisorActor, sealSupervisor
 const distribution = 'http://127.0.0.1:5000';
 const actorTimeout = 35_000;
 const stopAt = process.argv[2];
+const racePut = stopAt === 'admission-put-race';
 
 async function waitForRegistry() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -51,7 +53,7 @@ async function openGateway(root, name, input, issued, { details, upstreamAuthori
 }
 
 test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, async () => {
-  assert.ok(['before-insert', 'after-commit', 'admission-authority'].includes(stopAt));
+  assert.ok(['before-insert', 'after-commit', 'admission-authority', 'admission-put-race'].includes(stopAt));
   assert.equal(process.platform, 'linux');
   assert.equal(process.getuid(), 0);
   process.setgroups([]);
@@ -77,7 +79,7 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const issuer = startSupervisorActor('singleTargetProtectedPublisherProcess.mjs', [], coordinatorUid, actorTimeout);
   const details = await receive(issuer.child, { origin: distribution, directory: publisherDir, stageDirectory });
   await seedProtectedPublisherRegistry({ layout: details.layout, origin: distribution, authorization: upstreamAuthorization });
-  const publish = (action, gateway) => receive(issuer.child, { action, gateway });
+  const publish = (action, gateway, observedDigest) => receive(issuer.child, { action, gateway, observedDigest });
   const paths = { queuePath: join(authorityDir, 'authority.sqlite'), witnessPath: join(authorityDir, 'witness.sqlite') };
   const { checkpoint, files, route, index } = details;
   const scope = { registry: checkpoint.registry, lineage: checkpoint.lineage, enrollment: checkpoint.config,
@@ -85,31 +87,37 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
   const original = { paths, scope, checkpoint, journal: { keyPath, journalPath }, readOnlyGateway: true };
   const coordinate = command => runSupervisorActor('singleTargetSupervisorCoordinatorProcess.mjs', [], coordinatorUid, command);
   const issued = await coordinate({ ...original, initialize: true });
-  const predecessor = await openGateway(root, 'original', original, issued, { details, upstreamAuthorization, holdReply: true });
+  const predecessor = await openGateway(root, 'original', original, issued, { details, upstreamAuthorization, holdReply: !racePut });
   assert.equal(predecessor.gateway.status, 'ready');
   assert.deepEqual(await publish('prepare', predecessor.gateway), { ready: true });
   const effect = publish('index', predecessor.gateway);
-  await Promise.race([predecessor.forwarded, effect.then(() => assert.fail('Distribution did not accept the index before exit.'))]);
+  if (racePut) {
+    assert.equal((await effect).state, 'held');
+    const reconciled = await publish('reconcile-index', predecessor.gateway);
+    assert.deepEqual([reconciled.state, reconciled.receipt?.outcome], ['settled', 'reconciled_write']);
+  } else {
+    await Promise.race([predecessor.forwarded, effect.then(() => assert.fail('Distribution did not accept the index before exit.'))]);
+  }
   await predecessor.stopAfterCommit();
   const held = await effect;
-  assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
+  if (!racePut) assert.deepEqual([held.state, held.attempted, held.receipt], ['held', true, null]);
 
   const freshCheckpoint = await publish('inspect');
-  assert.equal(freshCheckpoint.active, 'held');
+  assert.equal(freshCheckpoint.active, racePut ? null : 'held');
   const recovery = { ...original, checkpoint: freshCheckpoint, grant: issued.grant, evidence: journalPath };
   const contenders = await Promise.all([coordinate(recovery), coordinate(recovery)]);
   const winners = contenders.filter(result => result.reserved);
   assert.equal(winners.length, 1);
   assert.equal(winners[0].generation, 2);
-  const freshness = await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
+  const freshness = racePut ? null : await prepareCustodyFreshnessRehearsal({ snapshot: freshCheckpoint, handoff: details.handoff,
     promotionWire: details.promotionWire });
-  const protectedAdmission = stopAt === 'admission-authority'
-    ? await prepareAdmissionGateway({ root, details, checkpoint: freshCheckpoint, password: databasePassword }) : null;
+  const protectedAdmission = racePut || stopAt === 'admission-authority'
+    ? await prepareAdmissionGateway({ root, details, checkpoint: freshCheckpoint, password: databasePassword, allowReadBarrier: racePut }) : null;
   const port = Number(new URL(predecessor.gateway.origin).port);
   const successor = await openGateway(root, 'successor', { ...original, journal: { keyPath, journalPath: nextJournal } }, winners[0],
-    { details, upstreamAuthorization, port, freshness: freshness.freshness, admission: protectedAdmission?.admission });
+    { details, upstreamAuthorization, port, freshness: freshness?.freshness, admission: protectedAdmission?.admission });
   assert.equal(successor.gateway.origin, predecessor.gateway.origin);
-  assert.equal(successor.gateway.status, 'target_held');
+  assert.equal(successor.gateway.status, racePut ? 'ready' : 'target_held');
   const { exchange } = openLocalRegistryExchange(successor.gateway.origin, publisherFixtureRepository);
   const indexPath = `manifests/${index.tag}`;
   const bytes = Buffer.from(index.bytes, 'base64');
@@ -124,9 +132,12 @@ test(`the separated credential gateway handles ${stopAt}`, { timeout: 34_000 }, 
 
   if (protectedAdmission) {
     try {
-      await protectedAdmission.verify(probes);
-      assert.deepEqual(await publish('inspect-held'), held);
-      assert.deepEqual(await publish('inspect'), freshCheckpoint);
+      if (racePut) await rehearseAdmissionPutRace({ authority: protectedAdmission, gateway: successor.gateway, publish });
+      else {
+        await protectedAdmission.verify(probes);
+        assert.deepEqual(await publish('inspect-held'), held);
+        assert.deepEqual(await publish('inspect'), freshCheckpoint);
+      }
     } finally { await protectedAdmission.close(); }
     await finish();
     return;

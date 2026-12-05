@@ -17,7 +17,7 @@ export function gatewayCustodyFiles({ queuePath, witnessPath }) {
 }
 
 /** Scope the startup decision independently from jobs the newly admitted writer starts later. */
-export function assessGatewayAdmission({ configuration, grant, route, inspect, custodyFiles, authorizes = () => true }) {
+export function assessGatewayAdmission({ configuration, grant, route, inspect, custodyFiles, writeJobId, authorizes = () => true }) {
   const denied = status => ({ status, admits: () => false });
   function isCurrent() {
     try { return authorizes(grant); } catch { return false; }
@@ -48,6 +48,7 @@ export function assessGatewayAdmission({ configuration, grant, route, inspect, c
         if (current.registry !== initial.registry || current.lineage !== initial.lineage || current.config !== initial.config) return false;
         if (method === 'GET') return true;
         if (method !== 'PUT' || status !== 'ready' || current.paused || !current.permit ||
+          (writeJobId !== undefined && current.permit.id !== writeJobId) ||
           path !== `manifests/${current.permit.reference}`) return false;
         const binding = gatewayCustodyJson(current.permit);
         if (dispatched.has(binding)) return false;

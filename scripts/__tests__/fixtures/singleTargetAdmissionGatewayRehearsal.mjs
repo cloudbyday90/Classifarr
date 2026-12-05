@@ -17,7 +17,7 @@ function actor(name, uid) {
   return { child, exited: once(child, 'close') };
 }
 
-export async function prepareAdmissionGateway({ root, details, checkpoint, password }) {
+export async function prepareAdmissionGateway({ root, details, checkpoint, password, allowReadBarrier = false }) {
   const { Client } = createRequire(new URL('../../../server/package.json', import.meta.url))('pg');
   const { enrollments, wire } = decodeCustodyCommitInput(details.completionRequests, details.promotionWire);
   const verifier = createSingleTargetRequestVerifier(enrollments);
@@ -42,7 +42,7 @@ export async function prepareAdmissionGateway({ root, details, checkpoint, passw
     }));
     await enrollAliasAdmission(admin, pin);
     const broker = actor('singleTargetAdmissionReaderProcess', admissionReaderUid);
-    assert.deepEqual(await receive(broker.child, { socketPath, connection: reader, pin: admission.pin }), { listening: true });
+    assert.deepEqual(await receive(broker.child, { socketPath, connection: reader, pin: admission.pin, allowReadBarrier }), { listening: true });
 
     async function project(action) {
       const projector = actor('singleTargetAdmissionProjectorProcess', coordinatorUid);
@@ -50,8 +50,7 @@ export async function prepareAdmissionGateway({ root, details, checkpoint, passw
       assert.deepEqual(await projector.exited, [0, null]);
     }
 
-    return { admission, async verify(probes) {
-      await probes.assertDenied();
+    async function commitAfterReplyLoss() {
       const writer = actor('singleTargetAdmissionAuthorityProcess', admissionSubmitterUid);
       const replies = [];
       writer.child.on('message', value => replies.push(value));
@@ -61,7 +60,25 @@ export async function prepareAdmissionGateway({ root, details, checkpoint, passw
       assert.ok(writer.child.kill('SIGKILL'));
       assert.deepEqual(await writer.exited, [null, 'SIGKILL']);
       assert.deepEqual(replies, [{ boundary: 'after-commit' }]);
+    }
 
+    async function changeDuringRead(request, change) {
+      assert.deepEqual(await receive(broker.child, 'arm-read'), { armed: true });
+      const barrier = receive(broker.child);
+      const pending = request();
+      let release = false;
+      try {
+        const report = await Promise.race([barrier, pending.then(() => assert.fail('The PUT bypassed the admission broker.'))]);
+        assert.deepEqual(report, { atReadBarrier: true });
+        await change();
+        release = true;
+      } finally { broker.child.send(release ? 'release-read' : 'cancel-read'); }
+      return pending;
+    }
+
+    return { admission, commitAfterReplyLoss, project, changeDuringRead, async verify(probes) {
+      await probes.assertDenied();
+      await commitAfterReplyLoss();
       await probes.assertDenied();
       await project('initialize');
       await project('apply');

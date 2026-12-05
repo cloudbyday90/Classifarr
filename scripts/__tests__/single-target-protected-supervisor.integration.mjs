@@ -10,6 +10,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { aliasPostgresImage, openAliasLocalDocker } from './fixtures/aliasPostgresContainer.mjs';
 import { createProtectedRegistryLogin } from './fixtures/protectedPublisherRehearsal.mjs';
+import { assessGatewayAdmission } from './fixtures/singleTargetGatewayAdmission.mjs';
 import { countRegistryManifestPuts, countRegistryManifestRequests, distributionFixtureImage } from './fixtures/stagingCopyRegistryPair.mjs';
 
 const nodeImage = 'node@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5';
@@ -58,7 +59,7 @@ async function startAdmissionDatabase(docker, { name, label, registryId, passwor
   assert.fail('The protected admission database did not become ready.');
 }
 
-async function rehearseProtectedGateway(t, { stopAt, indexReads, aliasReads }) {
+async function rehearseProtectedGateway(t, { stopAt, indexReads, aliasReads, aliasWrites = 0 }) {
   const { context, docker } = await openAliasLocalDocker();
   const prefix = `classifarr-protected-exit-${randomUUID()}`;
   const label = `io.classifarr.protected-exit-fixture=${prefix}`;
@@ -95,7 +96,7 @@ async function rehearseProtectedGateway(t, { stopAt, indexReads, aliasReads }) {
   assert.match(registryId, /^[a-f0-9]{64}$/u);
   await docker('cp', authFile, `${registryId}:/tmp/classifarr-auth`);
   await docker('start', registryId);
-  const databasePassword = stopAt === 'admission-authority' ? randomUUID() : undefined;
+  const databasePassword = stopAt.startsWith('admission-') ? randomUUID() : undefined;
   if (databasePassword) await startAdmissionDatabase(docker, { name: `${prefix}-database`, label, registryId, passwordFile,
     password: databasePassword });
   const runnerId = await docker('create', '-i', '--pull=never', '--name', `${prefix}-runner`, '--label', label,
@@ -113,12 +114,13 @@ async function rehearseProtectedGateway(t, { stopAt, indexReads, aliasReads }) {
   assert.equal(new Set(volumesByDestination.values()).size, 3);
   const report = await startRunner(context, runnerId, { upstreamAuthorization: authorization, databasePassword });
   assert.equal(await docker('inspect', runnerId, '--format', '{{.State.ExitCode}}'), '0');
-  const [, boundary, indexTag] = /^verified-protected-gateway (before-insert|after-commit|admission-authority) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
+  const [, boundary, indexTag] = /^verified-protected-gateway (before-insert|after-commit|admission-authority|admission-put-race) (sha256-[a-f0-9]{64})$/mu.exec(report) ?? [];
   assert.equal(boundary, stopAt, 'The protected supervisor fixture did not verify the requested crash boundary.');
   assert.ok(indexTag, 'The protected supervisor fixture did not verify its index.');
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag), 1);
   assert.equal(await countRegistryManifestPuts(context, registryId, indexTag, { successfulOnly: true }), 1);
-  assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), 0);
+  assert.equal(await countRegistryManifestPuts(context, registryId, 'latest'), aliasWrites);
+  assert.equal(await countRegistryManifestPuts(context, registryId, 'latest', { successfulOnly: true }), aliasWrites);
   assert.equal(await countRegistryManifestRequests(context, registryId, indexTag, 'GET'), indexReads);
   assert.equal(await countRegistryManifestRequests(context, registryId, 'latest', 'GET'), aliasReads);
 }
@@ -131,3 +133,21 @@ test('observer loss after receipt commit preserves recovery without another regi
 
 test('authority and exact local projection gate the protected gateway after submission loss', t =>
   rehearseProtectedGateway(t, { stopAt: 'admission-authority', indexReads: 4, aliasReads: 3 }));
+
+test('an eligible alias PUT refuses a projection change during the authority check', t =>
+  // Initial discovery and the two exact readbacks used to reconcile the predecessor's index.
+  rehearseProtectedGateway(t, { stopAt: 'admission-put-race', indexReads: 3, aliasReads: 1, aliasWrites: 1 }));
+
+test('an authority-backed permit must belong to the enrolled write job', () => {
+  const configuration = { registry: 'registry.publisher.test/fixtures/one', route: 'route' };
+  const checkpoint = { registry: configuration.registry, lineage: 'lineage', config: 'enrollment', active: null, paused: false };
+  let snapshot = checkpoint;
+  const admission = assessGatewayAdmission({ configuration, route: configuration.route,
+    grant: { configuration, checkpoint, files: [] }, inspect: () => snapshot, custodyFiles: () => [], writeJobId: 'approved-job' });
+  assert.equal(admission.status, 'ready');
+  snapshot = { ...checkpoint, permit: { id: 'different-job', reference: 'latest' } };
+  assert.equal(admission.admits('PUT', 'manifests/latest', true), false);
+  snapshot.permit.id = 'approved-job';
+  assert.equal(admission.admits('PUT', 'manifests/latest', true), true);
+  assert.equal(admission.admits('PUT', 'manifests/latest', true), false);
+});

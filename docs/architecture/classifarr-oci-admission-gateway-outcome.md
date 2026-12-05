@@ -33,10 +33,9 @@ All 17 related integration checks passed. The focused SCRAM rehearsal passed
 again in about 14 seconds. Receipt conformance passed 156 Node and six Python
 checks. Disposable containers and volumes were removed.
 
-## Next recommendation
+## Follow-up
 
-Use an otherwise eligible disposable PUT to qualify the real broker and
-dispatch permit together. Exercise a controlled authority or projection
-change during the forwarding check, then verify the final decision and the
-registry's attempted-write count. The existing case exercises authority loss
-on reads while the original dispatch remains held.
+The [alias PUT race rehearsal](classifarr-oci-admission-put-race-outcome.md)
+uses an eligible permit to verify a projection change during the authority
+check. It counts attempted writes at Distribution and retains this held
+registry scenario as a separate control.

@@ -11,6 +11,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **OCI alias PUT race rehearsal** — Pause a genuine alias PUT after its
+  PostgreSQL lookup, change the local projection, and verify the gateway
+  refuses it before forwarding. Bind authority-backed permits to the enrolled job.
 - **OCI authority-backed gateway rehearsal** — Require a fresh PostgreSQL
   admission and exact SQLite projection before forwarding. Verify that
   authority loss and an older or conflicting projection preserve the write hold.

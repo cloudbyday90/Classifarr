@@ -17,7 +17,7 @@ import { assertFreshnessProtected, assertIdentity, assertJournalProtected, asser
 const [{ configuration, grant, routeOptions, paths, port, holdReply, holdDispatch, authorityContext }] = await once(process, 'message');
 const [handoff, authorityMode, launchPath] = process.argv.slice(2);
 const readOnly = authorityMode === 'supervised-registry';
-let freshness, authorizeForwarding;
+let freshness, authorizeForwarding, writeJobId;
 if (readOnly) {
   assertIdentity(gatewayUid);
   const launch = readSupervisorLaunch(launchPath);
@@ -27,7 +27,10 @@ if (readOnly) {
   assertReadOnlyCustody(paths, authorityContext.paths);
   freshness = launch.registry.freshness;
   if (freshness) assertFreshnessProtected(freshness.path);
-  if (launch.registry.admission) authorizeForwarding = checkGatewayAdmission(launch.registry.admission);
+  if (launch.registry.admission) {
+    authorizeForwarding = checkGatewayAdmission(launch.registry.admission);
+    writeJobId = launch.registry.admission.pin.job.job_id;
+  }
 }
 const input = JSON.parse(readFileSync(handoff, 'utf8'));
 const enrollments = input.enrollments.map(entry => ({ ...entry, publicKey: createPublicKey(entry.publicKey) }));
@@ -42,7 +45,7 @@ const pendingDispatch = Promise.withResolvers();
 let reachedDispatch = false;
 
 try {
-  const admission = assessGatewayAdmission({ configuration, grant, route: gatewayRouteFingerprint(routeOptions),
+  const admission = assessGatewayAdmission({ configuration, grant, route: gatewayRouteFingerprint(routeOptions), writeJobId,
     custodyFiles: () => gatewayCustodyFiles(paths),
     authorizes(candidate) {
       if (authorityMode === 'replacement-rehearsal') return candidate.schema === undefined && !authorityContext;
