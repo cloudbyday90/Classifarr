@@ -135,12 +135,13 @@ Errors are learning opportunities. When something breaks:
 - Backend dev: `npm --prefix server run dev`
 - Backend tests: `npm --prefix server test`
 - Backend tests (unit only): `npm --prefix server run test:unit`
-- Backend tests (targeted): `cd server && npx jest --testPathPatterns="<pattern>" --no-coverage`
+- Backend tests (targeted): `cd server && node ./scripts/run-jest.mjs --no-coverage --testPathPatterns="<pattern>"`
+- Backend integration tests (targeted): `cd server && node ./scripts/run-jest.mjs -c jest.integration.config.mjs --runInBand --testPathPatterns="<pattern>"`
 - Frontend dev: `npm --prefix client run dev`
 - Frontend tests: `npm --prefix client test`
 - Frontend build: `npm --prefix client run build`
 
-> **Jest note:** Use `--testPathPatterns` (plural). The singular `--testPathPattern` is deprecated in Jest 30+ and will print a warning. Always `cd server` before running `npx jest` directly.
+> **Jest note:** Run server suites through `server/scripts/run-jest.mjs`, which loads the ESM test setup. Plain `npx jest` fails every suite with "Must use import to load ES Module". Use `--testPathPatterns` (plural); the singular form is deprecated in Jest 30+. Always `cd server` first.
 
 ## Notes
 

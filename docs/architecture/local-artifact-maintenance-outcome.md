@@ -100,6 +100,30 @@ Unraid database ENOSPC. For further local prevention, consider a dedicated
 Classifarr builder with bounded garbage collection; backup/rollback retirement
 still needs its own explicit retention decision.
 
+## December 9, 2026 pass
+
+Before a no-cache rebuild of the local test instance, the user approved
+Classifarr cleanup with an explicit retention decision: keep rollback,
+pre-change and release-verification images from the last 30 days. Other
+projects, volumes, stopped containers and the shared build cache stayed out of
+scope.
+
+Removed 83 unused Classifarr test images (per-run fault stubs, routing and zlib
+controls, validation images, and schema or assessment images older than 20
+days), then 195 rollback, pre-change and release-verification images older than
+30 days. Each removal revalidated the full ID, exact tags and container
+references and used non-force `--no-prune` tag removal; none was skipped.
+Twelve verified coverage directories older than 14 days (670.5 MB) were removed
+from `.tmp`. Release images, `classifarr:test`, metrics backups, current
+release verification images, the pre-rebuild image and every image used by a
+container remain, as do all dumps, archives, tools and model weights.
+
+The shared daemon then reported 213 images using 107.9 GB, down from 484 images
+using 179 GB. The build cache showed 97.9 GB reclaimable, up from 21.5 GB,
+because removed images no longer referenced it. It was left for a separate
+builder-wide decision. Windows free space did not change because the Docker VM
+disk was not compacted. Private receipts are under `.tmp`.
+
 Follow-up: the agreed storage-handling batch is described in the separate
 [design](inventory-refresh-storage-failure-design.md), with implementation,
 verification and the current next item in its [outcome](inventory-refresh-storage-failure-outcome.md).
