@@ -61,7 +61,7 @@ try {
     const manifestPath = new URL('./package.json', import.meta.resolve(target));
     const { version } = JSON.parse(readFileSync(manifestPath, 'utf8'));
     const dispatchers = [agent(redirect(), cache())];
-    if (version === '8.13.1') {
+    if (version === '8.14.0') {
       assert.throws(() => agent(cache(), redirect()), { code: 'UND_ERR_INVALID_ARG' });
     } else {
       assert.equal(version, '8.12.4');

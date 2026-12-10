@@ -174,6 +174,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Server HTTP transport** — Update undici to `8.14.0`. Verify that the
+  redirect and cache composition guard, header handling, TLS identity checks
+  and content-encoding refusal are unchanged.
 - **Root HTTP client** — Update root axios to `1.22.0`, which moves proxy
   environment lookup into axios. Verify proxy and `NO_PROXY` routing and keep
   the reviewed `follow-redirects` pin.
