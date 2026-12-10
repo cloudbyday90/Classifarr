@@ -1,6 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { jest, describe, expect, test } from '@jest/globals';
+import { createDatabaseLockScope } from '../utils/databaseLockScope.mjs';
 import { createSchedulerCronOptions } from '../services/schedulerCronOptions.mjs';
 import {
     buildSchedulerExecutionReceipt,
@@ -137,6 +139,42 @@ describe('scheduler execution receipt persistence', () => {
             { reasonCode: 'scheduler_execution_receipt_persistence_failed' },
             { skipDbPersist: true },
         );
+    });
+
+    // Real timers: Jest fake timers do not carry async context.
+    test('a delayed flush recorded inside a lock scope persists after it closes; detached work stays refused', async () => {
+        const scope = createDatabaseLockScope();
+        const written = Promise.withResolvers();
+        const incrementReceipt = jest.fn(async () => { scope.assertHealthy(); written.resolve(); });
+        const logger = { warn: jest.fn(() => written.reject(new Error('receipt_write_failed'))) };
+        const service = createSchedulerExecutionReceiptService({ incrementReceipt, logger, flushDelayMs: 5 });
+        const caller = new AsyncLocalStorage();
+        const seen = [];
+        const realSetTimeout = globalThis.setTimeout;
+        const timerSpy = jest.spyOn(globalThis, 'setTimeout').mockImplementation((...args) => {
+            seen.push(caller.getStore());
+            return realSetTimeout(...args);
+        });
+        const resume = Promise.withResolvers();
+        let late;
+        await caller.run('task-private-context', () => scope.run({ assertHealthy() {} }, async () => {
+            service.record({ taskName: 'retry-queue', outcomeId: SCHEDULER_EXECUTION_OUTCOME_IDS.COMPLETED, durationMs: 20 });
+            late = resume.promise.then(() => scope.assertHealthy());
+        }));
+        timerSpy.mockRestore();
+        const deadline = setTimeout(() => written.reject(new Error('receipt_not_flushed')), 1000);
+        try {
+            expect(seen).toEqual([undefined]);
+            await written.promise;
+            expect(incrementReceipt).toHaveBeenCalledTimes(1);
+            expect(logger.warn).not.toHaveBeenCalled();
+            resume.resolve();
+            await expect(late).rejects.toThrow('database_lock_scope_closed');
+        } finally {
+            clearTimeout(deadline);
+            resume.resolve();
+            await late.catch(() => {}); // swallow-error: cleanup consumes the expected rejection without masking the primary assertion.
+        }
     });
 });
 

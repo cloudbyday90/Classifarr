@@ -20,6 +20,7 @@ import {
     SCHEDULER_TASK_ADMISSION_MAX_WAIT_MS,
 } from './schedulerTaskAdmission.mjs';
 import { queueService } from './queueService.mjs';
+import { enrichmentRetryService } from './enrichmentRetryService.mjs';
 import { queueMaintenanceService } from './queueMaintenanceService.mjs';
 import { TASK_QUEUE_CLEANUP_ORIGINS } from './queueMaintenanceRunContract.mjs';
 import { schedulerRetentionService } from './schedulerRetentionService.mjs';
@@ -129,6 +130,8 @@ class SchedulerService {
             }
         }
         this.tasks.clear();
+        // Cancel only: clearing processingInProgress during an active pass would admit overlap.
+        enrichmentRetryService.cancelScheduledProcessing();
         for (const timer of this.initialTaskTimers.values()) {
             clearTimeout(timer);
         }

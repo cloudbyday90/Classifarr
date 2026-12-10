@@ -1,5 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
+import { AsyncResource } from 'node:async_hooks';
 import * as db from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { buildSchedulerExecutionReceipt } from './schedulerExecutionReceipt.mjs';
@@ -21,6 +22,7 @@ function receiptKey(receipt) {
 /**
  * Coalesces fixed aggregate scheduler receipts. A task never waits for this
  * optional write, and storage failures do not alter task execution.
+ * Construct during bootstrap, outside request/task lock scopes.
  */
 export function createSchedulerExecutionReceiptService({
     database = db,
@@ -29,15 +31,19 @@ export function createSchedulerExecutionReceiptService({
     incrementReceipt = incrementSchedulerExecutionReceipt,
     flushDelayMs = SCHEDULER_EXECUTION_RECEIPT_FLUSH_MS,
 } = {}) {
+    const context = new AsyncResource('SchedulerExecutionReceipt');
     let pending = new Map();
     let timer = null;
 
     function scheduleFlush() {
         if (timer) return;
-        timer = setTimeout(() => {
-            void flush();
-        }, flushDelayMs);
-        timer.unref?.();
+        // The timer itself must not retain the recording caller's lock context.
+        context.runInAsyncScope(() => {
+            timer = setTimeout(() => {
+                void flush();
+            }, flushDelayMs);
+            timer.unref?.();
+        });
     }
 
     function record(observation = {}) {

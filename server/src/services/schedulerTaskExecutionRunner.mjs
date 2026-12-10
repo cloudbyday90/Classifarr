@@ -13,13 +13,22 @@ import {
 
 // Fixed codes that tasks throw on purpose, optionally with one fixed reason
 // suffix (`code:reason`, as the source-pair task throws). Free text never matches.
-const TASK_FAILURE_CODE_PATTERN = /^[a-z][a-z0-9_]{2,79}(?::[a-z][a-z0-9_]{1,39})?$/;
+const TASK_FAILURE_CODE_PATTERN = /^[a-z][a-z0-9_]{2,79}$/;
+const TASK_FAILURE_REASON_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
 const ADMISSION_WAIT_EXPIRED_DEDUPE_WINDOW_MS = 300_000;
+
+function isTaskFailureCode(message) {
+    const separator = message.indexOf(':');
+    if (separator === -1) return TASK_FAILURE_CODE_PATTERN.test(message);
+    // A second colon lands in the reason and fails its pattern.
+    return TASK_FAILURE_CODE_PATTERN.test(message.slice(0, separator))
+        && TASK_FAILURE_REASON_PATTERN.test(message.slice(separator + 1));
+}
 
 function readTaskFailureCode(error) {
     try {
         const message = error?.message;
-        return typeof message === 'string' && TASK_FAILURE_CODE_PATTERN.test(message)
+        return typeof message === 'string' && isTaskFailureCode(message)
             ? { taskFailureCode: message }
             : {};
     } catch {

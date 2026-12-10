@@ -11,11 +11,14 @@ export function scheduleEnrichmentRetryWakeup(service, delayMs = 5000) {
   service.cancelScheduledProcessing();
   service.processingScheduled = true;
   service.scheduledWakeAt = due;
-  service.scheduledTimeout = setTimeout(() => {
-    service.processingScheduled = false;
-    service.scheduledTimeout = null;
-    service.scheduledWakeAt = null;
-    void service.triggerProcessing();
-  }, delay);
+  // Arm in the service's neutral context: a wake must not inherit a closed lock scope.
+  service.wakeContext.runInAsyncScope(() => {
+    service.scheduledTimeout = setTimeout(() => {
+      service.processingScheduled = false;
+      service.scheduledTimeout = null;
+      service.scheduledWakeAt = null;
+      void service.triggerProcessing();
+    }, delay);
+  });
   service.scheduledTimeout.unref?.();
 }

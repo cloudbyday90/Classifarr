@@ -172,6 +172,7 @@ jest.unstable_mockModule('../services/eventLoopDelayObservationScheduler.mjs', (
 ));
 
 const { schedulerService: scheduler } = await import('../services/scheduler.mjs');
+const { enrichmentRetryService } = await import('../services/enrichmentRetryService.mjs');
 
 describe('SchedulerService', () => {
     const logger = mockLoggerInstance;
@@ -259,6 +260,35 @@ describe('SchedulerService', () => {
             expect(scheduler.initialTaskTimers.size).toBe(0);
             expect(mockEventLoopDelayObservationScheduler.stopEventLoopDelayObservationSchedule)
                 .toHaveBeenCalledTimes(1);
+        });
+
+        it('cancels a pending enrichment retry wake-up on reset without clearing an active pass', () => {
+            jest.useFakeTimers();
+            const triggerProcessing = jest.spyOn(enrichmentRetryService, 'triggerProcessing').mockResolvedValue(undefined);
+            let cancel;
+            try {
+                enrichmentRetryService.scheduleProcessing(60_000);
+                expect(enrichmentRetryService.processingScheduled).toBe(true);
+                cancel = jest.spyOn(enrichmentRetryService, 'cancelScheduledProcessing');
+                const epoch = enrichmentRetryService.retryWakeEpoch;
+                enrichmentRetryService.processingInProgress = true;
+
+                scheduler.resetState();
+
+                expect(cancel).toHaveBeenCalledTimes(1);
+                expect(enrichmentRetryService.processingScheduled).toBe(false);
+                expect(enrichmentRetryService.scheduledTimeout).toBeNull();
+                // The in-flight pass will not re-arm from its finally, and overlap stays excluded.
+                expect(enrichmentRetryService.retryWakeEpoch).toBe(epoch + 1);
+                expect(enrichmentRetryService.processingInProgress).toBe(true);
+                jest.advanceTimersByTime(300_000);
+                expect(triggerProcessing).not.toHaveBeenCalled();
+            } finally {
+                enrichmentRetryService.processingInProgress = false;
+                cancel?.mockRestore();
+                enrichmentRetryService.cancelScheduledProcessing();
+                triggerProcessing.mockRestore();
+            }
         });
     });
 

@@ -7,6 +7,8 @@ deferring every waiting item. A bounded read-only page and cache-key lookup find
 likely-ready work; the existing atomic claim, source fence and provider admission
 remain authoritative. Cursor continuation prevents the first waiting page from
 hiding later cache hits. One coalesced timer handles continuation and rechecks.
+Timers armed during the scheduled pass inherited its closed advisory-lock context
+and failed until the [wake-up lock-scope fix](enrichment-retry-wakeup-lock-scope-outcome.md).
 
 Cache version 2 excludes mutable health/routing telemetry while retaining search
 settings and credential generation. Disabled, unconfigured and rejected providers

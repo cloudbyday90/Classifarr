@@ -234,6 +234,13 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
   with a logged reason and runs at its next one. Scheduled-task failure logs
   carry a fixed cause ID instead of raw driver text. Pool size, timeouts and
   retries are unchanged.
+- **Enrichment retry wake-ups** — Follow-up wake-ups requested during the
+  scheduled retry pass now run instead of failing against the pass's already
+  released advisory-lock context, so retry backlogs, provider-wait hints and
+  maintenance continuations proceed between minute ticks rather than one batch
+  per minute. The repeated `Error processing enrichment retry queue` log entry
+  is gone, and scheduler shutdown cancels a pending wake-up. Lock-ownership
+  checks are unchanged.
 - **Native-intent reconciliation failures** — Record a pass that cannot get
   a database connection as a transient failure with a fixed cause in the log
   and bug report. Save control state again so failures reach the circuit

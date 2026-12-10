@@ -80,3 +80,7 @@ was subsequently refactored; the lock-scope guard remains unchanged. Keep the la
 [credential/OS isolation work](schema-maintenance-boundary-design.md) next in the
 architecture sequence, including clean PostgreSQL shutdown and restore/indexing
 feature parity. No unrelated runtime limits or live ownership records were changed.
+
+The enrichment retry wake-up timer was a second instance of the same class and
+received the same remedy; see the
+[wake-up lock-scope design](enrichment-retry-wakeup-lock-scope-design.md).

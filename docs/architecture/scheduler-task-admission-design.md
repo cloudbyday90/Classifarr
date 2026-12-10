@@ -157,8 +157,9 @@ Failed scheduled task: <name> { failureCauseId, taskFailureCode?, ...bounded rea
   network codes, exact pg-pool and pg messages and built-in error types to a
   frozen allowlist; anything else is `unclassified`. The native-intent module
   keeps its exports and IDs by delegating to it.
-- `taskFailureCode` is the top-level `error.message` only when it matches
-  `/^[a-z][a-z0-9_]{2,79}(?::[a-z][a-z0-9_]{1,39})?$/`. That keeps fixed codes
+- `taskFailureCode` is the top-level `error.message` only when it is a code
+  matching `/^[a-z][a-z0-9_]{2,79}$/`, optionally followed by one `:` and a
+  reason matching `/^[a-z][a-z0-9_]{1,39}$/`. That keeps fixed codes
   such as `automatic_destination_evaluation_unavailable`, and the source-pair
   task's `automatic_source_pair_evaluation_unavailable:<reason>` with its fixed
   reason suffix, while free text never matches. It is read defensively.

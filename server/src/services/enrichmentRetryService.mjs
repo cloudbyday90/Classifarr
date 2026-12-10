@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import * as dbModule from '../config/database.mjs';
 import { omdbService as omdbModule } from './omdb.mjs';
 import { createLogger } from '../utils/logger.mjs';
@@ -44,6 +45,9 @@ export class EnrichmentRetryService {
         this.pendingWakeDelay = null;
         this.scheduledWakeAt = null;
         this.retryWakeEpoch = 0;
+        // Wake-ups are independent dispatches. Their timer must not retain the caller's
+        // request, task or advisory-lock context. Construct outside such scopes.
+        this.wakeContext = new AsyncResource('EnrichmentRetryWakeup');
     }
 
     get db() {
