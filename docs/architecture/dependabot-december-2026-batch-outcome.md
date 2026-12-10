@@ -3,7 +3,8 @@
 December 9, 2026 Eastern. Implementation of the
 [approved design](dependabot-december-2026-batch-design.md).
 
-All four updates landed on `main` in separate commits. Locks were generated
+All four updates, and the knip follow-up (#607) that Dependabot opened during
+the batch, landed on `main` in separate commits. Locks were generated
 with npm 12.2.2. Strict clean installs, full package trees and audits passed in
 every changed workspace, with zero findings. The dependency tooling suite
 passed 325 tests with one existing skip after each update. Local runs used
@@ -27,6 +28,15 @@ OpenSSL 4.1.0 on `PATH` and Node 24.18.1, below the pinned 24.22.3.
   removes tinyglobby and moves the OXC parser and bindings to 0.161.0. The
   `smol-toml` 1.9.0 override is unchanged. Server lint and both knip modes
   passed, including uncached runs.
+- **knip 6.53.0 (#607).** Dependabot opened this when it rebased the tooling
+  group after #606 landed, and it was applied the same way. The lock matches the
+  PR's lock package for package. It moves oxc-resolver and its bindings to
+  11.25.0. That WebAssembly binding pins `@emnapi/core` and `@emnapi/runtime`
+  to `2.0.0-beta.3`; both are development-only and optional, and install only on
+  wasm32, so no supported platform installs them. The `smol-toml` 1.9.0
+  override is unchanged. A strict clean install, the full tree and the audit
+  (zero findings) passed, as did server lint, both uncached knip modes and the
+  dependency tooling suite (325 tests, one existing skip).
 
 ## Next recommended item
 
