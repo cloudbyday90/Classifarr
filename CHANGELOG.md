@@ -174,6 +174,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Workflow Node setup** — Update every `actions/setup-node` pin to `7.2.0`
+  and advance the exact revision asserted by the workflow contract checks.
 - **Retry refusal measurement** — Verify current retained coverage on the
   approved local instance with a bounded, aggregate-only read.
 - **Offline retry refusal coverage** — Add an exact retained denominator

@@ -36,7 +36,7 @@ export function validateReleaseImagePromotionWorkflow(ci, reusable) {
   assert.deepEqual(job.steps, [
     { name: 'Checkout promotion code and ancestry', uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
       with: { 'fetch-depth': 0, 'persist-credentials': false } },
-    { name: 'Setup Node.js', uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', with: { 'node-version-file': '.nvmrc' } },
+    { name: 'Setup Node.js', uses: 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', with: { 'node-version-file': '.nvmrc' } },
     { name: 'Setup Buildx', uses: 'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069' },
     { name: 'Log in to GHCR', uses: login, with: { registry: 'ghcr.io', username: expression('github.actor'), password: expression('secrets.GITHUB_TOKEN') } },
     { name: 'Log in to Docker Hub', uses: login, with: { username: expression('secrets.DOCKERHUB_USERNAME'), password: expression('secrets.DOCKERHUB_TOKEN') } },

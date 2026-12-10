@@ -6,7 +6,7 @@ import { expect, test } from '@jest/globals';
 const workflow = name => load(readFileSync(new URL(`../../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 
 test.each([
-  ['setup-node', '949feb2413d6458794dcd2491c4babbbce0c15c1', 15],
+  ['setup-node', '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', 15],
   ['upload-artifact', 'cf430e030ddbb5b0abf93d22962f4752f3646cd9', 20],
   ['download-artifact', '9000827ccba6bdab643e8b6fd33ac0654aef8333', 7],
 ])('all %s steps use the reviewed immutable release', (action, revision, count) => {
@@ -28,7 +28,7 @@ test('Copyright Compliance verifies its locked actions with a step-scoped read-o
   expect(job.steps[0].with).toEqual({ 'persist-credentials': false });
   expect(job.steps.filter(step => step.uses).map(step => step.uses)).toEqual([
     'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
-    'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+    'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
   ]);
 
   const install = job.steps.findIndex(step => step.run === 'npm --prefix server ci');
