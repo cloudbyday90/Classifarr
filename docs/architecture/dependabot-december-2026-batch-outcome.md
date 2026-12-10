@@ -3,8 +3,8 @@
 December 9, 2026 Eastern. Implementation of the
 [approved design](dependabot-december-2026-batch-design.md).
 
-All four updates, and the knip follow-up (#607) that Dependabot opened during
-the batch, landed on `main` in separate commits. Locks were generated
+All four updates, and the two follow-ups that Dependabot opened during the
+batch (#607 and #608), landed on `main` in separate commits. Locks were generated
 with npm 12.2.2. Strict clean installs, full package trees and audits passed in
 every changed workspace, with zero findings. The dependency tooling suite
 passed 325 tests with one existing skip after each update. Local runs used
@@ -37,6 +37,21 @@ OpenSSL 4.1.0 on `PATH` and Node 24.18.1, below the pinned 24.22.3.
   override is unchanged. A strict clean install, the full tree and the audit
   (zero findings) passed, as did server lint, both uncached knip modes and the
   dependency tooling suite (325 tests, one existing skip).
+- **undici 8.14.1 and js-yaml 5.5.1 (#608).** Dependabot opened this after
+  undici published 8.14.1 with high-severity fixes, among them
+  GHSA-fgj4-8x8v-fqhm (TLS servername kept across cross-origin redirects),
+  GHSA-5p8q-mfqp-v63m (proxy agent TLS options dropped on some routes) and
+  GHSA-v75p-g438-v7rr (protocol-relative redirect hops poisoning a shared
+  cache). Application code does not compose undici's redirect, cache, retry or
+  DNS interceptors itself, so direct exposure is limited. The update was taken
+  as a security patch anyway. Both compatibility controls moved to 8.14.1, and
+  all six probe modes passed, including the refusal of cache before redirect.
+  A local attempt to reproduce GHSA-v75p on 8.14.0 did not trigger it, so no
+  new regression case was added. The lock matches the PR's lock for js-yaml
+  and undici; the PR's other differences come from its pre-#607 base. A strict
+  clean install, the full tree and the audit (zero findings) passed, as did 21
+  undici, transport, YAML and workflow suites (213 tests, with OpenSSL on
+  `PATH` for the TLS fixture).
 
 ## Next recommended item
 

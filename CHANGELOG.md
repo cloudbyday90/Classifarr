@@ -176,9 +176,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 - **Server analysis tooling** — Update knip to `6.53.0` and globals to
   `17.15.0`, and review knip's new `globster` dependency.
-- **Server HTTP transport** — Update undici to `8.14.0`. Verify that the
-  redirect and cache composition guard, header handling, TLS identity checks
-  and content-encoding refusal are unchanged.
+- **Server YAML parsing** — Update js-yaml to `5.5.1`, which rejects content
+  after a document end marker on the same line and quotes ambiguous keys and
+  date-like strings when dumping.
 - **Root HTTP client** — Update root axios to `1.22.0`, which moves proxy
   environment lookup into axios. Verify proxy and `NO_PROXY` routing and keep
   the reviewed `follow-redirects` pin.
@@ -344,6 +344,11 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Security
 
+- **Server HTTP transport** — Update undici to `8.14.1` to address the
+  high-severity advisories published with it, including GHSA-fgj4-8x8v-fqhm,
+  GHSA-5p8q-mfqp-v63m and GHSA-v75p-g438-v7rr. Verify that the redirect and
+  cache composition guard, header handling, TLS identity checks and
+  content-encoding refusal are unchanged.
 - **Protocol buffer decoding** — Update the server's development protobufjs
   to `7.6.6` to address GHSA-vr58-973w-rrxh and GHSA-85hq-9rm8-3w8q, keeping
   its install script denied.
