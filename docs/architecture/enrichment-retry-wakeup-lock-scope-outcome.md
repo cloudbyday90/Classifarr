@@ -110,8 +110,10 @@ separately authorized test-instance rebuild. Wakes now do real work, so expect
 more `Retry queue processing complete` info lines while a backlog or a full
 waiting page exists. The retry service is not stopped at shutdown: HTTP or queue
 work still draining can arm a new unref'd wake, bounded by the 10 s forced exit.
-Log calls made in a closed or failed lock scope still lose their `error_log`
-row and leave only the rate-limited stderr fallback line. The rate limiters in
+Log calls made in a closed or failed lock scope lost their `error_log` row and
+left only the rate-limited stderr fallback line; the
+[logger persistence lock-scope outcome](logger-persistence-lock-scope-outcome.md)
+fixes that separately. The rate limiters in
 `imageEmbeddingRequestQueue.mjs` and `utils/rateLimiter.mjs` can still run one
 caller's queued work in another caller's async context; no scoped caller has
 been traced to them and nothing has been observed.
@@ -119,7 +121,8 @@ been traced to them and nothing has been observed.
 ## Next recommendation
 
 Run the 24-hour soak and record zero `database_lock_scope_closed` and zero
-`Error processing enrichment retry queue`. Then bind the logger's fixed
-`error_log` INSERT to a neutral context created in `setDb()`, with its own design
-note and tests, so failures raised in closed scopes reach the Logs UI. Leave the
-two rate limiters documented until evidence shows a scoped caller.
+`Error processing enrichment retry queue`. The logger's fixed `error_log` INSERT
+now runs in a neutral context created at module evaluation of `loggerShim.mjs`,
+not in `setDb()` as first suggested here; see the
+[logger persistence lock-scope design](logger-persistence-lock-scope-design.md).
+Leave the two rate limiters documented until evidence shows a scoped caller.

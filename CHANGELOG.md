@@ -241,6 +241,12 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
   per minute. The repeated `Error processing enrichment retry queue` log entry
   is gone, and scheduler shutdown cancels a pending wake-up. Lock-ownership
   checks are unchanged.
+- **Error log persistence** — Errors and warnings raised after a database
+  advisory-lock scope has closed, or after its lock connection was lost, are
+  now saved to the error log and appear in the Logs view instead of being
+  dropped with only a generic stderr notice. Lock-ownership checks for all
+  other database work are unchanged, and the stderr fallback remains for real
+  database outages.
 - **Native-intent reconciliation failures** — Record a pass that cannot get
   a database connection as a transient failure with a fixed cause in the log
   and bug report. Save control state again so failures reach the circuit

@@ -88,6 +88,11 @@ The primary-data follow-up now has a separate [design](primary-log-data-normaliz
 and [implementation outcome](primary-log-data-normalization-outcome.md). Its bounds
 do not extend to every field of a log record.
 
+The fallback no longer fires for rows refused by a closed or failed database lock
+scope: the INSERT now runs in a neutral async context; see the
+[logger persistence lock-scope design](logger-persistence-lock-scope-design.md).
+The fallback contract is otherwise unchanged.
+
 GitHub MCP found no open PRs, including Dependabot; no applicable random PR or
 stale dependency PR required local implementation/rebase. Dependencies and the
 existing low-severity dependency alert remain unchanged. Unreleased records the

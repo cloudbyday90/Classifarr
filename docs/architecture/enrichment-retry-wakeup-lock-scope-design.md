@@ -143,7 +143,7 @@ catch blocks are unchanged in this change.
 | `enrichmentRetryWakeup.mjs` | Fixed here. |
 | `schedulerExecutionReceiptService.mjs` delayed flush | Guarded here; latent only. |
 | `queueStartupPerformanceReceiptService.mjs` | Already fixed with `AsyncResource`; the precedent. |
-| Logger `error_log` persistence (`loggerShim.mjs`) | Deferred. A log call made in a closed or failed lock scope loses its `error_log` row; only the rate-limited stderr line `Classifarr log persistence unavailable` remains. Separate follow-up with its own design and tests. |
+| Logger `error_log` persistence (`loggerShim.mjs`) | Fixed separately: the fixed INSERT runs in a neutral `AsyncResource` created at module evaluation, not in `setDb()`. See the [logger persistence lock-scope design](logger-persistence-lock-scope-design.md). |
 | `imageEmbeddingRequestQueue.mjs` (`SimpleRateLimiter.drain`) and `utils/rateLimiter.mjs` | Deferred, latent and unobserved. The drain timer and `void this.run(item)` can run one caller's queued work in the async context of whichever caller triggered the drain. Whether any lock-scoped caller reaches them was not traced. No change without evidence. |
 | `classificationPersistenceService.mjs` `setImmediate`, bootstrap and self-rearming timers | Not affected as traced. |
 
@@ -161,4 +161,5 @@ than a few `Retry queue processing complete` lines per minute in steady state.
 ## Next deferred item
 
 Bind the logger's fixed `error_log` INSERT to a neutral context so failures
-raised in closed scopes reach the Logs UI.
+raised in closed scopes reach the Logs UI. Done in the
+[logger persistence lock-scope design](logger-persistence-lock-scope-design.md).

@@ -16,12 +16,19 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { AsyncResource } from 'node:async_hooks';
 import { projectLogData } from './logDataProjection.mjs';
 import { getSystemContext, getRequestContext, extractError } from './requestContext.mjs';
 import { shouldThrottle } from './dedupe.mjs';
 import { createLogPersistenceFallback } from './persistenceFallback.mjs';
 
 const reportPersistenceFailure = createLogPersistenceFallback();
+
+// The error_log INSERT is an independent, append-only diagnostic write. It must not inherit the
+// caller's database lock scope: a closed or failed scope would refuse the row that reports it.
+// Created at module evaluation, which precedes every lock scope (config/database.mjs imports the
+// logger). Only the fixed statement below runs here; never expose this context or accept SQL.
+const persistenceContext = new AsyncResource('LogPersistence');
 
 // ---------------------------------------------------------------------------
 // Module-level DB reference
@@ -70,12 +77,12 @@ async function persistEntry(level, moduleName, message, data, options, prepared)
       ? null
       : (upstreamError?.stack ?? (level === 'ERROR' ? new Error().stack : null));
 
-    const result = await db.query(
+    const result = await persistenceContext.runInAsyncScope(() => db.query(
       `INSERT INTO error_log (level, module, message, stack_trace, request_context, system_context, metadata)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING error_id`,
       [level, moduleName, message, stack, requestContext, systemContext, sanitizedData]
-    );
+    ));
 
     return result.rows[0].error_id;
   } catch {

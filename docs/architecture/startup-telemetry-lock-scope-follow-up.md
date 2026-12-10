@@ -84,3 +84,5 @@ feature parity. No unrelated runtime limits or live ownership records were chang
 The enrichment retry wake-up timer was a second instance of the same class and
 received the same remedy; see the
 [wake-up lock-scope design](enrichment-retry-wakeup-lock-scope-design.md).
+The logger's `error_log` INSERT was a third instance, with the same remedy; see
+the [logger persistence lock-scope design](logger-persistence-lock-scope-design.md).
