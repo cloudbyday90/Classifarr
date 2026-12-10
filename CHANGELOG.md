@@ -174,6 +174,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Root HTTP client** — Update root axios to `1.22.0`, which moves proxy
+  environment lookup into axios. Verify proxy and `NO_PROXY` routing and keep
+  the reviewed `follow-redirects` pin.
 - **Workflow Node setup** — Update every `actions/setup-node` pin to `7.2.0`
   and advance the exact revision asserted by the workflow contract checks.
 - **Retry refusal measurement** — Verify current retained coverage on the
