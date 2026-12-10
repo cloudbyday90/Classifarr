@@ -329,6 +329,9 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Security
 
+- **Glob matcher cache** — Update minimatch to `11.0.10` in both workspaces
+  to address GHSA-3924-r96c-gp9w. Verify that an inherited options key no
+  longer changes later matches.
 - **Development dependency security** — Update `cross-spawn` and `glob` in
   both workspaces to address published security advisories. Verify ordinary
   Windows process arguments and file matching through the installed consumers.

@@ -80,7 +80,7 @@ for (const tree of ['server', 'client']) {
   const lock = await json('package-lock.json');
 
   test(`${tree}: coherent exact overrides, locks and installed artifacts`, () => {
-    for (const [name, version] of [['glob', '14.0.7'], ['minimatch', '11.0.9']]) {
+    for (const [name, version] of [['glob', '14.0.7'], ['minimatch', '11.0.10']]) {
       assert.equal(manifest.overrides[name], version);
       assert.equal(lock.packages[`node_modules/${name}`].version, version);
       assert.equal(lock.packages[`node_modules/${name}`].dev, true);
@@ -136,6 +136,17 @@ for (const tree of ['server', 'client']) {
       assert.equal(new Minimatch('*', options).match('.hidden'), true);
       assert.equal(before.match('.hidden'), false);
       assert.equal(new Minimatch('*', { dot: false }).match('.hidden'), false);
+    });
+
+    test(`${tree}/${format}: an inherited options key cannot poison the shared matcher cache`, () => {
+      // GHSA-3924-r96c-gp9w: a JSON-parsed __proto__ key scored as no options.
+      // A pattern unique to this case keeps earlier cache entries out of it.
+      const pattern = `POISON-${tree}-${format}-*.JS`;
+      const file = `poison-${tree}-${format}-x.js`;
+      minimatch(file, pattern, JSON.parse('{"__proto__":{"nocase":true}}'));
+      assert.equal(minimatch(file, pattern), false, 'option-less callers stay case-sensitive');
+      assert.equal(minimatch(file, pattern, {}), false);
+      assert.equal(minimatch(file, pattern, { nocase: true }), true);
     });
 
     test(`${tree}/${format}: async, sync and stream glob return the same exact files`, async () => {
