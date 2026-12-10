@@ -79,6 +79,10 @@ repeated-failure notification is unchanged.
 
 ## Next recommendation
 
+The scheduler-wide admission below is now addressed by
+[scheduler task admission](scheduler-task-admission-design.md), which also
+moved this classifier into the neutral `databaseFailureCause.mjs`.
+
 Design scheduler-wide admission for lock-holding tasks. Each such task keeps
 one pooled client for its session lock and takes a second from the same pool,
 while about twenty tasks start in the same millisecond. Options include

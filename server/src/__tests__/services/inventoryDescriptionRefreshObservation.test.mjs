@@ -115,7 +115,8 @@ test('an incident reference survives warning deduplication, scheduler propagatio
   const logger = { error: jest.fn(), info: jest.fn(), debug: jest.fn() };
   const runner = createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(), logger });
   expect(await runner.run({ name: 'inventory-description-refresh', handler: async () => { throw createDescriptionRefreshTaskError(second); } })).toBe(false);
-  expect(logger.error.mock.calls[0][1]).toEqual({ error: 'inventory_description_refresh_unavailable', failure: second.failure, retryAfterSeconds: 120 });
+  expect(logger.error.mock.calls[0][1]).toEqual({ failureCauseId: 'unclassified',
+    taskFailureCode: 'inventory_description_refresh_unavailable', failure: second.failure, retryAfterSeconds: 120 });
   recovery.completed();
   expect(log.info.mock.calls[0][1].failure.incidentId).toBe(first.failure.incidentId);
   expect(recovery.failed(await observed({ code: '57014' })).failure.incidentId).not.toBe(first.failure.incidentId);

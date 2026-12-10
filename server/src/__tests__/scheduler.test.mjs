@@ -20,6 +20,8 @@ import { jest } from '@jest/globals';
 import { createMockModule, createNamedMockModule } from './helpers/mockFactory.mjs';
 
 const mockDb = {
+    // Exported as `pool`; 12 clients derive three scheduler admission slots.
+    options: { max: 12 },
     query: jest.fn(),
     withSessionAdvisoryLock: jest.fn(),
     DB_ADVISORY_LOCKS: {
@@ -611,7 +613,8 @@ describe('SchedulerService', () => {
             expect(logger.info).not.toHaveBeenCalled();
             handler.mockRejectedValueOnce(new Error('synthetic failure'));
             await run();
-            expect(logger.error).toHaveBeenCalledWith('Failed scheduled task: quiet-poll', { error: 'synthetic failure' });
+            expect(logger.error).toHaveBeenCalledWith('Failed scheduled task: quiet-poll',
+                { failureCauseId: 'unclassified' }, { persistStack: false });
         });
         it('skips handler and logs debug when advisory lock is held by another process', async () => {
             const dbModule = mockDb;
@@ -670,6 +673,70 @@ describe('SchedulerService', () => {
                 expect.any(Function),
                 { noOverlap: true },
             );
+        });
+    });
+
+    describe('scheduler task admission', () => {
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        it('sizes the gate from the database pool and logs the slot count on init', () => {
+            jest.useFakeTimers();
+            expect(scheduler.taskExecutionRunner.getAdmissionSnapshot()).toMatchObject({
+                slots: 3, active: 0, queued: 0,
+            });
+            scheduler.init();
+            expect(logger.info).toHaveBeenCalledWith('Scheduler task admission configured',
+                { slots: 3, maxWaitMs: 15_000 });
+            scheduler.resetState();
+        });
+
+        it('runs a burst of scheduled tasks at most slot-count at a time and completes all of them', async () => {
+            let running = 0;
+            let peak = 0;
+            const releases = [];
+            const handler = jest.fn(() => {
+                running += 1;
+                peak = Math.max(peak, running);
+                return new Promise(resolve => { releases.push(() => { running -= 1; resolve(); }); });
+            });
+            const runs = Array.from({ length: 20 }, (_, index) => (
+                scheduler.runScheduledTask(`burst-task-${index}`, handler)
+            ));
+
+            for (let turn = 0; turn < 10_000 && (handler.mock.calls.length < 20 || releases.length > 0); turn += 1) {
+                await Promise.resolve();
+                await Promise.resolve();
+                releases.shift()?.();
+            }
+
+            await expect(Promise.all(runs)).resolves.toEqual(Array(20).fill(true));
+            expect(peak).toBe(3);
+            expect(handler).toHaveBeenCalledTimes(20);
+            expect(scheduler.taskExecutionRunner.getAdmissionSnapshot()).toMatchObject({ active: 0, queued: 0 });
+        });
+
+        it('drains queued tasks on resetState without starting them', async () => {
+            const releases = [];
+            const blocking = () => new Promise(resolve => { releases.push(resolve); });
+            const queuedHandler = jest.fn();
+            const running = [0, 1, 2].map(index => scheduler.runScheduledTask(`holder-${index}`, blocking));
+            await Promise.resolve();
+            await Promise.resolve();
+            const queued = scheduler.runScheduledTask('queued-task', queuedHandler);
+            await Promise.resolve();
+            expect(scheduler.taskExecutionRunner.getAdmissionSnapshot()).toMatchObject({ active: 3, queued: 1 });
+
+            scheduler.resetState();
+
+            await expect(queued).resolves.toBe(false);
+            expect(queuedHandler).not.toHaveBeenCalled();
+            expect(logger.error).not.toHaveBeenCalled();
+            releases.forEach(release => release());
+            await expect(Promise.all(running)).resolves.toEqual([true, true, true]);
+            expect(queuedHandler).not.toHaveBeenCalled();
+            expect(scheduler.taskExecutionRunner.getAdmissionSnapshot()).toMatchObject({ active: 0, queued: 0 });
         });
     });
 

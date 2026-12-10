@@ -226,6 +226,14 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **Scheduler database contention** — Scheduled tasks now start through a
+  bounded admission gate sized from the database pool, so tasks that hold an
+  advisory-lock connection can no longer exhaust the pool at five-minute
+  boundaries and stall other tasks, the queue worker and web requests for
+  about 16 seconds. A task that cannot start within 15 seconds skips that tick
+  with a logged reason and runs at its next one. Scheduled-task failure logs
+  carry a fixed cause ID instead of raw driver text. Pool size, timeouts and
+  retries are unchanged.
 - **Native-intent reconciliation failures** — Record a pass that cannot get
   a database connection as a transient failure with a fixed cause in the log
   and bug report. Save control state again so failures reach the circuit

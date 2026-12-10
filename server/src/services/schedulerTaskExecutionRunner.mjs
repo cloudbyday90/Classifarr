@@ -2,6 +2,8 @@
 import { readDescriptionRefreshTaskFailure } from './inventoryDescriptionRefreshFailure.mjs';
 import { readRepresentativeRefreshTaskFailure } from './inventoryRepresentativeRefreshFailure.mjs';
 import { readSourcePairTaskFailure } from './automaticSourcePairTaskFailure.mjs';
+import { classifyDatabaseFailureCause } from './databaseFailureCause.mjs';
+import { SCHEDULER_TASK_ADMISSION_REASON_IDS } from './schedulerTaskAdmission.mjs';
 
 import {
     elapsedSchedulerMilliseconds,
@@ -9,15 +11,41 @@ import {
     SCHEDULER_EXECUTION_OUTCOME_IDS,
 } from './schedulerExecutionReceipt.mjs';
 
+// Fixed codes that tasks throw on purpose, optionally with one fixed reason
+// suffix (`code:reason`, as the source-pair task throws). Free text never matches.
+const TASK_FAILURE_CODE_PATTERN = /^[a-z][a-z0-9_]{2,79}(?::[a-z][a-z0-9_]{1,39})?$/;
+const ADMISSION_WAIT_EXPIRED_DEDUPE_WINDOW_MS = 300_000;
+
+function readTaskFailureCode(error) {
+    try {
+        const message = error?.message;
+        return typeof message === 'string' && TASK_FAILURE_CODE_PATTERN.test(message)
+            ? { taskFailureCode: message }
+            : {};
+    } catch {
+        return {};
+    }
+}
+
+function assertAdmission(admission) {
+    if (admission === null) return;
+    if (typeof admission?.acquire !== 'function' || typeof admission.reset !== 'function'
+        || typeof admission.snapshot !== 'function') {
+        throw new TypeError('Scheduler task admission requires acquire, reset, and snapshot.');
+    }
+}
+
 /**
  * Coordinates in-process task execution and records only optional fixed
  * aggregates. Database advisory locks remain the cross-process boundary for
- * tasks that require ownership across replicas.
+ * tasks that require ownership across replicas. An optional admission gate
+ * bounds how many task bodies run at once in this process.
  */
 export function createSchedulerTaskExecutionRunner({
     withSessionAdvisoryLock,
     logger,
     receiptRecorder = null,
+    admission = null,
 } = {}) {
     if (typeof withSessionAdvisoryLock !== 'function') {
         throw new TypeError('Scheduler task execution requires an advisory-lock runner.');
@@ -25,6 +53,10 @@ export function createSchedulerTaskExecutionRunner({
     if (!logger || typeof logger.info !== 'function' || typeof logger.error !== 'function'
         || typeof logger.debug !== 'function') {
         throw new TypeError('Scheduler task execution requires an info, debug, and error logger.');
+    }
+    assertAdmission(admission);
+    if (admission !== null && typeof logger.warn !== 'function') {
+        throw new TypeError('Scheduler task admission requires a warn logger.');
     }
 
     const runningTaskNames = new Set();
@@ -37,19 +69,26 @@ export function createSchedulerTaskExecutionRunner({
         });
     }
 
-    async function run({ name, handler, lockKey = null, quiet = false } = {}) {
-        if (typeof name !== 'string' || name.length === 0 || typeof handler !== 'function') {
-            throw new TypeError('A scheduler task name and handler are required.');
+    function reportNotAdmitted(name, permit) {
+        if (permit.reasonId === SCHEDULER_TASK_ADMISSION_REASON_IDS.WAIT_EXPIRED) {
+            logger.warn('Scheduled task deferred: scheduler admission wait expired', {
+                taskName: name,
+                reasonId: permit.reasonId,
+                waitedMs: permit.waitedMs,
+                slots: admission.snapshot().slots,
+            }, {
+                dedupeKey: 'scheduler-admission-wait-expired',
+                dedupeWindowMs: ADMISSION_WAIT_EXPIRED_DEDUPE_WINDOW_MS,
+            });
+            return;
         }
+        logger.debug(`Scheduled task ${name} not started — scheduler stopping`, {
+            reasonId: SCHEDULER_TASK_ADMISSION_REASON_IDS.STOPPED,
+        });
+    }
 
-        if (runningTaskNames.has(name)) {
-            logger.debug(`Scheduled task ${name} skipped — already running in this process`);
-            record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.IN_PROCESS_OVERLAP);
-            return false;
-        }
-
+    async function execute({ name, handler, lockKey, quiet }) {
         const startedAt = process.hrtime.bigint();
-        runningTaskNames.add(name);
         if (!quiet) logger.info(`Starting scheduled task: ${name}`);
 
         try {
@@ -68,13 +107,44 @@ export function createSchedulerTaskExecutionRunner({
                 elapsedSchedulerMilliseconds(startedAt));
             return true;
         } catch (error) {
-            logger.error(`Failed scheduled task: ${name}`, { error: error.message,
+            // Fixed IDs only: no raw error text, and no logger call-site stack.
+            logger.error(`Failed scheduled task: ${name}`, {
+                failureCauseId: classifyDatabaseFailureCause(error),
+                ...readTaskFailureCode(error),
                 ...readDescriptionRefreshTaskFailure(error), ...readRepresentativeRefreshTaskFailure(error),
-                ...readSourcePairTaskFailure(error) });
+                ...readSourcePairTaskFailure(error),
+            }, { persistStack: false });
             record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.FAILED,
                 elapsedSchedulerMilliseconds(startedAt));
             return false;
+        }
+    }
+
+    async function run({ name, handler, lockKey = null, quiet = false } = {}) {
+        if (typeof name !== 'string' || name.length === 0 || typeof handler !== 'function') {
+            throw new TypeError('A scheduler task name and handler are required.');
+        }
+
+        if (runningTaskNames.has(name)) {
+            logger.debug(`Scheduled task ${name} skipped — already running in this process`);
+            record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.IN_PROCESS_OVERLAP);
+            return false;
+        }
+
+        // A task waiting for admission still counts as running for this name.
+        runningTaskNames.add(name);
+        let permit = null;
+        try {
+            if (admission !== null) {
+                permit = await admission.acquire();
+                if (!permit?.admitted) {
+                    reportNotAdmitted(name, permit ?? {});
+                    return false;
+                }
+            }
+            return await execute({ name, handler, lockKey, quiet });
         } finally {
+            if (permit?.admitted) permit.release();
             runningTaskNames.delete(name);
         }
     }
@@ -91,11 +161,18 @@ export function createSchedulerTaskExecutionRunner({
         }
     }
 
+    function getAdmissionSnapshot() {
+        return admission === null ? null : admission.snapshot();
+    }
+
     function reset() {
+        // Queued tasks resolve as stopped; none starts after shutdown began.
+        admission?.reset();
         runningTaskNames.clear();
     }
 
     return Object.freeze({
+        getAdmissionSnapshot,
         observeCronOverlap,
         reset,
         run,

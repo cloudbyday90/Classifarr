@@ -50,6 +50,11 @@ The two controls have distinct scope:
 | Same process, recurring fires | node-cron `noOverlap` | Later recurring fire is skipped. |
 | Same process, recurring and delayed-start fires | `SchedulerTaskExecutionRunner` | Later invocation is skipped before database access. |
 | Multiple replicas | Existing PostgreSQL advisory locks and task transaction locks | Only the lock owner performs work when the task requires ownership. |
+| Same process, different tasks | Scheduler task admission (added 2026-12-09) | At most a pool-derived number of task bodies run at once; others wait in FIFO order for up to 15 s, then skip the tick. |
+
+Different tasks were not bounded against each other until
+[scheduler task admission](scheduler-task-admission-design.md) addressed
+database pool hold-and-wait at cron boundaries.
 
 PostgreSQL documents advisory locks as application-defined locks and provides
 non-blocking `pg_try_advisory_lock`, which is the existing ownership mechanism

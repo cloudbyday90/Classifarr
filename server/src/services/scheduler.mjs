@@ -14,6 +14,11 @@ import { createLogger } from '../utils/logger.mjs';
 import { createSchedulerCronOptions } from './schedulerCronOptions.mjs';
 import { schedulerExecutionReceiptService } from './schedulerExecutionReceiptService.mjs';
 import { createSchedulerTaskExecutionRunner } from './schedulerTaskExecutionRunner.mjs';
+import {
+    createSchedulerTaskAdmission,
+    resolveSchedulerTaskAdmissionSlots,
+    SCHEDULER_TASK_ADMISSION_MAX_WAIT_MS,
+} from './schedulerTaskAdmission.mjs';
 import { queueService } from './queueService.mjs';
 import { queueMaintenanceService } from './queueMaintenanceService.mjs';
 import { TASK_QUEUE_CLEANUP_ORIGINS } from './queueMaintenanceRunContract.mjs';
@@ -93,10 +98,14 @@ class SchedulerService {
         this.tasks = new Map();
         this.initialTaskTimers = new Map();
         this.ratingNormalizationQueueService = ratingNormalizationQueueService;
+        // Bounds concurrent task bodies so lock-holding tasks cannot own the pool.
         this.taskExecutionRunner = createSchedulerTaskExecutionRunner({
             withSessionAdvisoryLock,
             logger,
             receiptRecorder: schedulerExecutionReceiptService,
+            admission: createSchedulerTaskAdmission({
+                slots: resolveSchedulerTaskAdmissionSlots(db.pool?.options?.max),
+            }),
         });
         queueService.setScheduler(this);
     }
@@ -134,6 +143,10 @@ class SchedulerService {
      */
     init() {
         logger.info('Initializing scheduler...');
+        logger.info('Scheduler task admission configured', {
+            slots: this.taskExecutionRunner.getAdmissionSnapshot().slots,
+            maxWaitMs: SCHEDULER_TASK_ADMISSION_MAX_WAIT_MS,
+        });
         this.inventoryNeighborhoodRecovery?.clear();
         this.inventoryNeighborhoodRecovery = createInventoryNeighborhoodRecovery({ getRevision: getInventoryDescriptionRefreshRevision });
         const neighborhoodRecovery = this.inventoryNeighborhoodRecovery;

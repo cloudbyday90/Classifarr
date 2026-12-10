@@ -384,7 +384,8 @@ test('cursor failure rolls back report and history; older publication cannot adv
     expect(log).toHaveBeenCalledTimes(1);
     const id = await log.mock.results[0].value;
     const { rows: [entry] } = await client.query('SELECT metadata FROM error_log WHERE error_id=$1', [id]);
-    expect(entry.metadata).toEqual({ error: 'automatic_source_pair_evaluation_unavailable:evaluation_unavailable',
+    expect(entry.metadata).toEqual({ failureCauseId: 'unclassified',
+      taskFailureCode: 'automatic_source_pair_evaluation_unavailable:evaluation_unavailable',
       failure: { stage: 'publication' } });
     expect(receiptRecorder.record).toHaveBeenCalledTimes(1);
     expect(receiptRecorder.record).toHaveBeenCalledWith(expect.objectContaining({ outcomeId: 'failed' }));

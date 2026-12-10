@@ -45,7 +45,8 @@ test.each([
     expect(ids).toEqual([expect.any(String)]);
     const { rows } = await database.query('SELECT metadata FROM error_log WHERE error_id = $1', [ids[0]]);
     expect(rows).toHaveLength(1);
-    expect(rows[0].metadata).toMatchObject({ error: 'inventory_representative_refresh_unavailable', failure: {
+    expect(rows[0].metadata).not.toHaveProperty('error');
+    expect(rows[0].metadata).toMatchObject({ taskFailureCode: 'inventory_representative_refresh_unavailable', failure: {
       stage, category, sqlState, incidentId: expect.any(String),
       operationDurationMs: expect.any(Number), databaseDurationMs: expect.any(Number),
     } });

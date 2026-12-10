@@ -126,7 +126,8 @@ test.each([
   const runner = createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(), logger });
   expect(await runner.run({ name: 'inventory-representative-profile-refresh', handler: scheduler.schedule.mock.calls[0][2] })).toBe(false);
   const data = logger.error.mock.calls[0][1];
-  expect(data).toMatchObject({ error: 'inventory_representative_refresh_unavailable', failure: {
+  expect(data).not.toHaveProperty('error');
+  expect(data).toMatchObject({ taskFailureCode: 'inventory_representative_refresh_unavailable', failure: {
     stage, category: 'unknown', incidentId: expect.any(String), operationDurationMs: expect.any(Number),
   } });
   expect(data.failure).toEqual(worker.getStatus().failure);

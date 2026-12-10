@@ -12,6 +12,7 @@ import {
 import { incrementSchedulerExecutionReceipt } from '../services/schedulerExecutionReceiptRepository.mjs';
 import { createSchedulerExecutionReceiptService } from '../services/schedulerExecutionReceiptService.mjs';
 import { createSchedulerTaskExecutionRunner } from '../services/schedulerTaskExecutionRunner.mjs';
+import { createSchedulerTaskAdmission } from '../services/schedulerTaskAdmission.mjs';
 
 describe('scheduler execution receipt contract', () => {
     test('representative profile refresh uses the existing maintenance class', () => {
@@ -220,6 +221,244 @@ describe('scheduler task execution runner', () => {
             outcomeId: 'cron_overlap',
             durationMs: null,
         });
+    });
+});
+
+describe('scheduler task execution runner admission', () => {
+    function manualTimers() {
+        const timers = [];
+        return {
+            timers,
+            setTimer: jest.fn((callback, delayMs) => {
+                const timer = { callback, delayMs, cleared: false, unref: jest.fn() };
+                timers.push(timer);
+                return timer;
+            }),
+            clearTimer: jest.fn(timer => { if (timer) timer.cleared = true; }),
+            fire(index = 0) { timers[index].callback(); },
+        };
+    }
+
+    function createGatedRunner({ slots = 1, withSessionAdvisoryLock = jest.fn(), clock = { now: 0 } } = {}) {
+        const timers = manualTimers();
+        const admission = createSchedulerTaskAdmission({
+            slots,
+            maxWaitMs: 15_000,
+            monotonicNow: () => clock.now,
+            setTimer: timers.setTimer,
+            clearTimer: timers.clearTimer,
+        });
+        const logger = { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() };
+        const receiptRecorder = { record: jest.fn() };
+        return {
+            admission,
+            clock,
+            logger,
+            receiptRecorder,
+            timers,
+            runner: createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock, logger, receiptRecorder, admission }),
+        };
+    }
+
+    const flush = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+
+    test('a second task starts its lock and handler only after the first releases its slot', async () => {
+        const order = [];
+        const withSessionAdvisoryLock = jest.fn(async (_key, handler) => { order.push('lock'); await handler(); return true; });
+        const { runner, logger, receiptRecorder, clock } = createGatedRunner({ withSessionAdvisoryLock });
+        let releaseFirst;
+        const first = runner.run({ name: 'retry-queue', lockKey: 2003,
+            handler: () => new Promise(resolve => { order.push('first'); releaseFirst = resolve; }) });
+        await flush();
+        const secondHandler = jest.fn(() => { order.push('second'); });
+        const second = runner.run({ name: 'gap-analysis', lockKey: 2001, handler: secondHandler });
+        await flush();
+
+        expect(withSessionAdvisoryLock).toHaveBeenCalledTimes(1);
+        expect(secondHandler).not.toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalledWith('Starting scheduled task: gap-analysis');
+
+        // A real 300 ms wait in the queue.
+        await new Promise(resolve => { setTimeout(resolve, 300); });
+        clock.now = 300;
+        releaseFirst();
+        await expect(first).resolves.toBe(true);
+        await expect(second).resolves.toBe(true);
+        expect(order).toEqual(['lock', 'first', 'lock', 'second']);
+        expect(logger.info).toHaveBeenCalledWith('Starting scheduled task: gap-analysis');
+        // Duration is measured after admission, so the queue wait is excluded.
+        const secondReceipt = receiptRecorder.record.mock.calls.find(([observation]) => observation.taskName === 'gap-analysis')[0];
+        expect(secondReceipt).toMatchObject({ outcomeId: 'completed' });
+        expect(secondReceipt.durationMs).toBeLessThan(150);
+    });
+
+    test('a task waiting for admission keeps its name registered against overlap', async () => {
+        const { runner, receiptRecorder } = createGatedRunner();
+        let releaseFirst;
+        const first = runner.run({ name: 'holder', handler: () => new Promise(resolve => { releaseFirst = resolve; }) });
+        await flush();
+        const handler = jest.fn();
+        const waiting = runner.run({ name: 'retry-queue', handler });
+        await flush();
+
+        await expect(runner.run({ name: 'retry-queue', handler })).resolves.toBe(false);
+        expect(receiptRecorder.record).toHaveBeenCalledWith(expect.objectContaining({
+            taskName: 'retry-queue', outcomeId: 'in_process_overlap',
+        }));
+        releaseFirst();
+        await expect(first).resolves.toBe(true);
+        await expect(waiting).resolves.toBe(true);
+        expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test('wait expiry defers the tick with one fixed warning and never takes the lock', async () => {
+        const withSessionAdvisoryLock = jest.fn(async (_key, handler) => { await handler(); return true; });
+        const { runner, logger, receiptRecorder, timers, clock, admission } = createGatedRunner({ withSessionAdvisoryLock });
+        let releaseFirst;
+        const first = runner.run({ name: 'library-sync', handler: () => new Promise(resolve => { releaseFirst = resolve; }) });
+        await flush();
+        const handler = jest.fn();
+        const deferred = runner.run({ name: 'retry-queue', handler, lockKey: 2003 });
+        await flush();
+
+        clock.now = 15_000;
+        timers.fire(0);
+        await expect(deferred).resolves.toBe(false);
+
+        expect(handler).not.toHaveBeenCalled();
+        expect(withSessionAdvisoryLock).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+        expect(logger.warn).toHaveBeenCalledWith('Scheduled task deferred: scheduler admission wait expired', {
+            taskName: 'retry-queue', reasonId: 'scheduler_admission_wait_expired', waitedMs: 15_000, slots: 1,
+        }, { dedupeKey: 'scheduler-admission-wait-expired', dedupeWindowMs: 300_000 });
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(receiptRecorder.record).not.toHaveBeenCalledWith(expect.objectContaining({ taskName: 'retry-queue' }));
+        expect(admission.snapshot()).toMatchObject({ slots: 1, active: 1, queued: 0, waitExpiredCount: 1 });
+
+        releaseFirst();
+        await expect(first).resolves.toBe(true);
+        // The next tick runs normally.
+        await expect(runner.run({ name: 'retry-queue', handler, lockKey: 2003 })).resolves.toBe(true);
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(admission.snapshot()).toMatchObject({ active: 0, queued: 0 });
+    });
+
+    test('reset during a wait returns false without an error log and starts nothing later', async () => {
+        const { runner, logger, admission } = createGatedRunner();
+        let releaseFirst;
+        const first = runner.run({ name: 'holder', handler: () => new Promise(resolve => { releaseFirst = resolve; }) });
+        await flush();
+        const handler = jest.fn();
+        const waiting = runner.run({ name: 'retry-queue', handler });
+        await flush();
+
+        runner.reset();
+        await expect(waiting).resolves.toBe(false);
+        expect(logger.debug).toHaveBeenCalledWith('Scheduled task retry-queue not started — scheduler stopping',
+            { reasonId: 'scheduler_admission_stopped' });
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(logger.warn).not.toHaveBeenCalled();
+
+        releaseFirst();
+        await expect(first).resolves.toBe(true);
+        await flush();
+        expect(handler).not.toHaveBeenCalled();
+        expect(admission.snapshot()).toMatchObject({ active: 0, queued: 0 });
+    });
+
+    test.each([
+        ['handler throws', jest.fn(async (_key, handler) => { await handler(); return true; }), () => { throw new Error('boom'); }],
+        ['lock rejects', jest.fn().mockRejectedValue(new Error('timeout exceeded when trying to connect')), jest.fn()],
+    ])('releases the permit when the %s', async (_label, withSessionAdvisoryLock, handler) => {
+        const { runner, admission } = createGatedRunner({ withSessionAdvisoryLock });
+        await expect(runner.run({ name: 'retry-queue', lockKey: 2003, handler })).resolves.toBe(false);
+        expect(admission.snapshot()).toMatchObject({ active: 0, queued: 0, admittedCount: 1 });
+        await expect(runner.run({ name: 'gap-analysis', handler: jest.fn() })).resolves.toBe(true);
+    });
+
+    test('without an admission gate the runner starts every task immediately', async () => {
+        const logger = { debug: jest.fn(), error: jest.fn(), info: jest.fn() };
+        const runner = createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(), logger });
+        const releases = [];
+        const handler = jest.fn(() => new Promise(resolve => { releases.push(resolve); }));
+        const runs = Array.from({ length: 6 }, (_, index) => runner.run({ name: `task-${index}`, handler }));
+        await flush();
+        expect(handler).toHaveBeenCalledTimes(6);
+        expect(runner.getAdmissionSnapshot()).toBeNull();
+        releases.forEach(release => release());
+        await expect(Promise.all(runs)).resolves.toEqual(Array(6).fill(true));
+    });
+
+    test('rejects an incomplete gate or a gate without a warn logger', () => {
+        const logger = { debug: jest.fn(), error: jest.fn(), info: jest.fn() };
+        const admission = createSchedulerTaskAdmission({ slots: 1 });
+        expect(() => createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(), logger, admission }))
+            .toThrow(TypeError);
+        expect(() => createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(),
+            logger: { ...logger, warn: jest.fn() }, admission: { acquire: jest.fn() } })).toThrow(TypeError);
+    });
+});
+
+describe('scheduler task execution runner failure log', () => {
+    function runFailing(error) {
+        const logger = { debug: jest.fn(), error: jest.fn(), info: jest.fn() };
+        const runner = createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(), logger });
+        return runner.run({ name: 'reclassification-move-recovery', handler: () => { throw error; } })
+            .then(result => ({ result, call: logger.error.mock.calls[0] }));
+    }
+
+    test('a codeless pool acquisition timeout logs a fixed cause and no message text or stack', async () => {
+        const { result, call } = await runFailing(new Error('timeout exceeded when trying to connect'));
+        expect(result).toBe(false);
+        expect(call).toEqual([
+            'Failed scheduled task: reclassification-move-recovery',
+            { failureCauseId: 'database_pool_acquire_timeout' },
+            { persistStack: false },
+        ]);
+        expect(JSON.stringify(call[1])).not.toMatch(/timeout exceeded/);
+    });
+
+    test('keeps a fixed task failure code thrown on purpose', async () => {
+        const { call } = await runFailing(new Error('automatic_destination_evaluation_unavailable'));
+        expect(call[1]).toEqual({
+            failureCauseId: 'unclassified',
+            taskFailureCode: 'automatic_destination_evaluation_unavailable',
+        });
+    });
+
+    test('keeps a fixed task failure code with one fixed reason suffix', async () => {
+        const { call } = await runFailing(new Error('automatic_source_pair_evaluation_unavailable:deadline'));
+        expect(call[1]).toEqual({
+            failureCauseId: 'unclassified',
+            taskFailureCode: 'automatic_source_pair_evaluation_unavailable:deadline',
+        });
+    });
+
+    test.each([
+        'relation "secret_table" does not exist',
+        'Source identity evidence replay observation failed',
+        'automatic_source_pair_evaluation_unavailable:deadline:extra',
+        'automatic_source_pair_evaluation_unavailable: deadline',
+        'automatic_source_pair_evaluation_unavailable:',
+        'timeout: exceeded',
+        'zq',
+        `z${'q'.repeat(80)}`,
+        'Upper_case_code',
+    ])('omits free text or out-of-pattern messages: %s', async message => {
+        const error = new Error(message);
+        error.code = '42P01';
+        const { call } = await runFailing(error);
+        expect(call[1]).toEqual({ failureCauseId: 'database_schema' });
+        expect(JSON.stringify(call)).not.toContain(message);
+    });
+
+    test('reads the message defensively and tolerates non-error throws', async () => {
+        const hostile = Object.defineProperty(new Error('x'), 'message', { get() { throw new Error('hostile'); } });
+        await expect(runFailing(hostile)).resolves.toMatchObject({ result: false, call: [expect.any(String),
+            { failureCauseId: 'unclassified' }, { persistStack: false }] });
+        await expect(runFailing('plain string')).resolves.toMatchObject({ result: false, call: [expect.any(String),
+            { failureCauseId: 'unclassified' }, { persistStack: false }] });
+        await expect(runFailing(null)).resolves.toMatchObject({ result: false });
     });
 });
 
