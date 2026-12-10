@@ -99,6 +99,14 @@ that already failed. It adds no query, connection or timer.
 
 An error that never passed through a stage wrapper yields `unclassified`.
 
+Later change: the classifier also maps Classifarr's own
+`database_connection_lost` message, which `databaseClientLease.mjs`
+substitutes when a pg client emits a non-Error, to `database_connection`.
+Such a loss at a reconciliation stage is therefore promoted to
+`transient_database` like the other connection losses; before, it was
+`unclassified`. See the
+[follow-up 1 outcome](error-log-writers-lock-scope-follow-up.md#follow-up-1-outcome-fixed-cause-id-on-the-fallback-warnings).
+
 ## Admission scope and resource bounds
 
 Scope is the installation, which advisory lock `2008` and node-cron

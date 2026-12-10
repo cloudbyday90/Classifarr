@@ -9,6 +9,7 @@
  */
 
 import { jest } from '@jest/globals';
+import { DATABASE_FAILURE_CAUSE_IDS } from '../services/databaseFailureCause.mjs';
 
 const mockDb = { query: jest.fn() };
 
@@ -199,7 +200,86 @@ describe('ragLogger', () => {
         expect(result).toEqual({ logged: false, deduped: false });
         expect(db.query).toHaveBeenCalledTimes(1);
         expect(mockModuleLogger.warn).toHaveBeenCalledWith('Failed to log second-pass stage event', {
-            stage: 'trace', reason_code: 'rag_stage_log_failed',
+            stage: 'trace', reason_code: 'rag_stage_log_failed', failureCauseId: 'unclassified',
+        });
+    });
+
+    describe('fallback warning failure cause', () => {
+        const coded = (message, code) => Object.assign(new Error(message), { code });
+        const NOT_LOGGED = { logged: false, deduped: false };
+        const SHUTDOWN_MESSAGE = 'terminating connection due to administrator command';
+        const FALLBACKS = {
+            stage: {
+                message: 'Failed to log second-pass stage event',
+                metadata: { stage: 'trace', reason_code: 'rag_stage_log_failed' },
+                result: NOT_LOGGED,
+                run: logger => logger.logStageEvent({ stage: 'trace', outcome: 'error', reason_code: 'trace_build_failed' }),
+            },
+            error: {
+                message: 'Failed to log RAG error',
+                metadata: { reason_code: 'rag_error_log_failed' },
+                result: NOT_LOGGED,
+                // The logged error has its own mapped code; the ID must describe the write failure instead.
+                run: logger => logger.logError(coded(SHUTDOWN_MESSAGE, '57P01'), 'hybrid_search'),
+            },
+            operation: {
+                message: 'Failed to log RAG operation',
+                metadata: { operation: 'hybrid_search', reason_code: 'rag_operation_log_failed' },
+                result: undefined,
+                run: logger => logger.logOperation('hybrid_search', 12, false, { errorType: 'timeout' }),
+            },
+        };
+
+        test.each([
+            ['operation', 'a missing relation', [coded('relation "rag_metrics" does not exist', '42P01')], 'database_schema'],
+            ['operation', 'a pool acquisition timeout', [new Error('timeout exceeded when trying to connect')], 'database_pool_acquire_timeout'],
+            ['operation', 'a cancelled statement', [coded('canceling statement due to statement timeout', '57014')], 'database_query_cancelled'],
+            ['operation', 'a non-object rejection', ['insert refused'], 'unclassified'],
+            ['operation', 'an unmapped error carrying a secret', [new Error('insert failed password=fixture-secret')], 'unclassified'],
+            ['error', 'a lost connection while the logged error is a shutdown', [coded('read ECONNRESET', 'ECONNRESET')], 'database_connection'],
+            ['error', 'a closed lock scope', [new Error('database_lock_scope_closed')], 'database_lock_scope_closed'],
+            ['error', 'a permission denial on both INSERTs', [
+                coded('permission denied for table error_log', '42501'),
+                coded('permission denied for table error_log', '42501'),
+            ], 'database_permission'],
+            ['stage', 'a shutdown on the legacy retry', [
+                coded('column "error_stage" does not exist', '42703'),
+                coded(SHUTDOWN_MESSAGE, '57P01'),
+            ], 'database_shutdown'],
+        ])('%s path names %s as a fixed cause', async (path, _label, rejections, failureCauseId) => {
+            rejections.forEach(rejection => db.query.mockRejectedValueOnce(rejection));
+            const fallback = FALLBACKS[path];
+
+            await expect(fallback.run(ragLogger)).resolves.toEqual(fallback.result);
+
+            expect(db.query).toHaveBeenCalledTimes(rejections.length);
+            expect(mockModuleLogger.warn).toHaveBeenCalledTimes(1);
+            expect(mockModuleLogger.warn).toHaveBeenCalledWith(fallback.message, { ...fallback.metadata, failureCauseId });
+            expect(Object.values(DATABASE_FAILURE_CAUSE_IDS)).toContain(failureCauseId);
+            const serialized = JSON.stringify(mockModuleLogger.warn.mock.calls);
+            // Only the closed-scope message is itself an allowlisted ID; every other text must be absent.
+            rejections
+                .map(rejection => (typeof rejection === 'string' ? rejection : rejection.message))
+                .filter(text => text !== failureCauseId)
+                .forEach(text => expect(serialized).not.toContain(text));
+            expect(serialized).not.toContain(SHUTDOWN_MESSAGE);
+            expect(serialized).not.toContain('fixture-secret');
+        });
+
+        test('names a programming error inside the stage write as internal_type_error', async () => {
+            ragLogger.ragErrorHandler = {
+                mapSecondPassError: jest.fn(),
+                normalizeReasonCode: jest.fn(),
+                normalizeSecondPassStage: jest.fn(() => { throw new TypeError('stage.trim is not a function'); }),
+            };
+
+            await expect(FALLBACKS.stage.run(ragLogger)).resolves.toEqual(NOT_LOGGED);
+
+            expect(db.query).not.toHaveBeenCalled();
+            expect(mockModuleLogger.warn).toHaveBeenCalledWith(FALLBACKS.stage.message, {
+                ...FALLBACKS.stage.metadata, failureCauseId: 'internal_type_error',
+            });
+            expect(JSON.stringify(mockModuleLogger.warn.mock.calls)).not.toContain('is not a function');
         });
     });
 

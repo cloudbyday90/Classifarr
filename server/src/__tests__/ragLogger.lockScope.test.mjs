@@ -4,7 +4,8 @@
 // docs/architecture/error-log-writers-lock-scope-follow-up.md). The suite pins
 // what would happen if one appeared: the RAG row is refused like every other
 // scoped statement, and the refusal is reported by exactly one persisted
-// RAGLogger WARN row through the main logger instead of being lost.
+// RAGLogger WARN row through the main logger instead of being lost. That row
+// carries a fixed failureCauseId for the refused write and no error text.
 //
 // Real async context throughout: Jest fake timers do not carry AsyncLocalStorage.
 // Only the database layer is replaced; the lock scope, the main logger and its
@@ -85,15 +86,24 @@ async function writeAll() {
   };
 }
 
-function expectOneFallbackRowPerWrite(db) {
+/**
+ * Each write leaves one fallback row naming the write's own failure cause as a
+ * fixed ID, with no stack and no text from either the write failure or the
+ * error being logged.
+ */
+function expectOneFallbackRowPerWrite(db, failureCauseId) {
   expect(db.ragRows).toEqual([]);
   expect(db.metricsRows).toEqual([]);
   expect(db.logRows.map(params => params.slice(0, 3))).toEqual(FALLBACK_ROWS);
   expect(db.logRows.map(params => params[6])).toEqual([
-    { stage: 'retrieval_pass2', reason_code: 'rag_stage_log_failed' },
-    { reason_code: 'rag_error_log_failed' },
-    { operation: 'hybrid_search', reason_code: 'rag_operation_log_failed' },
+    { stage: 'retrieval_pass2', reason_code: 'rag_stage_log_failed', failureCauseId },
+    { reason_code: 'rag_error_log_failed', failureCauseId },
+    { operation: 'hybrid_search', reason_code: 'rag_operation_log_failed', failureCauseId },
   ]);
+  expect(db.logRows.map(params => params[3])).toEqual([null, null, null]);
+  const persisted = JSON.stringify(db.logRows);
+  expect(persisted).not.toContain('simulated lock connection loss');
+  expect(persisted).not.toContain('hybrid search failed');
 }
 
 beforeEach(() => {
@@ -131,7 +141,7 @@ test('writes resumed after the lock scope closed are refused and each leaves one
   await db.settled();
   expect(seen).toEqual({ stage: NOT_LOGGED, error: NOT_LOGGED, operation: undefined, work: 'database_lock_scope_closed' });
   expect(db.statements).toEqual([]);
-  expectOneFallbackRowPerWrite(db);
+  expectOneFallbackRowPerWrite(db, 'database_lock_scope_closed');
 });
 
 test('writes from the catch of lock-holder work after the lease failed are refused and each leaves one persisted RAGLogger warning', async () => {
@@ -157,7 +167,9 @@ test('writes from the catch of lock-holder work after the lease failed are refus
   await db.settled();
   expect(seen).toEqual({ work: lost, stage: NOT_LOGGED, error: NOT_LOGGED, operation: undefined, retry: lost });
   expect(db.statements).toEqual([]);
-  expectOneFallbackRowPerWrite(db);
+  // The ID describes the refused write (ECONNRESET), not the logged error,
+  // which is a plain Error and would classify as `unclassified`.
+  expectOneFallbackRowPerWrite(db, 'database_connection');
 });
 
 test('a normal caller writes the RAG rows and no fallback warning', async () => {

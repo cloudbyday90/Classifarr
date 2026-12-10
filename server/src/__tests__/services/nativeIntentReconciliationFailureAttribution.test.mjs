@@ -120,6 +120,7 @@ describe('nativeIntentReconciliationFailureAttribution', () => {
     ['sorry, too many clients already', '53300', 'database_capacity'],
     ['getaddrinfo ENOTFOUND db.internal', 'ENOTFOUND', 'database_connection'],
     ['getaddrinfo EAI_AGAIN db.internal', 'EAI_AGAIN', 'database_connection'],
+    ['database_connection_lost', undefined, 'database_connection'],
   ])('promotes "%s" to transient_database with its cause', async (message, code, causeId) => {
     const source = new Error(message);
     if (code) source.code = code;

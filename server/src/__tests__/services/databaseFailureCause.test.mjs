@@ -20,6 +20,7 @@ import {
   classifyNativeIntentReconciliationFailureCause,
   normalizeNativeIntentReconciliationFailureCauseId,
 } from '../../services/nativeIntentReconciliationFailureCause.mjs';
+import { createDatabaseClientLease } from '../../utils/databaseClientLease.mjs';
 
 describe('native-intent reconciliation failure cause delegation', () => {
   test('shares the neutral allowlist and classifier', () => {
@@ -128,8 +129,28 @@ describe('databaseFailureCause', () => {
     ['Connection terminated', 'database_connection_terminated'],
     ['Query read timeout', 'database_query_read_timeout'],
     ['database_lock_scope_closed', 'database_lock_scope_closed'],
+    ['database_connection_lost', 'database_connection'],
   ])('maps the exact driver message "%s" to %s', (message, causeId) => {
     expect(classifyDatabaseFailureCause(new Error(message))).toBe(causeId);
+  });
+
+  test('classifies the lease substitute for a non-Error client failure as a connection loss', () => {
+    const client = new EventEmitter();
+    client.release = () => {};
+    const lease = createDatabaseClientLease(client, { operation: 'query' });
+    client.emit('error', 'socket closed');
+    let failure;
+    try {
+      lease.assertHealthy();
+    } catch (error) {
+      failure = error;
+    } finally {
+      lease.release();
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure.code).toBeUndefined();
+    expect(classifyDatabaseFailureCause(failure)).toBe('database_connection');
   });
 
   test.each([
@@ -139,6 +160,8 @@ describe('databaseFailureCause', () => {
     ' Connection terminated',
     'Connection terminated unexpectedly at host internal.example',
     'query read timeout',
+    'database_connection_lost: socket closed',
+    'DATABASE_CONNECTION_LOST',
   ])('does not match a message that only contains driver text: "%s"', message => {
     expect(classifyDatabaseFailureCause(new Error(message))).toBe('unclassified');
   });

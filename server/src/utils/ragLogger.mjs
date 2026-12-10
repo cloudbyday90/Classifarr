@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 import * as db from '../config/database.mjs';
+import { classifyDatabaseFailureCause } from '../services/databaseFailureCause.mjs';
 import { normalizeDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import { createLogger } from './logger.mjs';
 import * as ragErrorHandler from './ragErrorHandler.mjs';
@@ -466,10 +467,11 @@ export class RAGLogger {
             }
 
             return { logged: true, deduped: false };
-        } catch {
+        } catch (writeFailure) {
             logger.warn('Failed to log second-pass stage event', {
                 stage: this.normalizeBoundedIdentifier(event.stage),
-                reason_code: 'rag_stage_log_failed'
+                reason_code: 'rag_stage_log_failed',
+                failureCauseId: classifyDatabaseFailureCause(writeFailure)
             });
             return { logged: false, deduped: false };
         }
@@ -512,10 +514,11 @@ export class RAGLogger {
                 periodType,
                 periodStart
             ]);
-        } catch {
+        } catch (writeFailure) {
             logger.warn('Failed to log RAG operation', {
                 operation: boundedOperation,
-                reason_code: 'rag_operation_log_failed'
+                reason_code: 'rag_operation_log_failed',
+                failureCauseId: classifyDatabaseFailureCause(writeFailure)
             });
         }
     }
@@ -574,9 +577,10 @@ export class RAGLogger {
                 errorType: boundedErrorType,
             });
             return { logged: true, deduped: false };
-        } catch {
+        } catch (writeFailure) {
             logger.warn('Failed to log RAG error', {
-                reason_code: 'rag_error_log_failed'
+                reason_code: 'rag_error_log_failed',
+                failureCauseId: classifyDatabaseFailureCause(writeFailure)
             });
             return { logged: false, deduped: false };
         }

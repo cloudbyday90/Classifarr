@@ -60,7 +60,8 @@ jest.unstable_mockModule('../services/discordBot.mjs', () => ({
   discordBotService: mockDiscordBotService,
 }));
 
-jest.unstable_mockModule('../utils/logger.mjs', () => createLoggerModuleMock().module);
+const loggerModuleMock = createLoggerModuleMock();
+jest.unstable_mockModule('../utils/logger.mjs', () => loggerModuleMock.module);
 
 const db = mockDb;
 const embeddingService = mockEmbeddingService;
@@ -1196,5 +1197,26 @@ describe('persistRagLoopStageEvents', () => {
         result,
       }),
     ).resolves.not.toThrow();
+  });
+
+  test('names the caught failure with a fixed cause ID and no error text', async () => {
+    ragErrorHandler.mapSecondPassError.mockImplementation(() => {
+      throw new TypeError('reasonCode.trim is not a function token=fixture-secret');
+    });
+
+    await classificationPersistenceService.persistRagLoopStageEvents({
+      classificationId: 10,
+      metadata: {},
+      result: { ragLoopLogContext: { events: [{ stage: 'gate', outcome: 'run', reason_code: 'low_confidence' }] } },
+    });
+
+    expect(ragLogger.logStageEvent).not.toHaveBeenCalled();
+    expect(loggerModuleMock.logger.warn).toHaveBeenCalledTimes(1);
+    expect(loggerModuleMock.logger.warn).toHaveBeenCalledWith('Failed to persist rag loop stage logs', {
+      classificationId: 10,
+      reasonCode: 'rag_stage_log_persist_failed',
+      failureCauseId: 'internal_type_error',
+    });
+    expect(JSON.stringify(loggerModuleMock.logger.warn.mock.calls)).not.toContain('fixture-secret');
   });
 });

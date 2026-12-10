@@ -16,7 +16,7 @@ scheduler tasks hold at most eight session-lock clients. Others wait up to
 | `server/src/services/schedulerTaskAdmission.mjs` | New pure gate: slot derivation, strict FIFO with synchronous handoff, unref'd per-waiter timer, idempotent release, `reset()` drains waiters as stopped, numeric `snapshot()` |
 | `server/src/services/schedulerTaskExecutionRunner.mjs` | Optional `admission`; slot acquired after the name guard and before `startedAt`, the start log and the lock; released in `finally`; `reset()` drains the gate; `getAdmissionSnapshot()`; bounded failure log |
 | `server/src/services/scheduler.mjs` | Builds the gate from `db.pool.options.max`; logs `Scheduler task admission configured` with `slots` and `maxWaitMs` once per `init()` |
-| `server/src/services/databaseFailureCause.mjs` | Neutral classifier moved from native-intent reconciliation |
+| `server/src/services/databaseFailureCause.mjs` | Neutral classifier moved from native-intent reconciliation. Later, the lease's `database_connection_lost` message was mapped to `database_connection` ([follow-up 1 outcome](error-log-writers-lock-scope-follow-up.md#follow-up-1-outcome-fixed-cause-id-on-the-fallback-warnings)) |
 | `server/src/services/nativeIntentReconciliationFailureCause.mjs` | Same exports and IDs, delegating to the neutral module |
 
 No migration, schema, receipt outcome, route, client, environment variable,

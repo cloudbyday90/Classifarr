@@ -59,9 +59,12 @@ const CAUSE_BY_CODE = new Map([
     .map(code => [code, CAUSE.DATABASE_CONNECTION]),
 ]);
 
-// pg-pool and pg raise these without a code. They are compared for exact
-// equality only and are never emitted. A driver wording change falls back to
-// `unclassified`; the driver-drift test detects it.
+// Codeless messages, compared for exact equality only and never emitted. The
+// first five are raised by pg-pool and pg; a driver wording change falls back
+// to `unclassified`, and the driver-drift test detects it. The last two are
+// Classifarr's own fixed messages: `databaseLockScope.mjs` throws
+// `database_lock_scope_closed`, and `databaseClientLease.mjs` substitutes
+// `database_connection_lost` when a client emits a non-Error.
 const CAUSE_BY_DRIVER_MESSAGE = new Map([
   ['timeout exceeded when trying to connect', CAUSE.DATABASE_POOL_ACQUIRE_TIMEOUT],
   ['Connection terminated due to connection timeout', CAUSE.DATABASE_CONNECT_TIMEOUT],
@@ -69,6 +72,7 @@ const CAUSE_BY_DRIVER_MESSAGE = new Map([
   ['Connection terminated', CAUSE.DATABASE_CONNECTION_TERMINATED],
   ['Query read timeout', CAUSE.DATABASE_QUERY_READ_TIMEOUT],
   ['database_lock_scope_closed', CAUSE.DATABASE_LOCK_SCOPE_CLOSED],
+  ['database_connection_lost', CAUSE.DATABASE_CONNECTION],
 ]);
 
 function classifyByCode(error) {

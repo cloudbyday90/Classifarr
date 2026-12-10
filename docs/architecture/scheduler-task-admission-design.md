@@ -154,9 +154,13 @@ Failed scheduled task: <name> { failureCauseId, taskFailureCode?, ...bounded rea
 
 - `failureCauseId` comes from `databaseFailureCause.mjs`, the classifier
   formerly private to native-intent reconciliation. It maps fixed SQLSTATE and
-  network codes, exact pg-pool and pg messages and built-in error types to a
-  frozen allowlist; anything else is `unclassified`. The native-intent module
-  keeps its exports and IDs by delegating to it.
+  network codes, exact pg-pool and pg messages, Classifarr's own fixed
+  `database_lock_scope_closed` and `database_connection_lost` messages, and
+  built-in error types to a frozen allowlist; anything else is `unclassified`.
+  The native-intent module keeps its exports and IDs by delegating to it.
+  (`database_connection_lost`, which `databaseClientLease.mjs` substitutes when
+  a client emits a non-Error, maps to `database_connection` since the RAG
+  logger cause-ID follow-up; before that it was `unclassified`.)
 - `taskFailureCode` is the top-level `error.message` only when it is a code
   matching `/^[a-z][a-z0-9_]{2,79}$/`, optionally followed by one `:` and a
   reason matching `/^[a-z][a-z0-9_]{1,39}$/`. That keeps fixed codes

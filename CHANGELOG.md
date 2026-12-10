@@ -246,7 +246,16 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
   now saved to the error log and appear in the Logs view instead of being
   dropped with only a generic stderr notice. Lock-ownership checks for all
   other database work are unchanged, and the stderr fallback remains for real
-  database outages.
+  database outages. The RAG logger's three fallback warnings (`Failed to log
+  second-pass stage event`, `Failed to log RAG error` and `Failed to log RAG
+  operation`) and `Failed to persist rag loop stage logs` now carry a fixed
+  cause ID, such as `database_lock_scope_closed` or `database_connection`,
+  under Additional Data, so a refused RAG log write names its cause. No driver
+  text, SQL or stack is stored. A checked-out connection lost without a driver
+  error now reports `database_connection` instead of `unclassified` in these
+  rows and in scheduler and native-intent failure logs, and native-intent
+  reconciliation counts it as a transient database failure, like other
+  connection losses.
 - **Native-intent reconciliation failures** — Record a pass that cannot get
   a database connection as a transient failure with a fixed cause in the log
   and bug report. Save control state again so failures reach the circuit

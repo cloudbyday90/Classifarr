@@ -10,6 +10,7 @@
 
 import { ragLogger } from '../utils/ragLogger.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { classifyDatabaseFailureCause } from './databaseFailureCause.mjs';
 
 const logger = createLogger('classificationPersistence');
 
@@ -141,10 +142,11 @@ export async function persistRagLoopStageEvents({ classificationId, result = {} 
         }
       }
     }
-  } catch {
+  } catch (persistFailure) {
     logger.warn('Failed to persist rag loop stage logs', {
       classificationId,
       reasonCode: 'rag_stage_log_persist_failed',
+      failureCauseId: classifyDatabaseFailureCause(persistFailure),
     });
   }
 }

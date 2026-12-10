@@ -104,6 +104,7 @@ describe('nativeIntentReconciliationFailureCause', () => {
     ['Connection terminated', 'database_connection_terminated'],
     ['Query read timeout', 'database_query_read_timeout'],
     ['database_lock_scope_closed', 'database_lock_scope_closed'],
+    ['database_connection_lost', 'database_connection'],
   ])('maps the exact driver message "%s" to %s', (message, causeId) => {
     expect(classifyNativeIntentReconciliationFailureCause(new Error(message))).toBe(causeId);
   });
