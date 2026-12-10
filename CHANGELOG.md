@@ -174,6 +174,8 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Server analysis tooling** — Update knip to `6.51.1` and globals to
+  `17.15.0`, and review knip's new `globster` dependency.
 - **Server HTTP transport** — Update undici to `8.14.0`. Verify that the
   redirect and cache composition guard, header handling, TLS identity checks
   and content-encoding refusal are unchanged.
