@@ -75,6 +75,9 @@ function normalizePositiveInteger(value) {
 }
 
 function normalizeTimestamp(value) {
+  // `new Date(null)` is the epoch, so an absent column must stay absent here.
+  // The control table's shape constraints require NULL timestamps.
+  if (value === null || value === undefined || value === '') return null;
   const timestamp = value instanceof Date ? value : new Date(value);
   return Number.isNaN(timestamp.getTime()) ? null : timestamp.toISOString();
 }

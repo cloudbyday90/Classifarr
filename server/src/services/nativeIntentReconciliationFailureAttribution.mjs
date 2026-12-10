@@ -9,8 +9,14 @@
  */
 
 import {
+  NATIVE_INTENT_RECONCILIATION_SYSTEM_FAILURE_CATEGORY_IDS,
   classifyErrorFailureCategory,
 } from './nativeIntentReconciliationControlContract.mjs';
+import {
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS,
+  classifyNativeIntentReconciliationFailureCause,
+  normalizeNativeIntentReconciliationFailureCauseId,
+} from './nativeIntentReconciliationFailureCause.mjs';
 
 const NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS = Object.freeze({
   CONTROL_ELIGIBILITY: 'control_eligibility',
@@ -28,7 +34,21 @@ const NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS = Object.freeze({
 
 const NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_FIELD =
   'nativeIntentReconciliationFailureStageId';
+const NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_FIELD =
+  'nativeIntentReconciliationFailureCauseId';
 const SAFE_STAGE_ID_SET = new Set(Object.values(NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS));
+
+// Connection acquisition and availability causes. They are already treated as
+// transient by the database wrapper's acquisition retry and are safe to repeat
+// at the next scheduled read, so they count as `transient_database`.
+const TRANSIENT_DATABASE_CAUSE_ID_SET = new Set([
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS.DATABASE_POOL_ACQUIRE_TIMEOUT,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS.DATABASE_CONNECT_TIMEOUT,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS.DATABASE_CONNECTION_TERMINATED,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS.DATABASE_SHUTDOWN,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS.DATABASE_CAPACITY,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_IDS.DATABASE_CONNECTION,
+]);
 
 function normalizeStageId(value) {
   return SAFE_STAGE_ID_SET.has(value)
@@ -73,7 +93,19 @@ function createNativeIntentReconciliationStageError({ stageId, error }) {
   const attributedError = new Error('Native intent reconciliation execution stage failed');
   attributedError.name = 'NativeIntentReconciliationExecutionStageError';
   attributedError[NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_FIELD] = normalizeStageId(stageId);
-  return copyClassifiableErrorFields(error, attributedError);
+  const causeId = classifyNativeIntentReconciliationFailureCause(error);
+  attributedError[NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_FIELD] = causeId;
+  copyClassifiableErrorFields(error, attributedError);
+
+  if (
+    TRANSIENT_DATABASE_CAUSE_ID_SET.has(causeId) &&
+    !classifyErrorFailureCategory(attributedError)
+  ) {
+    attributedError.failureCategory =
+      NATIVE_INTENT_RECONCILIATION_SYSTEM_FAILURE_CATEGORY_IDS.TRANSIENT_DATABASE;
+  }
+
+  return attributedError;
 }
 
 /**
@@ -98,17 +130,22 @@ function buildNativeIntentReconciliationFailureAttribution(error) {
   const stageId = normalizeStageId(error?.[NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_FIELD]);
   const systemFailureCategory = classifyErrorFailureCategory(error) || null;
   const categoryId = normalizeFailureCategory(systemFailureCategory);
+  const causeId = normalizeNativeIntentReconciliationFailureCauseId(
+    error?.[NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_FIELD],
+  );
 
   return {
     stageId,
     reasonId: `reconciliation_${stageId}_failed`,
     categoryId,
     systemFailureCategory,
+    causeId,
     rawPayloadExposed: false,
   };
 }
 
 export {
+  NATIVE_INTENT_RECONCILIATION_FAILURE_CAUSE_FIELD,
   NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_FIELD,
   NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS,
   buildNativeIntentReconciliationFailureAttribution,

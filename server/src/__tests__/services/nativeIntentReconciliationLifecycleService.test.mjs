@@ -93,6 +93,38 @@ describe('NativeIntentReconciliationLifecycleService', () => {
     }));
   });
 
+  test.each([
+    ['a missing row', []],
+    ['an all-null row', [{
+      gate_state: null,
+      reason_id: null,
+      restore_token: null,
+      restore_started_at: null,
+      restore_finished_at: null,
+      verified_at: null,
+    }]],
+    ['an unknown gate state', [{ gate_state: 'weird', reason_id: 'restore_verified' }]],
+    ['non-string column values', [{
+      gate_state: 12345678901234567890n,
+      reason_id: { nested: 'value' },
+      restore_token: 5,
+      restore_started_at: 'not-a-date',
+      verified_at: {},
+    }]],
+  ])('fails closed without throwing for %s from the real gate read', async (_label, rows) => {
+    const query = jest.fn().mockResolvedValue({ rows });
+    const service = new NativeIntentReconciliationLifecycleService({ db: { query } });
+
+    const result = await service.getExecutionEligibility({ dbClient: { query } });
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(expect.objectContaining({
+      allowed: false,
+      gateState: 'requires_maintenance',
+      rawPayloadExposed: false,
+    }));
+  });
+
   test('removes held policies from reconciliation selection and emits a terminal ledger override', async () => {
     const loadHolds = jest.fn().mockResolvedValue([
       { policy_id: 44, source_event_id: 901, reason_id: 'rollback_applied' },

@@ -403,6 +403,7 @@ export class NativeIntentReconciliationExecutionService {
         failureStageId: failure.stageId,
         failureReasonId: failure.reasonId,
         failureCategory: failure.categoryId,
+        failureCauseId: failure.causeId,
         rawPayloadExposed: false,
       }, { persistStack: false });
     }

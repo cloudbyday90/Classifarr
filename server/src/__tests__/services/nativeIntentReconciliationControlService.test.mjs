@@ -12,6 +12,9 @@ import { jest } from '@jest/globals';
 import {
   NativeIntentReconciliationControlService,
 } from '../../services/nativeIntentReconciliationControlService.mjs';
+import {
+  findNativeIntentReconciliationControlConstraintViolations,
+} from '../helpers/nativeIntentReconciliationControlConstraints.mjs';
 
 function createControlRow(overrides = {}) {
   return {
@@ -192,5 +195,35 @@ describe('NativeIntentReconciliationControlService', () => {
       statusId: 'deferred_by_reconciliation_emergency_stop',
       rawPayloadExposed: false,
     }));
+  });
+
+  test('every persisted control transition satisfies the control table constraints', async () => {
+    const { service, db, persistControl } = createService();
+    const action = { actorId: 7, reasonCode: 'operator_incident' };
+
+    await service.recordSystemFailure({ dbClient: db, failureCategory: 'transient_database' });
+    await service.recordExecutionResult({ dbClient: db, applyGate: { statusId: 'evaluated' } });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await service.recordSystemFailure({ dbClient: db, failureCategory: 'transient_database' });
+    }
+    await service.getExecutionEligibility({ dbClient: db });
+    await service.disableAutomation({ dbClient: db, action });
+    await service.resumeAutomation({ dbClient: db, action: { actorId: 7, reasonCode: 'operator_resumed' } });
+
+    const schema = createService();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await schema.service.recordSystemFailure({ dbClient: schema.db, failureCategory: 'schema_incompatible' });
+    }
+    await schema.service.resetCircuit({ dbClient: schema.db, action: { actorId: 7, reasonCode: 'schema_repaired' } });
+
+    const persisted = [...persistControl.mock.calls, ...schema.persistControl.mock.calls]
+      .map(([{ control }]) => control);
+    expect(persisted.map(control => control.circuitState)).toEqual([
+      'closed', 'closed', 'closed', 'closed', 'open', 'half_open', 'closed', 'closed', 'closed',
+      'closed', 'closed', 'open', 'open',
+    ]);
+    persisted.forEach(control => {
+      expect(findNativeIntentReconciliationControlConstraintViolations(control)).toEqual([]);
+    });
   });
 });

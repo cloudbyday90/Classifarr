@@ -57,4 +57,23 @@ describe('NativeIntentReconciliationStatusService', () => {
     }));
     expect(db.query).not.toHaveBeenCalled();
   });
+
+  test('reports the next offset scheduled attempt from the default schedule helper', async () => {
+    const service = new NativeIntentReconciliationStatusService({
+      db: { query: jest.fn() },
+      controlService: { getStatus: jest.fn().mockResolvedValue({ available: true }) },
+      now: () => '2026-07-16T01:00:00.000Z',
+      loadLatestRun: jest.fn().mockResolvedValue(null),
+      loadUnresolvedSummary: jest.fn().mockResolvedValue({ unresolved_count: 0 }),
+      loadBlockerReasonGroups: jest.fn().mockResolvedValue([]),
+      loadRecentFailedRunCount: jest.fn().mockResolvedValue({ failed_run_count: 0 }),
+    });
+
+    await expect(service.getStatus()).resolves.toEqual(expect.objectContaining({
+      nextScheduledAttemptAt: '2026-07-16T01:03:00.000Z',
+    }));
+    await expect(service.getStatus({ now: '2026-07-16T01:53:00.000Z' })).resolves.toEqual(
+      expect.objectContaining({ nextScheduledAttemptAt: '2026-07-16T02:03:00.000Z' }),
+    );
+  });
 });

@@ -41,8 +41,12 @@ or mutate ordinary policy reads and saves.
 
 - `nativeIntentReconciliationService.mjs` has a fixed batch size of ten and a
   twenty-second execution deadline.
-- `schedulerService` registers one ten-minute task and one non-blocking initial
-  opportunity ninety seconds after complete service initialization. The
+- `schedulerService` registers one ten-minute task at minutes 3, 13, 23, 33,
+  43 and 53 (`3,13,23,33,43,53 * * * *`) and one non-blocking initial
+  opportunity ninety seconds after complete service initialization. The offset
+  keeps the pass out of the shared five-minute task burst; the status page's
+  next-attempt time uses the same offset. See
+  [failure cause](native-intent-reconciliation-failure-cause-design.md). The
   recurring task enables node-cron's `noOverlap` guard to avoid redundant
   same-process callbacks before database coordination begins.
 - Advisory lock key `2008` makes only one application replica eligible to run

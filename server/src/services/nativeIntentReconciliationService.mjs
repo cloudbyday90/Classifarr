@@ -35,6 +35,9 @@ import {
   buildNativeIntentReconciliationAlertFailureAttribution,
 } from './nativeIntentReconciliationAlertFailureAttribution.mjs';
 import {
+  NATIVE_INTENT_RECONCILIATION_SYSTEM_FAILURE_CATEGORY_IDS,
+} from './nativeIntentReconciliationControlContract.mjs';
+import {
   getNativeIntentReconciliationRuntimeProvenance,
   normalizeNativeIntentReconciliationRuntimeProvenance,
 } from './nativeIntentReconciliationRuntimeProvenance.mjs';
@@ -43,7 +46,17 @@ const NATIVE_INTENT_RECONCILIATION_VERSION = 'native_intent_reconciliation.v1';
 const NATIVE_INTENT_RECONCILIATION_BATCH_SIZE = 10;
 const NATIVE_INTENT_RECONCILIATION_MAX_ELAPSED_MS = 20_000;
 const MAX_OPERATOR_ERROR_IDS = 12;
+const PRE_WRITE_FAILURE_STAGE_IDS = new Set([
+  NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS.CONTROL_ELIGIBILITY,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS.LIFECYCLE_ELIGIBILITY,
+  NATIVE_INTENT_RECONCILIATION_FAILURE_STAGE_IDS.CANDIDATE_INPUT_LOAD,
+]);
 const logger = createLogger('NativeIntentReconciliationService');
+
+function isPreWriteTransientFailure(failure) {
+  return failure.categoryId === NATIVE_INTENT_RECONCILIATION_SYSTEM_FAILURE_CATEGORY_IDS.TRANSIENT_DATABASE &&
+    PRE_WRITE_FAILURE_STAGE_IDS.has(failure.stageId);
+}
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -363,13 +376,20 @@ class NativeIntentReconciliationService {
         };
       }
 
-      await this.logger.error('Native intent reconciliation failed', {
+      // A transient database failure before any reconciliation write heals at
+      // the next scheduled pass, so it is a persisted warning rather than an
+      // error. Repeated failures still raise the ledger-based alert.
+      const logLevel = isPreWriteTransientFailure(failure) && typeof this.logger.warn === 'function'
+        ? 'warn'
+        : 'error';
+      await this.logger[logLevel]('Native intent reconciliation failed', {
         correlationId,
         statusId: result.statusId,
         failureStageId: failure.stageId,
         failureReasonId: failure.reasonId,
         failureCategory: failure.categoryId,
         systemFailureCategory: failure.systemFailureCategory,
+        failureCauseId: failure.causeId,
         ledgerStatusId: result.ledger.statusId,
         runtime: result.runtime,
         rawPayloadExposed: false,

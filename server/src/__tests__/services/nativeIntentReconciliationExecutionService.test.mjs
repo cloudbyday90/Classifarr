@@ -72,6 +72,50 @@ describe('NativeIntentReconciliationExecutionService', () => {
     }
   });
 
+  test('aborts at lifecycle eligibility with a bounded cause when the gate read cannot get a connection', async () => {
+    const poolTimeout = new Error('timeout exceeded when trying to connect');
+    const loadCandidateInputs = jest.fn();
+    const stateService = {
+      plan: jest.fn(),
+      persist: jest.fn(),
+      resolveApplyOutcomes: jest.fn(),
+    };
+    const applyGate = jest.fn();
+    const service = new NativeIntentReconciliationExecutionService({
+      dbClient: {},
+      lifecycleService: {
+        getExecutionEligibility: jest.fn().mockRejectedValue(poolTimeout),
+        partitionCandidates: jest.fn(),
+      },
+      stateService,
+      loadCandidateInputs,
+      applyGate,
+      profileService: { generateProfile: jest.fn() },
+      loggerInstance: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    });
+
+    let failure;
+    try {
+      await service.run({ dbClient: {} });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toMatchObject({
+      name: 'NativeIntentReconciliationExecutionStageError',
+      message: 'Native intent reconciliation execution stage failed',
+      nativeIntentReconciliationFailureStageId: 'lifecycle_eligibility',
+      nativeIntentReconciliationFailureCauseId: 'database_pool_acquire_timeout',
+      failureCategory: 'transient_database',
+    });
+    expect(failure).not.toHaveProperty('code');
+    expect(loadCandidateInputs).not.toHaveBeenCalled();
+    expect(stateService.plan).not.toHaveBeenCalled();
+    expect(stateService.persist).not.toHaveBeenCalled();
+    expect(stateService.resolveApplyOutcomes).not.toHaveBeenCalled();
+    expect(applyGate).not.toHaveBeenCalled();
+  });
+
   test('treats an empty unconverted inventory as an evaluated no-op', async () => {
     const stateService = {
       plan: jest.fn(),
@@ -246,6 +290,96 @@ describe('NativeIntentReconciliationExecutionService', () => {
       rawPayloadExposed: false,
     }));
     expect(JSON.stringify(result)).not.toContain('must not escape');
+  });
+
+  test('keeps a committed conversion and logs a bounded cause when the post-apply state write fails', async () => {
+    const selectedCandidate = {
+      policyId: 11,
+      statusId: 'ready_to_convert',
+      canConvert: true,
+      reasonIds: ['ready_to_convert'],
+    };
+    const stateService = {
+      plan: jest.fn().mockResolvedValue({
+        selectedCandidates: [selectedCandidate],
+        selectedPolicyIds: [11],
+        ledgerCandidates: [selectedCandidate],
+        outcomeOverrides: [],
+        stateUpserts: [],
+        stateDeletes: [],
+        persistedStates: [],
+        counts: { selectedPolicyCount: 1, deferredPolicyCount: 0 },
+      }),
+      persist: jest.fn()
+        .mockResolvedValueOnce({ statusId: 'persisted' })
+        .mockRejectedValueOnce(new Error('timeout exceeded when trying to connect')),
+      resolveApplyOutcomes: jest.fn().mockReturnValue({
+        outcomes: [],
+        outcomeOverrides: [],
+        stateUpserts: [],
+        stateDeletes: [],
+      }),
+    };
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    const service = new NativeIntentReconciliationExecutionService({
+      dbClient: {},
+      stateService,
+      lifecycleService: {
+        getExecutionEligibility: jest.fn().mockResolvedValue({ allowed: true, gateState: 'ready' }),
+        partitionCandidates: jest.fn().mockResolvedValue({
+          eligibleCandidates: [selectedCandidate],
+          heldCandidates: [],
+          outcomeOverrides: [],
+        }),
+        assertPolicyWriteEligible: jest.fn().mockResolvedValue({ allowed: true }),
+      },
+      loggerInstance: logger,
+      loadCandidateInputs: jest.fn().mockResolvedValue({
+        policies: [{ id: 11 }],
+        activeIntentIntegrityReport: {},
+      }),
+      buildCandidateReport: jest.fn().mockReturnValue({
+        candidates: [{ policyId: 11, statusId: 'ready_to_convert', canConvert: true, reasons: [] }],
+      }),
+      buildDryRun: jest.fn().mockReturnValue({
+        conversionWorkflow: { steps: [{ policyId: 11, statusId: 'ready_to_apply', reasons: [] }] },
+      }),
+      applyGate: jest.fn().mockResolvedValue({
+        statusId: 'applied',
+        applied: true,
+        results: [{ policyId: 11, alreadyConverted: false }],
+      }),
+    });
+
+    const result = await service.run({
+      dbClient: { withTransaction: jest.fn() },
+      now: '2026-07-15T12:00:00.000Z',
+      correlationId: 'b0f3c0de-1111-4222-8333-944455556666',
+    });
+
+    expect(result.statusId).toBe('applied');
+    expect(result.reconciliationState).toEqual({
+      statusId: 'failed',
+      reasonId: 'reconciliation_state_outcome_persist_failed',
+      failure: expect.objectContaining({
+        stageId: 'state_outcome_persist',
+        categoryId: 'transient_database',
+        causeId: 'database_pool_acquire_timeout',
+      }),
+      rawPayloadExposed: false,
+    });
+    expect(logger.error).toHaveBeenCalledWith(
+      'Native intent reconciliation state write failed after apply',
+      expect.objectContaining({
+        statusId: 'applied',
+        failureStageId: 'state_outcome_persist',
+        failureCategory: 'transient_database',
+        failureCauseId: 'database_pool_acquire_timeout',
+        rawPayloadExposed: false,
+      }),
+      { persistStack: false },
+    );
+    expect(JSON.stringify(result)).not.toContain('timeout exceeded');
   });
 
   test('refreshes missing library profiles and re-evaluates conversion automatically', async () => {

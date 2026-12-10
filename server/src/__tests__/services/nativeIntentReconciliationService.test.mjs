@@ -15,6 +15,12 @@ import {
   NativeIntentReconciliationService,
 } from '../../services/nativeIntentReconciliationService.mjs';
 import {
+  NativeIntentReconciliationExecutionService,
+} from '../../services/nativeIntentReconciliationExecutionService.mjs';
+import {
+  runNativeIntentReconciliationStage,
+} from '../../services/nativeIntentReconciliationFailureAttribution.mjs';
+import {
   NATIVE_INTENT_RECONCILIATION_ALERT_FAILURE_STAGE_FIELD,
   NATIVE_INTENT_RECONCILIATION_ALERT_FAILURE_STAGE_IDS,
 } from '../../services/nativeIntentReconciliationAlertFailureAttribution.mjs';
@@ -168,6 +174,7 @@ describe('NativeIntentReconciliationService', () => {
         reasonId: 'reconciliation_execution_orchestration_failed',
         categoryId: 'schema_incompatible',
         systemFailureCategory: 'schema_incompatible',
+        causeId: 'unclassified',
         rawPayloadExposed: false,
       },
       ledger: expect.objectContaining({ statusId: 'persisted', runId: 45 }),
@@ -196,7 +203,7 @@ describe('NativeIntentReconciliationService', () => {
   });
 
   test('attributes operational-control failure before the execution gate starts', async () => {
-    const logger = { info: jest.fn(), error: jest.fn() };
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
     const controlService = readyControlService();
     const failure = new Error('connection password must not escape');
     failure.code = 'ETIMEDOUT';
@@ -221,9 +228,132 @@ describe('NativeIntentReconciliationService', () => {
         reasonId: 'reconciliation_control_eligibility_failed',
         categoryId: 'transient_database',
         systemFailureCategory: 'transient_database',
+        causeId: 'database_connection',
       },
     });
     expect(JSON.stringify(result)).not.toContain('password');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Native intent reconciliation failed',
+      expect.objectContaining({
+        failureStageId: 'control_eligibility',
+        failureCategory: 'transient_database',
+        failureCauseId: 'database_connection',
+      }),
+      { persistStack: false },
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  test('records a classified, correlated failed run when the restore-gate read cannot get a connection', async () => {
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    const controlService = readyControlService();
+    const ledgerService = {
+      record: jest.fn().mockResolvedValue({ statusId: 'persisted', runId: 46, rawPayloadExposed: false }),
+    };
+    const loadCandidateInputs = jest.fn();
+    const executionService = new NativeIntentReconciliationExecutionService({
+      dbClient: {},
+      lifecycleService: {
+        getExecutionEligibility: jest.fn().mockRejectedValue(
+          new Error('timeout exceeded when trying to connect'),
+        ),
+      },
+      stateService: { plan: jest.fn(), persist: jest.fn(), resolveApplyOutcomes: jest.fn() },
+      loadCandidateInputs,
+      profileService: { generateProfile: jest.fn() },
+      loggerInstance: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    });
+    const service = new NativeIntentReconciliationService({
+      dbClient: {},
+      runApplyGate: executionService.run.bind(executionService),
+      ledgerService,
+      controlService,
+      alertService: quietAlertService(),
+      now: () => new Date('2026-07-15T12:00:00.000Z'),
+      loggerInstance: logger,
+    });
+
+    const result = await service.run();
+
+    expect(loadCandidateInputs).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.objectContaining({
+      statusId: 'failed',
+      applied: false,
+      operatorErrorIds: ['reconciliation_lifecycle_eligibility_failed'],
+      failure: {
+        stageId: 'lifecycle_eligibility',
+        reasonId: 'reconciliation_lifecycle_eligibility_failed',
+        categoryId: 'transient_database',
+        systemFailureCategory: 'transient_database',
+        causeId: 'database_pool_acquire_timeout',
+        rawPayloadExposed: false,
+      },
+    }));
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Native intent reconciliation failed',
+      {
+        correlationId: result.correlationId,
+        statusId: 'failed',
+        failureStageId: 'lifecycle_eligibility',
+        failureReasonId: 'reconciliation_lifecycle_eligibility_failed',
+        failureCategory: 'transient_database',
+        systemFailureCategory: 'transient_database',
+        failureCauseId: 'database_pool_acquire_timeout',
+        ledgerStatusId: 'persisted',
+        runtime: expect.any(Object),
+        rawPayloadExposed: false,
+      },
+      { persistStack: false },
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(ledgerService.record).toHaveBeenCalledTimes(1);
+    expect(ledgerService.record).toHaveBeenCalledWith(expect.objectContaining({
+      applyGate: expect.objectContaining({
+        statusId: 'failed',
+        operatorErrorIds: ['reconciliation_lifecycle_eligibility_failed'],
+      }),
+      runKey: result.correlationId,
+    }));
+    expect(controlService.recordExecutionError).toHaveBeenCalledTimes(1);
+    expect(controlService.recordExecutionError).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ failureCategory: 'transient_database' }),
+    }));
+    expect(controlService.recordExecutionResult).not.toHaveBeenCalled();
+    const serialized = JSON.stringify({ result, logged: logger.warn.mock.calls });
+    expect(serialized).not.toContain('timeout exceeded');
+  });
+
+  test.each([
+    ['a transient failure after the first write', 'state_initial_persist', 'ECONNRESET', null],
+    ['a transient failure during conversion', 'conversion_apply', 'ECONNRESET', null],
+    ['a cancelled read before any write', 'lifecycle_eligibility', '57014', null],
+    ['a schema failure before any write', 'candidate_input_load', '42P01', null],
+    ['an unknown failure before any write', 'control_eligibility', null, 'private failure'],
+  ])('keeps ERROR for %s', async (_label, stageId, code, message) => {
+    const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    const source = new Error(message || 'private driver detail');
+    if (code) source.code = code;
+    const service = new NativeIntentReconciliationService({
+      runApplyGate: () => runNativeIntentReconciliationStage({
+        stageId,
+        execute: async () => { throw source; },
+      }),
+      ledgerService: { record: jest.fn().mockResolvedValue({ statusId: 'persisted' }) },
+      controlService: readyControlService(),
+      alertService: quietAlertService(),
+      now: () => new Date('2026-07-15T12:00:00.000Z'),
+      loggerInstance: logger,
+    });
+
+    await service.run();
+
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      'Native intent reconciliation failed',
+      expect.objectContaining({ failureStageId: stageId }),
+      { persistStack: false },
+    );
   });
 
   test('does not re-label a committed conversion as failed when the ledger write fails', async () => {

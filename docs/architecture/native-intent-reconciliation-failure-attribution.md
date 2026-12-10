@@ -122,7 +122,9 @@ The outer service produces a compact failure object:
 - `categoryId`, such as `schema_incompatible` or
   `unexpected_execution_failure`;
 - `systemFailureCategory`, only where the existing circuit breaker recognizes
-  it; and
+  it;
+- `causeId`, a bounded cause from a frozen allowlist (see
+  [failure cause](native-intent-reconciliation-failure-cause-design.md)); and
 - `rawPayloadExposed: false`.
 
 It generates a UUID correlation ID before execution. The ID is the ledger

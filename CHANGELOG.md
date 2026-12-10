@@ -216,6 +216,11 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **Native-intent reconciliation failures** — Record a pass that cannot get
+  a database connection as a transient failure with a fixed cause in the log
+  and bug report. Save control state again so failures reach the circuit
+  breaker and emergency stop and resume work. Run at minutes 3, 13, 23, 33,
+  43 and 53, away from the shared five-minute task burst.
 - **Retry refusal sample order** — Select the highest queue IDs numerically
   across digit boundaries before returning exact decimal text.
 - **Retry ownership transfer** — Verify the exact saved task ID against

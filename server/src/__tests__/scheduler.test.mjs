@@ -689,7 +689,7 @@ describe('SchedulerService', () => {
             expect(scheduler.startNativeIntentReconciliation()).toBe(true);
             expect(scheduler.startNativeIntentReconciliation()).toBe(false);
             expect(mockNodeCron.schedule).toHaveBeenCalledWith(
-                '*/10 * * * *',
+                '3,13,23,33,43,53 * * * *',
                 expect.any(Function),
                 { noOverlap: true },
             );
