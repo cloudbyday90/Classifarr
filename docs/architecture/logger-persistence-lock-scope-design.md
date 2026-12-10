@@ -173,11 +173,12 @@ database object.
 
 - `utils/ragLogger.mjs` `insertErrorLog` and
   `services/comparisonIncidentLedger.mjs` `warn` write `error_log` rows through
-  their own `db.query` and keep the caller's context. Deferred, documentation
-  only. The ledger write is intentionally transactional with its ledger row and
-  must not be detached. `ragLogger` has no observed occurrence and its own schema
-  fallback; routing it through this context would need the context exported,
-  which would weaken "module-private".
+  their own queries and keep the caller's context. The ledger write is
+  intentionally transactional with its ledger row on the lock session and must
+  not be detached. `ragLogger` has no scoped caller as traced and no observed
+  occurrence; routing it through this context would need the context exported,
+  which would weaken "module-private". Both are closed in the
+  [error log writers follow-up](error-log-writers-lock-scope-follow-up.md).
 - The fallback line still cannot say what was lost, and dedupe still consumes its
   window before persistence; that is harmless once the first attempt is no longer
   refused.
@@ -200,3 +201,6 @@ is also a pass.
 
 Decide, with evidence, whether `ragLogger.insertErrorLog` needs the same
 treatment. Leave `comparisonIncidentLedger` coupled to its transaction.
+Closed in the [error log writers follow-up](error-log-writers-lock-scope-follow-up.md):
+no scoped caller as traced, so documentation plus a characterization suite, with
+a reopen criterion; the ledger stays transactional.

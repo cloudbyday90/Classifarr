@@ -146,6 +146,8 @@ catch blocks are unchanged in this change.
 | Logger `error_log` persistence (`loggerShim.mjs`) | Fixed separately: the fixed INSERT runs in a neutral `AsyncResource` created at module evaluation, not in `setDb()`. See the [logger persistence lock-scope design](logger-persistence-lock-scope-design.md). |
 | `imageEmbeddingRequestQueue.mjs` (`SimpleRateLimiter.drain`) and `utils/rateLimiter.mjs` | Deferred, latent and unobserved. The drain timer and `void this.run(item)` can run one caller's queued work in the async context of whichever caller triggered the drain. Whether any lock-scoped caller reaches them was not traced. No change without evidence. |
 | `classificationPersistenceService.mjs` `setImmediate`, bootstrap and self-rearming timers | Not affected as traced. |
+| `ragLogger.mjs` `insertErrorLog` | Not affected as traced: no caller runs in a lock scope. A refusal would leave a persisted `RAGLogger` warning. See the [error log writers follow-up](error-log-writers-lock-scope-follow-up.md). |
+| `comparisonIncidentLedger.mjs` `warn` | Coupled by design: transactional with its ledger row on the lock session; must not be detached. Same follow-up. |
 
 ## Completion condition
 

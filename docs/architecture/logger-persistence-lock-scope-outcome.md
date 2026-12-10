@@ -133,4 +133,8 @@ inside a transaction or lock callback still needs a second pool client.
 
 After the current soak, include this change in the next authorized test-instance
 build and observe it for 24 hours against the design's criterion. Revisit
-`ragLogger.insertErrorLog` only with evidence of a scoped caller.
+`ragLogger.insertErrorLog` only with evidence of a scoped caller. The remaining
+writers are closed in the
+[error log writers follow-up](error-log-writers-lock-scope-follow-up.md), which
+adds the `RAGLogger` reopen criterion to that observation and lists the next
+items.
