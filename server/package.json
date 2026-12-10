@@ -97,7 +97,7 @@
     "@scarf/scarf@1.4.0": false,
     "bcrypt@6.0.0": true,
     "cpu-features@0.0.10": false,
-    "protobufjs@7.6.5": false,
+    "protobufjs@7.6.6": false,
     "ssh2@1.17.0": false,
     "unrs-resolver@1.12.2": false
   },
