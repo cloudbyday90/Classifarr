@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **UUIDv7 reference manifest** — Add a hand-reviewed inventory of every
+  sequence-backed key, foreign key, loose reference and integer column. A
+  catalog test fails on anything unclassified, stale or in the wrong shape, and
+  a read-only developer report proposes changes. Nothing is converted yet.
 - **UUID record identifier codecs** — Add matching server and client codecs
   for strict UUIDv7 record IDs and a parser that tells them apart from legacy
   decimal IDs, with a shared parity test. Nothing uses them yet.
