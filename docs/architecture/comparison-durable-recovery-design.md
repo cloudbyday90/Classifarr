@@ -43,6 +43,9 @@ remain open until another verified refresh, without replaying external writes.
 - Busy ownership defers without a warning. Shutdown/connection loss cancels.
 - Database/log persistence failure falls back to existing warning behavior;
   it never fabricates recovery. Overflow warnings are not durably claimed.
+- A ledger fallback is recorded as a deduplicated `WARN`, `Library comparison
+  incident persistence deferred`, with the failed step and a fixed cause ID
+  ([details](error-log-writers-lock-scope-follow-up.md#follow-up-2-outcome-persisted-comparison-persistence-deferred-notice)).
 - Advisory ownership coordinates cooperating current versions, not hostile
   database users. It is not a new security boundary or ingestion ownership fix.
 

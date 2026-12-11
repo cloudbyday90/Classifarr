@@ -255,7 +255,12 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
   error now reports `database_connection` instead of `unclassified` in these
   rows and in scheduler and native-intent failure logs, and native-intent
   reconciliation counts it as a transient database failure, like other
-  connection losses.
+  connection losses. When the library comparison incident ledger cannot be
+  read or updated, `Library comparison incident persistence deferred` is now
+  saved as a warning in the Logs view with the failed step and a fixed cause
+  ID, instead of appearing only in the container log. It repeats at most once
+  an hour per step and cause; a lost lock connection is still reported by the
+  scheduled task failure instead.
 - **Native-intent reconciliation failures** — Record a pass that cannot get
   a database connection as a transient failure with a fixed cause in the log
   and bug report. Save control state again so failures reach the circuit

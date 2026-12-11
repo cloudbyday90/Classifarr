@@ -4,6 +4,9 @@ Date: 2026-12-10. Status: closed with documentation and a characterization
 unit suite; the closure changed no runtime code. Follow-up 1 (a fixed cause ID
 on the fallback warnings) then shipped; see its
 [outcome](#follow-up-1-outcome-fixed-cause-id-on-the-fallback-warnings).
+Follow-up 2 (the comparison incident "persistence deferred" notice saved as a
+deduplicated `WARN`) shipped next; see its
+[outcome](#follow-up-2-outcome-persisted-comparison-persistence-deferred-notice).
 Predecessor: [logger persistence lock scope](logger-persistence-lock-scope-design.md)
 ("Next deferred item"), shipped in `0e274635c`.
 
@@ -185,16 +188,21 @@ Verification on 2026-12-10 (Windows, Node 24.18.1):
   `withIncidentSession`) and "warning and ledger membership roll back together
   on owner cancellation" (failed lease or statement failure). No new test.
 
-How a ledger failure surfaces: `comparisonIncidentSession` calls `defer()`,
-which writes one `INFO` line, `Library comparison incident persistence
-deferred` (`code: comparison_resolution_deferred`), per deferral episode. `INFO`
-is stdout only and the cause is discarded. The session then writes the same
-diagnostic through `comparisonIncidentRecovery.warn` and the main logger as a
-version-1 incident row; that is the write `0e274635c` repaired for failed-lease
-scopes. A lost lease also fails the scheduled task, which the scheduler runner
-logs with a fixed `failureCauseId`. The operator-facing diagnostic and the task
-failure are recorded; only the reason the ledger path was skipped is
-stdout-only.
+How a ledger failure surfaces (since follow-up 2): when a ledger step throws,
+`comparisonIncidentSession` calls `defer(step, error)`, which saves one `WARN`
+row, `Library comparison incident persistence deferred`, in module
+`LibraryComparisonContext` with `code: comparison_resolution_deferred`, the
+failed `step` and a fixed `failureCauseId`. The write is not awaited and runs on
+a pooled connection outside the ledger transaction, through the logger's
+neutral persistence context, so it persists even when it lands after the lock
+scope closed. At the `warn` step the session then writes the same diagnostic
+through `comparisonIncidentRecovery.warn` and the main logger as a version-1
+incident row; that is the write `0e274635c` repaired for failed-lease scopes.
+A lost lease writes no notice: it fails the scheduled task, which the scheduler
+runner logs with a fixed `failureCauseId`, and that row records the cause. An
+owner that is stopping writes no notice either. Details, bounds and
+verification are in the
+[follow-up 2 outcome](#follow-up-2-outcome-persisted-comparison-persistence-deferred-notice).
 
 Field data: 755 `LibraryComparisonContext` `WARN` rows, all carrying
 `comparisonIncident`; 121 are version 2 (ledger path, all resolved) and 634
@@ -310,16 +318,150 @@ Run on Windows with Node 24.18.1 on 2026-12-10.
 - Server lint, typecheck, Knip (default and production) and `npm run lint:docs`:
   passed.
 
-## Next items
+## Follow-up 2 outcome: persisted comparison "persistence deferred" notice
 
-Two separate follow-ups were approved, in this order:
+Date: 2026-12-10.
+
+### What shipped
+
+`server/src/services/comparisonIncidentSession.mjs` only. Its four catches
+bind the caught error and call `defer(step, error)`, which replaces the
+stdout-only `INFO` with a persisted `WARN` through the injected `log`.
+`comparisonIncidentRecovery.mjs`, `comparisonIncidentLedger.mjs`,
+`databaseFailureCause.mjs` and the logger are unchanged. No SQL, API, client or
+migration change.
+
+| Field | Value |
+| --- | --- |
+| Level | `WARN`, unresolved until an operator resolves it. `repository.resolve` matches only the comparison warning message, so automatic recovery never touches it. |
+| Module | `LibraryComparisonContext` (the injected `log`) |
+| Message | `Library comparison incident persistence deferred` (unchanged) |
+| `metadata.code` | `comparison_resolution_deferred` |
+| `metadata.step` | `ledger_open`, `prepare`, `warn` or `recover` |
+| `metadata.failureCauseId` | `classifyDatabaseFailureCause(error)`: one member of the frozen allowlist |
+| `stack_trace` | NULL (`persistStack: false`) |
+| Options | `dedupeKey: comparison-incident-deferred:<step>:<failureCauseId>`, `dedupeWindowMs: 3600000` |
+
+No error message, SQL, SQLSTATE, `cause`, scope ID, episode ID or stack is
+stored, and there is no correlation field. Adjacent timestamps in the same
+module are the correlation with a following version-1 row.
+
+| Step | What failed | Effect for this refresh |
+| --- | --- | --- |
+| `ledger_open` | `createComparisonIncidentLedger` (ledger read transaction) | No ledger; every warning goes version 1 |
+| `prepare` | `ledger.prepare` (fingerprint, upsert on change) | Ledger unavailable; same as above |
+| `warn` | `ledger.warn` (`error_log` INSERT and ledger upsert) | The diagnostic is written as a version-1 row after the notice |
+| `recover` | `ledger.recover` (resolution UPDATE and ledger upsert) | Version-2 rows stay open until the next verified refresh |
+
+Typical cause IDs: `database_schema` (the likeliest persistent fault),
+`database_query_cancelled` (3-second statement timeout),
+`database_lock_unavailable` (1-second lock timeout; the row-lock case),
+`database_permission`, `database_capacity`, `database_connection_terminated`,
+`internal_type_error` and its siblings for a code defect inside the step,
+otherwise `unclassified`. SQLSTATE `25P04`, believed to be what the 5-second
+`transaction_timeout` raises (not verified here), is not mapped and reports
+`unclassified`. It was left unmapped on purpose: mapping it would also change
+scheduler and native-intent cause IDs.
+
+### Bounds and suppression
+
+- **Not awaited.** `defer` stays synchronous and swallows both a synchronous
+  throw and a rejected promise from `log.warn`, so reporting never alters the
+  refresh. The row needs a pooled connection while the session holds the lock
+  connection; awaiting it would add a hold-and-wait on the pool inside every
+  failing step. The write can land after the lock scope closed and still
+  persists, through the logger's neutral persistence context (`0e274635c`).
+- **Suppressed, checked first.** Neither case writes or sets the latch:
+  - `session.signal.aborted` (lost lease): the session rethrows, the task fails
+    and the scheduler runner's `ERROR` names the same cause. At `warn` the
+    version-1 row is still written.
+  - `isCurrent()` false (the scheduler is stopping): an orderly shutdown, not a
+    fault.
+- **Latch.** One per session factory, so one per runtime. The first reported
+  deferral sets it. It is cleared when a run opens and prepares the ledger
+  cleanly, since the ledger is then available for that run, and, as before,
+  when a version-2 warning or resolution commits. The scheduler calls
+  `prepare` before `recover` and `warn`, so a fault later in the same run is
+  still reported; a second fault in that run is not. A persistent
+  `ledger_open` or `prepare` fault never clears it, so it reports once per
+  process start.
+- **Dedupe.** Fingerprint `(module, WARN, dedupeKey, message)`, one-hour
+  window, in memory. After a re-arm, the same step and cause within the hour is
+  suppressed, including its stdout line; another step or cause persists. At
+  most 4 x 17 keys, so at worst 24 rows a day per step and cause. As for every
+  deduplicated `WARN`, the fingerprint is recorded before the INSERT, so a row
+  whose INSERT fails is lost for that window.
+- **Residual.** A query that rejects with `Connection terminated unexpectedly`
+  before the lease flags the loss writes a notice with
+  `database_connection_terminated`, and the scheduler `ERROR` may follow: one
+  extra accurate row, bounded by the dedupe key.
+
+| Situation | Rows before | Rows after |
+| --- | --- | --- |
+| `ledger_open` or `prepare` fails, refresh healthy | none | notice |
+| `ledger_open` or `prepare` fails, refresh has a diagnostic | version-1 `WARN` | notice and version-1 `WARN` |
+| `warn` fails, lease intact | version-1 `WARN` | notice and version-1 `WARN` |
+| `recover` fails, lease intact | none | notice |
+| Any step, lease lost | scheduler `ERROR` (and version-1 `WARN` at `warn`) | unchanged |
+| Any step, scheduler stopping | none | unchanged |
+
+### Ownership review
+
+None of the changed files is digest-pinned. `npm run inventory:ownership:check`
+passed with no failures and no baseline change.
+
+### Verification
+
+Run on Windows with Node 24.18.1 on 2026-12-10.
+
+- New unit suite `server/src/__tests__/services/comparisonIncidentSession.test.mjs`,
+  12 tests, with the real lock scope, ledger, version-1 fallback and
+  `LoggerShim` persistence over database doubles: one case per step (exact row,
+  metadata, NULL stack, no error text; version-1 row after the notice at
+  `warn`), re-arm after a clean open and prepare with a fault later in the same
+  run, dedupe within and after the hour, lost-lease and stopping-scheduler
+  suppression (no row, latch unset, next run reports), the closed-scope write,
+  a throwing or rejecting logger, a healthy control, and the unchanged
+  version-1 fallback and its resolution-deferred `INFO`.
+- `comparison-durable-recovery.test.mjs`: the two `log.info` assertions now
+  expect the `WARN` call (`recover` / `database_lock_unavailable`;
+  `ledger_open` / `unclassified`, with the no-`PRIVATE` check and the single
+  call kept). A new test with the real `LoggerShim` and PostgreSQL row lock
+  persists exactly one notice (`step: recover`, `failureCauseId:
+  database_lock_unavailable`, NULL stack, unresolved), deduplicates a repeat
+  within the hour, and the later verified refresh resolves the incident row
+  without touching the notice.
+- Fails before: with `comparisonIncidentSession.mjs` restored to `HEAD`, 11 of
+  12 unit tests failed (all but the healthy control; the lost-lease and
+  stopping cases only on the next run that must report) and 3 of 17
+  integration tests failed (the two amended and the new one).
+- With only `loggerShim.mjs` reverted to `0e274635c^`, 8 of 12 unit tests
+  failed, including the closed-scope case. In the double the un-awaited notice
+  lands after the scope closed whenever nothing else keeps the session busy, so
+  the `ledger_open`, `prepare` and `recover` cases, re-arm, dedupe and the
+  stopping case failed too; the lost-lease case failed on its refused
+  version-1 row. The file was restored to `HEAD` (empty diff, same blob).
+- Passes after: focused unit suites
+  (`comparison|liveMultiScale|logging/|databaseFailureCause`) 60 suites,
+  1,016 tests; integration (`comparison-durable-recovery|logging-persistence`)
+  3 suites, 22 tests; `codeHealth` passed.
+- Server lint, typecheck, Knip (default and production), `npm run lint:docs`
+  and `npm run inventory:ownership:check`: passed.
+
+## Next items
 
 1. Done: see the
    [follow-up 1 outcome](#follow-up-1-outcome-fixed-cause-id-on-the-fallback-warnings).
    The three fallback `WARN` rows in `ragLogger.mjs` and the
    `classificationPersistenceRagEvents.mjs` catch carry a fixed
    `failureCauseId`.
-2. Next: persist `comparisonIncidentSession`'s `persistence deferred` notice as a
-   deduplicated `WARN` with a fixed cause id instead of a stdout-only `INFO`.
-   This is a behaviour change to another module and needs its own planning
-   round.
+2. Done: see the
+   [follow-up 2 outcome](#follow-up-2-outcome-persisted-comparison-persistence-deferred-notice).
+   `comparisonIncidentSession`'s `persistence deferred` notice is a persisted,
+   deduplicated `WARN` with its step and a fixed cause ID.
+3. Not planned: `comparisonIncidentRecovery.mjs` still writes the version-1
+   `Library comparison warning resolution deferred until the next verified
+   refresh` notice as a stdout-only `INFO` (`code:
+   comparison_resolution_deferred`, with `episodeId` and `scopeId`), once per
+   episode. Giving it the same treatment is a separate behaviour change and
+   needs its own planning round.

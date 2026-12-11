@@ -7,6 +7,9 @@ import { createComparisonIncidentSession, COMPARISON_INCIDENT_LOCK } from '../..
 import { createComparisonIncidentLedger } from '../../services/comparisonIncidentLedger.mjs';
 import { createComparisonRecoveryScope } from '../../services/comparisonRecoveryScope.mjs';
 import { registerLiveMultiScaleSchedule } from '../../services/liveMultiScaleScheduler.mjs';
+import { COMPARISON_WARNING } from '../../services/comparisonIncidentRepository.mjs';
+import { LoggerShim, setDb } from '../../utils/logging/loggerShim.mjs';
+import { resetDedupeState } from '../../utils/logging/dedupe.mjs';
 
 jest.unstable_unmockModule('../../config/database.mjs');
 const { createDatabaseModule } = await import('../../config/database.mjs');
@@ -19,7 +22,11 @@ function database() {
     loggerFactory: () => ({ error: jest.fn(), warn: jest.fn() }), environment: { NODE_ENV: 'production' } });
   return databaseInstance;
 }
-function runtime(db = database()) {
+const DEFERRED = 'Library comparison incident persistence deferred';
+const deferredOptions = (step, failureCauseId) => ({
+  dedupeKey: `comparison-incident-deferred:${step}:${failureCauseId}`, dedupeWindowMs: 3_600_000, persistStack: false,
+});
+function runtime(db = database(), log = { warn: jest.fn(async () => null), info: jest.fn() }) {
   const scope = createComparisonRecoveryScope();
   const state = { config: 'private endpoint', identity, report: unavailable, inspect: true };
   const worker = { stop: jest.fn(), beginRecoveryObservation: scope.begin, getRecoveryScope: scope.current,
@@ -30,7 +37,6 @@ function runtime(db = database()) {
       return state.report;
     }) };
   const scheduler = { schedule: jest.fn(), scheduleInitial: jest.fn() };
-  const log = { warn: jest.fn(async () => null), info: jest.fn() };
   registerLiveMultiScaleSchedule(scheduler, { worker, log });
   return { state, worker, log, run: scheduler.schedule.mock.calls[0][2], stop: () => scheduler.liveMultiScaleWorker.stop() };
 }
@@ -191,11 +197,44 @@ test('a row-lock timeout preserves membership for a later verified refresh', asy
     await client.query('SELECT 1 FROM error_log WHERE error_id=$1 FOR UPDATE', [row.error_id]);
     await second.run();
     expect((await warnings())[0].resolved).toBe(false);
-    expect(second.log.info).toHaveBeenCalledWith('Library comparison incident persistence deferred', { code: 'comparison_resolution_deferred' });
+    expect(second.log.warn).toHaveBeenCalledWith(DEFERRED, { code: 'comparison_resolution_deferred', step: 'recover',
+      failureCauseId: 'database_lock_unavailable' }, deferredOptions('recover', 'database_lock_unavailable'));
     await client.query('ROLLBACK');
     second.state.report = { status: 'revalidated' }; await second.run();
     expect((await warnings())[0].resolved).toBe(true);
   } finally { await client.query('ROLLBACK'); client.release(); second.stop(); }
+});
+
+test('a row-lock timeout persists one deduplicated deferred warning that recovery leaves untouched', async () => {
+  const first = runtime(); await first.run(); first.stop();
+  const [row] = await warnings(), client = await getPool().connect();
+  const pino = { bindings: () => ({ module: 'LibraryComparisonContext' }), error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() };
+  const log = new LoggerShim(pino), warn = jest.spyOn(log, 'warn');
+  setDb(database());
+  const second = runtime(database(), log); second.state.report = { status: 'ready' };
+  const deferredRows = async () => {
+    await Promise.all(warn.mock.results.map(result => result.value)); // Join the un-awaited writes.
+    return (await warnings()).filter(value => value.message === DEFERRED);
+  };
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT 1 FROM error_log WHERE error_id=$1 FOR UPDATE', [row.error_id]);
+    await second.run(); await second.run(); // The repeat inside the hour is suppressed by the dedupe key.
+    await client.query('ROLLBACK');
+    expect(warn.mock.calls.filter(([message]) => message === DEFERRED)).toHaveLength(2);
+    const [deferred, ...repeats] = await deferredRows();
+    expect(repeats).toEqual([]);
+    expect(deferred).toMatchObject({ level: 'WARN', module: 'LibraryComparisonContext', stack_trace: null, resolved: false });
+    expect(deferred.metadata).toEqual({ code: 'comparison_resolution_deferred', step: 'recover',
+      failureCauseId: 'database_lock_unavailable' });
+    second.state.report = { status: 'revalidated' }; await second.run();
+    const incident = (await warnings()).find(value => value.message === COMPARISON_WARNING);
+    expect(incident).toMatchObject({ error_id: row.error_id, resolved: true });
+    expect(await deferredRows()).toEqual([deferred]);
+  } finally {
+    await client.query('ROLLBACK'); client.release(); second.stop();
+    setDb(null); resetDedupeState();
+  }
 });
 
 test('ledger storage failure preserves refresh and process-local warning behavior without raw errors', async () => {
@@ -213,8 +252,10 @@ test('ledger storage failure preserves refresh and process-local warning behavio
       comparisonIncident: expect.objectContaining({ version: 1 }),
     }));
     v.state.report = { status: 'ready' }; expect(await v.run()).toEqual({ status: 'ready' });
-    expect(JSON.stringify(v.log.info.mock.calls)).not.toContain('PRIVATE');
-    expect(v.log.info.mock.calls.filter(([, value]) => value?.code === 'comparison_resolution_deferred')).toHaveLength(1);
+    expect(JSON.stringify([v.log.info.mock.calls, v.log.warn.mock.calls])).not.toContain('PRIVATE');
+    expect(v.log.warn.mock.calls.filter(([message]) => message === DEFERRED)).toEqual([[DEFERRED, {
+      code: 'comparison_resolution_deferred', step: 'ledger_open', failureCauseId: 'unclassified',
+    }, deferredOptions('ledger_open', 'unclassified')]]);
   } finally { v.stop(); }
 });
 
