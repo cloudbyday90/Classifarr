@@ -148,3 +148,11 @@ loose classification-evidence provenance reference.
 The [cross-installation provenance rehearsal](classification-uuidv7-cross-installation-outcome.md)
 tests the archive and policy purpose reader against a destination with a
 different History row at the same BIGINT.
+
+## December 11 follow-up
+
+The [UUIDv7 program record](uuidv7-key-replacement-program-design.md)
+supersedes this assessment's recommendation. The user chose to replace every
+sequence-backed primary key for future-proofing without a confirmed consumer.
+The evidence-preservation, ordering and full-data recovery findings above
+remain program constraints.

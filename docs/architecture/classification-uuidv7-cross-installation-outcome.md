@@ -73,3 +73,11 @@ client API adapter passed 29 checks. Draft PR #601 was the sole open PR,
 and its implemented receipt contract passed 42 Node and three Python
 checks again. GitHub listed no open Dependabot PRs.
 [PR #601](https://github.com/cloudbyday90/Classifarr/pull/601)
+
+## December 11 follow-up
+
+The user decided to replace every sequence-backed primary key with UUIDv7 for
+future-proofing, although no consumer requires it. The
+[program record](uuidv7-key-replacement-program-design.md) supersedes "Keep
+BIGINT" and the next step above. It keeps this review's evidence and recovery
+findings as constraints.

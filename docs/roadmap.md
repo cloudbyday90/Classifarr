@@ -102,6 +102,12 @@ Status labels:
   - Effort: Low (JSON export/import)
   - Impact: Medium (multi-instance management)
 
+- **UUIDv7 primary keys**
+  - Replace every sequence-backed primary key with UUIDv7, domain by domain
+  - Effort: Very High (multi-release program; Phase 0 foundations first)
+  - Impact: Medium (future-proof identifiers; old IDs keep resolving)
+  - Plan: [program record](architecture/uuidv7-key-replacement-program-design.md)
+
 ### Developer Experience
 
 - **Fix Jest Unicode Output in PowerShell (Windows)**
