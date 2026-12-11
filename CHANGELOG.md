@@ -20,6 +20,13 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Migration runner rules** — Starting the server directly now refuses a
+  database whose migration ledger lists files this build does not have, as the
+  Docker and maintenance paths already do, and the log says how to recover.
+  New migration files declare their class on line 2 and run under a per-file
+  limit (5 s lock wait, 90 s per statement and per file).
+  `npm run migration:check` lints these rules, and each applied migration logs
+  its duration.
 - **Automatic comparison** — The first run after upgrading re-evaluates the current
   sample and restarts its pass through the titles, as a library change already does.
   Saved AI answers and earlier history remain. An active quality study ends and must

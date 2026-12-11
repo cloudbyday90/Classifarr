@@ -11,11 +11,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import * as db from './database.mjs';
+import { isUuidProgramMigration, parseMigrationClassHeader } from './migrationClass.mjs';
+import { MIGRATION_REHEARSAL_BUDGET_MS, migrationSessionLimitsSql, resolveMigrationTimeBudget } from './migrationTimeBudget.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { createMigrationDiagnostics } from '../services/migrationDiagnostics.mjs';
+import { assertKnownMigrations } from '../services/databaseSchemaReadiness.mjs';
 
 const logger = createLogger('Migrations');
+
+const NEWER_LEDGER_GUIDANCE = '[Migrations] Refusing to migrate: the database ledger lists migrations this build does not ' +
+    'include. A newer Classifarr build, or another branch sharing this database, applied them. Run the build that ' +
+    'applied them, or give this checkout its own database (POSTGRES_DB). Do not delete schema_migrations rows: ' +
+    'the schema changes they record stay applied.';
 
 /**
  * Extract version key from migration filename for sorting
@@ -79,6 +88,8 @@ class MigrationRunner {
         currentDir = import.meta.dirname,
         onEvent = () => {},
         diagnostics,
+        timeBudget,
+        monotonicNow = () => performance.now(),
     } = {}) {
         this.db = dbClient;
         this.env = env;
@@ -87,6 +98,9 @@ class MigrationRunner {
         this.currentDir = currentDir;
         this.onEvent = onEvent;
         this.diagnostics = diagnostics;
+        // Lower-only override for tests and the rehearsal harness; production uses the budget module.
+        this.timeBudget = resolveMigrationTimeBudget(timeBudget);
+        this.monotonicNow = monotonicNow;
 
         // Resolve paths intelligently for both Local development and Docker environments
         // Local:  server/src/config/migrations.mjs -> ../../../database/migrations
@@ -186,14 +200,34 @@ class MigrationRunner {
         return files;
     }
 
+    /**
+     * Files before UUID_PROGRAM_FIRST_MIGRATION run exactly as before. Program files
+     * must carry a valid class header and run under the per-file time budget.
+     */
+    planMigration(filename, sql) {
+        if (!isUuidProgramMigration(filename)) return { migrationClass: null, sessionLimitsSql: null };
+        const parsed = parseMigrationClassHeader(sql);
+        if (!parsed.ok) {
+            logger.error('[Migrations] ' + filename + ' has no valid class header (' + parsed.reason +
+                '). This is a packaging defect; the file was not applied.');
+            throw new Error('migration_class_header_invalid');
+        }
+        return { migrationClass: parsed.header.migrationClass, sessionLimitsSql: migrationSessionLimitsSql(this.timeBudget) };
+    }
+
     async applyMigration(filename, onEvent = this.onEvent) {
         onEvent('migration_read', { migration: filename });
         const filepath = this.path.join(this.migrationsDir, filename);
         const sql = this.fs.readFileSync(filepath, 'utf8').replace(/^\uFEFF/, '');
         const context = { migration: filename, contentHash: createHash('sha256').update(sql).digest('hex') };
+        const plan = this.planMigration(filename, sql);
 
+        const startedAt = this.monotonicNow();
         await this.db.withTransaction(async (client) => {
             onEvent('migration_execute', context);
+            // Inside the file's own transaction, before its SQL. The file may lower the lock and
+            // statement limits; PostgreSQL keeps an armed transaction_timeout (the lint forbids changing it).
+            if (plan.sessionLimitsSql) await client.query(plan.sessionLimitsSql);
             await client.query(sql);
             onEvent('migration_ledger', context);
             await client.query(
@@ -201,8 +235,26 @@ class MigrationRunner {
                 [filename]
             );
         });
-        onEvent('migration_committed', context);
+        const durationMs = Math.max(0, Math.round(this.monotonicNow() - startedAt));
+        const overBudget = durationMs > MIGRATION_REHEARSAL_BUDGET_MS;
+        if (overBudget) {
+            logger.warn('[Migrations] ' + filename + ' took ' + durationMs + ' ms, over the ' +
+                MIGRATION_REHEARSAL_BUDGET_MS + ' ms rehearsal budget', { migration: filename, durationMs });
+        }
+        logger.info('[Migrations] Applied: ' + filename + ' (' + durationMs + ' ms)');
+        onEvent('migration_committed', { ...context, durationMs, overBudget, migrationClass: plan.migrationClass });
         return true;
+    }
+
+    /** The in-process older-image guard: the same refusal as the supervised and external paths. */
+    assertLedgerKnown(applied, allFiles) {
+        if (applied.length > 0 && allFiles.length === 0) throw new Error('schema_migration_files_unavailable');
+        const known = new Set(allFiles);
+        const unknown = applied.filter(filename => !known.has(filename));
+        if (unknown.length > 0) {
+            logger.error(NEWER_LEDGER_GUIDANCE, { unknownCount: unknown.length, unknownMigrations: unknown.slice(0, 10) });
+        }
+        assertKnownMigrations(applied, allFiles);
     }
 
     async run() {
@@ -239,6 +291,7 @@ class MigrationRunner {
             onEvent('migration_discovery');
             const applied = await this.getAppliedMigrations();
             const allFiles = this.getMigrationFiles();
+            this.assertLedgerKnown(applied, allFiles);
             const pending = allFiles.filter(f => !applied.includes(f));
 
             if (pending.length === 0) {
@@ -254,7 +307,6 @@ class MigrationRunner {
                     logger.info('[Migrations] Applying: ' + filename);
                     await this.applyMigration(filename, onEvent);
                     successCount++;
-                    logger.info('[Migrations] Applied: ' + filename);
                 } catch (error) {
                     onEvent('migration_failed', { migration: filename, error });
                     logger.error('[Migrations] Failed to apply ' + filename + '; see migration diagnostics');

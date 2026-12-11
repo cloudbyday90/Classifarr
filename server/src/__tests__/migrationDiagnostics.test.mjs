@@ -200,7 +200,8 @@ test('runner records SQL and ledger steps and preserves the original SQL excepti
     throw error;
   });
   const runner = createMigrationRunner({ dbClient: { query, withTransaction: callback => callback({ query }) },
-    fileSystem: { existsSync: () => true, readdirSync: () => [filename], readFileSync: () => 'SELECT sensitive' },
+    fileSystem: { existsSync: () => true, readdirSync: () => [filename],
+      readFileSync: () => '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=additive\nSELECT sensitive' },
     diagnostics: createMigrationDiagnostics({ environment, store, enabled: true }) });
   await expect(runner.run()).rejects.toMatchObject({ message: `Migration failed: ${filename}`, cause: error });
   expect((await store.read()).report.events.some(event => event.step === 'migration_execute' && event.contentHash)).toBe(true);

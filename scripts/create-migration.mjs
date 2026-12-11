@@ -81,14 +81,11 @@ const slug = description
 const filename = `${timestamp}_${slug}.sql`;
 const filepath = join(import.meta.dirname, '../database/migrations', filename);
 
-// Migration template
-const template = `-- Classifarr - AI-powered media classification for the *arr ecosystem
--- Copyright (C) 2024-2026 Classifarr Contributors
---
--- This program is free software: you can redistribute it and/or modify
--- it under the terms of the GNU General Public License as published by
--- the Free Software Foundation, either version 3 of the License, or
--- (at your option) any later version.
+// Migration template. Line 2 is the class header that npm run migration:check
+// requires on every new file; choose the class before committing
+// (docs/architecture/uuidv7-migration-runner-rules-design.md).
+const template = `-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0
+-- classifarr-migration: class=additive
 
 -- Migration: ${description}
 -- Created: ${now.toISOString()}
@@ -102,6 +99,9 @@ const template = `-- Classifarr - AI-powered media classification for the *arr e
 --   extension or environment-dependent feature), guard it in SQL with
 --   IF EXISTS / IF NOT EXISTS or a DO $$ ... $$ block that checks the
 --   database state before applying changes.
+--   The runner bounds this file: lock_timeout 5s, statement_timeout and
+--   transaction_timeout 90s. You may lower lock_timeout or statement_timeout
+--   with SET LOCAL; never raise them or set transaction_timeout.
 
 -- Example: Create table
 -- CREATE TABLE IF NOT EXISTS my_table (
