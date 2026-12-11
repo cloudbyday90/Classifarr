@@ -16,7 +16,7 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
   decimal IDs, with a shared parity test. Nothing uses them yet.
 - **UUIDv7 key replacement program record** — Record the decision to replace
   every sequence-backed primary key with UUIDv7, the decisions and phasing,
-  and the Phase 0 plan. It supersedes the earlier keep-BIGINT recommendation.
+  and the foundation work plan. It supersedes the earlier keep-BIGINT recommendation.
 
 ### Changed
 
