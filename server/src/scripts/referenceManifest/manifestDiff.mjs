@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { isIntegerManifestType } from './catalogQueries.mjs';
 import { parseColumnRef, referenceColumns } from './manifestSchema.mjs';
+import { diffSurfaceSections, proposeSurfaceEntries } from './manifestSurfaceDiff.mjs';
 
 /**
  * Compare a reference manifest with a catalog snapshot from
@@ -286,6 +287,8 @@ export function diffReferenceManifest(manifest, catalog) {
             findings.push({ code: 'uuid_key_mismatch', subject, detail: `application-generated key has default ${column.defaultExpression}` });
         }
     }
+    // Text ID columns, JSON columns, cursors and external surfaces.
+    findings.push(...diffSurfaceSections(manifest, catalog));
     return findings.sort((left, right) => left.code.localeCompare(right.code) || left.subject.localeCompare(right.subject));
 }
 
@@ -309,7 +312,7 @@ export function formatReferenceManifestDiff(findings) {
  */
 export function proposeReferenceManifestChanges(manifest, catalog, findings = diffReferenceManifest(manifest, catalog)) {
     const index = indexCatalog(catalog);
-    const add = { keys: [], references: [], nonReferenceIntegers: {} };
+    const add = { keys: [], references: [], nonReferenceIntegers: {}, ...proposeSurfaceEntries(catalog, findings) };
     const remove = [];
     for (const finding of findings) {
         if (finding.code === 'key_unlisted') {

@@ -4,6 +4,9 @@ import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
+    immutableEvidence, manifestRepositoryPaths, unreviewedEntriesForPhase,
+} from '../../scripts/referenceManifest/manifestCoverage.mjs';
+import {
     loadReferenceManifest, referenceColumns, referenceManifestSchema, validateReferenceManifest,
 } from '../../scripts/referenceManifest/manifestSchema.mjs';
 
@@ -26,17 +29,70 @@ describe('checked-in reference manifest', () => {
         expect(manifest.snapshotMigration).toBe(newest);
     });
 
-    test('every declared writer path is a real repository file', () => {
-        const paths = new Set([
-            ...manifest.references.flatMap(reference => (Array.isArray(reference.writers) ? reference.writers : [])),
-            ...manifest.gateway.references.flatMap(reference => reference.writers),
-        ]);
-        expect(paths.size).toBeGreaterThan(0);
-        const missing = [...paths].filter(path => {
+    test('every declared writer, reader, consumer, producer and parser path is a real repository file', () => {
+        const cited = manifestRepositoryPaths(manifest);
+        expect(cited.length).toBeGreaterThan(0);
+        const missing = cited.filter(({ path }) => {
             const absolute = resolve(REPOSITORY_ROOT, path);
             return !existsSync(absolute) || !lstatSync(absolute).isFile();
-        });
+        }).map(({ path, where }) => `${where}: ${path}`);
         expect(missing).toEqual([]);
+    });
+
+    test('leaves nothing unreviewed for the pilot, queue and History phases', () => {
+        for (const phase of [1, 3, 4]) expect({ phase, entries: unreviewedEntriesForPhase(manifest, phase) }).toEqual({ phase, entries: [] });
+        // Later phases still have review work; each must clear its own list before it starts.
+        expect([2, 5, 6, 7].every(phase => unreviewedEntriesForPhase(manifest, phase).length > 0)).toBe(true);
+        // A table's phase is its key's phase, else the earliest phase among its references.
+        const keyPhase = new Map(manifest.keys.map(key => [key.table, key.phase]));
+        const tablePhase = table => keyPhase.get(table) ??
+            Math.min(...manifest.references.filter(reference => reference.table === table).map(reference => reference.phase));
+        const inDomains = table => [1, 3, 4].includes(tablePhase(table));
+        expect(manifest.jsonColumns.filter(entry => inDomains(entry.table) && entry.ids === 'unreviewed')
+            .map(entry => `${entry.table}.${entry.column}`)).toEqual([]);
+        // References on pilot, queue and History tables list writers even when their target converts later.
+        expect(manifest.references.filter(reference => inDomains(reference.table) && reference.writers === 'unreviewed')
+            .map(reference => reference.id)).toEqual([]);
+    });
+
+    test('records the text, JSON, cursor and surface inventory', () => {
+        const count = (list, field) => list.reduce((counts, entry) => ({ ...counts, [entry[field]]: (counts[entry[field]] ?? 0) + 1 }), {});
+        expect(manifest.textIdColumns).toHaveLength(105);
+        expect(count(manifest.textIdColumns, 'class')).toEqual({ external: 18, internal_ref: 14, symbolic: 64, token: 9 });
+        expect(manifest.jsonColumns).toHaveLength(125);
+        expect(count(manifest.jsonColumns, 'ids')).toEqual({ none: 37, opaque: 2, paths: 21, unreviewed: 65 });
+        expect(count(manifest.cursors, 'storage')).toEqual({ column: 8, text_column: 2, transient: 6 });
+        expect(manifest.externalSurfaces).toHaveLength(16);
+        expect(manifest.externalSurfaces.filter(surface => surface.review === 'unreviewed').map(surface => surface.phase).sort()).toEqual([5, 6, 7]);
+    });
+
+    test('pairs each column cursor with exactly one kind cursor reference', () => {
+        const cursorReferences = manifest.references.filter(reference => reference.kind === 'cursor').map(reference => reference.id).sort();
+        const columnCursors = manifest.cursors.filter(cursor => cursor.storage === 'column').map(cursor => cursor.reference).sort();
+        expect(cursorReferences).toHaveLength(8);
+        expect(columnCursors).toEqual(cursorReferences);
+    });
+
+    test('marks the never-rewritten evidence immutable', () => {
+        const evidence = immutableEvidence(manifest).map(entry => `${entry.table}.${entry.column}`);
+        expect(evidence).toEqual(expect.arrayContaining([
+            'classification_queue_decision_witnesses.witness',
+            'classification_intake_receipts.decision_context',
+            'classification_policy_evaluation_captures.payload',
+            'classification_history.metadata',
+        ]));
+        const answerReceipts = immutableEvidence(manifest).filter(entry => entry.scope.endsWith('.runtime_question_answer'));
+        expect(answerReceipts.length).toBeGreaterThan(0);
+        const immutableSurfaces = manifest.externalSurfaces.filter(surface => surface.immutable).map(surface => surface.id);
+        expect(immutableSurfaces).toEqual(expect.arrayContaining([
+            'discord.receipt-marker-v1', 'configuration-archive-2.0', 'gateway.source-task-id', 'discord.completed-controls',
+        ]));
+        expect(manifest.externalSurfaces.find(surface => surface.id === 'discord.completed-controls').legacyResolution).toBe('legacy_id');
+    });
+
+    test('ties the gateway surface to the gateway source task reference only', () => {
+        const gatewaySurfaces = manifest.externalSurfaces.filter(surface => surface.kind === 'gateway_column');
+        expect(gatewaySurfaces.map(surface => surface.gatewayReference)).toEqual(['ollama_gateway.request_binding.source_task_id']);
     });
 
     test('records the program inventory and starts every entry in the legacy state', () => {

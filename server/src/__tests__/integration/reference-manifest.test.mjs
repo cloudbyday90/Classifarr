@@ -4,7 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import { getPool } from './setup.mjs';
 import { isIntegerManifestType, readReferenceCatalog } from '../../scripts/referenceManifest/catalogQueries.mjs';
 import { diffReferenceManifest, formatReferenceManifestDiff } from '../../scripts/referenceManifest/manifestDiff.mjs';
-import { loadReferenceManifest, validateReferenceManifest } from '../../scripts/referenceManifest/manifestSchema.mjs';
+import { sampleJsonColumns } from '../../scripts/referenceManifest/jsonKeySampling.mjs';
+import {
+    isJsonType, isTextIdType, loadReferenceManifest, TEXT_ID_COLUMN_NAME, validateReferenceManifest,
+} from '../../scripts/referenceManifest/manifestSchema.mjs';
 
 /**
  * Fail-closed catalog check for the UUIDv7 reference manifest, run against the
@@ -54,6 +57,52 @@ describe('reference manifest agrees with the migrated catalog', () => {
             const changed = await readReferenceCatalog(client);
             const findings = diffReferenceManifest(manifest, changed);
             expect(findings).toEqual([{ code: 'column_unclassified', subject: 'error_log.reference_manifest_probe_id', detail: 'bigint column is not classified' }]);
+        } finally {
+            await client.query('ROLLBACK');
+        }
+    });
+
+    test('every catalog JSON column and ID-like text column is listed', () => {
+        const json = new Set(manifest.jsonColumns.map(entry => `${entry.table}.${entry.column}`));
+        const text = new Set(manifest.textIdColumns.map(entry => `${entry.table}.${entry.column}`));
+        const catalogJson = catalog.columns.filter(column => isJsonType(column.dataType)).map(column => `${column.table}.${column.column}`);
+        const catalogText = catalog.columns.filter(column => isTextIdType(column.dataType) && TEXT_ID_COLUMN_NAME.test(column.column))
+            .map(column => `${column.table}.${column.column}`);
+        expect(catalogJson.filter(column => !json.has(column))).toEqual([]);
+        expect(catalogText.filter(column => !text.has(column))).toEqual([]);
+        expect(catalogJson).toHaveLength(manifest.jsonColumns.length);
+    });
+
+    test('the diff notices a new JSON column and a new ID-like text column', async () => {
+        await client.query('BEGIN');
+        try {
+            await client.query('ALTER TABLE error_log ADD COLUMN reference_manifest_probe jsonb');
+            await client.query('ALTER TABLE error_log ADD COLUMN reference_manifest_probe_ids text');
+            await client.query('ALTER TABLE error_log ADD COLUMN reference_manifest_probe_label text');
+            const findings = diffReferenceManifest(manifest, await readReferenceCatalog(client));
+            expect(findings).toEqual([
+                { code: 'json_column_unclassified', subject: 'error_log.reference_manifest_probe', detail: 'jsonb column is not listed in jsonColumns' },
+                { code: 'text_column_unclassified', subject: 'error_log.reference_manifest_probe_ids', detail: 'text column with an ID-like name is not listed in textIdColumns' },
+            ]);
+        } finally {
+            await client.query('ROLLBACK');
+        }
+    });
+
+    test('the JSON key sampler reads every listed column and flags an undeclared key', async () => {
+        await client.query('BEGIN');
+        try {
+            await client.query(`INSERT INTO error_log (level, module, message, metadata)
+                VALUES ('ERROR', 'reference-manifest-probe', 'probe', '{"taskId": 1, "probeOrphanId": 2}'::jsonb)`);
+            await client.query("SET LOCAL statement_timeout = '15s'");
+            const results = await sampleJsonColumns(client, manifest, { rows: 50 });
+            expect(results).toHaveLength(manifest.jsonColumns.length);
+            const metadata = results.find(result => result.table === 'error_log' && result.column === 'metadata');
+            expect(metadata.error).toBeUndefined();
+            expect(metadata.sampledRows).toBeGreaterThan(0);
+            expect(metadata.undeclared).toContain('$.probeOrphanId');
+            expect(metadata.undeclared).not.toContain('$.taskId');
+            expect(results.every(result => !result.error)).toBe(true);
         } finally {
             await client.query('ROLLBACK');
         }
