@@ -64,8 +64,12 @@ async function seedIntent({ tag, intentId, arrType }, now) {
 beforeAll(async () => {
   await db.query(`INSERT INTO users (id, username, password_hash, role)
     VALUES (1, 'bulk-intent-fixture', 'synthetic-not-a-credential', 'admin') ON CONFLICT (id) DO NOTHING`);
+  // Establishment writes a rollback snapshot that expires 14 days after `now`, and the
+  // table requires that expiry to be later than the row's real creation time, so the
+  // fixture clock follows the real clock: one hour back, whole minutes, one per case.
+  const baseMs = Math.floor((Date.now() - 3_600_000) / 60_000) * 60_000;
   for (const [index, item] of cases.entries()) {
-    fixtures.push(await seedIntent(item, new Date(Date.UTC(2026, 10, 27, 12, index))));
+    fixtures.push(await seedIntent(item, new Date(baseMs + index * 60_000)));
   }
 });
 
