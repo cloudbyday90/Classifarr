@@ -72,12 +72,17 @@ async function verifySchemaReadiness({ database, environment, restrictedAuthorit
     lease.assertHealthy();
     assertKnownMigrations(applied, files);
     // Only a build that packages a program migration needs PostgreSQL 18; others keep starting as before.
+    const appliedSet = new Set(applied);
     if (files.some(filename => isUuidProgramMigration(filename))) {
       const version = await readDatabaseServerVersion(client);
       lease.assertHealthy();
-      if (!version.supported) throw new Error(POSTGRES_VERSION_UNSUPPORTED);
+      // The held outcome lets an external-schema start enter upgrade maintenance instead of refusing.
+      if (!version.supported) {
+        const heldBefore = applied ? files.find(filename => isUuidProgramMigration(filename) && !appliedSet.has(filename)) ?? null : 'current.sql';
+        throw Object.assign(new Error(POSTGRES_VERSION_UNSUPPORTED), { outcome: Object.freeze({ status: 'held', heldBefore,
+          reasons: Object.freeze([POSTGRES_VERSION_UNSUPPORTED]), postgres: version }) });
+      }
     }
-    const appliedSet = new Set(applied);
     if (!applied || files.some(filename => !appliedSet.has(filename))) {
       throw new Error('schema_maintenance_required');
     }

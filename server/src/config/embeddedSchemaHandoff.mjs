@@ -2,11 +2,28 @@
 import { readOperatingMode } from './operatingMode.mjs';
 import { readSchemaMaintenanceMode } from './schemaMaintenanceMode.mjs';
 
-/** Routing hint only: callers must independently verify the database ledger. */
-export function hasEmbeddedSchemaHandoff(environment = process.env) {
+// supervised: maintenance completed. held: maintenance held the upgrade and one re-run
+// remains for this supervisor start. held_final: held again after that re-run.
+const HANDOFFS = Object.freeze({
+  'supervised-v1': 'supervised',
+  'supervised-held-v1': 'held',
+  'supervised-held-final-v1': 'held_final',
+});
+export const EMBEDDED_SCHEMA_HANDOFF_VALUES = Object.freeze({
+  supervised: 'supervised-v1', held: 'supervised-held-v1', held_final: 'supervised-held-final-v1',
+});
+
+/** Routing hint only: callers must independently verify the database ledger or the hold. */
+export function readEmbeddedSchemaHandoff(environment = process.env) {
   const value = environment.CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF;
-  if (value === undefined) return false;
-  if (value !== 'supervised-v1' || readOperatingMode(environment) !== 'normal'
+  if (value === undefined) return null;
+  const handoff = typeof value === 'string' && Object.hasOwn(HANDOFFS, value) ? HANDOFFS[value] : null;
+  if (!handoff || readOperatingMode(environment) !== 'normal'
     || readSchemaMaintenanceMode(environment) !== 'startup') throw new Error('embedded_schema_handoff_invalid');
-  return true;
+  return handoff;
+}
+
+/** Any supervised handoff means the maintenance child owns schema changes; never migrate in process. */
+export function hasEmbeddedSchemaHandoff(environment = process.env) {
+  return readEmbeddedSchemaHandoff(environment) !== null;
 }

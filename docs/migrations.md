@@ -85,9 +85,36 @@ node src/scripts/runDatabaseSchemaMaintenance.mjs --apply
 ```
 
 The command acquires the maintenance lock, checks restore readiness, and applies
-pending files. A busy result is exit 75. A restore-verification refusal is not
+pending files. A busy result is exit 75. A held result is exit 77: an update
+cannot be applied yet, and nothing from that update on was applied. The printed
+result names the reason. A restore-verification refusal is exit 78 and is not
 permission to bypass the restore guard. Keep workers stopped on failure and
 inspect maintenance logs. Do not grant the web process elevated credentials.
+
+## Upgrade maintenance mode
+
+Some updates can only be applied once a condition is met, for example a
+PostgreSQL server of version 18 or newer. When such an update is held, Classifarr
+applies every update before it, applies nothing from it on, and starts in
+upgrade maintenance mode instead of normal operation:
+
+- The web server stays reachable. `/health` returns HTTP 200 with
+  `status: maintenance`, so the container health check passes and the container
+  is not restarted.
+- Normal features, background work, Discord and webhooks stay off. Only sign-in
+  is available, and only when the database already has an administrator.
+- The container log names the reason with fixed guidance. A held update is not
+  a migration failure and does not ask you to open an issue.
+
+Upgrade maintenance mode cannot be selected with `CLASSIFARR_RUNTIME_MODE`, and
+restore mode takes precedence over it. When the reason clears, the application
+exits with code 79. In the Docker image, maintenance then runs once more and
+normal operation starts; any further exit is left to the container's restart
+policy. Outside the image, start Classifarr again. With separately managed
+migrations, run the maintenance operation above first, as for any release.
+
+Other migration failures are unchanged: the container exits and no web server
+starts.
 
 For the bundled database, `CLASSIFARR_SCHEMA_MAINTENANCE` must be omitted (the
 default) or `startup`. The staged `external` mode is for separately maintained

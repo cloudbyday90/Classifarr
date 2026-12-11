@@ -28,6 +28,7 @@ test('HTTPS startup scopes a real listener, timer and compute; shutdown preserve
   try {
     server = await startApplication({ database: {}, environment: { CLASSIFARR_OLLAMA_ROUTING_FILE: path }, processRef,
       onAdmissionLost() {}, acquireAdmission: async () => ({ assertHealthy() {}, release() {} }),
+      runInProcessMigrations: async () => ({ status: 'complete' }),
       loadNormal: async () => {
         owner = getOllamaApplicationBinding();
         timer = new Promise(resolve => { setTimeout(() => resolve(getOllamaApplicationBinding()), 5); });

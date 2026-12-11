@@ -126,10 +126,15 @@ describe('migration runner rules on a disposable template0 database', () => {
     });
 
     test('a runner that opts in returns the held outcome on the maintenance session', async () => {
-      const runnerFactory = options => createMigrationRunner({ ...options, fileSystem: fixtureFileSystem(files),
-        readServerVersion: reportedBelow, returnHeldOutcome: true });
-      // Until upgrade maintenance mode consumes the outcome, the maintenance postflight still refuses the partial ledger.
-      await expect(maintain({ runnerFactory })).rejects.toThrow('schema_maintenance_incomplete');
+      const requested = [];
+      const runnerFactory = options => {
+        requested.push(options.returnHeldOutcome);
+        return createMigrationRunner({ ...options, fileSystem: fixtureFileSystem(files), readServerVersion: reportedBelow });
+      };
+      // Schema maintenance opts in itself and returns the hold for upgrade maintenance mode,
+      // instead of refusing the partial ledger as incomplete.
+      await expect(maintain({ runnerFactory })).resolves.toEqual(unsupported);
+      expect(requested).toEqual([true]);
       await nothingFromTheBoundary();
     });
   });

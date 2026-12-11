@@ -85,7 +85,11 @@ deployment type. When the server is older than 18:
 - Database updates that need PostgreSQL 18 are not applied, and nothing is
   written for them. Updates for older releases still apply as before.
 - A release that includes such an update does not start normal operation until
-  the server is upgraded.
+  the server is upgraded. It starts in
+  [upgrade maintenance mode](migrations.md#upgrade-maintenance-mode) instead: the
+  health check reports `maintenance` with HTTP 200, normal features and
+  background work stay off, and the container log names the reason. After
+  upgrading the server, restart Classifarr.
 
 `GET /api/system/status` reports the result in its `postgres` object; see the
 [System API](api/system.md#get-apisystemstatus).

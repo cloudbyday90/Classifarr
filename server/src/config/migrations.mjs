@@ -368,6 +368,7 @@ export function createMigrationRunner(options) {
     return new MigrationRunner(options);
 }
 
-const migrationRunner = createMigrationRunner({ diagnostics: createMigrationDiagnostics() });
+// The bare in-process start serves a held outcome through upgrade maintenance mode.
+const migrationRunner = createMigrationRunner({ diagnostics: createMigrationDiagnostics(), returnHeldOutcome: true });
 
 export { migrationRunner };

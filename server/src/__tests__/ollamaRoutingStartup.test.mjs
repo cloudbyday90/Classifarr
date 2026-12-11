@@ -22,7 +22,7 @@ const environment = () => ({ CLASSIFARR_OLLAMA_ROUTING_FILE: path });
 function options() {
   return { database: {}, environment: environment(), processRef: new EventEmitter(), onAdmissionLost: jest.fn(),
     acquireAdmission: jest.fn().mockResolvedValue({ assertHealthy() {}, release() {} }),
-    loadNormal: jest.fn(), loadRestore: jest.fn() };
+    loadNormal: jest.fn(), loadRestore: jest.fn(), runInProcessMigrations: jest.fn(async () => ({ status: 'complete' })) };
 }
 test('absent setting does no work; explicit blank path refuses', async () => {
   expect(await loadOllamaRoutingStartup({})).toBeNull();

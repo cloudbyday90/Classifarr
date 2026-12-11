@@ -20,17 +20,18 @@ import { postUpgradeService } from '../services/postUpgradeService.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { readSchemaMaintenanceMode } from '../config/schemaMaintenanceMode.mjs';
 import { hasEmbeddedSchemaHandoff } from '../config/embeddedSchemaHandoff.mjs';
+import { readHeldOutcome, SchemaMaintenanceHeldError } from '../config/upgradeMaintenanceContract.mjs';
+import { hasCompletedStartupSchemaMigrations, runStartupSchemaMigrations } from './startupSchemaMigrations.mjs';
 
 const logger = createLogger('Preflight');
 
-async function runMigrations(migrationRunner) {
-  try {
-    const result = await migrationRunner.run();
-    logger.info(`Migrations complete (${result.total} total, ${result.applied} newly applied)`);
-  } catch (migrationError) {
-    logger.error('Migration error:', { error: migrationError.message });
-    throw migrationError;
-  }
+async function runMigrations(migrationRunnerService) {
+  // startApplication normally runs this step before importing normal services; never twice.
+  if (hasCompletedStartupSchemaMigrations(migrationRunnerService)) return;
+  const result = await runStartupSchemaMigrations({ migrationRunnerService });
+  // Normal runtime must never start on a held schema.
+  const held = readHeldOutcome(result);
+  if (held) throw new SchemaMaintenanceHeldError(held);
 }
 
 async function prewarmHnswIndexes(database) {
