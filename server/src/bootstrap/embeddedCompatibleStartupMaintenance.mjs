@@ -4,6 +4,7 @@ import { parseEmbeddedId } from './embeddedIdentityPolicy.mjs';
 import { observeEmbeddedMaintenance } from './embeddedMaintenanceOutput.mjs';
 import { compatibleMaintenanceEnvironment } from './embeddedCompatibleMaintenanceEnvironment.mjs';
 import { RESTORE_VERIFICATION_REQUIRED_EXIT, RESTORE_VERIFICATION_REQUIRED_MESSAGE } from '../utils/schemaMaintenanceFailure.mjs';
+import { SCHEMA_MAINTENANCE_HELD_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 
 /** One pre-runtime assessment using today's identity; not privilege separation. */
 export function startCompatibleStartupMaintenance({ spawnFn = spawn, report = () => {},
@@ -23,6 +24,9 @@ export function startCompatibleStartupMaintenance({ spawnFn = spawn, report = ()
     try {
       if (result.signal === null && result.code === RESTORE_VERIFICATION_REQUIRED_EXIT) {
         report('restore_verification_incomplete', 'shared_identity', 'schema', RESTORE_VERIFICATION_REQUIRED_MESSAGE);
+      } else if (result.signal === null && result.code === SCHEMA_MAINTENANCE_HELD_EXIT) {
+        // Not a failure: the supervisor starts upgrade maintenance mode. The code passes through unchanged.
+        report('held', 'shared_identity', 'schema');
       } else {
         report(status ? 'complete' : result.signal === null && result.code === 75 ? 'deferred' : 'failed', 'shared_identity', 'schema');
       }

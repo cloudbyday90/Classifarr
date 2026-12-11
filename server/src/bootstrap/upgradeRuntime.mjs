@@ -1,0 +1,100 @@
+/* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+
+import { router as defaultAuthRouter } from '../routes/auth.mjs';
+import { createUpgradeApp } from './createUpgradeApp.mjs';
+import { refreshFromDatabase } from '../config/runtimeSettings.mjs';
+import { assessUpgradeHold } from '../services/upgradeHoldAssessment.mjs';
+import { isUpgradeHoldReason, UPGRADE_HOLD_REASON_COPY, UPGRADE_READY_EXIT } from '../config/upgradeMaintenanceContract.mjs';
+import { createLogger } from '../utils/logger.mjs';
+
+// The logger is never bound to the database here: the first converted tables are the
+// log tables, and upgrade maintenance must not write rows in a shape about to change.
+const logger = createLogger('UpgradeMaintenance');
+
+/** Read-only: sign-in needs the users table and an administrator; a held fresh database has neither. */
+export async function readSignInAvailability(database) {
+  const table = await database.query("SELECT to_regclass('public.users') AS users_table");
+  if (!table.rows[0]?.users_table) return false;
+  const admin = await database.query("SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin') AS has_admin");
+  return admin.rows[0]?.has_admin === true;
+}
+
+/** Mutable serving state. Reasons only ever come from the closed set. */
+export function createUpgradeState({ reasons, signInAvailable }) {
+  let current = Object.freeze([]);
+  const state = {
+    setReasons(next) {
+      if (!Array.isArray(next) || !next.every(isUpgradeHoldReason)) throw new Error('upgrade_reason_invalid');
+      current = Object.freeze([...new Set(next)]);
+    },
+    getState: () => ({ reasons: current, signInAvailable }),
+  };
+  state.setReasons(reasons);
+  return state;
+}
+
+/**
+ * Ends upgrade maintenance with UPGRADE_READY_EXIT once. Supervised: the supervisor re-runs
+ * schema maintenance once and starts the application. Unsupervised (bare start or external
+ * schema): the process exits, and the next start applies the update (bare start) or refuses
+ * until the separately managed maintenance has run (external), exactly as today.
+ */
+export function createUpgradeRerunRequest({ processRef = process, getServer = () => null, forceAfterMs = 10_000 }) {
+  let requested = false;
+  return reason => {
+    if (requested) return false;
+    requested = true;
+    logger.info('Upgrade maintenance is ready; ending this process so maintenance runs again', { reason });
+    const exit = () => processRef.exit(UPGRADE_READY_EXIT);
+    const server = getServer();
+    if (!server) { exit(); return true; }
+    // A request that does not drain cannot keep the ready signal from reaching the supervisor.
+    const force = setTimeout(exit, forceAfterMs);
+    force.unref?.();
+    server.close(() => { clearTimeout(force); exit(); });
+    return true;
+  };
+}
+
+/**
+ * Caller holds the exclusive upgrade maintenance admission for the whole process.
+ * rerun: 'supervisor' when a ready exit leads to one in-process maintenance re-run,
+ * 'restart' when it ends the process and the next start continues.
+ * startCoordinator (optional) receives `{ database, state, requestRerun, rerun }`.
+ */
+export async function startUpgradeServer({ database, held = null, rerun = 'restart', schemaEnvironment = {},
+  port = process.env.PORT || 21324, processRef = process, authRouter = defaultAuthRouter,
+  assess = assessUpgradeHold, readSignIn = readSignInAvailability, refreshSettings = refreshFromDatabase,
+  createApp = createUpgradeApp, startCoordinator = null }) {
+  if (!['supervisor', 'restart'].includes(rerun)) throw new Error('upgrade_rerun_mode_invalid');
+  let server = null;
+  const requestRerun = createUpgradeRerunRequest({ processRef, getServer: () => server });
+  // Own detection: a routing hint or caller outcome cannot put this process into upgrade mode.
+  const assessment = await assess({ database, environment: schemaEnvironment });
+  if (assessment.reasons.length === 0) {
+    logger.warn('Upgrade maintenance found nothing holding the update', { heldBefore: held?.heldBefore ?? null });
+    requestRerun('not_held');
+    return null;
+  }
+  const state = createUpgradeState({ reasons: assessment.reasons, signInAvailable: await readSignIn(database) });
+  // Settings are read-only here; a fresh database has no settings table and keeps defaults.
+  await refreshSettings();
+  const app = createApp({ database, authRouter, getState: state.getState });
+  server = await new Promise((resolve, reject) => {
+    const listener = app.listen(port, '0.0.0.0', () => resolve(listener));
+    listener.once('error', reject);
+  });
+  for (const reason of assessment.reasons) {
+    logger.warn(`Upgrade maintenance mode: ${UPGRADE_HOLD_REASON_COPY[reason]}`, { reason, heldBefore: assessment.heldBefore });
+  }
+  const stop = () => {
+    // Process exit ends the pinned admission session and its exclusive lock.
+    const force = setTimeout(() => processRef.exit(1), 10_000);
+    force.unref?.();
+    server.close(() => { clearTimeout(force); processRef.exit(0); });
+  };
+  processRef.once('SIGTERM', stop);
+  processRef.once('SIGINT', stop);
+  await startCoordinator?.({ database, state, requestRerun, rerun });
+  return server;
+}

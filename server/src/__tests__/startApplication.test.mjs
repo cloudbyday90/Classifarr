@@ -12,6 +12,7 @@ function setup(mode) {
     database: {}, environment: mode === undefined ? {} : { CLASSIFARR_RUNTIME_MODE: mode },
     processRef: new EventEmitter(), acquireAdmission: jest.fn().mockResolvedValue(admission),
     onAdmissionLost: jest.fn(), loadNormal: jest.fn().mockResolvedValue(normal), loadRestore: jest.fn().mockResolvedValue(restore),
+    runInProcessMigrations: jest.fn().mockResolvedValue({ status: 'complete', applied: 0, total: 1 }),
   };
   return { options, admission, normal, restore, start: () => startApplication(options) };
 }
@@ -21,7 +22,8 @@ test('normal default admits before importing normal services and retains lock th
   await expect(start()).resolves.toBe('normal');
   expect(options.acquireAdmission).toHaveBeenCalledWith({ database: options.database, onLost: options.onAdmissionLost });
   expect(options.acquireAdmission.mock.invocationCallOrder[0]).toBeLessThan(options.loadNormal.mock.invocationCallOrder[0]);
-  expect(admission.assertHealthy).toHaveBeenCalledTimes(2);
+  expect(admission.assertHealthy).toHaveBeenCalledTimes(3);
+  expect(options.runInProcessMigrations.mock.invocationCallOrder[0]).toBeLessThan(options.loadNormal.mock.invocationCallOrder[0]);
   expect(normal.registerServerProcessHandlers).toHaveBeenCalledTimes(1);
   expect(options.loadRestore).not.toHaveBeenCalled();
   expect(admission.release).not.toHaveBeenCalled();
@@ -62,7 +64,8 @@ test('normal startup cannot omit the fail-stop callback', async () => {
 
 test('loss while importing prevents initialization and does not release before process exits', async () => {
   const { start, options, admission, normal } = setup();
-  admission.assertHealthy.mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw new Error('lost'); });
+  admission.assertHealthy.mockImplementationOnce(() => {}).mockImplementationOnce(() => {})
+    .mockImplementationOnce(() => { throw new Error('lost'); });
   await expect(start()).rejects.toThrow('lost');
   expect(normal.startServer).not.toHaveBeenCalled();
   expect(admission.release).not.toHaveBeenCalled();

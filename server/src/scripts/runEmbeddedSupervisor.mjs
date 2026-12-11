@@ -28,6 +28,9 @@ export function embeddedRuntimeComposition({ environment = process.env, start = 
   return {
     ...(normal ? { startMaintenance: () => startMaintenance({ report }), maintenanceTimeoutMs: 920_000 } : {}),
     startApplication: () => start({ environment, queueMaintenance: normal, imageIndexMaintenance: normal, schemaMaintenance: normal }),
+    // Held upgrade: no queue or index channels; the child serves upgrade maintenance mode only.
+    ...(normal ? { startUpgradeApplication: ({ rerunAvailable }) => start({ environment,
+      upgradeMaintenance: rerunAvailable === true ? 'rerun' : 'final' }) } : {}),
     ...(normal ? { attachRuntimeMaintenance: (application, onFatal) => {
       const brokers = [];
       try {

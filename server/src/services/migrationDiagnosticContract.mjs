@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { isUpgradeHoldReason, UPGRADE_HOLD_REASON_COPY, UPGRADE_HOLD_REASONS } from '../config/upgradeMaintenanceContract.mjs';
 
 export const MAX_DIAGNOSTIC_BYTES = 128 * 1024;
 export const DIAGNOSTIC_STEPS = [
@@ -13,6 +14,8 @@ export const DIAGNOSTIC_STEPS = [
 const SAFE_REASONS = [
   'unknown', 'schema_migration_files_unavailable', 'schema_version_not_supported',
   'schema_maintenance_incomplete', 'schema_restore_verification_required',
+  // Held-upgrade reasons are fixed, non-sensitive ids with fixed copy.
+  ...UPGRADE_HOLD_REASONS,
 ];
 const SYSTEM_CODES = new Set(['EACCES', 'EPERM', 'ENOENT', 'ENOSPC', 'EIO', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT']);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -79,8 +82,14 @@ export function sanitizeMigrationError(error) {
   return { errors, errorChainTruncated: truncated || pending.length > 0 };
 }
 
+function heldReason(report) {
+  return (report.events.findLast(event => event.errors?.length)?.errors || [])
+    .map(error => error.reason).find(isUpgradeHoldReason);
+}
+
 export function migrationDiagnosticKind(report) {
   if (report.outcome === 'recovered') return 'recovered';
+  if (heldReason(report)) return 'upgrade_held';
   const codes = (report.events.findLast(event => event.errors?.length)?.errors || []).map(error => error.code);
   if (codes.includes('42501') || codes.includes('EACCES') || codes.includes('EPERM')) return 'permissions';
   if (codes.includes('55P03') || codes.includes('57014')) return 'timeout';
@@ -92,6 +101,7 @@ export function migrationDiagnosticKind(report) {
 export function migrationDiagnosticGuidance(report) {
   const kind = migrationDiagnosticKind(report);
   if (kind === 'recovered') return 'This attempt completed after an earlier failure. Do not repair or replay a migration solely because this historical report exists. Check current library guidance separately.';
+  if (kind === 'upgrade_held') return `${UPGRADE_HOLD_REASON_COPY[heldReason(report)]} Nothing from the held update on was applied. Do not replay migrations or edit migration history.`;
   if (kind === 'permissions') return 'Check the maintenance database role and app-data permissions. Do not grant the web process superuser access. Save this report before changing deployment settings.';
   if (kind === 'timeout') return 'The operation encountered a lock or timeout. Check database activity for this database, stop the conflicting maintenance operation if confirmed, and retry the normal container startup. Do not delete migration history.';
   if (kind === 'storage') return 'Check free space on the database and app-data volumes, preserve a backup, then retry normal startup after resolving the storage problem.';

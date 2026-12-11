@@ -11,6 +11,15 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Upgrade maintenance mode** — Start in upgrade maintenance mode instead of
+  exiting when a database update cannot be applied yet, such as on a
+  PostgreSQL server older than 18. Updates before the held one still apply.
+  Health reports `maintenance` with HTTP 200, only sign-in and setup status
+  are served, and background work, Discord and webhooks stay off. Held
+  maintenance exits with code 77; when the hold clears the application exits
+  with 79 and the Docker image runs maintenance once more before a normal
+  start. Restore mode takes precedence, and `CLASSIFARR_RUNTIME_MODE` cannot
+  select upgrade mode.
 - **UUIDv7 backfill constructor** — Add a deterministic database function
   that builds UUIDv7 keys for existing rows, ordered by creation millisecond
   and then by legacy ID, so every value sorts below keys generated after the

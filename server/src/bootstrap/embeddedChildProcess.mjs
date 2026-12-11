@@ -1,20 +1,28 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { spawn } from 'node:child_process';
+import { EMBEDDED_SCHEMA_HANDOFF_VALUES } from '../config/embeddedSchemaHandoff.mjs';
 
-/** Observe exit immediately. A successful kill() only means a signal was sent. */
-export function startEmbeddedApplication({ spawnFn = spawn, environment = process.env, queueMaintenance = false, imageIndexMaintenance = false, schemaMaintenance = false } = {}) {
+/**
+ * Observe exit immediately. A successful kill() only means a signal was sent.
+ * upgradeMaintenance ('rerun' | 'final') launches the held-upgrade server: no queue or index channels.
+ */
+export function startEmbeddedApplication({ spawnFn = spawn, environment = process.env, queueMaintenance = false, imageIndexMaintenance = false, schemaMaintenance = false, upgradeMaintenance = null } = {}) {
   if (typeof queueMaintenance !== 'boolean' || typeof imageIndexMaintenance !== 'boolean'
     || typeof schemaMaintenance !== 'boolean' || environment.CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF !== undefined
-    || (imageIndexMaintenance && !queueMaintenance)) throw new Error('embedded_application_launch_invalid');
+    || (imageIndexMaintenance && !queueMaintenance)
+    || (upgradeMaintenance !== null && (!['rerun', 'final'].includes(upgradeMaintenance)
+      || queueMaintenance || imageIndexMaintenance || schemaMaintenance))) throw new Error('embedded_application_launch_invalid');
   /** @type {import('node:child_process').StdioOptions} */
   const stdio = ['ignore', 'inherit', 'inherit'];
   if (queueMaintenance) stdio.push('pipe');
   if (imageIndexMaintenance) stdio.push('pipe');
+  const handoff = schemaMaintenance ? EMBEDDED_SCHEMA_HANDOFF_VALUES.supervised
+    : { rerun: EMBEDDED_SCHEMA_HANDOFF_VALUES.held, final: EMBEDDED_SCHEMA_HANDOFF_VALUES.held_final }[upgradeMaintenance];
   const child = spawnFn(process.execPath, ['/app/src/index.mjs'], {
     cwd: '/app', env: { ...environment,
       ...(queueMaintenance ? { CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL: 'stdio-v1' } : {}),
       ...(imageIndexMaintenance ? { CLASSIFARR_IMAGE_INDEX_CHANNEL: 'stdio-v1' } : {}),
-      ...(schemaMaintenance ? { CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-v1' } : {}) },
+      ...(handoff ? { CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: handoff } : {}) },
     shell: false, stdio,
   });
   return { ...observeEmbeddedChild(child), ...(queueMaintenance ? { maintenanceChannel: child.stdio[3] } : {}),

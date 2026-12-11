@@ -6,6 +6,7 @@ import { RUNTIME_MAINTENANCE_LOCK_KEY } from '../utils/backupRestoreSessionContr
 import { SchemaRestoreVerificationRequiredError } from '../utils/schemaMaintenanceFailure.mjs';
 import { assertKnownMigrations, readSchemaLedger, requireMigrationFiles } from './databaseSchemaReadiness.mjs';
 import { createMigrationDiagnostics } from './migrationDiagnostics.mjs';
+import { readHeldOutcome } from '../config/upgradeMaintenanceContract.mjs';
 
 const SEED_MIGRATION = '20260927_120000_seed_restore_admission_gate.sql';
 
@@ -67,19 +68,22 @@ async function performMaintenance({ database, environment, runnerFactory, onEven
     await query("SET idle_in_transaction_session_timeout = '30s'");
     await query('SET search_path = public, pg_temp');
     onEvent('preflight');
-    const runner = runnerFactory({ dbClient: adapter, env: environment, onEvent });
+    const runner = runnerFactory({ dbClient: adapter, env: environment, onEvent, returnHeldOutcome: true });
     const files = requireMigrationFiles(runner);
     const applied = await readSchemaLedger(adapter);
     assertKnownMigrations(applied, files);
     await assertRestoreGate(adapter, applied, { allowLegacySeed: true });
     const result = await runner.run();
+    // Held: nothing from heldBefore on was applied. Upgrade maintenance mode serves it, so the
+    // completeness check is skipped; the ledger and restore gate are still verified.
+    const held = readHeldOutcome(result);
     onEvent('postflight');
     const after = await readSchemaLedger(adapter);
     assertKnownMigrations(after, files);
-    if (!after || files.some(filename => !after.includes(filename))) throw new Error('schema_maintenance_incomplete');
+    if (!held && (!after || files.some(filename => !after.includes(filename)))) throw new Error('schema_maintenance_incomplete');
     await assertRestoreGate(adapter, after);
     lease.assertHealthy();
-    return { status: 'complete', ...result };
+    return held ? result : { status: 'complete', ...result };
   } finally {
     // Destroy the pinned session: releases the session lock even after SQL errors.
     lease.release(true);
