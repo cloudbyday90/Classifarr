@@ -2,6 +2,8 @@
 
 import { assessUpgradeHold } from './upgradeHoldAssessment.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { createUpgradeReconcileDriver } from './uuidReconcile/worker.mjs';
+import { summarizeReconcileStep } from './uuidReconcile/status.mjs';
 
 // stdout and files only: upgrade maintenance never binds the logger to the database.
 const logger = createLogger('UpgradeCoordinator');
@@ -17,29 +19,37 @@ export const UPGRADE_ASSESSMENT_INTERVAL_MS = 30_000;
 /** The pre-contract sequence, in order. Saved status per step arrives with the work that runs it. */
 export const UPGRADE_STEPS = Object.freeze(['reconcile', 'backup', 'verify', 'apply']);
 
-/** Administrator actions. Each reports why it is unavailable until the work it controls exists. */
-const UPGRADE_ACTIONS = Object.freeze({
+/** Administrator actions that have no work to control yet, and why. */
+const UNAVAILABLE_ACTIONS = Object.freeze({
   cancel: 'nothing_running',
   retry: 'nothing_to_retry',
 });
 
 const unavailable = id => Object.freeze({ accepted: false, code: 'action_unavailable', action: id,
-  reason: UPGRADE_ACTIONS[id] });
+  reason: UNAVAILABLE_ACTIONS[id] });
+
+const pendingStep = id => ({ id, status: 'pending', progress: null, updatedAt: null, lastError: null });
 
 /**
  * Owns the upgrade state while upgrade maintenance runs. Single-flight: the next check is
  * scheduled only after the previous one settles. stop() cancels the schedule; an in-flight
  * check finishes within its own limits and its result is discarded. Calls requestRerun at
- * most once, and only when a check succeeds with no reason left. Writes nothing.
+ * most once, and only when a check succeeds with no reason left.
+ *
+ * With `reconcile` (the upgrade reconcile driver), each check first runs one bounded
+ * reconciler tick under the exclusive maintenance lock this process holds, then reads the
+ * saved work for the status, then assesses. The only writes are the reconciler's own:
+ * enrolled `uid` columns and its `schema_upgrade_work` rows. Logs stay off the database.
  */
 export function createUpgradeCoordinator({ database, state, requestRerun, rerun, schemaEnvironment = {},
-  assessment = null, assess = assessUpgradeHold, intervalMs = UPGRADE_ASSESSMENT_INTERVAL_MS,
+  assessment = null, assess = assessUpgradeHold, intervalMs = UPGRADE_ASSESSMENT_INTERVAL_MS, reconcile = null,
   now = () => new Date(), timers = { setTimeout, clearTimeout } }) {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 1) throw new Error('upgrade_assessment_interval_invalid');
   let stopped = false;
   let ready = false;
   let timer = null;
   let inFlight = null;
+  let work = [];
   let postgres = assessment?.postgres ?? null;
   let heldBefore = assessment?.heldBefore ?? null;
   const check = { lastCheckedAt: assessment ? now().toISOString() : null, nextCheckAt: null, lastFailedAt: null, failure: null };
@@ -51,7 +61,26 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     timer?.unref?.();
   };
 
+  const refreshWork = async () => {
+    try { work = await reconcile.readWork(); }
+    catch { logger.warn('Upgrade maintenance could not read saved preparation status'); }
+  };
+
+  const runReconcile = async () => {
+    try {
+      const result = await reconcile.runTick();
+      if (result?.status === 'error') logger.warn('Upgrade preparation batch rolled back', { reasonId: result.reasonId });
+    } catch {
+      logger.warn('Upgrade preparation could not run; it is retried on the next check');
+    }
+    if (!stopped) await refreshWork();
+  };
+
   const runCheck = async () => {
+    if (reconcile) {
+      await runReconcile();
+      if (stopped) return;
+    }
     let result;
     try {
       result = await assess({ database, environment: schemaEnvironment });
@@ -86,24 +115,48 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
 
   const getStatus = () => {
     const { reasons } = state.getState();
+    const steps = UPGRADE_STEPS.map(id => (id === 'reconcile' && reconcile ? summarizeReconcileStep(work) : pendingStep(id)));
+    const pausable = work.some(row => row.actions.pause);
+    const resumable = work.some(row => row.actions.resume);
     return {
       mode: 'upgrade',
       state: ready ? 'ready' : 'held',
       reasons: reasons.map(id => (id === 'postgres_version_unsupported' && postgres ? { id, postgres: { ...postgres } } : { id })),
       heldBefore,
-      steps: UPGRADE_STEPS.map(id => ({ id, status: 'pending', progress: null, updatedAt: null })),
-      progress: { stepsComplete: 0, stepsTotal: UPGRADE_STEPS.length },
+      steps,
+      progress: { stepsComplete: steps.filter(step => step.status === 'complete').length, stepsTotal: UPGRADE_STEPS.length },
       lastError: null,
-      actions: Object.entries(UPGRADE_ACTIONS).map(([id, reason]) => ({ id, available: false, unavailableReason: reason })),
+      work: work.map(row => ({ ...row, actions: { ...row.actions } })),
+      actions: [
+        ...Object.entries(UNAVAILABLE_ACTIONS).map(([id, reason]) => ({ id, available: false, unavailableReason: reason })),
+        { id: 'pause', available: pausable, unavailableReason: pausable ? null : 'nothing_to_pause' },
+        { id: 'resume', available: resumable, unavailableReason: resumable ? null : 'nothing_paused' },
+      ],
       rerun,
       check: { intervalMs, ...check },
     };
+  };
+
+  /**
+   * Pause or resume one work row, named by kind, key and the revision the administrator
+   * saw. Refused once the update is ready or the coordinator stopped. A changed row
+   * refreshes the saved status and starts a check, which joins one already in flight.
+   */
+  const setPaused = async (action, paused) => {
+    if (!reconcile || stopped || ready) return { outcome: 'unavailable', work: null };
+    const outcome = await reconcile.setPaused(action, paused);
+    if (outcome.outcome === 'changed') {
+      await refreshWork();
+      checkNow().catch(error => logger.warn('Upgrade maintenance check after a preparation change failed', { error: error?.message }));
+    }
+    return outcome;
   };
 
   return {
     start() { schedule(); },
     stop() {
       stopped = true;
+      reconcile?.stop();
       if (timer) { timers.clearTimeout(timer); timer = null; }
       check.nextCheckAt = null;
     },
@@ -111,12 +164,18 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     getStatus,
     cancel: () => unavailable('cancel'),
     retry: () => unavailable('retry'),
+    pauseWork: action => setPaused(action, true),
+    resumeWork: action => setPaused(action, false),
   };
 }
 
-/** startUpgradeServer's coordinator hook: the first check is one interval after the start assessment. */
+/**
+ * startUpgradeServer's coordinator hook: the first check is one interval after the start
+ * assessment. The reconciler runs inside each check.
+ */
 export function startUpgradeCoordinator(context) {
-  const coordinator = createUpgradeCoordinator(context);
+  const coordinator = createUpgradeCoordinator({
+    reconcile: createUpgradeReconcileDriver({ database: context.database }), ...context });
   coordinator.start();
   return coordinator;
 }

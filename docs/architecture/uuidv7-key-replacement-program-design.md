@@ -221,7 +221,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-6a | [Upgrade maintenance plumbing](uuidv7-upgrade-maintenance-plumbing-design.md): held outcome, exit, supervisor and startup plumbing, minimal upgrade maintenance server ([outcome](uuidv7-upgrade-maintenance-plumbing-outcome.md)) | P0-4, P0-5 |
 | P0-6b | [Upgrade maintenance view](uuidv7-upgrade-maintenance-view-design.md): coordinator that re-checks the hold and requests the ready exit, administrator status route, client router guard and upgrade page ([outcome](uuidv7-upgrade-maintenance-view-outcome.md)) | P0-6a |
 | P0-6c | [Selected deployment upgrade maintenance](uuidv7-selected-deployment-upgrade-design.md): the selected startup composes the upgrade child, held hints accepted in external schema mode, one maintenance re-run inside the selection lease ([outcome](uuidv7-selected-deployment-upgrade-outcome.md)) | P0-6a |
-| P0-7 | Upgrade work state and `_uid` reconciler framework | P0-3a, P0-6b |
+| P0-7 | [Upgrade work state and reconciler](uuidv7-reconciler-design.md): `schema_upgrade_work` with persisted backfill ceiling, keyset position and revision; bounded `_uid` reconciler (empty registry) on the scheduler and in the upgrade coordinator; `reconcile_incomplete` and `reconcile_paused` holds; replay-safe pause and resume ([outcome](uuidv7-reconciler-outcome.md)) | P0-3a, P0-6b |
 | P0-8 | Pre-contract dump: service, verification, status, retention | P0-6b, P0-7 |
 | P0-9 | Contract gate, re-run and restore design | P0-6b to P0-8 |
 | P0-10 | [Backfill UUIDv7 constructor](uuidv7-backfill-constructor-design.md): deterministic SQL function, clamp and caller patterns, first program migration ([outcome](uuidv7-backfill-constructor-outcome.md)) | P0-4, P0-5 |

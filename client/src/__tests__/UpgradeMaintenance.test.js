@@ -5,7 +5,7 @@ import UpgradeMaintenance from '@/views/UpgradeMaintenance.vue'
 import { UPGRADE_REASON_COPY } from '@/utils/upgradeMaintenancePresentation'
 
 const { api, router } = vi.hoisted(() => ({
-  api: { getUpgradeModeSummary: vi.fn(), getUpgradeStatus: vi.fn(), resumeUpgradeSession: vi.fn() },
+  api: { getUpgradeModeSummary: vi.fn(), getUpgradeStatus: vi.fn(), resumeUpgradeSession: vi.fn(), setUpgradeWorkPaused: vi.fn() },
   router: { replace: vi.fn() },
 }))
 vi.mock('@/api/upgradeApi', () => api)
@@ -46,6 +46,7 @@ describe('upgrade maintenance view', () => {
     api.getUpgradeModeSummary.mockReset().mockResolvedValue(SUMMARY)
     api.getUpgradeStatus.mockReset().mockResolvedValue(heldStatus())
     api.resumeUpgradeSession.mockReset().mockRejectedValue(httpError(401))
+    api.setUpgradeWorkPaused.mockReset()
     router.replace.mockReset().mockResolvedValue(undefined)
   })
   afterEach(() => {
@@ -176,6 +177,52 @@ describe('upgrade maintenance view', () => {
     expect(router.replace).toHaveBeenCalledExactlyOnceWith('/')
     await vi.advanceTimersByTimeAsync(120_000)
     expect(router.replace).toHaveBeenCalledTimes(1)
+  })
+
+  describe('preparing existing records', () => {
+    const row = (overrides = {}) => ({ workKind: 'key_backfill', workKey: 'media_items.id', status: 'running', rowsTotal: 100, rowsDone: 40,
+      rowsUnresolved: 0, reasonId: null, revision: 3, actions: { pause: true, resume: false }, ...overrides })
+    const withWork = work => heldStatus({ work, actions: [...heldStatus().actions,
+      { id: 'pause', available: true, unavailableReason: null }, { id: 'resume', available: false, unavailableReason: 'nothing_paused' }] })
+
+    it('lists the work with per-item pause; pause and resume stay out of the general actions', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withWork([row(), row({ workKind: 'reference_reconcile', workKey: 'classification_log.media_id',
+        status: 'failed', reasonId: 'unresolved_references', rowsUnresolved: 2, actions: { pause: false, resume: true } })]))
+      await render()
+      const items = wrapper.findAll('[data-work]')
+      expect(items.map(item => item.attributes('data-work'))).toEqual(['key_backfill:media_items.id', 'reference_reconcile:classification_log.media_id'])
+      expect(items[0].text()).toContain('New record keys for media_items')
+      expect(items[0].text()).toContain('Running · 40 of 100 records checked')
+      expect(items[1].text()).toContain('2 records link to a missing record')
+      expect(items[1].get('[data-test="resume-work"]').attributes('aria-label')).toBe('Resume Links from classification_log.media_id')
+      expect(wrapper.findAll('button[disabled]').map(button => button.text())).toEqual(['Cancel', 'Retry'])
+    })
+
+    it('pause sends the item and the revision shown, then refreshes', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withWork([row()]))
+      api.setUpgradeWorkPaused.mockResolvedValue({ accepted: true, changed: true, work: row({ status: 'paused', revision: 4 }) })
+      await render()
+      await wrapper.get('[data-test="pause-work"]').trigger('click')
+      await flushPromises()
+      expect(api.setUpgradeWorkPaused).toHaveBeenCalledExactlyOnceWith('pause', { workKind: 'key_backfill', workKey: 'media_items.id', revision: 3 })
+      expect(api.getUpgradeStatus).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('[data-test="work-message"]').text()).toBe('Paused. The update stays held until this is resumed.')
+    })
+
+    it('a stale revision explains the conflict without server detail', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withWork([row({ status: 'paused', actions: { pause: false, resume: true } })]))
+      api.setUpgradeWorkPaused.mockRejectedValue(httpError(409, { code: 'UPGRADE_WORK_REVISION_CONFLICT', error: 'private' }))
+      await render()
+      await wrapper.get('[data-test="resume-work"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="work-message"]').text()).toBe('This work changed since it was shown. The list is refreshed; try again if it still applies.')
+      expect(wrapper.text()).not.toContain('private')
+    })
+
+    it('shows no section when there is no work', async () => {
+      await render()
+      expect(wrapper.find('#upgrade-work-heading').exists()).toBe(false)
+    })
   })
 
   it('without any answer yet, keeps the public reasons it has and keeps trying', async () => {

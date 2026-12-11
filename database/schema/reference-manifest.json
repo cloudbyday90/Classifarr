@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261211_202315_add_backfill_uuidv7_constructor.sql",
+  "snapshotMigration": "20261211_230000_add_schema_upgrade_work.sql",
   "keys": [
     {
       "table": "ai_provider_config",
@@ -5595,6 +5595,13 @@
     "scheduler_execution_receipts": [
       "observation_count"
     ],
+    "schema_upgrade_work": [
+      "attempts",
+      "revision",
+      "rows_done",
+      "rows_total",
+      "rows_unresolved"
+    ],
     "sonarr_config": [
       "port",
       "quality_profile_id",
@@ -7044,6 +7051,17 @@
         "server/src/services/schedulerExecutionReceiptRepository.mjs"
       ],
       "note": "CHECK outcome_chk: five values."
+    },
+    {
+      "table": "schema_upgrade_work",
+      "column": "reason_id",
+      "type": "text",
+      "class": "symbolic",
+      "writers": [
+        "server/src/services/uuidReconcile/batch.mjs",
+        "server/src/services/uuidReconcile/status.mjs"
+      ],
+      "note": "Upgrade work reason from a fixed vocabulary (uuidReconcile/status.mjs); CHECK schema_upgrade_work_reason_check snake_case."
     },
     {
       "table": "source_catalog_mappings",
@@ -11481,6 +11499,20 @@
       "type": "jsonb",
       "phase": 2,
       "ids": "unreviewed"
+    },
+    {
+      "table": "schema_upgrade_work",
+      "column": "resume_after",
+      "type": "jsonb",
+      "phase": 2,
+      "ids": "opaque",
+      "writers": [
+        "server/src/services/uuidReconcile/batch.mjs"
+      ],
+      "readers": [
+        "server/src/services/uuidReconcile/batch.mjs"
+      ],
+      "note": "Reconciler-owned keyset position {phase, sweep, after: {ms, key[], ordinal}} over whichever table is enrolled; key values are decimal text of that table's legacy key. Saved with each committed batch, reduced to {phase, sweep} when work completes, never a link and never resolved, so no conversion phase rewrites it. The table has no key or reference; phase 2 is its internal-leaf placement."
     },
     {
       "table": "source_catalog_mappings",

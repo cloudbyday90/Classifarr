@@ -108,6 +108,15 @@ export const upgradeStatusLimiterConfig = {
   legacyHeaders: false,
 };
 
+/** Upgrade preparation pause and resume (per IP, per minute), in upgrade maintenance and the normal runtime. */
+export const upgradeWorkActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many upgrade preparation actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
 /** Database-health aggregate reads (per IP, per 15 minutes). */
 export const databaseHealthSummaryLimiterConfig = {
   windowMs: 15 * 60 * 1000,

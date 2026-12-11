@@ -1,8 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeEach, expect, it, vi } from 'vitest'
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
-vi.mock('@/api/core', () => ({ getDataRequest: get, apiClient: { post } }))
-import { getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession } from '@/api/upgradeApi'
+vi.mock('@/api/core', () => ({ getDataRequest: get, apiClient: { post }, unwrapResponseData: response => response?.data }))
+import { getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, setUpgradeWorkPaused } from '@/api/upgradeApi'
 
 const OPTIONS = { skipAutomaticRetry: true, timeout: 10_000 }
 beforeEach(() => { get.mockReset(); post.mockReset() })
@@ -24,4 +24,14 @@ it('renews an expired session with one refresh request', async () => {
   post.mockResolvedValue({ data: {} })
   await resumeUpgradeSession()
   expect(post).toHaveBeenCalledExactlyOnceWith('/auth/refresh', {}, OPTIONS)
+})
+
+it('pauses or resumes one work item with only its kind, key and revision, without retry or redirect', async () => {
+  post.mockResolvedValue({ data: { accepted: true, changed: false } })
+  const target = { workKind: 'reference_reconcile', workKey: 'classification_log.media_id', revision: 0 }
+  expect(await setUpgradeWorkPaused('pause', { ...target, status: 'paused' })).toEqual({ accepted: true, changed: false })
+  expect(post).toHaveBeenLastCalledWith('/upgrade/work/pause', target, OPTIONS)
+  await setUpgradeWorkPaused('resume', target)
+  expect(post).toHaveBeenLastCalledWith('/upgrade/work/resume', target, OPTIONS)
+  expect(() => setUpgradeWorkPaused('cancel', target)).toThrow('upgrade_work_action_invalid')
 })

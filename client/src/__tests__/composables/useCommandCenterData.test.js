@@ -12,13 +12,13 @@ vi.mock('@/composables/useSWR', () => ({
     return state
   },
 }))
-vi.mock('@/api', () => ({ default: { getLibraries: vi.fn(), getSystemStatus: vi.fn(), getLiveStats: vi.fn().mockResolvedValue({ libraryEvaluation: { status: 'available' } }) } }))
+vi.mock('@/api', () => ({ default: { getLibraries: vi.fn(), getSystemStatus: vi.fn(), getUpgradeWork: vi.fn(), getLiveStats: vi.fn().mockResolvedValue({ libraryEvaluation: { status: 'available' } }) } }))
 
 describe('Command Center evaluation SWR wiring', () => {
   it('reuses memory-only library polling and clears stale diagnoses on failure, offline and role loss', async () => {
     swr.calls.length = 0
     const result = useCommandCenterData({ router: { push: vi.fn() } })
-    expect(swr.calls).toHaveLength(12)
+    expect(swr.calls).toHaveLength(13)
     const libraries = swr.calls.find(call => call.key === 'command-center:libraries')
     expect(libraries.options).toMatchObject({ persist: false, pollOnlyWhenVisible: true })
     expect(result.libraryRecovery.value.state).toBe('loading')
@@ -50,7 +50,7 @@ describe('Command Center evaluation SWR wiring', () => {
   it('reuses the existing memory-only live-stats request and reacts to role loss and failures', async () => {
     swr.calls.length = 0
     const result = useCommandCenterData({ router: { push: vi.fn() } })
-    expect(swr.calls).toHaveLength(12)
+    expect(swr.calls).toHaveLength(13)
     const live = swr.calls.find(call => call.key === 'command-center:live-stats')
     expect(live.options).toMatchObject({ persist: false, pollOnlyWhenVisible: true })
     expect(live.options.pollInterval()).toBeGreaterThan(0)
@@ -91,6 +91,26 @@ describe('Command Center evaluation SWR wiring', () => {
     expect(result.alerts.value).toEqual([])
     api.getSystemStatus.mockResolvedValue(null)
     await expect(status.fetcher()).resolves.toEqual({})
+  })
+  it('adds one alerts row linking to System while any upgrade preparation work has failed; other roles get nothing', async () => {
+    swr.calls.length = 0
+    const router = { push: vi.fn() }
+    const result = useCommandCenterData({ router })
+    const work = swr.calls.find(call => call.key === 'command-center:upgrade-work')
+    expect(work.options).toMatchObject({ persist: false, pollOnlyWhenVisible: true })
+    api.getUpgradeWork.mockResolvedValue({ work: [{ status: 'failed' }, { status: 'failed' }, { status: 'running' }] })
+    work.state.data.value = await work.fetcher()
+    const rows = result.alerts.value.filter(row => row.id === 'upgrade-work-failed')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ message: 'Upgrade preparation has stopped on an error. A later update stays held until it completes.', actionLabel: 'View System' })
+    rows[0].action()
+    expect(router.push).toHaveBeenCalledWith('/system')
+    work.state.data.value = { work: [{ status: 'paused' }] }
+    expect(result.alerts.value).toEqual([])
+    api.getUpgradeWork.mockRejectedValue({ response: { status: 403 } })
+    await expect(work.fetcher()).resolves.toBeNull()
+    api.getUpgradeWork.mockRejectedValue({ response: { status: 500 } })
+    await expect(work.fetcher()).rejects.toEqual({ response: { status: 500 } })
   })
   it('does not report unavailable pending decisions as zero or persist them', () => {
     swr.calls.length = 0

@@ -1,23 +1,24 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import express from 'express';
 import rateLimit from 'express-rate-limit';
-import { upgradeStatusLimiterConfig } from '../config/rateLimits.mjs';
+import { upgradeStatusLimiterConfig, upgradeWorkActionLimiterConfig } from '../config/rateLimits.mjs';
 import { authenticateToken } from '../middleware/auth.mjs';
 import { ForbiddenError, ValidationError } from '../utils/appError.mjs';
-
-const ADMIN_SESSION_REQUIRED = 'An administrator access session is required';
+import { ADMIN_SESSION_REQUIRED, createUpgradeWorkActionHandler, requireAdminAccessSession } from './upgradeWorkActions.mjs';
 
 /**
- * The upgrade maintenance status route: the one /api path besides sign-in and setup
- * status that upgrade maintenance serves. Administrator access session only, never an
- * API key; no-store; rate limited. Action routes join this router with the work they
- * control, each with its own replay contract.
+ * The upgrade maintenance routes: the only /api paths besides sign-in and setup status
+ * that upgrade maintenance serves. Administrator access session only, never an API key;
+ * no-store; rate limited; CSRF applies to the actions (createUpgradeApp guards all of /api).
  * `getStatus()` is the coordinator's status; `getState()` is `{ reasons, signInAvailable }`.
+ * With `pauseWork` and `resumeWork` (the coordinator's), the upgrade preparation pause and
+ * resume routes are served; each names one work row and the revision the administrator saw.
  */
-export function createUpgradeRouter({ getStatus, getState, authenticate = authenticateToken,
-  limiter = rateLimit(upgradeStatusLimiterConfig) }) {
+export function createUpgradeRouter({ getStatus, getState, pauseWork = null, resumeWork = null,
+  authenticate = authenticateToken, limiter = rateLimit(upgradeStatusLimiterConfig),
+  actionLimiter = rateLimit(upgradeWorkActionLimiterConfig) }) {
   const router = express.Router();
-  router.get('/status', (req, res, next) => {
+  const gate = (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (req.headers['x-api-key'] !== undefined) throw new ForbiddenError(ADMIN_SESSION_REQUIRED);
     // Same answer as the sign-in routes: a database without an administrator has no session to check.
@@ -26,12 +27,16 @@ export function createUpgradeRouter({ getStatus, getState, authenticate = authen
         code: 'UPGRADE_SIGN_IN_UNAVAILABLE' });
     }
     return next();
-  }, limiter, authenticate, (req, _res, next) => {
-    if (req.apiKey || req.user?.role !== 'admin' || req.user?.type !== 'access' || req.user?.token_use) {
-      throw new ForbiddenError(ADMIN_SESSION_REQUIRED);
-    }
+  };
+  router.get('/status', gate, limiter, authenticate, requireAdminAccessSession, (req, _res, next) => {
     if (Object.keys(req.query).length) throw new ValidationError('Upgrade status does not accept query parameters');
     next();
   }, (_req, res) => res.json(getStatus()));
+  if (typeof pauseWork === 'function' && typeof resumeWork === 'function') {
+    router.post('/work/pause', gate, actionLimiter, authenticate, requireAdminAccessSession,
+      createUpgradeWorkActionHandler(pauseWork));
+    router.post('/work/resume', gate, actionLimiter, authenticate, requireAdminAccessSession,
+      createUpgradeWorkActionHandler(resumeWork));
+  }
   return router;
 }

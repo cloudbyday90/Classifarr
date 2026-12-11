@@ -61,7 +61,7 @@ test('the coordinator hook receives the rerun request, which drains HTTP and exi
 
 test('the coordinator starts before HTTP, backs the status route and stops with the server', async () => {
   const s = setup();
-  const coordinator = { getStatus: jest.fn(() => ({ state: 'held' })), stop: jest.fn() };
+  const coordinator = { getStatus: jest.fn(() => ({ state: 'held' })), stop: jest.fn(), pauseWork: jest.fn(), resumeWork: jest.fn() };
   const startCoordinator = jest.fn(() => {
     expect(s.listen).not.toHaveBeenCalled();
     return coordinator;
@@ -72,8 +72,10 @@ test('the coordinator starts before HTTP, backs the status route and stops with 
   expect(context).toMatchObject({ database: s.database, rerun: 'supervisor', schemaEnvironment: { MIGRATIONS_DIR: '/fixed' },
     assessment: { reasons: ['postgres_version_unsupported'], heldBefore: 'current.sql' }, assess: s.assess });
   expect(typeof context.requestRerun).toBe('function');
-  const [{ getStatus, getState }] = createRouter.mock.calls[0];
+  const [{ getStatus, getState, pauseWork, resumeWork }] = createRouter.mock.calls[0];
   expect(getStatus).toBe(coordinator.getStatus);
+  expect(pauseWork).toBe(coordinator.pauseWork);
+  expect(resumeWork).toBe(coordinator.resumeWork);
   expect(getState()).toEqual({ reasons: ['postgres_version_unsupported'], signInAvailable: false });
   expect(s.createApp.mock.calls[0][0].upgradeRouter).toBe('upgrade-router');
   s.processRef.emit('SIGTERM');

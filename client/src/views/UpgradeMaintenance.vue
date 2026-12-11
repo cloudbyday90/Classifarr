@@ -91,6 +91,36 @@
       </section>
 
       <section
+        v-if="workRows.length"
+        aria-labelledby="upgrade-work-heading"
+        class="bg-gray-800 border border-gray-700 rounded-lg p-6"
+      >
+        <h2
+          id="upgrade-work-heading"
+          class="text-lg font-medium mb-2"
+        >
+          Preparing existing records
+        </h2>
+        <p class="text-gray-400 text-sm mb-4">
+          Classifarr prepares existing records in small batches. A paused item holds the update until it is resumed.
+        </p>
+        <UpgradeWorkList
+          :work="workRows"
+          :busy="acting"
+          @action="actOnWork"
+        />
+        <p
+          role="status"
+          aria-atomic="true"
+          class="mt-3 text-sm"
+          :class="workMessage.error ? 'text-red-300' : 'text-gray-300'"
+          data-test="work-message"
+        >
+          {{ workMessage.text }}
+        </p>
+      </section>
+
+      <section
         aria-labelledby="upgrade-actions-heading"
         class="bg-gray-800 border border-gray-700 rounded-lg p-6"
       >
@@ -145,13 +175,18 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession } from '@/api/upgradeApi'
+import { getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, setUpgradeWorkPaused } from '@/api/upgradeApi'
+import UpgradeWorkList from '@/components/system/UpgradeWorkList.vue'
 import {
   describeUpgradeAction,
   describeUpgradeReason,
   describeUpgradeRerun,
   describeUpgradeStep,
 } from '@/utils/upgradeMaintenancePresentation'
+import { describeUpgradeWorkActionError } from '@/utils/upgradeWorkPresentation'
+
+// Pause and resume act on one work row each; the work list carries them.
+const ROW_ACTIONS = new Set(['pause', 'resume'])
 
 const POLL_MS = 10_000
 const MAX_POLL_MS = 60_000
@@ -197,7 +232,11 @@ const reasonLines = computed(() => {
   return reasons.map(reason => ({ id: typeof reason === 'string' ? reason : reason?.id, text: describeUpgradeReason(reason) }))
 })
 const stepLines = computed(() => (Array.isArray(status.value?.steps) ? status.value.steps : []).map(describeUpgradeStep))
-const actionLines = computed(() => (Array.isArray(status.value?.actions) ? status.value.actions : []).map(describeUpgradeAction))
+const actionLines = computed(() => (Array.isArray(status.value?.actions) ? status.value.actions : [])
+  .filter(action => !ROW_ACTIONS.has(action?.id)).map(describeUpgradeAction))
+const workRows = computed(() => (Array.isArray(status.value?.work) ? status.value.work : []))
+const acting = ref(false)
+const workMessage = ref({ text: '', error: false })
 const progressText = computed(() => {
   const { stepsComplete, stepsTotal } = status.value?.progress ?? {}
   return Number.isSafeInteger(stepsComplete) && Number.isSafeInteger(stepsTotal) ? `${stepsComplete} of ${stepsTotal} steps done.` : ''
@@ -253,6 +292,23 @@ async function loadStatus(signal) {
     status.value = null
     return true
   }
+}
+
+async function actOnWork({ action, ...target }) {
+  if (acting.value || disposed) return
+  acting.value = true
+  try {
+    const result = await setUpgradeWorkPaused(action, target)
+    if (disposed) return
+    let text = 'Nothing changed: the work was already in that state.'
+    if (result?.changed) text = action === 'pause' ? 'Paused. The update stays held until this is resumed.' : 'Resumed.'
+    workMessage.value = { text, error: false }
+  } catch (error) {
+    if (!disposed) workMessage.value = { text: describeUpgradeWorkActionError(error), error: true }
+  } finally {
+    if (!disposed) acting.value = false
+  }
+  await refresh()
 }
 
 async function refresh() {

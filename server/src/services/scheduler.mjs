@@ -90,6 +90,7 @@ import { registerOllamaReadinessBackfillSchedule } from './ollamaReadinessBackfi
 import { registerDiscordDeliveryDispatchSchedule } from './discordDeliveryDispatchScheduler.mjs';
 import { registerManualRoutingCheckSchedule } from './manualRoutingCheckScheduler.mjs';
 import { registerQueueMetadataRecoverySchedule } from './queueMetadataRecoveryScheduler.mjs';
+import { registerUuidReconcileSchedule } from './uuidReconcileScheduler.mjs';
 
 const { withSessionAdvisoryLock, DB_ADVISORY_LOCKS } = db;
 const logger = createLogger('SchedulerService');
@@ -114,6 +115,7 @@ class SchedulerService {
     resetState() {
         this.manualRoutingCheckWorker?.stop();
         this.queueMetadataRecoveryWorker?.stop();
+        this.uuidReconcileWorker?.stop();
         this.ollamaReadinessBackfillWorker?.stop();
         this.discordDeliveryDispatchWorker?.stop();
         this.automaticDestinationEvaluationWorker?.stop();
@@ -166,6 +168,7 @@ class SchedulerService {
         registerDiscordDeliveryDispatchSchedule(this);
         registerManualRoutingCheckSchedule(this);
         registerQueueMetadataRecoverySchedule(this);
+        registerUuidReconcileSchedule(this);
         registerLibraryObservationHistorySchedule(this);
         registerDatabaseHealthTransitionObservationSchedule(this);
         registerQueueVacuumRecoverySchedule(this);

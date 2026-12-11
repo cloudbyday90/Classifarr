@@ -19,6 +19,8 @@
 
     <ImageIndexProgressCard />
 
+    <UpgradePreparationCard />
+
     <!-- Health Checks -->
     <Card>
       <template #header>
@@ -496,6 +498,7 @@ import Button from '@/components/common/Button.vue'
 import Spinner from '@/components/common/Spinner.vue'
 import ImageIndexProgressCard from '@/components/system/ImageIndexProgressCard.vue'
 import PgvectorStartupPanel from '@/components/system/PgvectorStartupPanel.vue'
+import UpgradePreparationCard from '@/components/system/UpgradePreparationCard.vue'
 import SystemHealthSummary from '@/components/system/SystemHealthSummary.vue'
 import HealthFreshnessNote from '@/components/system/HealthFreshnessNote.vue'
 import { applyHealthObservation } from '@/utils/healthObservationFreshness'

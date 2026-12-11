@@ -8,6 +8,7 @@ import { getPostgresVersionPresentation } from './postgresVersionPresentation'
 export const UPGRADE_REASON_COPY = Object.freeze({
   postgres_version_unsupported: 'PostgreSQL 18 or newer is required. Embedded installs upgrade automatically; for an external server, upgrade PostgreSQL and restart Classifarr.',
   reconcile_incomplete: 'Classifarr is still preparing existing records for this upgrade. This continues automatically.',
+  reconcile_paused: 'An administrator paused the preparation of existing records. The update stays held until an administrator resumes it.',
   dump_required: 'A verified database backup is required before this upgrade continues. Classifarr creates it automatically.',
   dump_unverified: 'The database backup for this upgrade could not be verified. The upgrade waits until a verified backup exists.',
   dump_stale: 'The database backup for this upgrade is no longer current. A new backup is required before the upgrade continues.',
