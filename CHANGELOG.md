@@ -16,7 +16,7 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
   decimal IDs, with a shared parity test. Nothing uses them yet.
 - **UUIDv7 key replacement program record** — Record the decision to replace
   every sequence-backed primary key with UUIDv7, the decisions and phasing,
-  and the Phase 0 plan. It supersedes the earlier keep-BIGINT recommendation.
+  and the foundation work plan. It supersedes the earlier keep-BIGINT recommendation.
 - **OCI gateway replacement with an unresolved alias write** — Replace the
   gateway after a lost reply. Verify exact readback, refuse replay with the
   fresh writer, and retain the unresolved job with one total upstream PUT.
