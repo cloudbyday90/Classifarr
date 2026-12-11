@@ -10,6 +10,7 @@ import { createMigrationRunner } from '../../config/migrations.mjs';
 import { runDatabaseTransaction } from '../../utils/databaseTransaction.mjs';
 import { runDatabaseSchemaMaintenance } from '../../services/databaseSchemaMaintenance.mjs';
 import { createMigrationDiagnostics } from '../../services/migrationDiagnostics.mjs';
+import { describeServerVersion, readDatabaseServerVersion } from '../../services/databaseServerVersion.mjs';
 
 const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
 const program = (migrationClass, sql) => `${LICENCE}\n-- classifarr-migration: class=${migrationClass}\n${sql}\n`;
@@ -91,6 +92,46 @@ describe('migration runner rules on a disposable template0 database', () => {
     const { rows } = await pool.query("SELECT current_setting('server_version_num')::int AS version, current_setting('transaction_timeout') AS value");
     expect(rows[0].version).toBeGreaterThanOrEqual(180000);
     expect(rows[0].value).toBe('0');
+  });
+
+  test('the version reader reports the Testcontainers server as PostgreSQL 18 and supported', async () => {
+    const version = await readDatabaseServerVersion(pool);
+    expect(version).toMatchObject({ major: 18, minimumMajor: 18, supported: true });
+    expect(Math.floor(version.versionNum / 10000)).toBe(18);
+  });
+
+  describe('a server reported below PostgreSQL 18', () => {
+    const legacy = '20261122_195959_admission_legacy.sql';
+    const first = '20990101_000010_admission_program.sql';
+    const files = {
+      [legacy]: `${LICENCE}\nCREATE TABLE admission_legacy (id integer);`,
+      [first]: program('additive', 'CREATE TABLE admission_program (id integer);'),
+      '20990101_000011_admission_program_two.sql': program('additive', 'CREATE TABLE admission_program_two (id integer);'),
+    };
+    const reportedBelow = async () => describeServerVersion(170004);
+    const unsupported = { status: 'held', heldBefore: first, reasons: ['postgres_version_unsupported'], applied: 1, total: 1,
+      postgres: { versionNum: 170004, major: 17, minimumMajor: 18, supported: false } };
+    const nothingFromTheBoundary = async () => {
+      expect(await relation('admission_legacy')).toBe('admission_legacy');
+      expect(await relation('admission_program')).toBeNull();
+      expect(await relation('admission_program_two')).toBeNull();
+      expect(await ledger()).toEqual([legacy]);
+    };
+
+    test('the in-process runner applies the legacy file and refuses with the held outcome attached', async () => {
+      const error = await withInProcessDatabase(database => createMigrationRunner({ dbClient: database,
+        fileSystem: fixtureFileSystem(files), readServerVersion: reportedBelow }).run()).catch(failure => failure);
+      expect(error).toMatchObject({ message: 'postgres_version_unsupported', outcome: unsupported });
+      await nothingFromTheBoundary();
+    });
+
+    test('a runner that opts in returns the held outcome on the maintenance session', async () => {
+      const runnerFactory = options => createMigrationRunner({ ...options, fileSystem: fixtureFileSystem(files),
+        readServerVersion: reportedBelow, returnHeldOutcome: true });
+      // Until upgrade maintenance mode consumes the outcome, the maintenance postflight still refuses the partial ledger.
+      await expect(maintain({ runnerFactory })).rejects.toThrow('schema_maintenance_incomplete');
+      await nothingFromTheBoundary();
+    });
   });
 
   test('an in-regime file commits under the budget and reports durationMs; a legacy file gets no session limits', async () => {

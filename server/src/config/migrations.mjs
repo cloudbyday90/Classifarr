@@ -18,6 +18,7 @@ import { MIGRATION_REHEARSAL_BUDGET_MS, migrationSessionLimitsSql, resolveMigrat
 import { createLogger } from '../utils/logger.mjs';
 import { createMigrationDiagnostics } from '../services/migrationDiagnostics.mjs';
 import { assertKnownMigrations } from '../services/databaseSchemaReadiness.mjs';
+import { POSTGRES_VERSION_UNSUPPORTED, formatServerVersion, readDatabaseServerVersion } from '../services/databaseServerVersion.mjs';
 
 const logger = createLogger('Migrations');
 
@@ -90,6 +91,8 @@ class MigrationRunner {
         diagnostics,
         timeBudget,
         monotonicNow = () => performance.now(),
+        readServerVersion = readDatabaseServerVersion,
+        returnHeldOutcome = false,
     } = {}) {
         this.db = dbClient;
         this.env = env;
@@ -101,6 +104,9 @@ class MigrationRunner {
         // Lower-only override for tests and the rehearsal harness; production uses the budget module.
         this.timeBudget = resolveMigrationTimeBudget(timeBudget);
         this.monotonicNow = monotonicNow;
+        this.readServerVersion = readServerVersion;
+        // Callers that can serve the held outcome opt in; every other caller gets it as a thrown error.
+        this.returnHeldOutcome = returnHeldOutcome;
 
         // Resolve paths intelligently for both Local development and Docker environments
         // Local:  server/src/config/migrations.mjs -> ../../../database/migrations
@@ -257,6 +263,22 @@ class MigrationRunner {
         assertKnownMigrations(applied, allFiles);
     }
 
+    /**
+     * PostgreSQL admission for program migrations: nothing from heldBefore on is applied.
+     * The outcome is returned to callers that opted in and thrown, as `error.outcome`, to the rest.
+     */
+    holdForServerVersion({ heldBefore, version, applied, total, notApplied }) {
+        const outcome = Object.freeze({
+            status: 'held', heldBefore, reasons: Object.freeze([POSTGRES_VERSION_UNSUPPORTED]), applied, total, postgres: version,
+        });
+        logger.error('[Migrations] PostgreSQL ' + version.minimumMajor + ' or newer is required. This server reports ' +
+            formatServerVersion(version.versionNum) + '. ' + notApplied + ' migration(s) from ' + heldBefore +
+            ' on were not applied. Embedded installs upgrade automatically; for an external server, upgrade ' +
+            'PostgreSQL and restart Classifarr.', { heldBefore, notApplied, versionNum: version.versionNum });
+        if (this.returnHeldOutcome) return outcome;
+        throw Object.assign(new Error(POSTGRES_VERSION_UNSUPPORTED), { outcome });
+    }
+
     async run() {
         if (this.diagnostics) return this.diagnostics.run(onEvent => this.runSteps(onEvent));
         return this.runSteps(this.onEvent);
@@ -274,8 +296,20 @@ class MigrationRunner {
                 ) as exists
             `);
 
+            // Read once per run, and only when a program migration would otherwise be applied.
+            let serverVersion = null;
+            const readServerVersion = async () => (serverVersion ??= await this.readServerVersion(this.db));
+
             let usedSnapshot = false;
             if (!rows[0].exists) {
+                // The snapshot marks every packaged file applied, program files included.
+                const packaged = this.getMigrationFiles();
+                if (packaged.some(filename => isUuidProgramMigration(filename))) {
+                    const version = await readServerVersion();
+                    if (!version.supported) {
+                        return this.holdForServerVersion({ heldBefore: 'current.sql', version, applied: 0, total: 0, notApplied: packaged.length });
+                    }
+                }
                 try {
                     usedSnapshot = await this.initializeFreshInstall(onEvent);
                 } catch (error) {
@@ -303,6 +337,13 @@ class MigrationRunner {
 
             let successCount = 0;
             for (const filename of pending) {
+                if (isUuidProgramMigration(filename)) {
+                    const version = await readServerVersion();
+                    if (!version.supported) {
+                        return this.holdForServerVersion({ heldBefore: filename, version, applied: successCount,
+                            total: applied.length + successCount, notApplied: pending.length - successCount });
+                    }
+                }
                 try {
                     logger.info('[Migrations] Applying: ' + filename);
                     await this.applyMigration(filename, onEvent);

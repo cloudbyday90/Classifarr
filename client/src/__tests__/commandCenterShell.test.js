@@ -32,6 +32,7 @@ vi.mock('@/api', () => ({
     getLiveFeed: vi.fn().mockResolvedValue({ data: { items: [] } }),
     getMediaServerConfig: vi.fn().mockResolvedValue({ data: null }),
     getArrConfigStatus: vi.fn().mockResolvedValue({ data: { incompleteConfigs: [] } }),
+    getSystemStatus: vi.fn().mockResolvedValue({}),
     getPolicyPurposeHealth: vi.fn().mockRejectedValue({ response: { status: 403 } }),
     cancelQueueTask: vi.fn().mockResolvedValue({}),
     cancelAllPendingTasks: vi.fn().mockResolvedValue({}),

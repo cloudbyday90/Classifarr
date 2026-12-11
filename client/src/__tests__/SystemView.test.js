@@ -283,6 +283,28 @@ describe('System.vue', () => {
     errorLog.mockRestore()
   })
 
+  it('shows a PostgreSQL version warning row in System Information when the server is unsupported', async () => {
+    const wrapper = await mountSystem({ postgresVersion: '17.4', postgres: { versionNum: 170004, major: 17, minimumMajor: 18, supported: false } })
+    const warning = wrapper.get('[data-testid="postgres-version-warning"]')
+    expect(warning.text()).toBe('PostgreSQL 18 or newer is required. This server reports 17.4. Embedded installs upgrade automatically; for an external server, upgrade PostgreSQL and restart Classifarr.')
+    expect(warning.classes()).toContain('text-yellow-300')
+    expect(warning.text()).not.toMatch(/docker|npm|psql|pg_upgrade|`/i)
+    expect(wrapper.text()).toContain('PostgreSQL:')
+    expect(wrapper.findAll('[data-testid^="service-card-"]')).toHaveLength(12)
+    expect(wrapper.get('[data-testid="service-card-database"]').text()).toContain('Healthy')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['supported', { postgresVersion: '18.7', postgres: { versionNum: 180007, major: 18, minimumMajor: 18, supported: true } }],
+    ['unreadable', { postgresVersion: null, postgres: null }],
+    ['an older server response', {}],
+  ])('shows no PostgreSQL version warning when the server is %s', async (_name, status) => {
+    const wrapper = await mountSystem(status)
+    expect(wrapper.find('[data-testid="postgres-version-warning"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('does not infer compatibility from legacy settings or an extension version alone', async () => {
     const wrapper = await mountSystem({ pgvectorVersion: '0.8.1', pgvector: null })
     expect(wrapper.get('[data-testid="pgvector-selected-variant"]').text()).toBe('Unknown')

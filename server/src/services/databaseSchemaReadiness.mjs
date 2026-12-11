@@ -1,7 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import { createMigrationRunner } from '../config/migrations.mjs';
+import { isUuidProgramMigration } from '../config/migrationClass.mjs';
 import { createDatabaseClientLease } from '../utils/databaseClientLease.mjs';
+import { POSTGRES_VERSION_UNSUPPORTED, readDatabaseServerVersion } from './databaseServerVersion.mjs';
 
 // This checks runtime schema authority, not the complete DML/SECURITY DEFINER surface.
 const RUNTIME_AUTHORITY_SQL = `
@@ -69,6 +71,12 @@ async function verifySchemaReadiness({ database, environment, restrictedAuthorit
     const applied = await readSchemaLedger(client);
     lease.assertHealthy();
     assertKnownMigrations(applied, files);
+    // Only a build that packages a program migration needs PostgreSQL 18; others keep starting as before.
+    if (files.some(filename => isUuidProgramMigration(filename))) {
+      const version = await readDatabaseServerVersion(client);
+      lease.assertHealthy();
+      if (!version.supported) throw new Error(POSTGRES_VERSION_UNSUPPORTED);
+    }
     const appliedSet = new Set(applied);
     if (!applied || files.some(filename => !appliedSet.has(filename))) {
       throw new Error('schema_maintenance_required');
