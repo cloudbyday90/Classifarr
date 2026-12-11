@@ -5,7 +5,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { lintProgramMigration, parsePostgresDurationMs, stripSqlComments } from '../migration-rules.mjs';
-import { CONTRACT_PRECONDITION_SQLSTATE, isUuidProgramMigration } from '../../server/src/config/migrationClass.mjs';
+import {
+  CONTRACT_PRECONDITION_SQLSTATE,
+  UUID_PROGRAM_FIRST_MIGRATION,
+  isUuidProgramMigration,
+} from '../../server/src/config/migrationClass.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
@@ -29,14 +33,18 @@ const fails = (contents, pattern) => {
   assert.ok(problems.some(problem => pattern.test(problem)), `expected ${pattern} in ${JSON.stringify(problems)}`);
 };
 
-test('npm run migration:check passes on the real migrations directory and exempts every existing file', () => {
+test('npm run migration:check passes on the real migrations directory and lints every program file', () => {
   const result = spawnSync(process.execPath, ['scripts/check-migrations.mjs'],
     { cwd: root, encoding: 'utf8', shell: false, windowsHide: true, timeout: 60_000 });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Migration program rule check passed/);
   const existing = readdirSync(new URL('../../database/migrations/', import.meta.url)).filter(name => name.endsWith('.sql'));
   assert.ok(existing.length > 300);
-  assert.equal(existing.filter(name => isUuidProgramMigration(name)).length, 0);
+  const programFiles = existing.filter(name => isUuidProgramMigration(name));
+  assert.ok(programFiles.includes(UUID_PROGRAM_FIRST_MIGRATION));
+  for (const name of programFiles) {
+    assert.deepEqual(lint(readFileSync(new URL(`../../database/migrations/${name}`, import.meta.url), 'utf8')), [], name);
+  }
 });
 
 test('well-formed files of each class pass', () => {

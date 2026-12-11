@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261122_200000_widen_reclassification_history_links.sql",
+  "snapshotMigration": "20261211_202315_add_backfill_uuidv7_constructor.sql",
   "keys": [
     {
       "table": "ai_provider_config",

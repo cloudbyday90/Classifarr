@@ -103,9 +103,23 @@ describe('Schema readiness PostgreSQL admission', () => {
   });
 
   test('without a packaged program file a PostgreSQL 17 server stays ready and the version is not read', async () => {
+    const legacyOnly = fs.mkdtempSync(path.join(os.tmpdir(), 'classifarr-readiness-legacy-'));
+    try {
+      fs.writeFileSync(path.join(legacyOnly, LEGACY), `${LICENCE}\nSELECT 1;\n`);
+      const s = setup({ ledger: [LEGACY], versionNum: 170004 });
+      await expect(s.verify({ MIGRATIONS_DIR: legacyOnly })).resolves.toEqual({ status: 'ready', total: 1 });
+      expect(s.statements()).not.toContain(VERSION_SQL);
+    } finally {
+      fs.rmSync(legacyOnly, { recursive: true, force: true });
+    }
+  });
+
+  test('the packaged migration set includes a program file, so a fully applied PostgreSQL 17 server is refused', async () => {
     const files = fs.readdirSync(path.resolve(import.meta.dirname, '../../../database/migrations')).filter(name => name.endsWith('.sql'));
-    const s = setup({ ledger: files, versionNum: 170004 });
-    await expect(s.verify({})).resolves.toEqual({ status: 'ready', total: files.length });
-    expect(s.statements()).not.toContain(VERSION_SQL);
+    const below = setup({ ledger: files, versionNum: 170004 });
+    await expect(below.verify({})).rejects.toThrow(POSTGRES_VERSION_UNSUPPORTED);
+    expect(below.statements()).toContain(VERSION_SQL);
+    await expect(setup({ ledger: files, versionNum: 180007 }).verify({}))
+      .resolves.toEqual({ status: 'ready', total: files.length });
   });
 });

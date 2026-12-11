@@ -23,6 +23,8 @@ function setup(overrides = {}) {
     if (sql.startsWith('SELECT filename')) return { rows: state.ledger.map(filename => ({ filename })) };
     if (sql.includes('AS gate_table')) return { rows: [{ gate_table: state.gateTable ? 'gates' : null }] };
     if (sql.startsWith('SELECT gate_state')) return { rows: state.gate ? [{ gate_state: state.gate }] : [] };
+    // A program migration is packaged, so readiness reads the server version.
+    if (sql.includes('server_version_num')) return { rows: [{ version_num: 180007 }] };
     return { rows: [] };
   });
   const database = { pool: { connect: jest.fn().mockResolvedValue(client), end: jest.fn() } };
