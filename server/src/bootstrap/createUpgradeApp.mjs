@@ -21,8 +21,10 @@ const signInUnavailable = (_req, res) => res.status(503).json({
 /**
  * Upgrade maintenance HTTP surface. No ordinary API router or worker-bearing bootstrap
  * imports in this module. `getState()` returns `{ reasons, signInAvailable }`.
+ * `upgradeRouter` (optional) serves `/api/upgrade` and authenticates its own requests.
  */
-export function createUpgradeApp({ database, authRouter, getState, publicDir = path.resolve(import.meta.dirname, '../../public') }) {
+export function createUpgradeApp({ database, authRouter, getState, upgradeRouter = null,
+  publicDir = path.resolve(import.meta.dirname, '../../public') }) {
   const app = express();
   const enforceHttps = process.env.ENFORCE_HTTPS_HEADERS === 'true';
   app.use(helmet({
@@ -43,6 +45,7 @@ export function createUpgradeApp({ database, authRouter, getState, publicDir = p
     if (!AUTH_ROUTES.has(`${req.method} ${req.path}`)) return unavailable(req, res);
     return getState().signInAvailable ? next() : signInUnavailable(req, res);
   }, authRouter);
+  if (upgradeRouter) app.use('/api/upgrade', upgradeRouter);
   app.use('/api', unavailable);
   app.get('/health', async (_req, res) => {
     try {

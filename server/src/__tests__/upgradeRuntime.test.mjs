@@ -59,6 +59,40 @@ test('the coordinator hook receives the rerun request, which drains HTTP and exi
   expect(s.processRef.exit.mock.calls).toEqual([[UPGRADE_READY_EXIT]]);
 });
 
+test('the coordinator starts before HTTP, backs the status route and stops with the server', async () => {
+  const s = setup();
+  const coordinator = { getStatus: jest.fn(() => ({ state: 'held' })), stop: jest.fn() };
+  const startCoordinator = jest.fn(() => {
+    expect(s.listen).not.toHaveBeenCalled();
+    return coordinator;
+  });
+  const createRouter = jest.fn(() => 'upgrade-router');
+  await s.start({ rerun: 'supervisor', schemaEnvironment: { MIGRATIONS_DIR: '/fixed' }, startCoordinator, createRouter });
+  const [context] = startCoordinator.mock.calls[0];
+  expect(context).toMatchObject({ database: s.database, rerun: 'supervisor', schemaEnvironment: { MIGRATIONS_DIR: '/fixed' },
+    assessment: { reasons: ['postgres_version_unsupported'], heldBefore: 'current.sql' }, assess: s.assess });
+  expect(typeof context.requestRerun).toBe('function');
+  const [{ getStatus, getState }] = createRouter.mock.calls[0];
+  expect(getStatus).toBe(coordinator.getStatus);
+  expect(getState()).toEqual({ reasons: ['postgres_version_unsupported'], signInAvailable: false });
+  expect(s.createApp.mock.calls[0][0].upgradeRouter).toBe('upgrade-router');
+  s.processRef.emit('SIGTERM');
+  expect(coordinator.stop).toHaveBeenCalledTimes(1);
+});
+
+test('the default coordinator and status route are wired; a listen error stops the coordinator', async () => {
+  const s = setup();
+  await s.start();
+  const { upgradeRouter } = s.createApp.mock.calls[0][0];
+  expect(typeof upgradeRouter).toBe('function');
+  s.processRef.emit('SIGTERM');
+  const failed = setup();
+  const coordinator = { getStatus: () => ({}), stop: jest.fn() };
+  failed.listen.mockImplementation(() => { queueMicrotask(() => failed.server.emit('error', new Error('port unavailable'))); return failed.server; });
+  await expect(failed.start({ startCoordinator: () => coordinator })).rejects.toThrow('port unavailable');
+  expect(coordinator.stop).toHaveBeenCalledTimes(1);
+});
+
 test('an undrained request cannot block the ready exit', () => {
   jest.useFakeTimers();
   const processRef = { exit: jest.fn() };
@@ -111,7 +145,8 @@ test('the upgrade runtime import graph excludes normal bootstraps, workers and l
   };
   inspect(path.resolve(import.meta.dirname, '..', 'bootstrap/upgradeRuntime.mjs'));
   const filenames = [...visited].map(file => path.basename(file));
-  expect(filenames).toEqual(expect.arrayContaining(['createUpgradeApp.mjs', 'upgradeHoldAssessment.mjs', 'auth.mjs']));
+  expect(filenames).toEqual(expect.arrayContaining(['createUpgradeApp.mjs', 'upgradeHoldAssessment.mjs', 'auth.mjs',
+    'upgradeCoordinator.mjs', 'upgrade.mjs']));
   for (const forbidden of ['normalRuntime.mjs', 'createApp.mjs', 'startupPreflight.mjs', 'initializeServices.mjs',
     'api.mjs', 'queueService.mjs', 'scheduler.mjs', 'discordBot.mjs', 'ollama.mjs', 'embeddingRouter.mjs',
     'providerLock.mjs', 'classificationEvidenceService.mjs', 'backup.mjs', 'webhook.mjs']) {

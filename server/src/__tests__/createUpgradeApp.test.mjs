@@ -60,6 +60,22 @@ test.each([
   expect(database.query).not.toHaveBeenCalled();
 });
 
+test('with the status router, upgrade status is the one other reachable path and the rest of /api stays fenced', async () => {
+  const database = { query: jest.fn() };
+  const upgradeRouter = express.Router().get('/status', (_req, res) => res.json({ served: true }));
+  const app = createUpgradeApp({ database, authRouter: express.Router(), getState: () => ({ reasons: ['dump_required'], signInAvailable: true }), upgradeRouter });
+  const status = await request(app).get('/api/upgrade/status');
+  expect(status.status).toBe(200);
+  expect(status.body).toEqual({ served: true });
+  expect(status.headers['cache-control']).toBe('no-store');
+  for (const [method, url] of [['get', '/api/upgrade'], ['post', '/api/upgrade/cancel'], ['post', '/api/upgrade/retry'],
+    ['post', '/api/upgrade/status'], ['get', '/api/upgrade/work'], ['get', '/api/system/status'], ['get', '/api/queue/status']]) {
+    const response = await request(app)[method](url).set('x-csrf-token', 'csrf-test').set('Cookie', 'classifarr_csrf_token=csrf-test');
+    expect([url, response.status, response.body.code]).toEqual([url, 503, 'UPGRADE_MAINTENANCE_ACTIVE']);
+  }
+  expect(database.query).not.toHaveBeenCalled();
+});
+
 test('cookie-authenticated sign-in calls still need the CSRF header; the root opens the upgrade view', async () => {
   const { app } = setup();
   const cookie = 'access_token=session; classifarr_csrf_token=csrf-test';

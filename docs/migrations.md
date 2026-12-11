@@ -103,8 +103,21 @@ upgrade maintenance mode instead of normal operation:
   is not restarted.
 - Normal features, background work, Discord and webhooks stay off. Only sign-in
   is available, and only when the database already has an administrator.
+- Every page opens the upgrade maintenance page. It explains why the update is
+  waiting, one line per reason. After an administrator signs in, it also shows
+  the server's PostgreSQL version where that is the reason, the steps this
+  update may need (prepare existing records, back up the database, verify the
+  backup, apply the update) with their saved status, the last problem, and
+  what happens when the hold clears. Cancel and Retry are shown, and stay
+  unavailable with an explanation until a step that they control exists. The
+  page refreshes every 10 seconds. If the database has no administrator yet,
+  the page says that sign-in is unavailable until the update is applied.
 - The container log names the reason with fixed guidance. A held update is not
   a migration failure and does not ask you to open an issue.
+
+Classifarr checks every 30 seconds whether the update is still held, so a hold
+that clears while it runs, such as an external PostgreSQL server upgraded
+underneath it, needs no restart. Each check is read-only.
 
 Upgrade maintenance mode cannot be selected with `CLASSIFARR_RUNTIME_MODE`, and
 restore mode takes precedence over it. When the reason clears, the application

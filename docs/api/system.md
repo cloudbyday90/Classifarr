@@ -182,6 +182,69 @@ above are unchanged. See the
 [presentation design](../architecture/system-information-simplification-design.md)
 and [compatibility/health separation design](../architecture/pgvector-health-separation-design.md).
 
+### GET /api/upgrade/status
+
+Served only in [upgrade maintenance mode](../migrations.md#upgrade-maintenance-mode),
+where it is the one API path besides sign-in and `GET /api/setup/status` that is
+not answered with 503 `UPGRADE_MAINTENANCE_ACTIVE`. The upgrade maintenance page
+polls it every 10 seconds.
+
+**Authentication:** An administrator access session (sign-in cookie or bearer
+token). API keys, refresh tokens and scoped tokens are refused with 403, and no
+session is 401. Without an administrator in the database the route answers 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, as sign-in does. Query parameters are refused with
+400. Responses are `Cache-Control: no-store`, and each client is limited to 20
+requests a minute (429).
+
+**Success Response (200):**
+```json
+{
+  "mode": "upgrade",
+  "state": "held",
+  "reasons": [
+    { "id": "postgres_version_unsupported",
+      "postgres": { "versionNum": 170004, "major": 17, "minimumMajor": 18, "supported": false } }
+  ],
+  "heldBefore": "20261211_120000_example.sql",
+  "steps": [
+    { "id": "reconcile", "status": "pending", "progress": null, "updatedAt": null },
+    { "id": "backup", "status": "pending", "progress": null, "updatedAt": null },
+    { "id": "verify", "status": "pending", "progress": null, "updatedAt": null },
+    { "id": "apply", "status": "pending", "progress": null, "updatedAt": null }
+  ],
+  "progress": { "stepsComplete": 0, "stepsTotal": 4 },
+  "lastError": null,
+  "actions": [
+    { "id": "cancel", "available": false, "unavailableReason": "nothing_running" },
+    { "id": "retry", "available": false, "unavailableReason": "nothing_to_retry" }
+  ],
+  "rerun": "supervisor",
+  "check": {
+    "intervalMs": 30000,
+    "lastCheckedAt": "2026-12-11T12:00:00.000Z",
+    "nextCheckAt": "2026-12-11T12:00:30.000Z",
+    "lastFailedAt": null,
+    "failure": null
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `held`, or `ready` once nothing holds the update and the process is ending so maintenance can run again |
+| `reasons[].id` | One of the fixed hold reasons listed in [migrations](../migrations.md#upgrade-maintenance-mode); each has fixed copy in the page. `postgres_version_unsupported` also carries the connected server's `postgres` object, shaped like the one from `GET /api/system/status` |
+| `heldBefore` | The first update not applied, `current.sql` for a database without migration history, or `null` |
+| `steps[]` | `reconcile`, `backup`, `verify`, `apply`, in order. `status` is `pending`, `running`, `paused`, `complete`, `failed` or `cancelled`; `progress` is `null` or `{ done, total }` |
+| `lastError` | `null` or `{ reasonId, at }`, using the same reason ids |
+| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. No action can be started yet |
+| `rerun` | `supervisor`: the Docker image runs maintenance once more and starts normally. `restart`: the process ends and the update continues at the next start |
+| `check` | The read-only check for a cleared hold: its interval, last success, next run, and `failure: "assessment_failed"` with `lastFailedAt` when the last check could not finish |
+
+The unauthenticated `GET /api/setup/status` in this mode returns only
+`{ setupRequired: false, operatingMode: "upgrade", upgradeReasons: [...] }`.
+
+---
+
 ### GET /api/system/health
 
 Get database-focused readiness with a service breakdown. Its top-level `status`
