@@ -5,6 +5,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { runSelectedDeploymentLifecycle } from '../../bootstrap/selectedDeploymentLifecycle.mjs';
 import { startSelectedApplication } from '../../bootstrap/embeddedSelectedApplication.mjs';
 import { startSelectedRestoreHttp } from '../../bootstrap/embeddedSelectedRestoreHttp.mjs';
+import { startSelectedMaintenance } from '../../bootstrap/embeddedSelectedMaintenance.mjs';
+import { SCHEMA_MAINTENANCE_HELD_EXIT } from '../../config/upgradeMaintenanceContract.mjs';
 import { withEmbeddedMigrationJournal } from '../../bootstrap/embeddedMigrationJournal.mjs';
 import { verifySelectedDatabaseShutdown } from '../../bootstrap/embeddedSelectedDatabaseProcess.mjs';
 import { verifySelectedMigrationThroughHandoff } from '../../bootstrap/selectedVerificationHandoff.mjs';
@@ -51,13 +53,24 @@ export async function verifySelectedDeploymentLifecycle() {
     }
     await verify();
   });
-  for (const mode of ['normal', 'restore', 'normal']) {
+  for (const scenario of ['normal', 'restore', 'normal', 'held']) {
+    const mode = scenario === 'held' ? 'normal' : scenario;
     await withEmbeddedMigrationJournal(MIGRATION_ROOT, async journal => {
       const { binding } = await prepareIdentityMigration({ journal });
       const processRef = new EventEmitter(), events = [];
       let application, completed = false, exerciseFailure;
       const launched = start => options => { application = start(options); return application; };
+      // Held scenario: the first schema maintenance reports the held exit without running. Nothing on
+      // PostgreSQL 18 holds the update, so the real upgrade child (application identity, held hint)
+      // finds no reason and exits ready, and the supervisor runs real maintenance once more.
+      let holdNext = scenario === 'held';
+      const heldMaintenance = options => {
+        if (!holdNext) return startSelectedMaintenance(options);
+        holdNext = false;
+        return { done: Promise.resolve({ code: SCHEMA_MAINTENANCE_HELD_EXIT, signal: null }), hasExited: () => true, signal: () => {} };
+      };
       const run = runSelectedDeploymentLifecycle({ journal, binding, processRef,
+        ...(scenario === 'held' ? { startMaintenance: heldMaintenance } : {}),
         environment: { ...environment, CLASSIFARR_RUNTIME_MODE: mode },
         verify: ({ signal }) => verifySelectedMigrationThroughHandoff({
           environment: { ...environment, CLASSIFARR_RUNTIME_MODE: mode }, expectedSystemId, signal }),
@@ -95,6 +108,11 @@ export async function verifySelectedDeploymentLifecycle() {
           assert.equal(response.status, 200); assert.equal(response.body.newApiKey, null);
           assert.equal((await migrationSql("SELECT gate_state FROM policy_native_intent_reconciliation_restore_gates WHERE gate_id=1")).stdout.trim(), 'ready');
         } else assert(events.includes('maintenance_completed'), 'normal_http_skipped_schema');
+        if (scenario === 'held') {
+          assert.deepEqual(events.filter(event => ['maintenance_started', 'maintenance_held', 'upgrade_maintenance',
+            'upgrade_ready', 'maintenance_completed', 'supervising'].includes(event)), ['maintenance_started', 'maintenance_held',
+            'upgrade_maintenance', 'upgrade_ready', 'maintenance_started', 'maintenance_completed', 'supervising'], 'held_upgrade_sequence');
+        }
       } catch (error) { exerciseFailure = error; throw error; }
       finally {
         processRef.emit('SIGTERM');

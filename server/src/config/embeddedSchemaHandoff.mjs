@@ -13,13 +13,18 @@ export const EMBEDDED_SCHEMA_HANDOFF_VALUES = Object.freeze({
   supervised: 'supervised-v1', held: 'supervised-held-v1', held_final: 'supervised-held-final-v1',
 });
 
-/** Routing hint only: callers must independently verify the database ledger or the hold. */
+/**
+ * Routing hint only: callers must independently verify the database ledger or the hold.
+ * The held hints also admit external schema mode: the selected deployment's maintenance
+ * child holds the upgrade, and its application never migrates in process.
+ */
 export function readEmbeddedSchemaHandoff(environment = process.env) {
   const value = environment.CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF;
   if (value === undefined) return null;
   const handoff = typeof value === 'string' && Object.hasOwn(HANDOFFS, value) ? HANDOFFS[value] : null;
-  if (!handoff || readOperatingMode(environment) !== 'normal'
-    || readSchemaMaintenanceMode(environment) !== 'startup') throw new Error('embedded_schema_handoff_invalid');
+  if (!handoff || readOperatingMode(environment) !== 'normal') throw new Error('embedded_schema_handoff_invalid');
+  const schema = readSchemaMaintenanceMode(environment);
+  if (handoff === 'supervised' && schema !== 'startup') throw new Error('embedded_schema_handoff_invalid');
   return handoff;
 }
 

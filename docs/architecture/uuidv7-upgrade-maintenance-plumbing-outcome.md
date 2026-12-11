@@ -170,3 +170,13 @@ the repository's Testcontainers PostgreSQL 18.
 - Server lint, type check and both knip runs; `lint:docs`, `check-copyright`,
   `migration:check`, `inventory:ownership:check` and `git diff --check`,
   including the new files, all passed.
+
+## Follow-up: selected deployment wired (December 11, 2026)
+
+The "selected deployment is not wired" correction above no longer holds.
+[P0-6c](uuidv7-selected-deployment-upgrade-design.md)
+([outcome](uuidv7-selected-deployment-upgrade-outcome.md)) composes the upgrade
+child for the selected deployment's normal startup. A hold there now starts
+upgrade maintenance through the same supervisor, exits 77 and 79 and the same
+held hints, which the hint reader now also accepts in external schema mode. The
+record above is left as it was written.

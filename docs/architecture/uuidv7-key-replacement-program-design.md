@@ -220,6 +220,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-5 | [PostgreSQL admission check](uuidv7-postgres-admission-design.md): server version reader, runner and readiness refusal below 18, normal-mode UI diagnostic ([outcome](uuidv7-postgres-admission-outcome.md)) | P0-4 |
 | P0-6a | [Upgrade maintenance plumbing](uuidv7-upgrade-maintenance-plumbing-design.md): held outcome, exit, supervisor and startup plumbing, minimal upgrade maintenance server ([outcome](uuidv7-upgrade-maintenance-plumbing-outcome.md)) | P0-4, P0-5 |
 | P0-6b | [Upgrade maintenance view](uuidv7-upgrade-maintenance-view-design.md): coordinator that re-checks the hold and requests the ready exit, administrator status route, client router guard and upgrade page ([outcome](uuidv7-upgrade-maintenance-view-outcome.md)) | P0-6a |
+| P0-6c | [Selected deployment upgrade maintenance](uuidv7-selected-deployment-upgrade-design.md): the selected startup composes the upgrade child, held hints accepted in external schema mode, one maintenance re-run inside the selection lease ([outcome](uuidv7-selected-deployment-upgrade-outcome.md)) | P0-6a |
 | P0-7 | Upgrade work state and `_uid` reconciler framework | P0-3a, P0-6b |
 | P0-8 | Pre-contract dump: service, verification, status, retention | P0-6b, P0-7 |
 | P0-9 | Contract gate, re-run and restore design | P0-6b to P0-8 |
