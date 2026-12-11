@@ -40,3 +40,10 @@ supported PostgreSQL versions, and full-data recovery before considering a
 primary-key migration.
 [UUIDv7 readiness assessment](classification-uuidv7-readiness-outcome.md) ·
 [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562.html)
+
+## December 11 follow-up
+
+The user decided to replace every sequence-backed primary key with UUIDv7.
+Sent Discord messages keep their decimal History IDs and resolve through a
+retained legacy ID, as the
+[program record](uuidv7-key-replacement-program-design.md) describes.
