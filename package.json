@@ -143,6 +143,7 @@
     "db:check-schema:container": "node scripts/check-schema-snapshot-container.mjs",
     "db:check-schema:live": "node scripts/check-schema-snapshot.mjs",
     "db:reference-manifest:report": "node server/src/scripts/runReferenceManifestReport.mjs",
+    "db:reference-manifest:sample": "node server/src/scripts/runReferenceManifestSampleReport.mjs",
     "docker:smoke:pgss": "node scripts/check-pg-stat-startup-smoke.mjs",
     "docker:smoke:postgres-startup": "node scripts/check-pg-stat-startup-smoke.mjs --owned-startup",
     "docker:smoke:postgres-monitor": "node scripts/check-pg-stat-startup-smoke.mjs --runtime-monitor",

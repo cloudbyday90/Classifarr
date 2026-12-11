@@ -16,6 +16,13 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
   linking to it, and `GET /api/system/status` reports it in a new `postgres`
   object. Database updates that need PostgreSQL 18 are not applied below it;
   none ships yet. Remove the unread `DATABASE_URL` line from `.env.example`.
+- **UUIDv7 reference manifest surfaces** — Extend the reference manifest to
+  ID-like text columns, JSON paths, cursors and external surfaces such as
+  Discord controls, archives and event keys, and record the writers for queue
+  and History references. A catalog test fails on a new JSON or ID-like text
+  column until it is classified, a helper lists what each conversion step
+  still has to review, and a read-only developer report samples JSON keys.
+  Nothing is converted yet.
 - **UUIDv7 reference manifest** — Add a hand-reviewed inventory of every
   sequence-backed key, foreign key, loose reference and integer column. A
   catalog test fails on anything unclassified, stale or in the wrong shape, and

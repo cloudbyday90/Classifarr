@@ -76,6 +76,10 @@ function legacyManifest() {
                 survivesTargetDeletion: true, writers: ['server/src/ollamaGateway/requestBindingRepository.mjs'], phase: 3, state: 'legacy',
             }],
         },
+        textIdColumns: [],
+        jsonColumns: [],
+        cursors: [],
+        externalSurfaces: [],
     };
 }
 
