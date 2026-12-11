@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Upgrade maintenance on the selected deployment** — The internal selected
+  deployment now starts upgrade maintenance mode on a held database update,
+  the same way the Docker image does, instead of failing. When the hold
+  clears, maintenance runs once more and normal operation starts.
 - **Upgrade maintenance page** — In upgrade maintenance mode every page opens
   `/upgrade`, which explains in plain language why a database update is
   waiting. Signed in as an administrator, it also shows the steps the update

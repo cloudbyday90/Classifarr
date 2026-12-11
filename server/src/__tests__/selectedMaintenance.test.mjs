@@ -95,7 +95,7 @@ test('worker refuses colliding accounts and environment-file access failures', a
   expect(loadSchema).not.toHaveBeenCalled();
 });
 
-test.each([['schema', 0], ['schema', 75], ['schema', 78], ['restore', 0], ['restore', 2], ['restore', 75], ['restore', 1]])('worker preserves %s command result %i', async (operation, code) => {
+test.each([['schema', 0], ['schema', 75], ['schema', 77], ['schema', 78], ['restore', 0], ['restore', 2], ['restore', 75], ['restore', 1]])('worker preserves %s command result %i', async (operation, code) => {
   const command = jest.fn(async () => code);
   const loadSchema = jest.fn(async () => ({ runSchemaMaintenanceCommand: command }));
   const loadRestore = jest.fn(async () => ({ runRestoreMaintenanceCommand: command }));

@@ -38,5 +38,8 @@ export async function runSelectedDeploymentLifecycle({ environment, journal, bin
     startApplication: ({ onFatal }) => restoreHttp
       ? startRestore({ identities, configuration, onFatal })
       : startNormal({ identity: identities.application, configuration }),
+    // Held schema update: the same application identity and settings serve upgrade maintenance.
+    startUpgradeApplication: restoreHttp ? null : ({ rerunAvailable }) => startNormal({
+      identity: identities.application, configuration, upgradeMaintenance: rerunAvailable === true ? 'rerun' : 'final' }),
   });
 }

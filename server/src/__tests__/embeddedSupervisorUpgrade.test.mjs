@@ -210,14 +210,20 @@ describe('launch and composition', () => {
     expect(restore.startUpgradeApplication).toBeUndefined();
   });
 
-  test('held hints are routing hints with the same mode restrictions as the supervised hint', () => {
+  test('held hints are routing hints in normal mode only; external schema admits the held hints, never the supervised one', () => {
     expect(readEmbeddedSchemaHandoff({})).toBeNull();
     expect(readEmbeddedSchemaHandoff({ CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-v1' })).toBe('supervised');
     expect(readEmbeddedSchemaHandoff({ CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-v1' })).toBe('held');
     expect(readEmbeddedSchemaHandoff({ CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-final-v1' })).toBe('held_final');
     expect(hasEmbeddedSchemaHandoff({ CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-v1' })).toBe(true);
-    for (const mode of [{ CLASSIFARR_RUNTIME_MODE: 'restore' }, { CLASSIFARR_SCHEMA_MAINTENANCE: 'external' }]) {
-      expect(() => readEmbeddedSchemaHandoff({ ...mode, CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-v1' })).toThrow('handoff_invalid');
+    // The selected deployment's application runs with external schema maintenance.
+    const external = { CLASSIFARR_SCHEMA_MAINTENANCE: 'external' };
+    expect(readEmbeddedSchemaHandoff({ ...external, CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-v1' })).toBe('held');
+    expect(readEmbeddedSchemaHandoff({ ...external, CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-final-v1' })).toBe('held_final');
+    expect(() => readEmbeddedSchemaHandoff({ ...external, CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-v1' })).toThrow('handoff_invalid');
+    for (const hint of ['supervised-held-v1', 'supervised-held-final-v1']) {
+      expect(() => readEmbeddedSchemaHandoff({ CLASSIFARR_RUNTIME_MODE: 'restore', CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: hint })).toThrow('handoff_invalid');
+      expect(() => readEmbeddedSchemaHandoff({ CLASSIFARR_SCHEMA_MAINTENANCE: 'manual', CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: hint })).toThrow('CLASSIFARR_SCHEMA_MAINTENANCE');
     }
     expect(() => readEmbeddedSchemaHandoff({ CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF: 'supervised-held-v2' })).toThrow('handoff_invalid');
   });

@@ -70,7 +70,7 @@ never held or ready.
 | Bare in-process start | `startApplication` runs the opted-in runner before importing normal runtime | Releases normal admission and starts upgrade maintenance in the same process |
 | External schema mode | Readiness throws `postgres_version_unsupported` with a valid outcome | Same as in-process |
 | External schema mode, not run | Readiness throws `schema_maintenance_required` (no outcome) | Unchanged refusal |
-| Selected deployment | Not wired | A hold stays `maintenance_failed` (see Limits) |
+| Selected deployment | The selected maintenance child exits 77 through the same command | The shared supervisor starts the selected application in upgrade maintenance ([P0-6c](uuidv7-selected-deployment-upgrade-design.md)) |
 
 ### Runner opt-in
 
@@ -149,7 +149,9 @@ Drain order is unchanged: application first, then the database monitor.
 The handoff values are `supervised-v1`, `supervised-held-v1` and
 `supervised-held-final-v1`. The entrypoint policy already rejects any saved
 value, so none can be set by hand, and the reader also refuses them outside
-normal mode with startup schema maintenance. The hint only selects the route.
+normal mode with startup schema maintenance. Since P0-6c the two held values are
+also accepted in external schema mode, for the selected deployment's
+application; `supervised-v1` is not. The hint only selects the route.
 The upgrade server runs its own assessment and decides what is served.
 
 ## Leaving upgrade maintenance
@@ -235,10 +237,10 @@ report is written for it.
 
 ## Limits
 
-- **Selected deployment.** `embeddedSelected*` runs an external-mode application
-  with its own maintenance child. It is not wired for upgrade maintenance, so a
-  hold there is still `maintenance_failed`. It runs on PostgreSQL 18 like the
-  compatible image, and none of the eight reasons is produced there before P0-7.
+- **Selected deployment.** Wired by
+  [P0-6c](uuidv7-selected-deployment-upgrade-design.md) on December 11, 2026,
+  with this unit's exit codes, hints and upgrade runtime. Until then a hold there
+  was `maintenance_failed`.
 - **Auth against a held schema.** Sign-in runs the current release's auth code on
   the pre-contract schema. P0-7 to P0-9 must keep `users` and the session tables
   readable by that code until the contract applies.
