@@ -8,6 +8,7 @@ import api from '@/api'
 import { useSWR } from '@/composables/useSWR'
 import { CACHE_TTL, POLL_INTERVALS } from '@/constants/cacheKeys'
 import { libraryRecoveryReport } from '@/utils/libraryRecoveryGuidance'
+import { getPostgresVersionPresentation } from '@/utils/postgresVersionPresentation'
 
 export function useCommandCenterData({ router }) {
   function getOperationalPollInterval() {
@@ -100,6 +101,14 @@ export function useCommandCenterData({ router }) {
     async () => (await api.getArrConfigStatus()) ?? { incompleteConfigs: [] },
     { ttl: CACHE_TTL.LONG, pollInterval: POLL_INTERVALS.SLOW, pollOnlyWhenVisible: true }
   )
+
+  // Install-level facts change only with a server upgrade; kept out of the freshness announcements below.
+  const { data: systemStatusData } = useSWR(
+    'command-center:system-status',
+    async () => (await api.getSystemStatus()) ?? {},
+    { ttl: CACHE_TTL.LONG, pollInterval: POLL_INTERVALS.SLOW, pollOnlyWhenVisible: true, persist: false }
+  )
+  const postgresVersion = computed(() => getPostgresVersionPresentation(systemStatusData.value?.postgres, systemStatusData.value?.postgresVersion))
 
   const isAnyDataStale = computed(() => (
     liveStatsStale.value
@@ -298,6 +307,7 @@ export function useCommandCenterData({ router }) {
     if (classificationPauseReason.value === 'dispatch_check_failed') rows.push({ id: 'classification-dispatch-check', message: 'Classification dispatch is temporarily paused because the worker could not verify queue state.', actionLabel: 'Retry Queue View', action: () => refreshOperationalData() })
     if (healthStats.value.ai === false) rows.push({ id: 'ai', message: 'AI provider is offline. Automated classifications may be delayed.', actionLabel: 'Open AI Settings', action: () => router.push({ path: '/settings', query: { tab: 'ai' } }) })
     if (aiBudget.value.limit && aiBudget.value.percentUsed >= 90) rows.push({ id: 'budget', message: `AI budget at ${aiBudget.value.percentUsed}% (${formatUsd(aiBudget.value.used)} / ${formatUsd(aiBudget.value.limit)})`, actionLabel: 'View Usage', action: () => router.push({ path: '/settings', query: { tab: 'ai' } }) })
+    if (postgresVersion.value.unsupported) rows.push({ id: 'postgres-version', message: postgresVersion.value.summary, actionLabel: 'View System', action: () => router.push('/system') })
     return rows
   })
 

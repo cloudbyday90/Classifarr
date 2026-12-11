@@ -217,7 +217,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-3a | [Reference manifest](uuidv7-reference-manifest-design.md): keys, foreign keys, integer columns, catalog diff test ([outcome](uuidv7-reference-manifest-outcome.md)) | P0-1 |
 | P0-3b | Reference manifest: loose text, JSONB paths, cursors, external surfaces, writers | P0-3a |
 | P0-4 | [Migration-runner rules](uuidv7-migration-runner-rules-design.md): classes, time bound, lint, in-process older-image guard ([outcome](uuidv7-migration-runner-rules-outcome.md)) | P0-1 |
-| P0-5 | PostgreSQL 18 admission check and UI diagnostic | P0-4 |
+| P0-5 | [PostgreSQL admission check](uuidv7-postgres-admission-design.md): server version reader, runner and readiness refusal below 18, normal-mode UI diagnostic ([outcome](uuidv7-postgres-admission-outcome.md)) | P0-4 |
 | P0-6 | Held outcome and upgrade maintenance mode | P0-4, P0-5 |
 | P0-7 | Upgrade work state and `_uid` reconciler framework | P0-3a, P0-6 |
 | P0-8 | Pre-contract dump: service, verification, status, retention | P0-6, P0-7 |

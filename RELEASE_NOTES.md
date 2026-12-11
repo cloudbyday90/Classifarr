@@ -2,6 +2,17 @@
 
 > Versioning note: these release notes and the UI use public labels such as `v0.49.5-beta`. Package files use semver-safe versions such as `0.49.5-beta`.
 
+## Unreleased
+
+### Before upgrading
+
+- PostgreSQL 18 or newer is required. The default Docker image already runs
+  PostgreSQL 18 and upgrades an existing PostgreSQL 17 data directory
+  automatically. If Classifarr uses an external PostgreSQL server, upgrade it
+  to 18 or newer first. System Information and Command Center show a warning
+  when the connected server is older. See
+  [PostgreSQL version compatibility](docs/POSTGRESQL.md#minimum-postgresql-version).
+
 ## v0.49.5-beta
 
 **Review the current decision, recover retries without repeating routing, and

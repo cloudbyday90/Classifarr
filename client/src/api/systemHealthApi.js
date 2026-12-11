@@ -34,7 +34,9 @@ export function getSystemServicesHealth() {
   return getDataRequest('/system/health/services')
 }
 
-/** Unwrapped status; pgvector.selection carries validated, scoped startup evidence. */
+/** Unwrapped status; pgvector.selection carries validated, scoped startup evidence.
+ * postgres is { versionNum, major, minimumMajor, supported } for the connected server, or null when unreadable.
+ */
 export function getSystemStatus() {
   return getDataRequest('/system/status')
 }

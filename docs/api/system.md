@@ -132,6 +132,23 @@ remain available. Its additive `selection` object contains `status` and `report`
 `GET /api/rag/status` exposes the same object as `pgvectorSelection`, alongside
 its existing flat pgvector fields. No new mutation endpoint is introduced.
 
+`postgres` describes the PostgreSQL server Classifarr is connected to, next to
+the existing display string `postgresVersion`:
+
+```json
+{
+  "postgresVersion": "18.7",
+  "postgres": { "versionNum": 180007, "major": 18, "minimumMajor": 18, "supported": true }
+}
+```
+
+`versionNum` is the server's `server_version_num`. `supported` is `true` when
+`major` is at least `minimumMajor`; there is no upper bound. `postgres` is `null`
+when the version cannot be read; the rest of the response is unaffected. When
+`supported` is `false`, System Information shows a warning and Command Center
+shows one alert linking to it. See
+[PostgreSQL version compatibility](../POSTGRESQL.md#minimum-postgresql-version).
+
 | Selection status | Meaning |
 | --- | --- |
 | `current_process` | Reporter and database-start time match this reader; legacy settings agree |

@@ -3,6 +3,7 @@ import { sendData } from '../utils/responseHelpers.mjs';
 import { ValidationError } from '../utils/appError.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
 import { readPgvectorStatus } from '../services/pgvectorStatus.mjs';
+import { readDatabaseServerVersion } from '../services/databaseServerVersion.mjs';
 
 export function registerSystemInfoRoutes(router, { healthCheckService, db, appVersion, fsPromises, pathModule }) {
   router.get('/status', asyncHandler(async (_req, res) => {
@@ -44,6 +45,11 @@ export function registerSystemInfoRoutes(router, { healthCheckService, db, appVe
       }
     } catch (_e) { /* pgvectorVersion remains null */ }
 
+    let postgres = null;
+    try {
+      postgres = await readDatabaseServerVersion(db);
+    } catch (_e) { /* postgres remains null */ }
+
     return sendData(res, {
       version: appVersion,
       uptime,
@@ -52,6 +58,7 @@ export function registerSystemInfoRoutes(router, { healthCheckService, db, appVe
       arch: process.arch,
       memoryUsage: process.memoryUsage(),
       postgresVersion,
+      postgres,
       pgvectorVersion,
       pgvector,
       timestamp: new Date().toISOString(),

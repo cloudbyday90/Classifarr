@@ -33,6 +33,15 @@ a class header on line 2, a per-file time bound (`lock_timeout` 5 s,
 `statement_timeout` and `transaction_timeout` 90 s), and lint checks in
 `npm run migration:check`. Each committed file reports its duration.
 
+Those files need PostgreSQL 18 or newer. Before the first of them, the runner
+reads the connected server's version once. Below 18 it applies nothing from that
+file on, writes nothing for the check, and refuses with
+`postgres_version_unsupported`; older pending files still apply. On a fresh
+database it refuses before the schema snapshot, because the snapshot includes
+those files. Schema readiness refuses the same way whenever such a file is
+packaged. See the
+[PostgreSQL admission design](architecture/uuidv7-postgres-admission-design.md).
+
 ## Creating a migration
 
 Use the repository generator and review its output:

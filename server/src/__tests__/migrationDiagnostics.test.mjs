@@ -197,6 +197,7 @@ test('runner records SQL and ledger steps and preserves the original SQL excepti
   const query = jest.fn(async sql => {
     if (sql.includes('SELECT EXISTS')) return { rows: [{ exists: true }] };
     if (sql.startsWith('SELECT filename')) return { rows: [] };
+    if (sql.includes('server_version_num')) return { rows: [{ version_num: 180007 }] };
     throw error;
   });
   const runner = createMigrationRunner({ dbClient: { query, withTransaction: callback => callback({ query }) },

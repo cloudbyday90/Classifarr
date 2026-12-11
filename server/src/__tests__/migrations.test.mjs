@@ -6,6 +6,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { jest } from '@jest/globals';
+import { describeServerVersion } from '../services/databaseServerVersion.mjs';
 import {
     compareMigrations,
     createMigrationRunner,
@@ -26,13 +28,14 @@ const PROGRAM_FILE = '20990101_000000_program_fixture.sql';
 const PROGRAM_SQL = `${LICENCE}\n-- classifarr-migration: class=expand domain=pilot_logs\nSELECT 'program';\n`;
 
 /** Records every statement, and which ran inside a migration transaction. */
-function createRecordingRunner({ files, ledger = [], contents = {}, clock = [], ...options } = {}) {
+function createRecordingRunner({ files, ledger = [], contents = {}, clock = [], ledgerExists = true, serverVersionNum = 180007, ...options } = {}) {
     const statements = [];
     let transactions = 0;
     const query = async (sql) => {
         statements.push({ sql, inTransaction: transactions > 0 });
-        if (sql.includes('SELECT EXISTS')) return { rows: [{ exists: true }] };
+        if (sql.includes('SELECT EXISTS')) return { rows: [{ exists: ledgerExists }] };
         if (sql.startsWith('SELECT filename')) return { rows: ledger.map(filename => ({ filename })) };
+        if (sql.includes('server_version_num')) return { rows: [{ version_num: serverVersionNum }] };
         return { rows: [] };
     };
     const dbClient = {
@@ -201,6 +204,96 @@ describe('Migration runner rules', () => {
         const { runner, statements } = createRecordingRunner({ files: [LEGACY_FILE] });
         await expect(runner.run()).resolves.toMatchObject({ applied: 1 });
         expect(statements.some(statement => statement.sql.includes('SET LOCAL'))).toBe(false);
+    });
+});
+
+describe('PostgreSQL admission for program migrations', () => {
+    const SECOND_PROGRAM_FILE = '20990101_000001_program_fixture_two.sql';
+    const UNSUPPORTED = { versionNum: 170004, major: 17, minimumMajor: 18, supported: false };
+    const versionQueries = statements => statements.filter(statement => statement.sql.includes('server_version_num'));
+    const executed = statements => statements.filter(statement => statement.inTransaction).map(statement => statement.sql);
+    const twoProgramFiles = {
+        files: [LEGACY_FILE, PROGRAM_FILE, SECOND_PROGRAM_FILE],
+        contents: { [PROGRAM_FILE]: PROGRAM_SQL, [SECOND_PROGRAM_FILE]: PROGRAM_SQL },
+    };
+
+    test('below 18, pending legacy files still apply and nothing from the first program file on is applied', async () => {
+        const { runner, statements, events } = createRecordingRunner({ ...twoProgramFiles, serverVersionNum: 170004 });
+        const error = await runner.run().catch(failure => failure);
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toBe('postgres_version_unsupported');
+        expect(error.outcome).toEqual({
+            status: 'held', heldBefore: PROGRAM_FILE, reasons: ['postgres_version_unsupported'], applied: 1, total: 1, postgres: UNSUPPORTED,
+        });
+        expect(Object.isFrozen(error.outcome) && Object.isFrozen(error.outcome.reasons)).toBe(true);
+        expect(executed(statements)).toEqual([
+            `${LICENCE}\nSELECT 'legacy';\n`,
+            'INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING',
+        ]);
+        // Read once, outside any transaction, and nothing else is written by the check.
+        expect(versionQueries(statements)).toEqual([{ sql: "SELECT current_setting('server_version_num')::int AS version_num", inTransaction: false }]);
+        expect(events.filter(event => event.step === 'migration_committed').map(event => event.migration)).toEqual([LEGACY_FILE]);
+        expect(events.map(event => event.step)).not.toContain('migration_failed');
+    });
+
+    test('a caller that opts in receives the held outcome instead of an error', async () => {
+        const { runner, statements } = createRecordingRunner({ ...twoProgramFiles, ledger: [LEGACY_FILE], serverVersionNum: 170004, returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toEqual({
+            status: 'held', heldBefore: PROGRAM_FILE, reasons: ['postgres_version_unsupported'], applied: 0, total: 1, postgres: UNSUPPORTED,
+        });
+        expect(executed(statements)).toEqual([]);
+    });
+
+    test('at 18 the program files apply normally after one version read', async () => {
+        const { runner, statements } = createRecordingRunner({ ...twoProgramFiles, serverVersionNum: 180000 });
+        await expect(runner.run()).resolves.toEqual({ applied: 3, total: 3, method: 'migrations' });
+        expect(versionQueries(statements)).toHaveLength(1);
+        expect(executed(statements).filter(sql => sql === PROGRAM_SQL)).toHaveLength(2);
+    });
+
+    test('newer majors have no upper bound', async () => {
+        const { runner } = createRecordingRunner({ ...twoProgramFiles, serverVersionNum: 230001 });
+        await expect(runner.run()).resolves.toMatchObject({ applied: 3 });
+    });
+
+    test('without a pending program file the version is never read, even below 18', async () => {
+        const readServerVersion = jest.fn();
+        const { runner, statements } = createRecordingRunner({
+            files: [LEGACY_FILE, PROGRAM_FILE], ledger: [PROGRAM_FILE], serverVersionNum: 170004, readServerVersion,
+        });
+        await expect(runner.run()).resolves.toMatchObject({ applied: 1 });
+        expect(readServerVersion).not.toHaveBeenCalled();
+        expect(versionQueries(statements)).toEqual([]);
+    });
+
+    test('an injected reader replaces the query', async () => {
+        const readServerVersion = jest.fn(async () => describeServerVersion(160010));
+        const { runner, statements } = createRecordingRunner({ ...twoProgramFiles, readServerVersion, returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toMatchObject({ status: 'held', postgres: { major: 16, supported: false } });
+        expect(readServerVersion).toHaveBeenCalledTimes(1);
+        expect(versionQueries(statements)).toEqual([]);
+    });
+
+    test('an unreadable version fails closed before the first program file', async () => {
+        const { runner, statements } = createRecordingRunner({ ...twoProgramFiles, serverVersionNum: null });
+        await expect(runner.run()).rejects.toThrow('postgres_version_unreadable');
+        expect(executed(statements)).not.toContain(PROGRAM_SQL);
+    });
+
+    test('a fresh install below 18 holds before the schema snapshot and writes nothing', async () => {
+        const { runner, statements, events } = createRecordingRunner({ ...twoProgramFiles, ledgerExists: false, serverVersionNum: 170004, returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toEqual({
+            status: 'held', heldBefore: 'current.sql', reasons: ['postgres_version_unsupported'], applied: 0, total: 0, postgres: UNSUPPORTED,
+        });
+        expect(statements.map(statement => statement.sql).filter(sql => !sql.includes('SELECT'))).toEqual([]);
+        expect(events.map(event => event.step)).toEqual(['ledger_probe']);
+    });
+
+    test('a fresh install without a packaged program file never reads the version', async () => {
+        const readServerVersion = jest.fn();
+        const { runner } = createRecordingRunner({ files: [LEGACY_FILE], ledgerExists: false, readServerVersion });
+        await runner.run();
+        expect(readServerVersion).not.toHaveBeenCalled();
     });
 });
 

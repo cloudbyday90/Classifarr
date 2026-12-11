@@ -70,7 +70,7 @@ test('documents every example setting without forwarding deployment or privilege
   const deferred = {
     CLASSIFARR_MEDIA_PATH: 'Compose host mount', CLASSIFARR_APPDATA_PATH: 'Compose host mount',
     CLASSIFARR_MEDIA_READ_ONLY: 'Compose mount permission', CLASSIFARR_RUNTIME_MODE: 'supervisor mode',
-    CLASSIFARR_SCHEMA_MAINTENANCE: 'supervisor schema authority', DATABASE_URL: 'database identity',
+    CLASSIFARR_SCHEMA_MAINTENANCE: 'supervisor schema authority',
     CLASSIFARR_GATEWAY_CONFIG_FILE: 'standalone gateway secret file; never application authority',
     CLASSIFARR_GATEWAY_RECOVERY_CONFIG_FILE: 'offline recovery database authority; never application configuration',
     CLASSIFARR_GATEWAY_RECOVERY_REVIEW_FILE: 'offline administrator review; never application configuration',

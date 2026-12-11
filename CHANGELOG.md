@@ -11,6 +11,11 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **PostgreSQL 18 minimum** — When the connected PostgreSQL server is older
+  than 18, System Information shows a warning, Command Center shows one alert
+  linking to it, and `GET /api/system/status` reports it in a new `postgres`
+  object. Database updates that need PostgreSQL 18 are not applied below it;
+  none ships yet. Remove the unread `DATABASE_URL` line from `.env.example`.
 - **UUIDv7 reference manifest** — Add a hand-reviewed inventory of every
   sequence-backed key, foreign key, loose reference and integer column. A
   catalog test fails on anything unclassified, stale or in the wrong shape, and

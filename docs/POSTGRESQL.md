@@ -66,6 +66,32 @@ docker build --build-arg PGVECTOR_BUILD=avx2 --build-arg PGVECTOR_AVX2_OPTFLAGS=
 
 ## Version Compatibility
 
+### Minimum PostgreSQL version
+
+Classifarr requires **PostgreSQL 18 or newer**. There is no upper bound, and newer
+major versions are not flagged.
+
+- **Embedded installs** (the default Docker image) always run PostgreSQL 18. An
+  existing PostgreSQL 17 data directory is upgraded automatically at container
+  start, before Classifarr connects.
+- **External PostgreSQL servers** must be upgraded to 18 or newer by their
+  administrator. Then restart Classifarr.
+
+Classifarr checks the version of the server it is connected to, not the
+deployment type. When the server is older than 18:
+
+- **System > System Information** shows a warning, and Command Center shows one
+  alert that links to it.
+- Database updates that need PostgreSQL 18 are not applied, and nothing is
+  written for them. Updates for older releases still apply as before.
+- A release that includes such an update does not start normal operation until
+  the server is upgraded.
+
+`GET /api/system/status` reports the result in its `postgres` object; see the
+[System API](api/system.md#get-apisystemstatus).
+
+### Data directories
+
 PostgreSQL data directories are **version-specific**. A data directory created with PostgreSQL version X can **only** be opened by PostgreSQL version X.
 
 **Important**: Attempting to open a PostgreSQL 18 data directory with PostgreSQL 17 (or vice versa) will result in startup failure to prevent data corruption.

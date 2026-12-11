@@ -22,6 +22,7 @@ const { apiMock } = vi.hoisted(() => ({
     getLiveFeed: vi.fn(),
     getMediaServerConfig: vi.fn(),
     getArrConfigStatus: vi.fn(),
+    getSystemStatus: vi.fn(),
     getPolicyPurposeHealth: vi.fn(),
     searchTMDB: vi.fn(),
     submitManualRequest: vi.fn(),
@@ -48,6 +49,7 @@ const mountCommandCenter = async () => {
     { path: '/history', component: { template: '<div />' } },
     { path: '/libraries', component: { template: '<div />' } },
     { path: '/settings', component: { template: '<div />' } },
+    { path: '/system', component: { template: '<div />' } },
   ])
 
   const wrapper = mount(CommandCenter, {
@@ -145,6 +147,24 @@ describe('CommandCenter context modules', () => {
     expect(historyLink.exists()).toBe(true)
     expect(historyLink.attributes('data-to')).toContain('/history')
     expect(historyLink.attributes('data-to')).toContain('command-center')
+  })
+
+  it('renders one PostgreSQL version alert that opens System, and none on a supported server', async () => {
+    apiMock.getSystemStatus.mockResolvedValue({ postgresVersion: '17.4', postgres: { versionNum: 170004, major: 17, minimumMajor: 18, supported: false } })
+    const { wrapper, router } = await mountCommandCenter()
+    const alerts = wrapper.get('#alerts')
+    const rows = alerts.findAll('.alert-item').filter(row => row.text().includes('PostgreSQL'))
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('PostgreSQL 18 or newer is required. This server reports 17.4.')
+    await rows[0].get('button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/system')
+    wrapper.unmount()
+
+    apiMock.getSystemStatus.mockResolvedValue({ postgresVersion: '18.7', postgres: { versionNum: 180007, major: 18, minimumMajor: 18, supported: true } })
+    const supported = await mountCommandCenter()
+    expect(supported.wrapper.get('#alerts').text()).not.toContain('PostgreSQL')
+    supported.wrapper.unmount()
   })
 
   it('renders relative time from live feed data', async () => {
