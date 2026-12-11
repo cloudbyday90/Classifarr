@@ -1,9 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import { router as defaultAuthRouter } from '../routes/auth.mjs';
+import { createUpgradeRouter } from '../routes/upgrade.mjs';
 import { createUpgradeApp } from './createUpgradeApp.mjs';
 import { refreshFromDatabase } from '../config/runtimeSettings.mjs';
 import { assessUpgradeHold } from '../services/upgradeHoldAssessment.mjs';
+import { startUpgradeCoordinator } from '../services/upgradeCoordinator.mjs';
 import { isUpgradeHoldReason, UPGRADE_HOLD_REASON_COPY, UPGRADE_READY_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 import { createLogger } from '../utils/logger.mjs';
 
@@ -60,12 +62,14 @@ export function createUpgradeRerunRequest({ processRef = process, getServer = ()
  * Caller holds the exclusive upgrade maintenance admission for the whole process.
  * rerun: 'supervisor' when a ready exit leads to one in-process maintenance re-run,
  * 'restart' when it ends the process and the next start continues.
- * startCoordinator (optional) receives `{ database, state, requestRerun, rerun }`.
+ * startCoordinator receives `{ database, state, requestRerun, rerun, schemaEnvironment,
+ * assessment, assess }` and may return `{ getStatus, stop }`; with getStatus, the
+ * status route is served.
  */
 export async function startUpgradeServer({ database, held = null, rerun = 'restart', schemaEnvironment = {},
   port = process.env.PORT || 21324, processRef = process, authRouter = defaultAuthRouter,
   assess = assessUpgradeHold, readSignIn = readSignInAvailability, refreshSettings = refreshFromDatabase,
-  createApp = createUpgradeApp, startCoordinator = null }) {
+  createApp = createUpgradeApp, startCoordinator = startUpgradeCoordinator, createRouter = createUpgradeRouter }) {
   if (!['supervisor', 'restart'].includes(rerun)) throw new Error('upgrade_rerun_mode_invalid');
   let server = null;
   const requestRerun = createUpgradeRerunRequest({ processRef, getServer: () => server });
@@ -79,15 +83,27 @@ export async function startUpgradeServer({ database, held = null, rerun = 'resta
   const state = createUpgradeState({ reasons: assessment.reasons, signInAvailable: await readSignIn(database) });
   // Settings are read-only here; a fresh database has no settings table and keeps defaults.
   await refreshSettings();
-  const app = createApp({ database, authRouter, getState: state.getState });
-  server = await new Promise((resolve, reject) => {
-    const listener = app.listen(port, '0.0.0.0', () => resolve(listener));
-    listener.once('error', reject);
-  });
+  // Started before HTTP so the status route always has a coordinator. Its first check is one
+  // interval after the start assessment; a ready request before listen exits at once.
+  const coordinator = (await startCoordinator?.({ database, state, requestRerun, rerun, schemaEnvironment,
+    assessment, assess })) ?? null;
+  const upgradeRouter = typeof coordinator?.getStatus === 'function'
+    ? createRouter({ getStatus: coordinator.getStatus, getState: state.getState }) : null;
+  const app = createApp({ database, authRouter, getState: state.getState, upgradeRouter });
+  try {
+    server = await new Promise((resolve, reject) => {
+      const listener = app.listen(port, '0.0.0.0', () => resolve(listener));
+      listener.once('error', reject);
+    });
+  } catch (error) {
+    coordinator?.stop?.();
+    throw error;
+  }
   for (const reason of assessment.reasons) {
     logger.warn(`Upgrade maintenance mode: ${UPGRADE_HOLD_REASON_COPY[reason]}`, { reason, heldBefore: assessment.heldBefore });
   }
   const stop = () => {
+    coordinator?.stop?.();
     // Process exit ends the pinned admission session and its exclusive lock.
     const force = setTimeout(() => processRef.exit(1), 10_000);
     force.unref?.();
@@ -95,6 +111,5 @@ export async function startUpgradeServer({ database, held = null, rerun = 'resta
   };
   processRef.once('SIGTERM', stop);
   processRef.once('SIGINT', stop);
-  await startCoordinator?.({ database, state, requestRerun, rerun });
   return server;
 }

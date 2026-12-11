@@ -13,6 +13,7 @@ import { assessUpgradeHold } from '../../services/upgradeHoldAssessment.mjs';
 import { describeServerVersion } from '../../services/databaseServerVersion.mjs';
 import { acquireNormalRuntimeAdmission, acquireUpgradeMaintenanceAdmission } from '../../bootstrap/runtimeAdmission.mjs';
 import { startUpgradeServer } from '../../bootstrap/upgradeRuntime.mjs';
+import { startUpgradeCoordinator } from '../../services/upgradeCoordinator.mjs';
 import { UPGRADE_READY_EXIT } from '../../config/upgradeMaintenanceContract.mjs';
 
 const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
@@ -128,20 +129,55 @@ describe('upgrade maintenance plumbing on a disposable template0 database', () =
   });
 
   describe('the upgrade server against the real database', () => {
-    let server, processRef;
+    let server, processRef, coordinator;
     const fetchJson = async (route, init) => {
       const response = await fetch(`http://127.0.0.1:${server.address().port}${route}`, init);
       return { status: response.status, body: await response.json() };
     };
-    const start = options => {
+    const fetchUncached = async (route, init) => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${route}`, init);
+      return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+    };
+    const start = ({ intervalMs, ...options } = {}) => {
       processRef = Object.assign(new EventEmitter(), { exit: jest.fn() });
       const authRouter = express.Router().get('/me', (_req, res) => res.json({ ok: true }));
       return startUpgradeServer({ database: track(), port: 0, processRef, authRouter, assess: assessBelow,
-        refreshSettings: async () => {}, ...options });
+        refreshSettings: async () => {},
+        startCoordinator: context => { coordinator = startUpgradeCoordinator({ ...context, ...(intervalMs ? { intervalMs } : {}) }); return coordinator; },
+        ...options });
     };
     afterEach(async () => {
-      if (server) await new Promise(resolve => { server.close(resolve); });
+      coordinator?.stop();
+      coordinator = null;
+      if (server?.listening) await new Promise(resolve => { server.close(resolve); });
       server = null;
+    });
+
+    test('serves the status route to sessions only, and a hold that clears while running ends with the ready exit', async () => {
+      await pool.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [LEGACY]);
+      await pool.query("CREATE TABLE users (id serial PRIMARY KEY, role text NOT NULL)");
+      await pool.query("INSERT INTO users (role) VALUES ('admin')");
+      let reported = reportedBelow;
+      const assess = options => assessUpgradeHold({ ...options, runnerFactory: heldRunnerFactory, readServerVersion: () => reported() });
+      server = await start({ assess, intervalMs: 100 });
+      expect(await fetchUncached('/api/upgrade/status')).toEqual({ status: 401, body: { error: 'Authentication required' }, cacheControl: 'no-store' });
+      expect(await fetchUncached('/api/upgrade/status', { headers: { 'X-API-Key': 'synthetic' } })).toMatchObject({ status: 403, cacheControl: 'no-store' });
+      expect(await fetchJson('/api/upgrade/work')).toMatchObject({ status: 503, body: { code: 'UPGRADE_MAINTENANCE_ACTIVE' } });
+      expect(coordinator.getStatus()).toMatchObject({ state: 'held', heldBefore: FIRST,
+        reasons: [{ id: 'postgres_version_unsupported', postgres: { major: 17 } }] });
+      // The external server is upgraded underneath the running process.
+      reported = reportedSupported;
+      await new Promise(resolve => { processRef.exit.mockImplementation(resolve); });
+      expect(processRef.exit).toHaveBeenCalledWith(UPGRADE_READY_EXIT);
+      expect(coordinator.getStatus()).toMatchObject({ state: 'ready', reasons: [] });
+      expect(await ledger()).toEqual([LEGACY]);
+    });
+
+    test('the status route answers like sign-in on a held fresh database', async () => {
+      await pool.query('DROP TABLE schema_migrations');
+      server = await start();
+      expect(await fetchUncached('/api/upgrade/status')).toEqual({ status: 503, cacheControl: 'no-store',
+        body: { error: 'Sign-in is unavailable until the database update is applied.', code: 'UPGRADE_SIGN_IN_UNAVAILABLE' } });
     });
 
     test('serves maintenance health, reason ids, sign-in unavailability and the fence on a held fresh database', async () => {

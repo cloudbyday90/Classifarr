@@ -11,6 +11,14 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Upgrade maintenance page** — In upgrade maintenance mode every page opens
+  `/upgrade`, which explains in plain language why a database update is
+  waiting. Signed in as an administrator, it also shows the steps the update
+  may need with their saved status, the last problem, and what happens when
+  the hold clears. Classifarr re-checks the hold every 30 seconds with a
+  read-only check and continues on its own once nothing holds the update.
+  Adds `GET /api/upgrade/status` for administrator access sessions only (no
+  API keys, `no-store`, 20 requests a minute).
 - **Upgrade maintenance mode** — Start in upgrade maintenance mode instead of
   exiting when a database update cannot be applied yet, such as on a
   PostgreSQL server older than 18. Updates before the held one still apply.

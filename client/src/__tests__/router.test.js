@@ -31,6 +31,7 @@ vi.mock('@/views/Login.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/views/SetupAccount.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/views/SetupWizard.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/views/RestoreMaintenance.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/views/UpgradeMaintenance.vue', () => ({ default: { template: '<div />' } }))
 
 async function loadRouter() {
   vi.resetModules()
@@ -77,6 +78,47 @@ describe('router auth/setup guard', () => {
     await router.push('/restore')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('Login')
+  })
+
+  it('redirects every ordinary page to upgrade maintenance before the setup and sign-in checks', async () => {
+    const router = await loadRouter()
+    apiMock.getSetupStatus.mockResolvedValue({ setupRequired: false, operatingMode: 'upgrade', upgradeReasons: ['postgres_version_unsupported'] })
+    for (const target of ['/', '/settings', '/libraries/7', '/restore']) {
+      await router.push(target)
+      await flushPromises()
+      expect([target, router.currentRoute.value.name]).toEqual([target, 'UpgradeMaintenance'])
+    }
+    expect(router.currentRoute.value.matched.some(route => route.name === 'MainLayout')).toBe(false)
+    // The upgrade page shows its own signed-out state; the guard does not require a session.
+    expect(apiMock.getMe).not.toHaveBeenCalled()
+  })
+
+  it('keeps sign-in reachable in upgrade maintenance, and upgrade wins over a setup-required report', async () => {
+    const router = await loadRouter()
+    apiMock.getSetupStatus.mockResolvedValue({ setupRequired: true, operatingMode: 'upgrade', upgradeReasons: [] })
+    await router.push('/login')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('Login')
+    await router.push('/statistics')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('UpgradeMaintenance')
+    expect(apiMock.getMe).not.toHaveBeenCalled()
+  })
+
+  it('restore takes precedence over upgrade maintenance and never opens the upgrade page', async () => {
+    const router = await loadRouter()
+    apiMock.getSetupStatus.mockResolvedValue({ setupRequired: false, operatingMode: 'restore' })
+    await router.push('/upgrade')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('RestoreMaintenance')
+  })
+
+  it('leaves the upgrade page for Command Center outside upgrade maintenance', async () => {
+    const router = await loadRouter()
+    await router.push('/upgrade')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('CommandCenter')
+    expect(apiMock.getMe).toHaveBeenCalledTimes(1)
   })
 
   it('redirects protected routes to setup-account when setup is required', async () => {

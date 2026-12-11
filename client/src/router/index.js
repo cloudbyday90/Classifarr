@@ -51,6 +51,11 @@ const router = createRouter({
       component: () => import('@/views/RestoreMaintenance.vue'),
     },
     {
+      path: '/upgrade',
+      name: 'UpgradeMaintenance',
+      component: () => import('@/views/UpgradeMaintenance.vue'),
+    },
+    {
       path: '/login',
       name: 'Login',
       component: Login,
@@ -248,8 +253,18 @@ router.beforeEach(async (to) => {
     // Check if user account setup is required
     const setupData = await api.getSetupStatus()
 
+    // Restore takes precedence: it is checked first, and it never opens the upgrade page.
     if (setupData.operatingMode === 'restore' && !['Login', 'RestoreMaintenance'].includes(to.name)) {
       return { name: 'RestoreMaintenance' }
+    }
+
+    // Upgrade maintenance reports setupRequired: false and serves only sign-in, so it is
+    // decided before setup. The upgrade page handles the signed-out state itself.
+    if (setupData.operatingMode === 'upgrade') {
+      return ['Login', 'UpgradeMaintenance'].includes(to.name) ? true : { name: 'UpgradeMaintenance' }
+    }
+    if (to.name === 'UpgradeMaintenance') {
+      return { path: '/' }
     }
 
     // If no users exist yet, force the initial admin creation flow.

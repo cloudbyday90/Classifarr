@@ -99,6 +99,15 @@ export const libraryObservationHealthLimiterConfig = {
   legacyHeaders: false,
 };
 
+/** Upgrade maintenance status (per IP, per minute). The upgrade page polls every 10 seconds. */
+export const upgradeStatusLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 20,
+  message: { error: 'Too many upgrade status requests, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
 /** Database-health aggregate reads (per IP, per 15 minutes). */
 export const databaseHealthSummaryLimiterConfig = {
   windowMs: 15 * 60 * 1000,

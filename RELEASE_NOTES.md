@@ -12,6 +12,14 @@
   to 18 or newer first. System Information and Command Center show a warning
   when the connected server is older. See
   [PostgreSQL version compatibility](docs/POSTGRESQL.md#minimum-postgresql-version).
+- If a database update cannot be applied yet, for example on an older
+  PostgreSQL server, Classifarr starts in upgrade maintenance mode instead of
+  stopping. The web page explains why the update is waiting, and after an
+  administrator signs in it shows the steps and what happens next. Normal
+  features stay off until the update is applied. The health check keeps
+  returning HTTP 200, so the container is not restarted. Classifarr checks
+  again every 30 seconds and continues on its own once nothing holds the
+  update. See [Upgrade maintenance mode](docs/migrations.md#upgrade-maintenance-mode).
 
 ## v0.49.5-beta
 
