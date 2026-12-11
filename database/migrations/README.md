@@ -28,7 +28,9 @@ See `MIGRATION_GUIDE.md` for comprehensive guidelines including:
 Related files:
 - `LEGACY_MIGRATIONS.md` - allowlisted legacy numeric filenames
 - `../../scripts/create-migration.mjs` - timestamp-based migration generator
-- `../../scripts/check-migrations.mjs` - filename validation used in CI
+- `../../scripts/check-migrations.mjs` - filename validation and program rule lint used in CI
+- `../../docs/architecture/uuidv7-migration-runner-rules-design.md` - class header,
+  time bound and lint rules for every new file
 
 ## Automatic Migration System
 
@@ -36,8 +38,13 @@ The migration runner (`server/src/config/migrations.mjs`) automatically:
 - Tracks applied migrations in `schema_migrations` table
 - Uses `database/schema/current.sql` for fresh-install bootstrap when available
 - Runs pending migrations in deterministic order on startup
-- Logs all migration activity
+- Logs all migration activity, including each file's duration
 - Stops on first error to prevent partial migrations
+- Refuses a database whose ledger lists a file this build does not include
+- Runs each new file (after `UUID_PROGRAM_FIRST_MIGRATION`) under `SET LOCAL`
+  limits: `lock_timeout` 5 s, `statement_timeout` and `transaction_timeout` 90 s.
+  Line 2 of such a file must be its class header, for example
+  `-- classifarr-migration: class=additive`
 
 ### Optional Migration Policy
 

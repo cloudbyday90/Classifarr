@@ -177,7 +177,7 @@ be reordered. Phase 7 is the last conversion.
 | C1 | A refusing contract crash-loops. The shipped image runs migrations in a maintenance child, and any failure exits the container (`embeddedSupervisor.mjs`). Every compose file restarts it, and no HTTP server starts. An unapplied packaged file is also fatal (`schema_maintenance_incomplete`, `schema_maintenance_required`). | A held runner outcome and upgrade maintenance mode (P0-6). The supervisor re-runs maintenance once when work is ready. |
 | C2 | The dump must be recent, but release N cannot know when N+1 starts. | The N+1 image takes the dump in upgrade mode before the first gated file (P0-8). Contract files sort before every other new file, so the previous image plus the dump is a real restore target (P0-9). |
 | C3 | `assertKnownMigrations` already refuses a newer ledger, by exit and restart loop, on the supervised and external paths. Only the bare in-process runner lacks it. | P0-4 adds the guard to `MigrationRunner`. The rollback floor is `v0.49.0-beta`, the first tag whose source checks the ledger in the maintenance child (`1e068cfae`, `1af470402`). Images through `v0.48.4-beta` cannot be retrofitted. The published images were not inspected. |
-| C4 | There is no per-file time limit. The maintenance session sets a 10-minute statement timeout, which bounds statements, not files. Only 5 of 343 files set timeouts. | The runner sets `transaction_timeout` (PostgreSQL 17+) per file from one budget, and a lint rejects raising it (P0-4). A timeout in a gated file becomes held, not exit (P0-9). A backfill that will not fit hands off to the reconciler, so `NOT NULL` moves to the contract file. |
+| C4 | There is no per-file time limit. The maintenance session sets a 10-minute statement timeout, which bounds statements, not files. Only 5 of 343 files set timeouts. | The runner sets `transaction_timeout` (PostgreSQL 17+) per file from one budget, and a lint rejects raising it (P0-4). A file cannot lower `transaction_timeout`: PostgreSQL ignores a change once the timer is armed, and `0` disables it, so the lint rejects any setting of it in a file. A timeout in a gated file becomes held, not exit (P0-9). A backfill that will not fit hands off to the reconciler, so `NOT NULL` moves to the contract file. |
 
 Smaller mismatches recorded by the Phase 0 spec:
 
@@ -201,8 +201,10 @@ Smaller mismatches recorded by the Phase 0 spec:
 4. Rehearsal evidence rests on one small instance. The 90 s limit and
    held-not-crashed contracts are the real protection on slow storage.
 5. Images published before `v0.49.0-beta` would start on a contracted schema.
-6. `transaction_timeout` inside the maintenance lease is designed from
-   documentation and precedent and must be proven by P0-4's integration test.
+6. `transaction_timeout` inside the maintenance lease was designed from
+   documentation and precedent. P0-4's integration test now proves it on
+   PostgreSQL 18: the file is terminated with `25P04`, rolled back with the
+   ledger unchanged, and the next run converges.
 7. The in-process guard interrupts developers who share one database across
    branches.
 
@@ -214,7 +216,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-2 | [UUID value contract](uuid-value-contract-design.md): server and client codecs ([outcome](uuid-value-contract-outcome.md)) | P0-1 |
 | P0-3a | Reference manifest: keys, foreign keys, integer columns, catalog diff test | P0-1 |
 | P0-3b | Reference manifest: loose text, JSONB paths, cursors, external surfaces, writers | P0-3a |
-| P0-4 | Migration-runner rules: classes, time bound, lint, in-process older-image guard | P0-1 |
+| P0-4 | [Migration-runner rules](uuidv7-migration-runner-rules-design.md): classes, time bound, lint, in-process older-image guard ([outcome](uuidv7-migration-runner-rules-outcome.md)) | P0-1 |
 | P0-5 | PostgreSQL 18 admission check and UI diagnostic | P0-4 |
 | P0-6 | Held outcome and upgrade maintenance mode | P0-4, P0-5 |
 | P0-7 | Upgrade work state and `_uid` reconciler framework | P0-3a, P0-6 |

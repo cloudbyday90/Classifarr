@@ -1,0 +1,160 @@
+/* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { lintProgramMigration, parsePostgresDurationMs, stripSqlComments } from '../migration-rules.mjs';
+import { CONTRACT_PRECONDITION_SQLSTATE, isUuidProgramMigration } from '../../server/src/config/migrationClass.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
+const file = (header, sql) => `${LICENCE}\n-- classifarr-migration: ${header}\n${sql}\n`;
+const additive = sql => file('class=additive', sql);
+const expand = sql => file('class=expand domain=pilot_logs', sql);
+const contract = sql => file('class=contract domain=pilot_logs requires=reconcile:pilot_logs,dump', sql);
+const tighten = sql => file('class=tighten domain=pilot_logs', sql);
+const PRECONDITION = `DO $$
+DECLARE missing bigint;
+BEGIN
+  SELECT count(*) INTO missing FROM error_log WHERE uid IS NULL;
+  IF missing > 0 THEN
+    RAISE EXCEPTION 'error_log.uid has % NULL rows', missing USING ERRCODE = '${CONTRACT_PRECONDITION_SQLSTATE}';
+  END IF;
+END $$;`;
+
+const lint = contents => lintProgramMigration(contents);
+const fails = (contents, pattern) => {
+  const problems = lint(contents);
+  assert.ok(problems.some(problem => pattern.test(problem)), `expected ${pattern} in ${JSON.stringify(problems)}`);
+};
+
+test('npm run migration:check passes on the real migrations directory and exempts every existing file', () => {
+  const result = spawnSync(process.execPath, ['scripts/check-migrations.mjs'],
+    { cwd: root, encoding: 'utf8', shell: false, windowsHide: true, timeout: 60_000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Migration program rule check passed/);
+  const existing = readdirSync(new URL('../../database/migrations/', import.meta.url)).filter(name => name.endsWith('.sql'));
+  assert.ok(existing.length > 300);
+  assert.equal(existing.filter(name => isUuidProgramMigration(name)).length, 0);
+});
+
+test('well-formed files of each class pass', () => {
+  assert.deepEqual(lint(additive('CREATE TABLE upgrade_probe (id uuid PRIMARY KEY DEFAULT uuidv7());')), []);
+  assert.deepEqual(lint(expand(`SET LOCAL statement_timeout = '30s';
+ALTER TABLE error_log ADD COLUMN uid uuid;
+ALTER TABLE error_log ALTER COLUMN uid SET DEFAULT uuidv7();
+CREATE INDEX idx_error_log_uid ON error_log (uid);`)), []);
+  assert.deepEqual(lint(contract(`${PRECONDITION}
+ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;
+ALTER TABLE error_log DROP CONSTRAINT error_log_pkey;
+ALTER TABLE error_log ADD PRIMARY KEY (uid);
+ALTER TABLE error_log RENAME COLUMN id TO legacy_id;`)), []);
+  assert.deepEqual(lint(tighten('ALTER TABLE rag_logs VALIDATE CONSTRAINT rag_logs_error_uid_fkey;')), []);
+});
+
+test('the header must be present and well formed on line 2', () => {
+  fails(`${LICENCE}\nCREATE TABLE t (id integer);\n`, /class header \(header_missing\)/);
+  fails(`-- classifarr-migration: class=additive\n${LICENCE}\n`, /licence_line_missing/);
+  fails(file('class=destroy', 'SELECT 1;'), /class_unknown/);
+  fails(file('class=expand', 'SELECT 1;'), /domain_required/);
+});
+
+test('CONCURRENTLY is rejected because the file runs in one transaction', () => {
+  fails(additive('CREATE INDEX CONCURRENTLY idx_t ON t (a);'), /CONCURRENTLY/);
+  fails(additive('CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_t ON t (a);'), /CONCURRENTLY/);
+  fails(additive('DROP INDEX CONCURRENTLY idx_t;'), /CONCURRENTLY/);
+  assert.deepEqual(lint(additive('-- CREATE INDEX CONCURRENTLY is documented here only\nCREATE INDEX idx_t ON t (a);')), []);
+});
+
+test('ADD COLUMN with a volatile UUID default is rejected; the two-step form passes', () => {
+  fails(expand('ALTER TABLE error_log ADD COLUMN uid uuid DEFAULT uuidv7();'), /volatile UUID default/);
+  fails(expand('ALTER TABLE error_log ADD uid uuid NOT NULL DEFAULT gen_random_uuid();'), /volatile UUID default/);
+  fails(expand('ALTER TABLE error_log ADD COLUMN IF NOT EXISTS uid uuid DEFAULT pg_catalog.uuidv7();'), /volatile UUID default/);
+  assert.deepEqual(lint(expand('ALTER TABLE error_log ADD COLUMN uid uuid;\nALTER TABLE error_log ALTER COLUMN uid SET DEFAULT uuidv7();')), []);
+});
+
+test('uid NOT NULL, validation and primary keys need a gated class', () => {
+  for (const make of [additive, expand]) {
+    fails(make('ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;'), /SET NOT NULL on uid needs a gated class/);
+    fails(make('ALTER TABLE rag_logs ALTER error_log_uid SET NOT NULL;'), /SET NOT NULL on error_log_uid/);
+    fails(make('ALTER TABLE rag_logs VALIDATE CONSTRAINT rag_logs_error_log_uid_fkey;'), /VALIDATE CONSTRAINT/);
+    fails(make('ALTER TABLE error_log ADD CONSTRAINT error_log_uid_pkey PRIMARY KEY (uid);'), /primary key on a uid column/);
+  }
+  assert.deepEqual(lint(additive('ALTER TABLE t ALTER COLUMN name SET NOT NULL;\nALTER TABLE t VALIDATE CONSTRAINT t_name_check;')), []);
+});
+
+test('timeouts may be lowered with SET LOCAL but never raised, disabled, reset or set per session', () => {
+  assert.deepEqual(lint(additive("SET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout TO 60000;")), []);
+  fails(additive("SET LOCAL lock_timeout = '10s';"), /lock_timeout '10s' raises the 5000 ms budget/);
+  fails(additive("SET LOCAL statement_timeout = '2min';"), /statement_timeout '2min' raises/);
+  fails(additive('SET LOCAL statement_timeout = 0;'), /disables the bound/);
+  fails(additive("SET statement_timeout = '10s';"), /must be set with SET LOCAL/);
+  fails(additive('SET LOCAL lock_timeout TO DEFAULT;'), /reset to its session default/);
+  fails(additive('RESET statement_timeout;'), /RESET statement_timeout/);
+  fails(additive('RESET ALL;'), /RESET all/);
+  fails(additive("SELECT set_config('statement_timeout', '5min', true);"), /raises/);
+  fails(additive("SELECT set_config('lock_timeout', '1s', false);"), /transaction-local/);
+  fails(additive("SET LOCAL statement_timeout = 'soon';"), /not a literal duration/);
+});
+
+test('transaction_timeout cannot be set by a file in any form', () => {
+  fails(additive("SET LOCAL transaction_timeout = '10s';"), /transaction_timeout must not be set/);
+  fails(additive('SET LOCAL transaction_timeout = 0;'), /transaction_timeout must not be set/);
+  fails(additive("SELECT set_config('transaction_timeout', '1s', true);"), /transaction_timeout must not be set/);
+});
+
+test('an expand file may not drop or rename a column, directly or in a DO block', () => {
+  fails(expand('ALTER TABLE error_log DROP COLUMN legacy;'), /may not drop a column/);
+  fails(expand('ALTER TABLE error_log DROP IF EXISTS legacy;'), /may not drop a column/);
+  fails(expand("DO $$ BEGIN EXECUTE 'ALTER TABLE error_log DROP COLUMN legacy'; END $$;"), /may not drop a column/);
+  fails(expand('ALTER TABLE error_log RENAME COLUMN id TO legacy_id;'), /may not rename a column/);
+  fails(expand('ALTER TABLE error_log RENAME id TO legacy_id;'), /may not rename a column/);
+  assert.deepEqual(lint(expand(`ALTER TABLE error_log ALTER COLUMN level DROP DEFAULT, DROP CONSTRAINT error_log_level_check;
+ALTER TABLE error_log ALTER COLUMN level DROP NOT NULL;
+ALTER INDEX idx_old RENAME TO idx_new;
+ALTER TABLE error_log RENAME CONSTRAINT a TO b;`)), []);
+  assert.deepEqual(lint(additive('ALTER TABLE t DROP COLUMN c;')), []);
+});
+
+test('a contract file must raise the reserved SQLSTATE from a precondition DO block', () => {
+  assert.equal(CONTRACT_PRECONDITION_SQLSTATE, 'CF001');
+  fails(contract('ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;'), /precondition DO block that raises SQLSTATE 'CF001'/);
+  fails(contract("DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = 'P0001'; END $$;"), /precondition DO block/);
+  fails(contract(`-- RAISE EXCEPTION 'x' USING ERRCODE = 'CF001' in a comment does not count
+ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;`), /precondition DO block/);
+  assert.deepEqual(lint(contract("DO $check$ BEGIN IF false THEN RAISE SQLSTATE 'CF001'; END IF; END $check$;")), []);
+});
+
+test('top-level transaction control is rejected but function and DO bodies are not', () => {
+  fails(additive('BEGIN;\nCREATE TABLE t (id integer);\nCOMMIT;'), /transaction control/);
+  fails(additive('CREATE TABLE t (id integer);\nROLLBACK;'), /transaction control/);
+  assert.deepEqual(lint(additive(`CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+DO $$ BEGIN PERFORM 1; END $$;`)), []);
+});
+
+test('comment stripping keeps quoted text and dollar bodies', () => {
+  const squash = sql => stripSqlComments(sql).replace(/\s+/g, ' ');
+  assert.equal(squash("SELECT '--not a comment' /* gone /* nested */ */ -- gone\n, 1"), "SELECT '--not a comment' , 1");
+  assert.equal(squash('DO $$ BEGIN -- gone\nPERFORM 1; END $$'), 'DO $$ BEGIN PERFORM 1; END $$');});
+
+test('durations use PostgreSQL units and default to milliseconds', () => {
+  assert.equal(parsePostgresDurationMs("'5s'"), 5_000);
+  assert.equal(parsePostgresDurationMs('5000'), 5_000);
+  assert.equal(parsePostgresDurationMs("'1.5 min'"), 90_000);
+  assert.equal(parsePostgresDurationMs("'250ms'"), 250);
+  assert.equal(parsePostgresDurationMs("'5S'"), null);
+  assert.equal(parsePostgresDurationMs('abc'), null);
+});
+
+test('the generated migration template passes the program rules', () => {
+  const source = readFileSync(new URL('../create-migration.mjs', import.meta.url), 'utf8');
+  const template = /const template = `([\s\S]*?)`;/.exec(source)[1]
+    .replaceAll('${description}', 'probe').replaceAll('${now.toISOString()}', '2026-12-11T00:00:00.000Z');
+  assert.deepEqual(lint(template), []);
+});

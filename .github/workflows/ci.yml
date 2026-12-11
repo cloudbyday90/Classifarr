@@ -53,6 +53,9 @@ jobs:
       - name: Validate migration naming
         run: npm run migration:check
 
+      - name: Test migration program rule lint
+        run: npm run test:tooling:migrations
+
       - name: Install server dependencies
         run: |
           cd server

@@ -14,6 +14,9 @@ import { withBackupRestoreSession } from '../../services/backupRestoreSession.mj
 import { createMigrationDiagnostics } from '../../services/migrationDiagnostics.mjs';
 import { trackDatabaseSessions } from './helpers/databaseSessionExit.mjs';
 
+// Fixture files sort after UUID_PROGRAM_FIRST_MIGRATION, so they carry a class header.
+const PROGRAM_HEADER = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=additive\n';
+
 function identifier(value) {
   if (!/^cf_schema_[a-f0-9]+$/.test(value)) throw new Error('unowned_fixture_identifier');
   return `"${value}"`;
@@ -148,7 +151,7 @@ describe('one-shot schema maintenance and authenticated runtime readiness', () =
   });
   test('pending migration blocks readiness, applies atomically and is idempotent', async () => {
     const filename = '20990930_000001_schema_boundary_fixture.sql';
-    const sql = 'CREATE TABLE public.schema_boundary_migrated (id integer PRIMARY KEY);';
+    const sql = `${PROGRAM_HEADER}CREATE TABLE public.schema_boundary_migrated (id integer PRIMARY KEY);`;
     const factory = options => createMigrationRunner({ ...options, fileSystem: {
       existsSync: fs.existsSync,
       readdirSync: directory => [...fs.readdirSync(directory), filename],
@@ -175,7 +178,7 @@ describe('one-shot schema maintenance and authenticated runtime readiness', () =
       existsSync: fs.existsSync,
       readdirSync: directory => [...fs.readdirSync(directory), filename],
       readFileSync: (file, encoding) => path.basename(file) === filename
-        ? 'CREATE TABLE public.schema_boundary_rollback(id integer); SELECT 1/0;' : fs.readFileSync(file, encoding),
+        ? `${PROGRAM_HEADER}CREATE TABLE public.schema_boundary_rollback(id integer); SELECT 1/0;` : fs.readFileSync(file, encoding),
     } });
     let report;
     const diagnostics = createMigrationDiagnostics({ enabled: true, store: { write: async value => { report = value; } } });

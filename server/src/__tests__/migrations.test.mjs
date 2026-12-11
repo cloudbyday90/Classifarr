@@ -11,8 +11,52 @@ import {
     createMigrationRunner,
     getMigrationSortKey
 } from '../config/migrations.mjs';
+import {
+    MIGRATION_REHEARSAL_BUDGET_MS,
+    MIGRATION_TIME_BUDGET,
+    migrationSessionLimitsSql,
+    resolveMigrationTimeBudget
+} from '../config/migrationTimeBudget.mjs';
 
 const __dirname = import.meta.dirname;
+
+const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
+const LEGACY_FILE = '20261122_200000_widen_reclassification_history_links.sql';
+const PROGRAM_FILE = '20990101_000000_program_fixture.sql';
+const PROGRAM_SQL = `${LICENCE}\n-- classifarr-migration: class=expand domain=pilot_logs\nSELECT 'program';\n`;
+
+/** Records every statement, and which ran inside a migration transaction. */
+function createRecordingRunner({ files, ledger = [], contents = {}, clock = [], ...options } = {}) {
+    const statements = [];
+    let transactions = 0;
+    const query = async (sql) => {
+        statements.push({ sql, inTransaction: transactions > 0 });
+        if (sql.includes('SELECT EXISTS')) return { rows: [{ exists: true }] };
+        if (sql.startsWith('SELECT filename')) return { rows: ledger.map(filename => ({ filename })) };
+        return { rows: [] };
+    };
+    const dbClient = {
+        query,
+        withTransaction: async (callback) => {
+            transactions++;
+            try { return await callback({ query }); } finally { transactions--; }
+        },
+    };
+    const events = [];
+    const ticks = [...clock];
+    const runner = createMigrationRunner({
+        dbClient,
+        fileSystem: {
+            existsSync: () => true,
+            readdirSync: () => files,
+            readFileSync: (file) => contents[path.basename(file)] ?? `${LICENCE}\nSELECT 'legacy';\n`,
+        },
+        onEvent: (step, details = {}) => events.push({ step, ...details }),
+        monotonicNow: () => (ticks.length ? ticks.shift() : 0),
+        ...options,
+    });
+    return { runner, statements, events };
+}
 
 describe('Migration Path Resolution', () => {
     test('should resolve migrations directory to absolute path', () => {
@@ -60,6 +104,103 @@ describe('Migration Path Resolution', () => {
 
         expect(initSql).toContain('\\ir migrations/001_add_arr_settings.sql');
         expect(initSql).not.toContain('/app/database/migrations/');
+    });
+});
+
+describe('Migration runner rules', () => {
+    test('the time budget is 5 s for locks and 90 s per statement and per file, with a 30 s rehearsal budget', () => {
+        expect(MIGRATION_TIME_BUDGET).toEqual({ lock_timeout: 5000, statement_timeout: 90000, transaction_timeout: 90000 });
+        expect(Object.isFrozen(MIGRATION_TIME_BUDGET)).toBe(true);
+        expect(MIGRATION_REHEARSAL_BUDGET_MS).toBe(30000);
+        expect(migrationSessionLimitsSql()).toBe(
+            "SET LOCAL lock_timeout = '5000ms'; SET LOCAL statement_timeout = '90000ms'; SET LOCAL transaction_timeout = '90000ms'"
+        );
+    });
+
+    test('a budget may be lowered but never raised, disabled or extended', () => {
+        expect(resolveMigrationTimeBudget({ transaction_timeout: 1000 })).toEqual({ ...MIGRATION_TIME_BUDGET, transaction_timeout: 1000 });
+        expect(() => resolveMigrationTimeBudget({ transaction_timeout: 90001 })).toThrow('migration_time_budget_out_of_range');
+        expect(() => resolveMigrationTimeBudget({ lock_timeout: 0 })).toThrow('migration_time_budget_out_of_range');
+        expect(() => resolveMigrationTimeBudget({ statement_timeout: 1.5 })).toThrow('migration_time_budget_out_of_range');
+        expect(() => resolveMigrationTimeBudget({ idle_in_transaction_session_timeout: 1000 })).toThrow('migration_time_budget_setting_unknown');
+        expect(() => createMigrationRunner({ timeBudget: { transaction_timeout: 120000 } })).toThrow('migration_time_budget_out_of_range');
+    });
+
+    test('the older-image guard refuses an unknown ledger row before computing or applying anything', async () => {
+        const { runner, statements, events } = createRecordingRunner({
+            files: [LEGACY_FILE, PROGRAM_FILE],
+            ledger: [LEGACY_FILE, '20990101_000009_from_another_branch.sql'],
+            contents: { [PROGRAM_FILE]: PROGRAM_SQL },
+        });
+        await expect(runner.run()).rejects.toThrow('schema_version_not_supported');
+        expect(statements.some(statement => statement.inTransaction)).toBe(false);
+        expect(events.map(event => event.step)).toEqual(['ledger_probe', 'ledger_ensure', 'migration_discovery']);
+    });
+
+    test('a ledger with no packaged migration files refuses with the missing-files reason', async () => {
+        const { runner } = createRecordingRunner({ files: [], ledger: [LEGACY_FILE] });
+        await expect(runner.run()).rejects.toThrow('schema_migration_files_unavailable');
+    });
+
+    test('session limits are issued only inside in-regime file transactions, before the file SQL', async () => {
+        const { runner, statements } = createRecordingRunner({
+            files: [LEGACY_FILE, PROGRAM_FILE],
+            contents: { [PROGRAM_FILE]: PROGRAM_SQL },
+        });
+        await expect(runner.run()).resolves.toMatchObject({ applied: 2 });
+        const inTransaction = statements.filter(statement => statement.inTransaction).map(statement => statement.sql);
+        expect(inTransaction).toEqual([
+            `${LICENCE}\nSELECT 'legacy';\n`,
+            'INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING',
+            migrationSessionLimitsSql(),
+            PROGRAM_SQL,
+            'INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING',
+        ]);
+        expect(statements.filter(statement => statement.sql.includes('SET LOCAL') && !statement.inTransaction)).toEqual([]);
+    });
+
+    test('a lowered runner budget is what the file transaction receives', async () => {
+        const { runner, statements } = createRecordingRunner({
+            files: [PROGRAM_FILE], contents: { [PROGRAM_FILE]: PROGRAM_SQL }, timeBudget: { transaction_timeout: 1000 },
+        });
+        await runner.run();
+        expect(statements.map(statement => statement.sql)).toContain(
+            "SET LOCAL lock_timeout = '5000ms'; SET LOCAL statement_timeout = '90000ms'; SET LOCAL transaction_timeout = '1000ms'"
+        );
+    });
+
+    test('migration_committed reports durationMs, the over-budget flag and the class', async () => {
+        const { runner, events } = createRecordingRunner({
+            files: [LEGACY_FILE, PROGRAM_FILE],
+            contents: { [PROGRAM_FILE]: PROGRAM_SQL },
+            clock: [1000, 1250.4, 5000, 5000 + MIGRATION_REHEARSAL_BUDGET_MS + 1],
+        });
+        await runner.run();
+        const committed = events.filter(event => event.step === 'migration_committed');
+        expect(committed).toEqual([
+            expect.objectContaining({ migration: LEGACY_FILE, durationMs: 250, overBudget: false, migrationClass: null }),
+            expect.objectContaining({ migration: PROGRAM_FILE, durationMs: MIGRATION_REHEARSAL_BUDGET_MS + 1, overBudget: true, migrationClass: 'expand' }),
+        ]);
+        expect(committed.every(event => /^[a-f0-9]{64}$/.test(event.contentHash))).toBe(true);
+        expect(events.filter(event => event.step === 'migration_execute').every(event => event.durationMs === undefined)).toBe(true);
+    });
+
+    test('an in-regime file without a valid class header fails before its transaction opens', async () => {
+        const { runner, statements, events } = createRecordingRunner({
+            files: [PROGRAM_FILE], contents: { [PROGRAM_FILE]: `${LICENCE}\nSELECT 'no header';\n` },
+        });
+        await expect(runner.run()).rejects.toMatchObject({
+            message: `Migration failed: ${PROGRAM_FILE}`, cause: { message: 'migration_class_header_invalid' },
+        });
+        expect(statements.some(statement => statement.inTransaction)).toBe(false);
+        expect(events.map(event => event.step)).toContain('migration_failed');
+        expect(events.map(event => event.step)).not.toContain('migration_execute');
+    });
+
+    test('a legacy file needs no header and runs exactly as before', async () => {
+        const { runner, statements } = createRecordingRunner({ files: [LEGACY_FILE] });
+        await expect(runner.run()).resolves.toMatchObject({ applied: 1 });
+        expect(statements.some(statement => statement.sql.includes('SET LOCAL'))).toBe(false);
     });
 });
 

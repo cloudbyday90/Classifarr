@@ -20,6 +20,19 @@ repository's numeric/timestamp ordering. Fresh databases start from the schema
 snapshot, then apply pending migrations. Do not add service-level runtime DDL as
 a substitute for a reviewed migration.
 
+Every path that runs migrations, including a bare `node src/index.mjs` start,
+refuses a database whose ledger lists a file this build does not package
+(`schema_version_not_supported`). The log explains that a newer build or another
+branch applied it. Developers who switch branches against one database should
+give each branch its own database rather than delete ledger rows.
+
+Files sorting after `UUID_PROGRAM_FIRST_MIGRATION`
+(`server/src/config/migrationClass.mjs`) follow the
+[migration runner rules](architecture/uuidv7-migration-runner-rules-design.md):
+a class header on line 2, a per-file time bound (`lock_timeout` 5 s,
+`statement_timeout` and `transaction_timeout` 90 s), and lint checks in
+`npm run migration:check`. Each committed file reports its duration.
+
 ## Creating a migration
 
 Use the repository generator and review its output:

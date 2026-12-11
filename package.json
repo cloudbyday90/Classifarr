@@ -134,6 +134,7 @@
     "add-copyright-headers": "node scripts/add-copyright-headers.mjs",
     "generate-contributors": "node scripts/generate-contributors.mjs",
     "migration:check": "node scripts/check-migrations.mjs",
+    "test:tooling:migrations": "node --test scripts/__tests__/check-migrations.test.mjs",
     "migration:create": "node scripts/create-migration.mjs",
     "db:dump-schema": "node scripts/schema-snapshot-authoritative.mjs --dump",
     "db:dump-schema:container": "node scripts/check-schema-snapshot-container.mjs --dump",

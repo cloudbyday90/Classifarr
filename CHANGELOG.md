@@ -180,6 +180,13 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Migration runner rules** — Starting the server directly now refuses a
+  database whose migration ledger lists files this build does not have, as the
+  Docker and maintenance paths already do, and the log says how to recover.
+  New migration files declare their class on line 2 and run under a per-file
+  limit (5 s lock wait, 90 s per statement and per file).
+  `npm run migration:check` lints these rules, and each applied migration logs
+  its duration.
 - **Server analysis tooling** — Update knip to `6.53.0` and globals to
   `17.15.0`, and review knip's new `globster` dependency.
 - **Server YAML parsing** — Update js-yaml to `5.5.1`, which rejects content

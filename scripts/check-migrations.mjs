@@ -12,10 +12,14 @@
  * - Legacy numeric migrations are allowed only if listed in LEGACY_MIGRATIONS.txt
  *   or LEGACY_MIGRATIONS.md
  * - All new migrations must use timestamp format: YYYYMMDD_HHMMSS_description.sql
+ * - Files at or after UUID_PROGRAM_FIRST_MIGRATION follow the UUIDv7 program
+ *   rules in migration-rules.mjs (class header, time budget, safe DDL)
  */
 
 import fs from 'node:fs';
 import { join } from 'node:path';
+import { isUuidProgramMigration } from '../server/src/config/migrationClass.mjs';
+import { lintProgramMigration } from './migration-rules.mjs';
 
 const migrationsDir = join(import.meta.dirname, '../database/migrations');
 const legacyListCandidates = [
@@ -118,6 +122,17 @@ for (const file of files) {
 }
 
 console.log('Migration naming check passed.');
+
+// UUIDv7 program rules. Earlier files are exempt and are never edited.
+const programFiles = files.filter(file => isUuidProgramMigration(file)).sort();
+const programProblems = programFiles.flatMap(file =>
+  lintProgramMigration(fs.readFileSync(join(migrationsDir, file), 'utf8')).map(problem => `  - ${file}: ${problem}`));
+if (programProblems.length) {
+  console.error('Migration program rule check FAILED (docs/architecture/uuidv7-migration-runner-rules-design.md):');
+  programProblems.forEach(problem => console.error(problem));
+  process.exit(1);
+}
+console.log(`Migration program rule check passed (${programFiles.length} file(s) in regime).`);
 
 // ---------------------------------------------------------------------------
 // Schema snapshot integrity: verify critical infrastructure is present in
