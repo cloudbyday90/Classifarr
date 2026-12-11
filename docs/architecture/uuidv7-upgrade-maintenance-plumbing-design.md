@@ -27,7 +27,7 @@ in each other's graphs.
 
 | Export | Value |
 | --- | --- |
-| `UPGRADE_HOLD_REASONS` | `postgres_version_unsupported`, `reconcile_incomplete`, `dump_required`, `dump_unverified`, `dump_stale`, `contract_precondition_failed`, `contract_attempt_failed`, `operator_confirmation_required` |
+| `UPGRADE_HOLD_REASONS` | `postgres_version_unsupported`, `reconcile_incomplete`, `reconcile_paused` (added by the [reconciler](uuidv7-reconciler-design.md)), `dump_required`, `dump_unverified`, `dump_stale`, `contract_precondition_failed`, `contract_attempt_failed`, `operator_confirmation_required` |
 | `UPGRADE_HOLD_REASON_COPY` | One fixed sentence or two per reason; no commands, paths or settings |
 | `SCHEMA_MAINTENANCE_HELD_EXIT` | 77 |
 | `UPGRADE_READY_EXIT` | 79 |

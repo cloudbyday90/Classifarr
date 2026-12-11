@@ -9,6 +9,7 @@ import { useSWR } from '@/composables/useSWR'
 import { CACHE_TTL, POLL_INTERVALS } from '@/constants/cacheKeys'
 import { libraryRecoveryReport } from '@/utils/libraryRecoveryGuidance'
 import { getPostgresVersionPresentation } from '@/utils/postgresVersionPresentation'
+import { hasFailedUpgradeWork } from '@/utils/upgradeWorkPresentation'
 
 export function useCommandCenterData({ router }) {
   function getOperationalPollInterval() {
@@ -109,6 +110,21 @@ export function useCommandCenterData({ router }) {
     { ttl: CACHE_TTL.LONG, pollInterval: POLL_INTERVALS.SLOW, pollOnlyWhenVisible: true, persist: false }
   )
   const postgresVersion = computed(() => getPostgresVersionPresentation(systemStatusData.value?.postgres, systemStatusData.value?.postgresVersion))
+
+  // Administrators only; another role gets no data and no alert.
+  const { data: upgradeWorkData } = useSWR(
+    'command-center:upgrade-work',
+    async () => {
+      try {
+        return (await api.getUpgradeWork()) ?? null
+      } catch (error) {
+        if ([401, 403].includes(error?.response?.status)) return null
+        throw error
+      }
+    },
+    { ttl: CACHE_TTL.LONG, pollInterval: POLL_INTERVALS.SLOW, pollOnlyWhenVisible: true, persist: false }
+  )
+  const upgradeWorkFailed = computed(() => hasFailedUpgradeWork(upgradeWorkData.value?.work))
 
   const isAnyDataStale = computed(() => (
     liveStatsStale.value
@@ -308,6 +324,7 @@ export function useCommandCenterData({ router }) {
     if (healthStats.value.ai === false) rows.push({ id: 'ai', message: 'AI provider is offline. Automated classifications may be delayed.', actionLabel: 'Open AI Settings', action: () => router.push({ path: '/settings', query: { tab: 'ai' } }) })
     if (aiBudget.value.limit && aiBudget.value.percentUsed >= 90) rows.push({ id: 'budget', message: `AI budget at ${aiBudget.value.percentUsed}% (${formatUsd(aiBudget.value.used)} / ${formatUsd(aiBudget.value.limit)})`, actionLabel: 'View Usage', action: () => router.push({ path: '/settings', query: { tab: 'ai' } }) })
     if (postgresVersion.value.unsupported) rows.push({ id: 'postgres-version', message: postgresVersion.value.summary, actionLabel: 'View System', action: () => router.push('/system') })
+    if (upgradeWorkFailed.value) rows.push({ id: 'upgrade-work-failed', message: 'Upgrade preparation has stopped on an error. A later update stays held until it completes.', actionLabel: 'View System', action: () => router.push('/system') })
     return rows
   })
 

@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { apiClient, getDataRequest } from './core'
+import { apiClient, getDataRequest, unwrapResponseData } from './core'
 
 /** Raw readiness/status fields plus per-service freshness/effectiveStatus and freshnessPolicy.
  * Receiving this response does not mean its cached provider observations are fresh.
@@ -45,6 +45,25 @@ export function getImageIndexProgress() {
   return getDataRequest('/stats/image-index-progress')
 }
 
+/** Administrator access session only: `{ work, step }`, saved upgrade preparation work. */
+export function getUpgradeWork() {
+  return getDataRequest('/system/upgrade-work')
+}
+
+/**
+ * Pause one work row. The body names the row and the revision shown; an older revision
+ * answers 409 with the current row.
+ * @param {{ workKind: string, workKey: string, revision: number }} work
+ */
+export function pauseUpgradeWork({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-work/pause', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
+/** @param {{ workKind: string, workKey: string, revision: number }} work */
+export function resumeUpgradeWork({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-work/resume', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
 export function refreshSystemHealth() {
   return apiClient.post('/system/health/refresh')
 }
@@ -62,6 +81,9 @@ const systemHealthApi = {
   getSystemHealth,
   getSystemStatus,
   getImageIndexProgress,
+  getUpgradeWork,
+  pauseUpgradeWork,
+  resumeUpgradeWork,
   refreshSystemHealth,
   resetOmdbCircuitBreaker,
   browseFolders,

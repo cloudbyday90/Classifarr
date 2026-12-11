@@ -23,6 +23,7 @@ const mockPost = vi.fn()
 
 vi.mock('../../api/core', () => ({
   getDataRequest: (...args) => mockGetDataRequest(...args),
+  unwrapResponseData: response => response?.data,
   apiClient: {
     post: (...args) => mockPost(...args),
   },
@@ -36,6 +37,9 @@ import {
   refreshSystemHealth,
   resetOmdbCircuitBreaker,
   browseFolders,
+  getUpgradeWork,
+  pauseUpgradeWork,
+  resumeUpgradeWork,
 } from '../../api/systemHealthApi'
 
 describe('systemHealthApi', () => {
@@ -93,6 +97,18 @@ describe('systemHealthApi', () => {
     mockPost.mockResolvedValueOnce({ data: { reset: true } })
     await resetOmdbCircuitBreaker()
     expect(mockPost).toHaveBeenCalledWith('/settings/omdb/circuit-breaker/reset')
+  })
+
+  it('reads upgrade preparation work and sends pause and resume with only the named work and revision', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ work: [] })
+    expect(await getUpgradeWork()).toEqual({ work: [] })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/system/upgrade-work')
+    const target = { workKind: 'key_backfill', workKey: 'media_items.id', revision: 3 }
+    mockPost.mockResolvedValue({ data: { accepted: true, changed: true } })
+    expect(await pauseUpgradeWork({ ...target, status: 'running' })).toEqual({ accepted: true, changed: true })
+    expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-work/pause', target)
+    await resumeUpgradeWork(target)
+    expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-work/resume', target)
   })
 
   it('browseFolders encodes path in URL', async () => {

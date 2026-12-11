@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-11T20:30:24.817Z
--- Latest Migration: 20261211_202315_add_backfill_uuidv7_constructor.sql
+-- Generated: 2026-12-11T22:50:57.851Z
+-- Latest Migration: 20261211_230000_add_schema_upgrade_work.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -8954,6 +8954,68 @@ COMMENT ON TABLE public.scheduler_execution_receipts IS 'Fixed aggregate schedul
 
 
 --
+-- Name: schema_upgrade_work; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.schema_upgrade_work (
+    work_kind text NOT NULL,
+    work_key text NOT NULL,
+    domain text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    rows_total bigint,
+    rows_done bigint DEFAULT 0 NOT NULL,
+    rows_unresolved bigint DEFAULT 0 NOT NULL,
+    resume_after jsonb,
+    backfill_ceiling timestamp with time zone,
+    reason_id text,
+    attempts integer DEFAULT 0 NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    last_fill_at timestamp with time zone,
+    verified_at timestamp with time zone,
+    started_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT schema_upgrade_work_ceiling_check CHECK (((work_kind = 'key_backfill'::text) = (backfill_ceiling IS NOT NULL))),
+    CONSTRAINT schema_upgrade_work_complete_check CHECK (((status <> 'complete'::text) OR ((verified_at IS NOT NULL) AND (completed_at IS NOT NULL) AND ((last_fill_at IS NULL) OR (verified_at > last_fill_at))))),
+    CONSTRAINT schema_upgrade_work_counts_check CHECK (((rows_done >= 0) AND (rows_unresolved >= 0) AND (attempts >= 0) AND (revision >= 0) AND ((rows_total IS NULL) OR (rows_total >= 0)))),
+    CONSTRAINT schema_upgrade_work_domain_check CHECK ((domain ~ '^[a-z][a-z0-9_]{0,62}$'::text)),
+    CONSTRAINT schema_upgrade_work_key_check CHECK ((work_key ~ '^[A-Za-z0-9_.+:-]{1,200}$'::text)),
+    CONSTRAINT schema_upgrade_work_kind_check CHECK ((work_kind = ANY (ARRAY['key_backfill'::text, 'reference_reconcile'::text, 'pre_contract_dump'::text, 'contract_gate'::text]))),
+    CONSTRAINT schema_upgrade_work_reason_check CHECK (((reason_id IS NULL) OR (reason_id ~ '^[a-z][a-z0-9_]{1,63}$'::text))),
+    CONSTRAINT schema_upgrade_work_resume_check CHECK (((resume_after IS NULL) OR ((jsonb_typeof(resume_after) = 'object'::text) AND (pg_column_size(resume_after) <= 2048)))),
+    CONSTRAINT schema_upgrade_work_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'paused'::text, 'complete'::text, 'failed'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: TABLE schema_upgrade_work; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.schema_upgrade_work IS 'Saved upgrade preparation state (key backfill, reference reconcile, dump mirror, contract gate). Operational; not in the configuration backup and never a key replacement target.';
+
+
+--
+-- Name: COLUMN schema_upgrade_work.resume_after; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.schema_upgrade_work.resume_after IS 'Reconciler keyset position over the enrolled table, saved with each committed batch. Not a link; never resolved after contract.';
+
+
+--
+-- Name: COLUMN schema_upgrade_work.backfill_ceiling; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.schema_upgrade_work.backfill_ceiling IS 'Key backfill only: the expand transaction''s now() - 1 ms, written once by the expand file. Every backfilled uid is clamped to it; the reconciler never substitutes its own clock.';
+
+
+--
+-- Name: COLUMN schema_upgrade_work.revision; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.schema_upgrade_work.revision IS 'Changes on every status transition. Pause and resume name the revision they saw, so a late or repeated request cannot act on a newer attempt.';
+
+
+--
 -- Name: settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -12621,6 +12683,14 @@ ALTER TABLE ONLY public.scheduled_tasks
 
 ALTER TABLE ONLY public.scheduler_execution_receipts
     ADD CONSTRAINT scheduler_execution_receipts_pkey PRIMARY KEY (task_class, outcome_id, receipt_version, duration_bucket);
+
+
+--
+-- Name: schema_upgrade_work schema_upgrade_work_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schema_upgrade_work
+    ADD CONSTRAINT schema_upgrade_work_pkey PRIMARY KEY (work_kind, work_key);
 
 
 --
@@ -19233,6 +19303,7 @@ FROM unnest(ARRAY[
     '20261122_180000_widen_classification_intake_receipt_link.sql',
     '20261122_190000_widen_manual_routing_check_classification_id.sql',
     '20261122_200000_widen_reclassification_history_links.sql',
-    '20261211_202315_add_backfill_uuidv7_constructor.sql'
+    '20261211_202315_add_backfill_uuidv7_constructor.sql',
+    '20261211_230000_add_schema_upgrade_work.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

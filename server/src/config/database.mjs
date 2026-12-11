@@ -116,6 +116,7 @@ export const DB_ADVISORY_LOCKS = {
   QUEUE_VACUUM_MAINTENANCE: 2027, // Reserved by queueVacuumMaintenance.mjs.
   MANUAL_ROUTING_CHECK: 2028,
   SOURCE_SCOPE_EVIDENCE_REVIEW: 2029,
+  UUID_RECONCILE: 2030, // Upgrade preparation batches (services/uuidReconcile); one holder per database.
   BACKUP_RESTORE: BACKUP_RESTORE_SESSION_LOCK_KEY,
   RUNTIME_MAINTENANCE: RUNTIME_MAINTENANCE_LOCK_KEY,
 };

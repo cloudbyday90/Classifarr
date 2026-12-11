@@ -207,16 +207,26 @@ requests a minute (429).
   ],
   "heldBefore": "20261211_120000_example.sql",
   "steps": [
-    { "id": "reconcile", "status": "pending", "progress": null, "updatedAt": null },
-    { "id": "backup", "status": "pending", "progress": null, "updatedAt": null },
-    { "id": "verify", "status": "pending", "progress": null, "updatedAt": null },
-    { "id": "apply", "status": "pending", "progress": null, "updatedAt": null }
+    { "id": "reconcile", "status": "running", "progress": { "done": 400, "total": 1000 },
+      "updatedAt": "2026-12-11T11:59:30.000Z", "lastError": null },
+    { "id": "backup", "status": "pending", "progress": null, "updatedAt": null, "lastError": null },
+    { "id": "verify", "status": "pending", "progress": null, "updatedAt": null, "lastError": null },
+    { "id": "apply", "status": "pending", "progress": null, "updatedAt": null, "lastError": null }
   ],
   "progress": { "stepsComplete": 0, "stepsTotal": 4 },
   "lastError": null,
+  "work": [
+    { "workKind": "key_backfill", "workKey": "media_items.id", "domain": "media", "mode": "fill_own_uid",
+      "status": "running", "rowsTotal": 1000, "rowsDone": 400, "rowsUnresolved": 0, "reasonId": null,
+      "attempts": 0, "revision": 3, "verifiedAt": null, "startedAt": "2026-12-11T11:59:00.000Z",
+      "updatedAt": "2026-12-11T11:59:30.000Z", "completedAt": null, "enrolled": true, "saved": true,
+      "actions": { "pause": true, "resume": false } }
+  ],
   "actions": [
     { "id": "cancel", "available": false, "unavailableReason": "nothing_running" },
-    { "id": "retry", "available": false, "unavailableReason": "nothing_to_retry" }
+    { "id": "retry", "available": false, "unavailableReason": "nothing_to_retry" },
+    { "id": "pause", "available": true, "unavailableReason": null },
+    { "id": "resume", "available": false, "unavailableReason": "nothing_paused" }
   ],
   "rerun": "supervisor",
   "check": {
@@ -234,14 +244,113 @@ requests a minute (429).
 | `state` | `held`, or `ready` once nothing holds the update and the process is ending so maintenance can run again |
 | `reasons[].id` | One of the fixed hold reasons listed in [migrations](../migrations.md#upgrade-maintenance-mode); each has fixed copy in the page. `postgres_version_unsupported` also carries the connected server's `postgres` object, shaped like the one from `GET /api/system/status` |
 | `heldBefore` | The first update not applied, `current.sql` for a database without migration history, or `null` |
-| `steps[]` | `reconcile`, `backup`, `verify`, `apply`, in order. `status` is `pending`, `running`, `paused`, `complete`, `failed` or `cancelled`; `progress` is `null` or `{ done, total }` |
-| `lastError` | `null` or `{ reasonId, at }`, using the same reason ids |
-| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. No action can be started yet |
+| `steps[]` | `reconcile`, `backup`, `verify`, `apply`, in order. `status` is `pending`, `running`, `paused`, `complete`, `failed` or `cancelled`; `progress` is `null` or `{ done, total }`; `lastError` is `null` or `{ reasonId, at }` with an [upgrade work reason](#upgrade-work-reasons). The `reconcile` step summarizes `work` |
+| `lastError` | `null` or `{ reasonId, at }`, using the hold reason ids |
+| `work[]` | Upgrade preparation work, as in [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work). Empty when nothing is enrolled |
+| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. `cancel` and `retry` cannot be started yet. `pause` and `resume` act on one `work` item each, through the routes below |
 | `rerun` | `supervisor`: the Docker image runs maintenance once more and starts normally. `restart`: the process ends and the update continues at the next start |
 | `check` | The read-only check for a cleared hold: its interval, last success, next run, and `failure: "assessment_failed"` with `lastFailedAt` when the last check could not finish |
 
 The unauthenticated `GET /api/setup/status` in this mode returns only
 `{ setupRequired: false, operatingMode: "upgrade", upgradeReasons: [...] }`.
+
+### POST /api/upgrade/work/pause and POST /api/upgrade/work/resume
+
+Served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE` and `no-store` rules as `GET /api/upgrade/status`.
+They also need the CSRF token every `/api` change needs, and each client is
+limited to 10 actions a minute (429). The body and the answers are the same as
+[the normal runtime routes](#post-apisystemupgrade-workpause-and-post-apisystemupgrade-workresume).
+A change starts a check at once, so a resumed item continues without waiting
+for the next 30-second check. Once the update is ready the routes answer 409
+`UPGRADE_WORK_ACTION_UNAVAILABLE`.
+
+### GET /api/system/upgrade-work
+
+Saved upgrade preparation work. Before some updates, Classifarr prepares
+existing records in small background batches: it gives each row its new key,
+then copies those keys into the rows that link to it, and checks the result. An
+update that needs this work stays held until the work is complete. The System
+page shows an **Upgrade preparation** card while there is saved work, and
+Command Center shows one alert while any item has failed.
+
+**Authentication:** An administrator access session only. API keys, refresh
+tokens, scoped tokens and other roles are refused with 403. Query parameters
+are refused with 400. Responses are `Cache-Control: no-store`, and each client
+is limited to 20 requests a minute (429).
+
+**Success Response (200):**
+```json
+{
+  "work": [
+    { "workKind": "reference_reconcile", "workKey": "classification_log.media_id", "domain": "media",
+      "mode": "fill_reference", "status": "failed", "rowsTotal": 5000, "rowsDone": 5000, "rowsUnresolved": 2,
+      "reasonId": "unresolved_references", "attempts": 0, "revision": 7,
+      "verifiedAt": "2026-12-11T12:00:00.000Z", "startedAt": "2026-12-11T11:00:00.000Z",
+      "updatedAt": "2026-12-11T12:00:00.000Z", "completedAt": null, "enrolled": true, "saved": true,
+      "actions": { "pause": false, "resume": true } }
+  ],
+  "step": { "id": "reconcile", "status": "failed", "progress": { "done": 5000, "total": 5000 },
+    "updatedAt": "2026-12-11T12:00:00.000Z", "lastError": { "reasonId": "unresolved_references", "at": "2026-12-11T12:00:00.000Z" } }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `workKind` | `key_backfill` (a table's new keys) or `reference_reconcile` (links to them) |
+| `workKey` | `table.column`; with `workKind`, it names the item |
+| `status` | `pending`, `running`, `paused`, `complete`, `failed` or `cancelled` |
+| `rowsTotal`, `rowsDone` | Rows the current pass checks and has checked; `rowsTotal` is `null` before the first batch |
+| `rowsUnresolved` | Links to rows that no longer exist |
+| `reasonId` | `null` or an [upgrade work reason](#upgrade-work-reasons) |
+| `attempts` | Failed batches in a row; the fifth stops the item as `failed` |
+| `revision` | Changes on every status change; send it with an action |
+| `verifiedAt` | When the last check of the whole table ran; `complete` means a check that started after the last change |
+| `saved` | `false` for an item that has no saved row yet |
+| `actions` | Whether `pause` and `resume` apply now |
+
+At most 500 items are listed. Batches run every 30 seconds, at most 20 batches
+of 500 rows within 5 seconds per run, and not while a restore or schema
+maintenance holds the database.
+
+#### Upgrade work reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `database_busy` | A lock or serialization conflict rolled the last batch back; it is retried |
+| `batch_timeout` | The last batch hit its time limit and was rolled back; it is retried |
+| `database_unavailable` | The connection was lost during the last batch; it is retried |
+| `uid_conflict` | The last batch produced a duplicate key and was rolled back; it is retried |
+| `batch_failed` | Any other batch failure; it is retried |
+| `backfill_ceiling_missing` | The update that should have set up this key backfill did not; applying it again sets it up |
+| `unresolved_references` | Rows link to rows that no longer exist, and the link must not dangle; the update stays held |
+| `paused_by_administrator` | An administrator paused the item |
+
+### POST /api/system/upgrade-work/pause and POST /api/system/upgrade-work/resume
+
+Pause or resume one item. A paused item stays paused across restarts and keeps
+any update that needs it held, with the hold reason `reconcile_paused`. Resume
+also restarts a `failed` item. Authentication and response headers are as for
+`GET /api/system/upgrade-work`; the CSRF token is required, and each client is
+limited to 10 actions a minute (429).
+
+**Request body:** exactly these three fields.
+
+```json
+{ "workKind": "key_backfill", "workKey": "media_items.id", "revision": 3 }
+```
+
+`revision` is the one the administrator saw. The change applies only while the
+item still has that revision, so a late or repeated request can never act on a
+newer attempt.
+
+| Answer | Meaning |
+| --- | --- |
+| 200 `{ "accepted": true, "changed": true, "work": {...} }` | Changed; `work` carries the new revision |
+| 200 `{ "accepted": true, "changed": false, "work": {...} }` | Already in the requested state |
+| 409 `UPGRADE_WORK_REVISION_CONFLICT` | The item changed since it was shown; `work` is its current state |
+| 404 `UPGRADE_WORK_NOT_FOUND` | No such item |
+| 400 | Any other body or query parameters |
 
 ---
 

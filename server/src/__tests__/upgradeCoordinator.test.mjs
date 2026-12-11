@@ -137,12 +137,15 @@ test('status: reasons with the server version, placeholder steps, unavailable ac
     state: 'held',
     reasons: [{ id: 'postgres_version_unsupported', postgres: POSTGRES_17 }],
     heldBefore: '20990101_000000_program.sql',
-    steps: UPGRADE_STEPS.map(id => ({ id, status: 'pending', progress: null, updatedAt: null })),
+    steps: UPGRADE_STEPS.map(id => ({ id, status: 'pending', progress: null, updatedAt: null, lastError: null })),
     progress: { stepsComplete: 0, stepsTotal: 4 },
     lastError: null,
+    work: [],
     actions: [
       { id: 'cancel', available: false, unavailableReason: 'nothing_running' },
       { id: 'retry', available: false, unavailableReason: 'nothing_to_retry' },
+      { id: 'pause', available: false, unavailableReason: 'nothing_to_pause' },
+      { id: 'resume', available: false, unavailableReason: 'nothing_paused' },
     ],
     rerun: 'restart',
     check: { intervalMs: 30_000, lastCheckedAt: '2026-12-11T12:00:00.000Z', nextCheckAt: null, lastFailedAt: null, failure: null },
@@ -171,4 +174,104 @@ test('the start hook starts the schedule; an invalid interval is refused', async
   expect(assess).toHaveBeenCalledWith({ database: {}, environment: {} });
   coordinator.stop();
   expect(() => createUpgradeCoordinator({ state, requestRerun: jest.fn(), intervalMs: 0 })).toThrow('upgrade_assessment_interval_invalid');
+});
+
+const workRow = (overrides = {}) => ({ workKind: 'key_backfill', workKey: 'media_items.id', domain: 'media', mode: 'fill_own_uid',
+  status: 'running', rowsTotal: 1000, rowsDone: 400, rowsUnresolved: 0, reasonId: null, attempts: 0, revision: 3,
+  verifiedAt: null, startedAt: '2026-12-11T11:59:00.000Z', updatedAt: '2026-12-11T11:59:30.000Z', completedAt: null,
+  enrolled: true, saved: true, actions: { pause: true, resume: false }, ...overrides });
+
+function fakeReconcile({ work = [workRow()], order = [] } = {}) {
+  const driver = {
+    work,
+    runTick: jest.fn(async () => { order.push('tick'); return { status: 'ran', batches: 1, outcome: 'filled' }; }),
+    readWork: jest.fn(async () => { order.push('read'); return driver.work; }),
+    setPaused: jest.fn(async (_action, paused) => ({ outcome: 'changed', work: workRow({ status: paused ? 'paused' : 'running' }) })),
+    stop: jest.fn(),
+  };
+  return driver;
+}
+
+function setupWithReconcile({ reconcile = fakeReconcile(), assess = jest.fn().mockResolvedValue(held(['reconcile_incomplete'])) } = {}) {
+  const state = fakeState(['reconcile_incomplete']);
+  const requestRerun = jest.fn(() => true);
+  const coordinator = createUpgradeCoordinator({ database: { pool: {} }, state, requestRerun, rerun: 'supervisor',
+    assessment: held(['reconcile_incomplete']), assess, reconcile });
+  return { coordinator, state, requestRerun, assess, reconcile };
+}
+
+test('each check runs one reconciler tick, then reads saved work, then assesses, all single-flight', async () => {
+  const order = [];
+  const reconcile = fakeReconcile({ order });
+  const assess = jest.fn(async () => { order.push('assess'); return held(['reconcile_incomplete']); });
+  const s = setupWithReconcile({ reconcile, assess });
+  s.coordinator.start();
+  await jest.advanceTimersByTimeAsync(30_000);
+  const joined = s.coordinator.checkNow();
+  await joined;
+  expect(order).toEqual(['tick', 'read', 'assess', 'tick', 'read', 'assess']);
+  const status = s.coordinator.getStatus();
+  expect(status.steps[0]).toEqual({ id: 'reconcile', status: 'running', progress: { done: 400, total: 1000 },
+    updatedAt: '2026-12-11T11:59:30.000Z', lastError: null });
+  expect(status.work).toEqual([workRow()]);
+  expect(status.actions.find(action => action.id === 'pause')).toEqual({ id: 'pause', available: true, unavailableReason: null });
+  // A caller cannot change the saved work through a returned status.
+  status.work[0].actions.pause = false;
+  expect(s.coordinator.getStatus().work[0].actions.pause).toBe(true);
+  s.coordinator.stop();
+  expect(reconcile.stop).toHaveBeenCalledTimes(1);
+});
+
+test('a reconciler failure or unreadable work never skips the assessment', async () => {
+  const reconcile = fakeReconcile();
+  reconcile.runTick.mockRejectedValueOnce(new Error('connection lost'));
+  reconcile.readWork.mockRejectedValueOnce(new Error('connection lost'));
+  const s = setupWithReconcile({ reconcile });
+  await s.coordinator.checkNow();
+  expect(s.assess).toHaveBeenCalledTimes(1);
+  expect(s.coordinator.getStatus().work).toEqual([]);
+  await s.coordinator.checkNow();
+  expect(s.coordinator.getStatus().work).toHaveLength(1);
+  s.coordinator.stop();
+});
+
+test('a complete reconcile step counts toward progress; a failed row names its reason', async () => {
+  const reconcile = fakeReconcile({ work: [workRow({ status: 'complete', rowsDone: 1000, verifiedAt: '2026-12-11T11:59:40.000Z',
+    actions: { pause: false, resume: false } })] });
+  const s = setupWithReconcile({ reconcile });
+  await s.coordinator.checkNow();
+  expect(s.coordinator.getStatus().progress).toEqual({ stepsComplete: 1, stepsTotal: 4 });
+  reconcile.work = [workRow({ status: 'failed', reasonId: 'unresolved_references', rowsUnresolved: 2, actions: { pause: false, resume: true } })];
+  await s.coordinator.checkNow();
+  const status = s.coordinator.getStatus();
+  expect(status.steps[0]).toMatchObject({ status: 'failed', lastError: { reasonId: 'unresolved_references', at: '2026-12-11T11:59:30.000Z' } });
+  expect(status.actions.find(action => action.id === 'resume')).toEqual({ id: 'resume', available: true, unavailableReason: null });
+  s.coordinator.stop();
+});
+
+test('pause and resume go to the driver with the action named; a change refreshes work and starts a check', async () => {
+  const s = setupWithReconcile();
+  const action = { workKind: 'key_backfill', workKey: 'media_items.id', revision: 3 };
+  const paused = await s.coordinator.pauseWork(action);
+  expect(paused.outcome).toBe('changed');
+  expect(s.reconcile.setPaused).toHaveBeenLastCalledWith(action, true);
+  await jest.advanceTimersByTimeAsync(0);
+  // Refreshed once for the action, once more by the check it started.
+  expect(s.reconcile.readWork).toHaveBeenCalledTimes(2);
+  expect(s.reconcile.runTick).toHaveBeenCalledTimes(1);
+  expect(s.assess).toHaveBeenCalledTimes(1);
+  s.reconcile.setPaused.mockResolvedValueOnce({ outcome: 'conflict', work: workRow({ revision: 4 }) });
+  const conflict = await s.coordinator.resumeWork(action);
+  expect(conflict.outcome).toBe('conflict');
+  expect(s.reconcile.setPaused).toHaveBeenLastCalledWith(action, false);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(s.assess).toHaveBeenCalledTimes(1);
+  s.coordinator.stop();
+  expect(await s.coordinator.pauseWork(action)).toEqual({ outcome: 'unavailable', work: null });
+  expect(s.reconcile.setPaused).toHaveBeenCalledTimes(2);
+});
+
+test('without a reconcile driver, pause and resume are unavailable', async () => {
+  const s = setup();
+  expect(await s.coordinator.pauseWork({ workKind: 'key_backfill', workKey: 'a.id', revision: 0 })).toEqual({ outcome: 'unavailable', work: null });
 });

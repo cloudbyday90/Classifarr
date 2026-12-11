@@ -33,7 +33,7 @@ const held = Object.freeze({ status: 'held', heldBefore: PROGRAM, reasons: Objec
 
 describe('held-upgrade vocabulary', () => {
   test('reasons are a closed set of fixed ids, each with fixed copy that contains no command or path', () => {
-    expect(UPGRADE_HOLD_REASONS).toEqual(['postgres_version_unsupported', 'reconcile_incomplete', 'dump_required',
+    expect(UPGRADE_HOLD_REASONS).toEqual(['postgres_version_unsupported', 'reconcile_incomplete', 'reconcile_paused', 'dump_required',
       'dump_unverified', 'dump_stale', 'contract_precondition_failed', 'contract_attempt_failed', 'operator_confirmation_required']);
     expect(Object.isFrozen(UPGRADE_HOLD_REASONS)).toBe(true);
     expect(Object.keys(UPGRADE_HOLD_REASON_COPY)).toEqual(UPGRADE_HOLD_REASONS);

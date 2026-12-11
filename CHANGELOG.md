@@ -11,6 +11,19 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Upgrade preparation work** — Classifarr can prepare existing records for a
+  database update in small background batches (every 30 seconds, at most 20
+  batches of 500 rows within 5 seconds, never during a restore or schema
+  maintenance). Progress is saved in a new `schema_upgrade_work` table and
+  resumes after a restart. Upgrade maintenance runs the same batches and keeps
+  an update that needs this work held until it is verified complete.
+  Administrators can pause and resume each item on the System page and the
+  upgrade page; a paused item holds the update with its own reason, and
+  Command Center shows one alert while any item has failed. Adds
+  `GET /api/system/upgrade-work` and pause and resume actions under
+  `/api/system/upgrade-work` and `/api/upgrade/work` (administrator access
+  sessions only, no API keys, CSRF, each naming the item and the revision
+  shown). No table is enrolled yet.
 - **Upgrade maintenance on the selected deployment** — The internal selected
   deployment now starts upgrade maintenance mode on a held database update,
   the same way the Docker image does, instead of failing. When the hold
