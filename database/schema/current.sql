@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-11-21T14:52:45.085Z
--- Latest Migration: 20261122_200000_widen_reclassification_history_links.sql
+-- Generated: 2026-12-11T20:30:24.817Z
+-- Latest Migration: 20261211_202315_add_backfill_uuidv7_constructor.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -12,8 +12,8 @@
 --
 
 
--- Dumped from database version 18.7
--- Dumped by pg_dump version 18.7
+-- Dumped from database version 18.6 (Debian 18.6-1.pgdg12+2)
+-- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg12+2)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -269,6 +269,57 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+
+
+--
+-- Name: classifarr_backfill_uuidv7(timestamp with time zone, bigint, bytea); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea) RETURNS uuid
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    unix_ms bigint;
+    random_bits bigint;
+BEGIN
+    IF created_at IS NULL OR ordinal IS NULL OR entropy IS NULL THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 arguments must not be NULL; pass the backfill ceiling for a missing creation time'
+            USING ERRCODE = '22004';
+    END IF;
+    IF NOT isfinite(created_at) THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 created_at must be finite'
+            USING ERRCODE = '22008';
+    END IF;
+    unix_ms := floor(extract(epoch FROM created_at AT TIME ZONE 'UTC') * 1000)::bigint;
+    IF unix_ms < 0 OR unix_ms > 281474976710655 THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 created_at % is outside the 48-bit Unix millisecond range', created_at
+            USING ERRCODE = '22008';
+    END IF;
+    IF ordinal < 0 OR ordinal > 4294967295 THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 ordinal % is outside 0 to 4294967295; it never wraps into the next millisecond', ordinal
+            USING ERRCODE = '22003';
+    END IF;
+    IF octet_length(entropy) <> 6 THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 entropy must be exactly 6 bytes, got %', octet_length(entropy)
+            USING ERRCODE = '22023';
+    END IF;
+    random_bits := ('x' || encode(entropy, 'hex'))::bit(48)::bigint & 4398046511103;
+    RETURN (
+        lpad(to_hex(unix_ms), 12, '0')
+        || to_hex(28672 | (ordinal >> 20))
+        || to_hex(32768 | ((ordinal >> 6) & 16383))
+        || lpad(to_hex(((ordinal & 63) << 42) | random_bits), 12, '0')
+    )::uuid;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea) IS 'Backfill-only UUIDv7: Unix millisecond of created_at (UTC), a 0-based per-millisecond ordinal (0 to 4294967295, never wraps) and 6 entropy bytes. Never a column default. Its order is display convenience only, not commit or replay authority.';
 
 
 --
@@ -19181,6 +19232,7 @@ FROM unnest(ARRAY[
     '20261121_190000_add_retry_lineage_refusal_category.sql',
     '20261122_180000_widen_classification_intake_receipt_link.sql',
     '20261122_190000_widen_manual_routing_check_classification_id.sql',
-    '20261122_200000_widen_reclassification_history_links.sql'
+    '20261122_200000_widen_reclassification_history_links.sql',
+    '20261211_202315_add_backfill_uuidv7_constructor.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

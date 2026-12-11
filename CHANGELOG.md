@@ -11,6 +11,10 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **UUIDv7 backfill constructor** — Add a deterministic database function
+  that builds UUIDv7 keys for existing rows, ordered by creation millisecond
+  and then by legacy ID, so every value sorts below keys generated after the
+  upgrade. It is the first database update that requires PostgreSQL 18.
 - **PostgreSQL 18 minimum** — When the connected PostgreSQL server is older
   than 18, System Information shows a warning, Command Center shows one alert
   linking to it, and `GET /api/system/status` reports it in a new `postgres`

@@ -222,7 +222,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-7 | Upgrade work state and `_uid` reconciler framework | P0-3a, P0-6 |
 | P0-8 | Pre-contract dump: service, verification, status, retention | P0-6, P0-7 |
 | P0-9 | Contract gate, re-run and restore design | P0-6 to P0-8 |
-| P0-10 | Time-ordered backfill constructor | P0-4, P0-5 |
+| P0-10 | [Backfill UUIDv7 constructor](uuidv7-backfill-constructor-design.md): deterministic SQL function, clamp and caller patterns, first program migration ([outcome](uuidv7-backfill-constructor-outcome.md)) | P0-4, P0-5 |
 | P0-11 | Rehearsal harness and 10x amplifier | P0-3b, P0-9, P0-10 |
 | P0-12 | CI lifecycle drill and in-app upgrade readiness card | P0-9, P0-11 |
 | P0-13 | Phase 0 outcome and pilot entry check | all |

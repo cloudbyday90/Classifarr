@@ -22,15 +22,19 @@ describe('regime boundary', () => {
   const files = fs.readdirSync(path.resolve(import.meta.dirname, '../../../database/migrations'))
     .filter(name => name.endsWith('.sql')).sort(compareMigrations);
 
-  test('every existing migration is exempt and the newest sorts before the boundary', () => {
+  test('the boundary is the first program file; every earlier migration is exempt', () => {
     expect(files.length).toBeGreaterThan(300);
-    expect(files.filter(name => isUuidProgramMigration(name))).toEqual([]);
-    expect(compareMigrations(files.at(-1), UUID_PROGRAM_FIRST_MIGRATION)).toBeLessThan(0);
+    expect(files).toContain(UUID_PROGRAM_FIRST_MIGRATION);
+    const programFiles = files.filter(name => isUuidProgramMigration(name));
+    expect(programFiles[0]).toBe(UUID_PROGRAM_FIRST_MIGRATION);
+    expect(files.slice(0, files.indexOf(UUID_PROGRAM_FIRST_MIGRATION)).filter(name => isUuidProgramMigration(name))).toEqual([]);
   });
 
-  test('the first file after the boundary is in regime and numeric names never are', () => {
-    expect(isUuidProgramMigration('20261122_200001_first_program_file.sql')).toBe(true);
+  test('files after the boundary are in regime and numeric names never are', () => {
+    expect(isUuidProgramMigration('20261211_202316_next_program_file.sql')).toBe(true);
     expect(isUuidProgramMigration('20270101_000000_pilot_expand.sql')).toBe(true);
+    expect(isUuidProgramMigration('20261211_202315_aaa_same_second_before.sql')).toBe(false);
+    expect(isUuidProgramMigration('20261122_200001_first_program_file.sql')).toBe(false);
     expect(isUuidProgramMigration('20261122_200000_zz_same_second_as_newest.sql')).toBe(false);
     expect(isUuidProgramMigration('20261122_195959_earlier.sql')).toBe(false);
     expect(isUuidProgramMigration('999_numeric.sql')).toBe(false);

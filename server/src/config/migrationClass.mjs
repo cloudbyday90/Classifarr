@@ -5,15 +5,13 @@
 // imports and no SQL: the lint runs in CI before server dependencies exist.
 
 /**
- * First migration under the program rules. Until the first program file exists
- * this is the filename prefix one second after the newest pre-program file
- * (20261122_200000_widen_reclassification_history_links.sql), so every existing
- * file is exempt and any later file is in regime. The trailing underscore makes
- * it sort like a filename under compareMigrations. The first program migration
- * replaces it with its own exact file name. Files sorting before it are never linted against
- * these rules or given session limits.
+ * First migration under the program rules: the exact name of the first program
+ * file, the backfill UUIDv7 constructor. Every earlier file, through
+ * 20261122_200000_widen_reclassification_history_links.sql, is exempt; this file
+ * and every later one is in regime. Files sorting before it are never linted
+ * against these rules or given session limits.
  */
-export const UUID_PROGRAM_FIRST_MIGRATION = '20261122_200001_';
+export const UUID_PROGRAM_FIRST_MIGRATION = '20261211_202315_add_backfill_uuidv7_constructor.sql';
 
 export const MIGRATION_CLASSES = Object.freeze(['additive', 'expand', 'contract', 'tighten']);
 /** Gate behaviour belongs to the contract gate; the runner and lint only parse the class. */
