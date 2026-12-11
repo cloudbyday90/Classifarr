@@ -147,7 +147,8 @@ counts come from one small instance and are not a sizing study.
 - **Ownership.** Migrations reuse `explicit_schema_maintenance_boundary`. One
   new review ID is freed by merging two existing reviews. The 100-review cap
   stays.
-- **ID codecs.** Record IDs are strict UUIDv7.
+- **ID codecs.** Record IDs are strict UUIDv7
+  ([value contract](uuid-value-contract-design.md)).
 
 ## Phasing
 
@@ -210,7 +211,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | # | Unit | Depends on |
 | --- | --- | --- |
 | P0-1 | This program record | |
-| P0-2 | UUID value contract: server and client codecs | P0-1 |
+| P0-2 | [UUID value contract](uuid-value-contract-design.md): server and client codecs ([outcome](uuid-value-contract-outcome.md)) | P0-1 |
 | P0-3a | Reference manifest: keys, foreign keys, integer columns, catalog diff test | P0-1 |
 | P0-3b | Reference manifest: loose text, JSONB paths, cursors, external surfaces, writers | P0-3a |
 | P0-4 | Migration-runner rules: classes, time bound, lint, in-process older-image guard | P0-1 |
