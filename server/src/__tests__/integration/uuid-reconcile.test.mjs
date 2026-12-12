@@ -16,6 +16,8 @@ import { assessUpgradeHold } from '../../services/upgradeHoldAssessment.mjs';
 import { describeServerVersion } from '../../services/databaseServerVersion.mjs';
 import { RUNTIME_MAINTENANCE_LOCK_KEY } from '../../utils/backupRestoreSessionContract.mjs';
 import { isUpgradeHoldReason } from '../../config/upgradeMaintenanceContract.mjs';
+import { changePreContractDumpWork, ensurePreContractDumpWork, savePreContractDumpProgress }
+  from '../../services/preContractDump/workRow.mjs';
 
 const MIGRATIONS = path.resolve(import.meta.dirname, '../../../../database/migrations');
 const CONSTRUCTOR_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261211_202315_add_backfill_uuidv7_constructor.sql'), 'utf8');
@@ -459,13 +461,33 @@ describe('the restricted runtime role', () => {
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'classifarr-reconcile-'));
       const contract = '20991231_000000_fixture_contract.sql';
       fs.writeFileSync(path.join(directory, contract),
-        '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=contract domain=fixture requires=reconcile:fixture\nSELECT 1;\n');
+        '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=contract domain=fixture requires=reconcile:fixture,dump\nSELECT 1;\n');
       try {
         const files = ['20261211_202315_add_backfill_uuidv7_constructor.sql', '20261211_230000_add_schema_upgrade_work.sql', contract];
-        const result = await assessUpgradeHold({ database: { pool: { connect: asRuntime } }, registry: REGISTRY,
+        const readDumpEvidence = async () => ({ status: 'none', readable: true, evidence: null, stale: null, dumps: [] });
+        const assess = () => assessUpgradeHold({ database: { pool: { connect: asRuntime } }, registry: REGISTRY,
           runnerFactory: () => ({ getMigrationFiles: () => files, fs, path, migrationsDir: directory }),
-          readServerVersion: async () => describeServerVersion(180004) });
-        expect(result).toEqual({ reasons: ['reconcile_incomplete'], heldBefore: contract, postgres: describeServerVersion(180004) });
+          readServerVersion: async () => describeServerVersion(180004), readDumpEvidence });
+        const result = await assess();
+        expect(result).toMatchObject({ reasons: ['reconcile_incomplete', 'dump_required'], heldBefore: contract,
+          postgres: describeServerVersion(180004), dump: { heldBefore: contract, domain: 'fixture' } });
+
+        // The pre-contract backup's work row: created, changed and progressed by the runtime role.
+        const identity = { workKey: contract, domain: 'fixture', ledgerDigest: result.dump.ledgerDigest, ledgerCount: result.dump.ledgerCount };
+        const created = await ensurePreContractDumpWork(runtimeDatabase, identity);
+        expect(created).toMatchObject({ workKind: 'pre_contract_dump', status: 'pending', revision: 0 });
+        const failed = await changePreContractDumpWork(runtimeDatabase, { workKey: contract, revision: 0, from: ['pending'],
+          change: () => ({ status: 'failed', reasonId: 'storage_unavailable', attempts: 0, resumeAfter: { ledgerDigest: identity.ledgerDigest } }) });
+        expect(failed).toMatchObject({ outcome: 'changed', work: { status: 'failed', reasonId: 'storage_unavailable', revision: 1 } });
+        expect(await savePreContractDumpProgress(runtimeDatabase, { workKey: contract, revision: 1,
+          resumeAfter: { ledgerDigest: identity.ledgerDigest, availableBytes: 10 } })).toMatchObject({ revision: 1, availableBytes: 10 });
+        expect((await assess()).reasons).toEqual(['reconcile_incomplete', 'dump_unavailable']);
+        // The reconcile work list does not show the backup row.
+        expect((await readUpgradeWork({ database: runtimeDatabase, registry: REGISTRY })).map(row => row.workKind))
+          .toEqual(['key_backfill', 'reference_reconcile']);
+        const complete = await changePreContractDumpWork(runtimeDatabase, { workKey: contract, revision: 1, from: ['failed'],
+          change: () => ({ status: 'complete', reasonId: null, attempts: 0, resumeAfter: { ledgerDigest: identity.ledgerDigest, evidence: 'dump' } }) });
+        expect(complete.work).toMatchObject({ status: 'complete', completedAt: expect.any(String) });
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }

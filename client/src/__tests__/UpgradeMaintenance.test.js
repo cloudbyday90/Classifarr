@@ -5,7 +5,8 @@ import UpgradeMaintenance from '@/views/UpgradeMaintenance.vue'
 import { UPGRADE_REASON_COPY } from '@/utils/upgradeMaintenancePresentation'
 
 const { api, router } = vi.hoisted(() => ({
-  api: { getUpgradeModeSummary: vi.fn(), getUpgradeStatus: vi.fn(), resumeUpgradeSession: vi.fn(), setUpgradeWorkPaused: vi.fn() },
+  api: { getUpgradeModeSummary: vi.fn(), getUpgradeStatus: vi.fn(), resumeUpgradeSession: vi.fn(), setUpgradeWorkPaused: vi.fn(),
+    runUpgradeBackupAction: vi.fn() },
   router: { replace: vi.fn() },
 }))
 vi.mock('@/api/upgradeApi', () => api)
@@ -47,6 +48,7 @@ describe('upgrade maintenance view', () => {
     api.getUpgradeStatus.mockReset().mockResolvedValue(heldStatus())
     api.resumeUpgradeSession.mockReset().mockRejectedValue(httpError(401))
     api.setUpgradeWorkPaused.mockReset()
+    api.runUpgradeBackupAction.mockReset()
     router.replace.mockReset().mockResolvedValue(undefined)
   })
   afterEach(() => {
@@ -107,7 +109,7 @@ describe('upgrade maintenance view', () => {
     ])
     expect(wrapper.text()).toContain('0 of 4 steps done.')
     const buttons = wrapper.findAll('button')
-    expect(buttons.map(button => [button.text(), button.attributes('disabled') !== undefined])).toEqual([['Cancel', true], ['Retry', true]])
+    expect(buttons.map(button => [button.text(), button.attributes('disabled') !== undefined])).toEqual([['Cancel backup', true], ['Retry', true]])
     expect(wrapper.get(`#${buttons[0].attributes('aria-describedby')}`).text()).toBe('Nothing is running that can be cancelled.')
     expect(wrapper.get(`#${buttons[1].attributes('aria-describedby')}`).text()).toBe('Nothing has failed that can be retried.')
     expect(wrapper.text()).toContain('When nothing holds the update any more, Classifarr applies it and then starts normally on its own. This page continues when Classifarr is back.')
@@ -195,7 +197,7 @@ describe('upgrade maintenance view', () => {
       expect(items[0].text()).toContain('Running · 40 of 100 records checked')
       expect(items[1].text()).toContain('2 records link to a missing record')
       expect(items[1].get('[data-test="resume-work"]').attributes('aria-label')).toBe('Resume Links from classification_log.media_id')
-      expect(wrapper.findAll('button[disabled]').map(button => button.text())).toEqual(['Cancel', 'Retry'])
+      expect(wrapper.findAll('button[disabled]').map(button => button.text())).toEqual(['Cancel backup', 'Retry'])
     })
 
     it('pause sends the item and the revision shown, then refreshes', async () => {
@@ -222,6 +224,100 @@ describe('upgrade maintenance view', () => {
     it('shows no section when there is no work', async () => {
       await render()
       expect(wrapper.find('#upgrade-work-heading').exists()).toBe(false)
+    })
+  })
+
+  describe('the database backup', () => {
+    const backup = (overrides = {}) => ({ workKind: 'pre_contract_dump', workKey: '20990101_000000_program.sql', revision: 5,
+      status: 'running', phase: 'dump', reasonId: null, attempts: 0, maxAttempts: 4, nextAttemptAt: null, bytesWritten: 1536 * 1024,
+      databaseBytes: 50 * 1024 * 1024, elapsedMs: 65_000, timeLimitMs: 600_000, neededBytes: null, availableBytes: null,
+      location: '/app/data/schema-upgrade-backups', evidence: null, oldest: null, attestation: null, confirmationPhrase: 'I HAVE A BACKUP',
+      freshnessMinutes: 60, ...overrides })
+    const withBackup = (backupState, available = []) => heldStatus({
+      reasons: [{ id: 'dump_required' }],
+      backup: backupState,
+      actions: ['cancel', 'retry', 'delete_oldest', 'attest'].map(id => ({ id, available: available.includes(id),
+        unavailableReason: available.includes(id) ? null : { cancel: 'nothing_running', retry: 'nothing_to_retry',
+          delete_oldest: 'storage_not_full', attest: 'backup_possible' }[id] })),
+    })
+
+    it('shows live progress, where backups are kept in plain words, and a cancel that names the revision shown', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withBackup(backup(), ['cancel']))
+      api.runUpgradeBackupAction.mockResolvedValue({ accepted: true, changed: true, work: { status: 'cancelled', revision: 6 } })
+      await render()
+      expect(wrapper.get('[data-test="backup-progress"]').text())
+        .toBe('Writing the backup: 1.5 MiB so far (the database uses 50 MiB). Running for 1 min. It is stopped if it takes longer than 10 min.')
+      expect(wrapper.get('[data-test="backup-location"]').text()).toContain('/app/data/schema-upgrade-backups')
+      expect(wrapper.get('[data-test="backup-location"]').text()).toContain('not encrypted')
+      // Only the actions that are not available stay in the general list.
+      expect(wrapper.findAll('#upgrade-actions-heading ~ div button').map(button => button.text()))
+        .toEqual(['Retry', 'Delete oldest upgrade backup', 'Confirm a backup taken by other means'])
+      await wrapper.get('[data-test="backup-cancel"]').trigger('click')
+      await flushPromises()
+      expect(api.runUpgradeBackupAction).toHaveBeenCalledExactlyOnceWith('cancel', { workKey: '20990101_000000_program.sql', revision: 5 })
+      expect(wrapper.get('[data-test="backup-message"]').text()).toBe('The backup was cancelled. The update stays held until an administrator selects Retry.')
+      expect(api.getUpgradeStatus).toHaveBeenCalledTimes(2)
+    })
+
+    it('not enough space shows the needed and available bytes; a stale revision is explained without server detail', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withBackup(backup({ status: 'failed', phase: null, reasonId: 'space_insufficient',
+        neededBytes: 3 * 1024 ** 3, availableBytes: 2 * 1024 ** 3 }), ['retry']))
+      api.runUpgradeBackupAction.mockRejectedValue(httpError(409, { code: 'UPGRADE_WORK_REVISION_CONFLICT', error: 'server-detail-sentinel' }))
+      await render()
+      expect(wrapper.get('[data-test="backup-reason"]').text()).toContain('not enough free disk space')
+      expect(wrapper.get('[data-test="backup-space"]').text()).toBe('The backup needs 3.0 GiB of free disk space; 2.0 GiB is free now.')
+      await wrapper.get('[data-test="backup-retry"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="backup-message"]').text()).toBe('The backup changed since it was shown. The page is refreshed; try again if it still applies.')
+      expect(wrapper.text()).not.toContain('server-detail-sentinel')
+    })
+
+    it('storage full: deleting the oldest backup states the consequence and takes two steps', async () => {
+      const oldest = { dumpId: 'pcd-20261001T000000Z-00000001', createdAt: '2026-10-01T00:00:00.000Z', heldBefore: '20980101_000000_first.sql', bytes: 1024 }
+      api.getUpgradeStatus.mockResolvedValue(withBackup(backup({ status: 'failed', phase: null, reasonId: 'storage_full', oldest }),
+        ['retry', 'delete_oldest']))
+      api.runUpgradeBackupAction.mockResolvedValue({ accepted: true, changed: true, work: { status: 'pending' } })
+      await render()
+      const panel = wrapper.get('[data-test="backup-storage-full"]')
+      expect(panel.text()).toContain('before the update 20980101_000000_first.sql')
+      expect(panel.text()).toContain('you can no longer restore the database to how it was before that earlier update')
+      await wrapper.get('[data-test="backup-delete-oldest"]').trigger('click')
+      expect(api.runUpgradeBackupAction).not.toHaveBeenCalled()
+      await wrapper.get('[data-test="backup-delete-oldest-keep"]').trigger('click')
+      expect(wrapper.find('[data-test="backup-delete-oldest-confirm"]').exists()).toBe(false)
+      await wrapper.get('[data-test="backup-delete-oldest"]').trigger('click')
+      await wrapper.get('[data-test="backup-delete-oldest-confirm"]').trigger('click')
+      await flushPromises()
+      expect(api.runUpgradeBackupAction).toHaveBeenCalledExactlyOnceWith('delete_oldest',
+        { workKey: '20990101_000000_program.sql', revision: 5, dumpId: oldest.dumpId })
+    })
+
+    it('when Classifarr cannot back up here: explains why and accepts an attestation only with the exact typed phrase', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withBackup(backup({ status: 'failed', phase: null, reasonId: 'pg_dump_missing' }), ['retry', 'attest']))
+      api.runUpgradeBackupAction.mockResolvedValue({ accepted: true, changed: true, work: { status: 'complete' } })
+      await render()
+      expect(wrapper.get('[data-test="backup-reason"]').text()).toBe('The PostgreSQL backup tools are missing from this installation.')
+      const form = wrapper.get('[data-test="backup-attest"]')
+      expect(form.text()).toContain('I have a current backup of this database taken by other means.')
+      expect(form.text()).toContain('expires after 60 minutes')
+      await wrapper.get('[data-test="backup-confirmation"]').setValue('i have a backup')
+      expect(wrapper.get('[data-test="backup-attest-submit"]').attributes('aria-disabled')).toBe('true')
+      await form.trigger('submit')
+      expect(api.runUpgradeBackupAction).not.toHaveBeenCalled()
+      await wrapper.get('[data-test="backup-confirmation"]').setValue('I HAVE A BACKUP')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(api.runUpgradeBackupAction).toHaveBeenCalledExactlyOnceWith('attest',
+        { workKey: '20990101_000000_program.sql', revision: 5, confirmation: 'I HAVE A BACKUP' })
+      expect(wrapper.get('[data-test="backup-message"]').text()).toBe('Your confirmation was saved. The update continues if nothing else holds it.')
+    })
+
+    it('names the last backup problem by its fixed copy', async () => {
+      api.getUpgradeStatus.mockResolvedValue({ ...withBackup(backup({ status: 'pending', phase: null, reasonId: 'verify_read_failed', attempts: 1,
+        nextAttemptAt: '2026-12-11T12:01:00.000Z' })), lastError: { step: 'verify', reasonId: 'verify_read_failed', at: '2026-12-11T12:00:00.000Z' } })
+      await render()
+      expect(wrapper.get('[data-test="last-error"]').text()).toContain('The finished backup could not be read in full.')
+      expect(wrapper.get('[data-test="backup-progress"]').text()).toContain('Attempt 1 of 4 did not complete. Classifarr tries again at')
     })
   })
 

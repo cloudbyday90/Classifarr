@@ -121,6 +121,38 @@
       </section>
 
       <section
+        v-if="status.backup"
+        aria-labelledby="upgrade-backup-heading"
+        class="bg-gray-800 border border-gray-700 rounded-lg p-6"
+      >
+        <h2
+          id="upgrade-backup-heading"
+          class="text-lg font-medium mb-2"
+        >
+          Database backup for this update
+        </h2>
+        <p class="text-gray-400 text-sm mb-4">
+          Classifarr backs up the whole database and verifies the backup before this update changes existing data.
+        </p>
+        <UpgradeBackupPanel
+          :backup="status.backup"
+          :actions="status.actions ?? []"
+          :busy="acting"
+          @action="actOnBackup"
+        />
+        <p
+          role="status"
+          aria-atomic="true"
+          class="mt-3 text-sm"
+          :class="backupMessage.error ? 'text-red-300' : 'text-gray-300'"
+          data-test="backup-message"
+        >
+          {{ backupMessage.text }}
+        </p>
+      </section>
+
+      <section
+        v-if="actionLines.length"
         aria-labelledby="upgrade-actions-heading"
         class="bg-gray-800 border border-gray-700 rounded-lg p-6"
       >
@@ -175,8 +207,20 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, setUpgradeWorkPaused } from '@/api/upgradeApi'
+import {
+  getUpgradeModeSummary,
+  getUpgradeStatus,
+  resumeUpgradeSession,
+  runUpgradeBackupAction,
+  setUpgradeWorkPaused,
+} from '@/api/upgradeApi'
+import UpgradeBackupPanel from '@/components/system/UpgradeBackupPanel.vue'
 import UpgradeWorkList from '@/components/system/UpgradeWorkList.vue'
+import {
+  describeUpgradeBackupActionError,
+  describeUpgradeBackupActionResult,
+  describeUpgradeLastError,
+} from '@/utils/upgradeBackupPresentation'
 import {
   describeUpgradeAction,
   describeUpgradeReason,
@@ -232,11 +276,14 @@ const reasonLines = computed(() => {
   return reasons.map(reason => ({ id: typeof reason === 'string' ? reason : reason?.id, text: describeUpgradeReason(reason) }))
 })
 const stepLines = computed(() => (Array.isArray(status.value?.steps) ? status.value.steps : []).map(describeUpgradeStep))
+// Available backup actions are operated in the backup section; the rest explain why not.
 const actionLines = computed(() => (Array.isArray(status.value?.actions) ? status.value.actions : [])
-  .filter(action => !ROW_ACTIONS.has(action?.id)).map(describeUpgradeAction))
+  .filter(action => !ROW_ACTIONS.has(action?.id) && !(status.value?.backup && action?.available === true))
+  .map(describeUpgradeAction))
 const workRows = computed(() => (Array.isArray(status.value?.work) ? status.value.work : []))
 const acting = ref(false)
 const workMessage = ref({ text: '', error: false })
+const backupMessage = ref({ text: '', error: false })
 const progressText = computed(() => {
   const { stepsComplete, stepsTotal } = status.value?.progress ?? {}
   return Number.isSafeInteger(stepsComplete) && Number.isSafeInteger(stepsTotal) ? `${stepsComplete} of ${stepsTotal} steps done.` : ''
@@ -245,7 +292,7 @@ const lastErrorText = computed(() => {
   const error = status.value?.lastError
   if (!error?.reasonId) return ''
   const at = formatTime(error.at)
-  return `Last problem${at ? ` (${at})` : ''}: ${describeUpgradeReason(error.reasonId)}`
+  return `Last problem${at ? ` (${at})` : ''}: ${describeUpgradeLastError(error)}`
 })
 const rerunText = computed(() => `${describeUpgradeRerun(status.value?.rerun)} This page continues when Classifarr is back.`)
 const checkText = computed(() => {
@@ -305,6 +352,21 @@ async function actOnWork({ action, ...target }) {
     workMessage.value = { text, error: false }
   } catch (error) {
     if (!disposed) workMessage.value = { text: describeUpgradeWorkActionError(error), error: true }
+  } finally {
+    if (!disposed) acting.value = false
+  }
+  await refresh()
+}
+
+async function actOnBackup({ action, ...target }) {
+  if (acting.value || disposed) return
+  acting.value = true
+  try {
+    const result = await runUpgradeBackupAction(action, target)
+    if (disposed) return
+    backupMessage.value = { text: describeUpgradeBackupActionResult(action, result), error: false }
+  } catch (error) {
+    if (!disposed) backupMessage.value = { text: describeUpgradeBackupActionError(error), error: true }
   } finally {
     if (!disposed) acting.value = false
   }

@@ -108,10 +108,12 @@ upgrade maintenance mode instead of normal operation:
   the server's PostgreSQL version where that is the reason, the steps this
   update may need (prepare existing records, back up the database, verify the
   backup, apply the update) with their saved status, the last problem, and
-  what happens when the hold clears. Cancel and Retry are shown, and stay
-  unavailable with an explanation until a step that they control exists. The
-  page refreshes every 10 seconds. If the database has no administrator yet,
-  the page says that sign-in is unavailable until the update is applied.
+  what happens when the hold clears. The backup actions (Cancel backup, Retry,
+  Delete oldest upgrade backup, and confirming a backup taken by other means)
+  are offered when they apply; otherwise they are shown unavailable with an
+  explanation. The page refreshes every 10 seconds. If the database has no
+  administrator yet, the page says that sign-in is unavailable until the update
+  is applied.
 - The container log names the reason with fixed guidance. A held update is not
   a migration failure and does not ask you to open an issue.
 
@@ -128,6 +130,47 @@ migrations, run the maintenance operation above first, as for any release.
 
 Other migration failures are unchanged: the container exits and no web server
 starts.
+
+### Database backup before an update
+
+An update that changes existing data in a way that cannot simply be undone is
+marked as needing a backup. Before such an update is applied, Classifarr backs up
+the whole database on its own, while it waits in upgrade maintenance mode, and
+verifies the backup: it reads back the backup's table of contents, checks that
+every table is in it, reads the whole backup once and records its checksum. The
+update continues only with a verified backup made for exactly this update in the
+last 60 minutes. No backup is taken when no such update is waiting.
+
+- **Where:** in the `schema-upgrade-backups` folder inside Classifarr's data folder
+  (`/app/data/schema-upgrade-backups` in the container). The folder and files are
+  readable only by Classifarr's user. Backups are not encrypted, so treat the
+  folder like the database itself.
+- **Progress:** the upgrade page shows the bytes written, the time taken and the
+  time limit while the backup runs, then the verification.
+- **Disk space:** a backup starts only when the free space is at least the
+  database size times 1.2 plus 1 GiB. Otherwise the page shows how much is needed
+  and how much is free, and the backup starts on its own once enough space is free.
+- **Time limit:** between 10 and 60 minutes depending on the database size. A
+  backup that takes longer is stopped and its partial file is removed; an
+  administrator can select Retry.
+- **Failures:** a failed backup or verification is retried automatically up to
+  three times, after 1, 2 and 4 minutes. After that, and after a cancel, a full
+  disk or a timeout, the update waits until an administrator selects Retry.
+- **Cancel:** Cancel backup stops the backup at once and removes the partial file.
+  The update stays held until an administrator selects Retry.
+- **How many are kept:** at most two. When two are kept, the oldest is removed
+  automatically once its update was applied at least 14 days ago. Before that, the
+  page offers Delete oldest upgrade backup. Deleting it means the database can no
+  longer be restored to how it was before that earlier update. A backup for the
+  update that is about to run is never deleted.
+- **When Classifarr cannot back up:** for example without the backup tools, with
+  an encrypted database connection, when the database account cannot read every
+  table, or when the backup folder cannot be created. The page names the cause.
+  Fix it and Classifarr checks again on its own, or an administrator can confirm on
+  the page that a current backup of this database was taken by other means, by
+  typing the confirmation phrase shown. The confirmation applies to this update
+  only, expires after 60 minutes, and is recorded with the administrator's account
+  and the time.
 
 For the bundled database, `CLASSIFARR_SCHEMA_MAINTENANCE` must be omitted (the
 default) or `startup`. The staged `external` mode is for separately maintained
