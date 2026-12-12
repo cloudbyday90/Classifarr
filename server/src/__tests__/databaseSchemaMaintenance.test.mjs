@@ -146,6 +146,30 @@ test('lost pinned session never reconnects or commits', async () => {
   expect(s.client.listenerCount('error')).toBe(0);
 });
 
+test('a held update whose gated attempt ended the session returns the hold without reading the ledger again', async () => {
+  const s = setup({ ledger: files.slice(0, -1) });
+  const held = { status: 'held', heldBefore: files.at(-1), reasons: ['contract_attempt_failed'], applied: 0, total: files.length - 1 };
+  s.runner.run.mockImplementation(async () => {
+    const adapter = s.runnerFactory.mock.calls[0][0].dbClient;
+    // transaction_timeout terminates the session: the file's transaction is gone with it.
+    // The runner saw the failure and returns the hold, as applyGatedMigration does.
+    await expect(adapter.withTransaction(async () => { s.client.emit('error', new Error('terminating connection')); }))
+      .rejects.toThrow('terminating connection');
+    return held;
+  });
+  await expect(s.maintain()).resolves.toEqual(held);
+  const ledgerReads = s.client.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT filename'));
+  expect(ledgerReads).toHaveLength(1);
+  expect(s.client.release).toHaveBeenCalledWith(true);
+});
+test('a held update on a healthy session still verifies the ledger and the restore gate afterwards', async () => {
+  const s = setup({ ledger: files.slice(0, -1) });
+  const held = { status: 'held', heldBefore: files.at(-1), reasons: ['contract_precondition_failed'], applied: 0, total: files.length - 1 };
+  s.runner.run.mockResolvedValue(held);
+  await expect(s.maintain()).resolves.toEqual(held);
+  expect(s.client.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT filename'))).toHaveLength(2);
+});
+
 test('rollback failure preserves the original error and forbids further work on the session', async () => {
   const s = setup();
   const original = new Error('original_failure');

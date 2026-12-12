@@ -64,8 +64,9 @@ export function createUpgradeRerunRequest({ processRef = process, getServer = ()
  * 'restart' when it ends the process and the next start continues.
  * startCoordinator receives `{ database, state, requestRerun, rerun, schemaEnvironment,
  * assessment, assess }` and may return `{ getStatus, stop, pauseWork, resumeWork,
- * backupActions }`; with getStatus, the status route is served, with pauseWork and
- * resumeWork the upgrade preparation actions, and with backupActions the backup actions.
+ * backupActions, applyActions }`; with getStatus, the status route is served, with pauseWork
+ * and resumeWork the upgrade preparation actions, with backupActions the backup actions, and
+ * with applyActions the Cancel and Retry of the held update's apply step.
  */
 export async function startUpgradeServer({ database, held = null, rerun = 'restart', schemaEnvironment = {},
   port = process.env.PORT || 21324, processRef = process, authRouter = defaultAuthRouter,
@@ -91,7 +92,7 @@ export async function startUpgradeServer({ database, held = null, rerun = 'resta
   const upgradeRouter = typeof coordinator?.getStatus === 'function'
     ? createRouter({ getStatus: coordinator.getStatus, getState: state.getState,
       pauseWork: coordinator.pauseWork ?? null, resumeWork: coordinator.resumeWork ?? null,
-      backupActions: coordinator.backupActions ?? null }) : null;
+      backupActions: coordinator.backupActions ?? null, applyActions: coordinator.applyActions ?? null }) : null;
   const app = createApp({ database, authRouter, getState: state.getState, upgradeRouter });
   try {
     server = await new Promise((resolve, reject) => {

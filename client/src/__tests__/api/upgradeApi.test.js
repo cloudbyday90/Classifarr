@@ -2,7 +2,9 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/core', () => ({ getDataRequest: get, apiClient: { post }, unwrapResponseData: response => response?.data }))
-import { getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, runUpgradeBackupAction, setUpgradeWorkPaused } from '@/api/upgradeApi'
+import {
+  getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, runUpgradeApplyAction, runUpgradeBackupAction, setUpgradeWorkPaused,
+} from '@/api/upgradeApi'
 
 const OPTIONS = { skipAutomaticRetry: true, timeout: 10_000 }
 beforeEach(() => { get.mockReset(); post.mockReset() })
@@ -49,4 +51,15 @@ it('sends each backup action with only the backup, the revision shown and its ow
   await runUpgradeBackupAction('attest', backup)
   expect(post).toHaveBeenLastCalledWith('/upgrade/backup/attest', { ...base, confirmation: 'I HAVE A BACKUP' }, OPTIONS)
   expect(() => runUpgradeBackupAction('pause', backup)).toThrow('upgrade_backup_action_invalid')
+})
+
+it('sends each apply action with only the update and the revision shown', async () => {
+  post.mockResolvedValue({ data: { accepted: true, changed: true } })
+  const update = { workKey: '20990101_000200_pilot_contract.sql', revision: 7, status: 'failed' }
+  const body = { workKind: 'contract_gate', workKey: update.workKey, revision: 7 }
+  expect(await runUpgradeApplyAction('cancel_apply', update)).toEqual({ accepted: true, changed: true })
+  expect(post).toHaveBeenLastCalledWith('/upgrade/apply/cancel', body, OPTIONS)
+  await runUpgradeApplyAction('retry_apply', update)
+  expect(post).toHaveBeenLastCalledWith('/upgrade/apply/retry', body, OPTIONS)
+  expect(() => runUpgradeApplyAction('cancel', update)).toThrow('upgrade_apply_action_invalid')
 })

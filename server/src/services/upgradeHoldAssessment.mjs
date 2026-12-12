@@ -1,50 +1,36 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 import { createMigrationRunner } from '../config/migrations.mjs';
-import { isUuidProgramMigration, parseMigrationClassHeader } from '../config/migrationClass.mjs';
+import { isUuidProgramMigration, readMigrationGates } from '../config/migrationClass.mjs';
 import { createDatabaseClientLease } from '../utils/databaseClientLease.mjs';
 import { POSTGRES_VERSION_UNSUPPORTED, readDatabaseServerVersion } from './databaseServerVersion.mjs';
 import { readSchemaLedger, requireMigrationFiles } from './databaseSchemaReadiness.mjs';
 import { UUID_RECONCILE_REGISTRY } from './uuidReconcile/registry.mjs';
 import { domainReconcileState, readUpgradeWork } from './uuidReconcile/status.mjs';
 import { attestationFromWorkRow } from './preContractDump/attestation.mjs';
-import { computeLedgerDigest, readPreContractEvidence } from './preContractDump/manifest.mjs';
-import { dumpHoldReason } from './preContractDump/reasons.mjs';
-import { createPreContractStorage, resolvePreContractDumpRoot } from './preContractDump/storage.mjs';
+import { computeLedgerDigest } from './preContractDump/manifest.mjs';
 import { readPreContractDumpWork } from './preContractDump/workRow.mjs';
+import { contractGateReasons, readPreContractEvidenceFromDisk } from './contractGate.mjs';
+import { readContractGate } from './contractGateRecord.mjs';
 
 /**
- * Domains named by `requires=reconcile:<domain>` on pending gated program files. Reads the
- * packaged files' class headers only; a runner without file access reports none.
+ * A pending program file's gates, through the same effective-requires reading the runner and
+ * the lint use (a `contract` file always requires `reconcile:<its domain>` and `dump`). A runner
+ * without file access reports none.
  */
+function pendingGates(runner, filename) {
+  if (typeof runner?.fs?.readFileSync !== 'function' || typeof runner?.path?.join !== 'function') return null;
+  return readMigrationGates(runner.fs.readFileSync(runner.path.join(runner.migrationsDir, filename), 'utf8'));
+}
+
+/** Domains every pending gated program file requires to be reconciled. */
 function pendingReconcileDomains(runner, pending) {
-  if (typeof runner?.fs?.readFileSync !== 'function' || typeof runner?.path?.join !== 'function') return [];
   const domains = new Set();
   for (const filename of pending) {
-    const parsed = parseMigrationClassHeader(runner.fs.readFileSync(runner.path.join(runner.migrationsDir, filename), 'utf8'));
-    if (!parsed.ok || !parsed.header.gated) continue;
-    for (const gate of parsed.header.requires) {
-      if (gate.startsWith('reconcile:')) domains.add(gate.slice('reconcile:'.length));
-    }
+    for (const domain of pendingGates(runner, filename)?.reconcileDomains ?? []) domains.add(domain);
   }
   return [...domains];
 }
-
-/**
- * The pending gated file that is applied next, when its header requires `dump`: a verified
- * backup must exist before it runs. Null otherwise (also without file access), so a build
- * that packages no such file never takes a backup.
- */
-function pendingDumpGate(runner, heldBefore) {
-  if (!heldBefore || heldBefore === 'current.sql') return null;
-  if (typeof runner?.fs?.readFileSync !== 'function' || typeof runner?.path?.join !== 'function') return null;
-  const parsed = parseMigrationClassHeader(runner.fs.readFileSync(runner.path.join(runner.migrationsDir, heldBefore), 'utf8'));
-  if (!parsed.ok || !parsed.header.gated || !parsed.header.requires.includes('dump')) return null;
-  return { heldBefore, domain: parsed.header.domain };
-}
-
-const readDumpEvidenceFromDisk = options => readPreContractEvidence({
-  storage: createPreContractStorage({ root: resolvePreContractDumpRoot(process.env) }), ...options });
 
 /**
  * Upgrade maintenance mode's own, read-only detection of why the upgrade is held.
@@ -57,15 +43,18 @@ const readDumpEvidenceFromDisk = options => readPreContractEvidence({
  * with `reconcile_incomplete` until every enrolment of the domain is complete and
  * verified. A fresh database (no ledger) has no rows to reconcile and is not checked.
  *
- * Backup: when the next pending file is gated with `requires=dump`, the update holds until a
- * verified pre-contract backup (or an administrator's attestation) exists for that file and
- * the current ledger, within the freshness window. The backup's saved work row explains why
- * not (`dump_*` reasons); the evidence itself is the manifest on disk, read after the
- * transaction. `dump` describes the backup target for the coordinator, or is null.
+ * The next file (`heldBefore`), when gated, is held for exactly the reasons the runner's
+ * contract gate would hold it (`contractGateReasons`): its reconcile domains, its backup
+ * (a verified pre-contract backup or an administrator's attestation for that file and the
+ * current ledger, within the freshness window; the evidence is the manifest on disk, read
+ * after the transaction, and the backup's row explains why not with a `dump_*` reason), and
+ * its saved gate record (cancelled, waiting for Retry, a failed precondition whose reconcile
+ * work is not verified again yet, or the wait before an automatic retry). `dump` describes
+ * the backup target for the coordinator and `gate` the saved record, or null.
  */
 export async function assessUpgradeHold({ database, environment = {}, runnerFactory = createMigrationRunner,
   readServerVersion = readDatabaseServerVersion, registry = UUID_RECONCILE_REGISTRY,
-  readDumpEvidence = readDumpEvidenceFromDisk, now = () => new Date() }) {
+  readDumpEvidence = readPreContractEvidenceFromDisk, now = () => new Date() }) {
   const runner = runnerFactory({ env: environment });
   const files = requireMigrationFiles(runner);
   const program = files.filter(filename => isUuidProgramMigration(filename));
@@ -89,33 +78,42 @@ export async function assessUpgradeHold({ database, environment = {}, runnerFact
       if (!postgres.supported) reasons.push(POSTGRES_VERSION_UNSUPPORTED);
     }
     const domains = applied ? pendingReconcileDomains(runner, program.filter(filename => !appliedSet.has(filename))) : [];
+    let work = [];
     if (domains.length) {
-      const work = await readUpgradeWork({ database: client, registry });
+      work = await readUpgradeWork({ database: client, registry });
       lease.assertHealthy();
       const states = domains.map(domain => domainReconcileState(work, registry, domain));
       if (states.includes('paused')) reasons.push('reconcile_paused');
       if (states.includes('incomplete')) reasons.push('reconcile_incomplete');
     }
-    const gate = applied ? pendingDumpGate(runner, heldBefore) : null;
+    const gates = applied && heldBefore ? pendingGates(runner, heldBefore) : null;
     let dumpRow = null;
-    if (gate) {
-      dumpRow = await readPreContractDumpWork(client, gate.heldBefore);
+    let gateRecord = null;
+    let dbNow = null;
+    if (gates) {
+      gateRecord = await readContractGate(client, heldBefore);
+      dbNow = (await client.query('SELECT now() AS db_now')).rows[0].db_now;
+      if (gates.dump) dumpRow = await readPreContractDumpWork(client, heldBefore);
       lease.assertHealthy();
     }
     await client.query('COMMIT');
     lease.assertHealthy();
     let dump = null;
-    if (gate) {
-      const identity = { heldBefore: gate.heldBefore, ledgerDigest: computeLedgerDigest(applied), ledgerCount: applied.length };
-      // A row saved for another ledger explains nothing about this backup.
-      const row = dumpRow?.ledgerDigest === identity.ledgerDigest ? dumpRow : null;
-      const evidence = await readDumpEvidence({ identity, attestation: attestationFromWorkRow(row), now: now() });
-      const reason = dumpHoldReason({ evidenceStatus: evidence.status, row });
-      if (reason) reasons.push(reason);
-      dump = Object.freeze({ ...identity, domain: gate.domain,
-        evidence: Object.freeze({ status: evidence.status, evidence: evidence.evidence }) });
+    if (gates) {
+      let evidence = null;
+      let row = null;
+      if (gates.dump) {
+        const identity = { heldBefore, ledgerDigest: computeLedgerDigest(applied), ledgerCount: applied.length };
+        // A row saved for another ledger explains nothing about this backup.
+        row = dumpRow?.ledgerDigest === identity.ledgerDigest ? dumpRow : null;
+        evidence = await readDumpEvidence({ identity, attestation: attestationFromWorkRow(row), now: now() });
+        dump = Object.freeze({ ...identity, domain: gates.header.domain,
+          evidence: Object.freeze({ status: evidence.status, evidence: evidence.evidence }) });
+      }
+      reasons.push(...contractGateReasons({ requires: gates.requires, registry, work, record: gateRecord, dbNow,
+        dump: gates.dump ? { evidenceStatus: evidence.status, row } : null }));
     }
-    return Object.freeze({ reasons: Object.freeze(reasons), heldBefore, postgres, dump });
+    return Object.freeze({ reasons: Object.freeze([...new Set(reasons)]), heldBefore, postgres, dump, gate: gateRecord });
   } finally {
     // Closing also rolls back a failed check; never return session state to the pool.
     lease.release(true);

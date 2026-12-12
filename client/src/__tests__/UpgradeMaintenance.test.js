@@ -6,7 +6,7 @@ import { UPGRADE_REASON_COPY } from '@/utils/upgradeMaintenancePresentation'
 
 const { api, router } = vi.hoisted(() => ({
   api: { getUpgradeModeSummary: vi.fn(), getUpgradeStatus: vi.fn(), resumeUpgradeSession: vi.fn(), setUpgradeWorkPaused: vi.fn(),
-    runUpgradeBackupAction: vi.fn() },
+    runUpgradeBackupAction: vi.fn(), runUpgradeApplyAction: vi.fn() },
   router: { replace: vi.fn() },
 }))
 vi.mock('@/api/upgradeApi', () => api)
@@ -49,6 +49,7 @@ describe('upgrade maintenance view', () => {
     api.resumeUpgradeSession.mockReset().mockRejectedValue(httpError(401))
     api.setUpgradeWorkPaused.mockReset()
     api.runUpgradeBackupAction.mockReset()
+    api.runUpgradeApplyAction.mockReset()
     router.replace.mockReset().mockResolvedValue(undefined)
   })
   afterEach(() => {
@@ -318,6 +319,89 @@ describe('upgrade maintenance view', () => {
       await render()
       expect(wrapper.get('[data-test="last-error"]').text()).toContain('The finished backup could not be read in full.')
       expect(wrapper.get('[data-test="backup-progress"]').text()).toContain('Attempt 1 of 4 did not complete. Classifarr tries again at')
+    })
+  })
+
+  describe('applying the update', () => {
+    const CONTRACT = '20990101_000200_pilot_contract.sql'
+    const apply = (overrides = {}) => ({ workKind: 'contract_gate', workKey: CONTRACT, revision: 7, status: 'failed',
+      reasonId: 'contract_attempt_failed', attempts: 1, maxAttempts: 3, failure: 'timeout', sqlstate: '57014', referenceId: null,
+      check: null, count: null, retryAt: '2026-12-11T12:01:00.000Z', waitingForAdministrator: false,
+      updatedAt: '2026-12-11T12:00:00.000Z', appliedAt: null, ...overrides })
+    const withApply = (applyState, available = []) => heldStatus({
+      reasons: [{ id: applyState?.reasonId ?? 'contract_attempt_failed' }],
+      heldBefore: CONTRACT,
+      apply: applyState,
+      actions: [...heldStatus().actions, ...['cancel_apply', 'retry_apply'].map(id => ({ id, available: available.includes(id),
+        unavailableReason: available.includes(id) ? null : { cancel_apply: 'apply_not_waiting', retry_apply: 'apply_nothing_to_retry' }[id] }))],
+    })
+
+    it('a failed attempt shows why, its attempts and when it is tried again; Cancel names the revision shown', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withApply(apply(), ['cancel_apply', 'retry_apply']))
+      api.runUpgradeApplyAction.mockResolvedValue({ accepted: true, changed: true, work: { status: 'cancelled', revision: 8 } })
+      await render()
+      expect(wrapper.get('[data-test="apply-status"]').text())
+        .toContain('Attempt 1 of 3 did not complete and was rolled back, so the database is unchanged. Classifarr tries again after')
+      expect(wrapper.get('[data-test="apply-failure"]').text()).toBe('The update took longer than its time limit.')
+      expect(wrapper.get('[data-test="apply-code"]').text()).toBe('Database error code: 57014. The saved migration report has the details.')
+      expect(wrapper.get('[data-test="apply-attempts"]').text()).toBe('Attempts used: 1 of 3.')
+      // Available apply actions are operated in their section, not in the general list.
+      expect(wrapper.findAll('#upgrade-actions-heading ~ div button').map(button => button.text())).toEqual(['Cancel backup', 'Retry'])
+      await wrapper.get('[data-test="apply-cancel"]').trigger('click')
+      await flushPromises()
+      expect(api.runUpgradeApplyAction).toHaveBeenCalledExactlyOnceWith('cancel_apply', { workKey: CONTRACT, revision: 7 })
+      expect(wrapper.get('[data-test="apply-message"]').text())
+        .toBe('Cancelled. The update is not applied automatically and stays held until an administrator selects Retry.')
+      expect(api.getUpgradeStatus).toHaveBeenCalledTimes(2)
+    })
+
+    it('a failed final check names the reference id, what it counted and how many, by fixed copy only', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withApply(apply({ reasonId: 'contract_precondition_failed', failure: 'precondition',
+        sqlstate: 'CF001', referenceId: 'rag_logs.error_log_id', check: 'reference_orphaned', count: 12, retryAt: null })))
+      await render()
+      expect(wrapper.get('[data-test="apply-precondition"]').text())
+        .toBe('The final check found links to records that no longer exist in rag_logs.error_log_id (12 in total). Classifarr prepares them again, then tries the update again.')
+      expect(wrapper.find('[data-test="apply-code"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="apply-status"]').text()).toContain('Classifarr tries again once the records are prepared.')
+    })
+
+    it('a final check that does not follow the fixed form shows no detail', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withApply(apply({ reasonId: 'contract_precondition_failed', failure: 'precondition',
+        referenceId: 'Robert; DROP TABLE', check: 'uid_missing', count: 3 })))
+      await render()
+      expect(wrapper.find('[data-test="apply-precondition"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('DROP TABLE')
+    })
+
+    it('after the third failure the update waits for Retry; a stale revision is explained without server detail', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withApply(apply({ attempts: 3, retryAt: null, waitingForAdministrator: true }), ['retry_apply']))
+      api.runUpgradeApplyAction.mockRejectedValue(httpError(409, { code: 'UPGRADE_WORK_REVISION_CONFLICT', error: 'server-detail-sentinel' }))
+      await render()
+      expect(wrapper.get('[data-test="apply-status"]').text()).toContain('does not try again on its own after 3 failed attempts. Select Retry once the cause is resolved.')
+      expect(wrapper.find('[data-test="apply-cancel"]').exists()).toBe(false)
+      expect(wrapper.findAll('#upgrade-actions-heading ~ div button').map(button => button.text()))
+        .toEqual(['Cancel backup', 'Retry', 'Cancel applying the update'])
+      await wrapper.get('[data-test="apply-retry"]').trigger('click')
+      await flushPromises()
+      expect(api.runUpgradeApplyAction).toHaveBeenCalledExactlyOnceWith('retry_apply', { workKey: CONTRACT, revision: 7 })
+      expect(wrapper.get('[data-test="apply-message"]').text()).toBe('The update changed since it was shown. The page is refreshed; try again if it still applies.')
+      expect(wrapper.text()).not.toContain('server-detail-sentinel')
+    })
+
+    it('a cancelled update says it waits for an administrator', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withApply(apply({ status: 'cancelled', reasonId: 'operator_confirmation_required',
+        failure: null, sqlstate: null, retryAt: null, waitingForAdministrator: true }), ['retry_apply']))
+      await render()
+      expect(wrapper.get('[data-test="apply-status"]').text())
+        .toBe('An administrator cancelled applying this update. It stays held until an administrator selects Retry.')
+      expect(reasonTexts()).toEqual([UPGRADE_REASON_COPY.operator_confirmation_required])
+    })
+
+    it('without an apply step there is no section and the apply actions are not listed', async () => {
+      api.getUpgradeStatus.mockResolvedValue({ ...withApply(null), reasons: [{ id: 'postgres_version_unsupported' }] })
+      await render()
+      expect(wrapper.find('#upgrade-apply-heading').exists()).toBe(false)
+      expect(wrapper.findAll('button').map(button => button.text())).toEqual(['Cancel backup', 'Retry'])
     })
   })
 

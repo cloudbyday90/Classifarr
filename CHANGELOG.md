@@ -11,6 +11,19 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Checked apply for updates that change existing data** — Such an update is
+  now applied only after Classifarr checks again, right before each attempt,
+  that the records it changes are prepared and that a verified backup made for
+  it exists. An attempt that does not finish is rolled back and held in upgrade
+  maintenance instead of stopping the container. The upgrade page shows the
+  apply step with the reason, the database error code and how many records
+  still need preparing. Classifarr prepares them again and retries; other
+  failures are retried after 1 and 2 minutes, then wait for Retry.
+  Administrators can also cancel applying the update. Adds
+  `POST /api/upgrade/apply/cancel` and `retry` (administrator access sessions
+  only, no API keys, CSRF, 10 requests a minute, each naming the item and the
+  revision shown) and an `apply` object in `GET /api/upgrade/status`. No
+  release contains such an update yet.
 - **Database backup before an upgrade** — When a future database update needs
   it, upgrade maintenance first takes a full database backup on its own,
   verifies that it can be read back completely, and keeps the update held until

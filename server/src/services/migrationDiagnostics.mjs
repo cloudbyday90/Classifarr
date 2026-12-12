@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createMigrationDiagnosticStore } from './migrationDiagnosticStore.mjs';
 import { diagnosticSchema, DIAGNOSTIC_LIMITATIONS, DIAGNOSTIC_STEPS, MAX_DIAGNOSTIC_BYTES, migrationTargetHash, sanitizeMigrationError } from './migrationDiagnosticContract.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { isUpgradeHoldReason, readHeldOutcome } from '../config/upgradeMaintenanceContract.mjs';
 
 const logger = createLogger('MigrationDiagnostics');
 
@@ -52,7 +53,11 @@ export function createMigrationDiagnostics({ environment = process.env, store = 
       try {
         const result = await operation(record);
         record('attempt_complete');
-        await persist('recovered');
+        // A gated update whose attempt failed and rolled back is returned as held, not thrown:
+        // the attempt still failed, and the report says why (kind upgrade_held).
+        const heldAfterFailure = readHeldOutcome(result) !== null && events.findLast(event => event.errors?.length)
+          ?.errors.some(error => isUpgradeHoldReason(error.reason)) === true;
+        await persist(heldAfterFailure ? 'failed' : 'recovered');
         return result;
       } catch (error) {
         record('attempt_failed', { error });

@@ -6,6 +6,8 @@ import { createUpgradeReconcileDriver } from './uuidReconcile/worker.mjs';
 import { summarizeReconcileStep } from './uuidReconcile/status.mjs';
 import { createPreContractDumpDriver } from './preContractDump/driver.mjs';
 import { DUMP_HOLD_REASONS } from './preContractDump/reasons.mjs';
+import { cancelContractGate, contractGateActionAvailability, presentApplyStatus, retryContractGate,
+  summarizeApplyStep } from './contractGateRecord.mjs';
 
 // stdout and files only: upgrade maintenance never binds the logger to the database.
 const logger = createLogger('UpgradeCoordinator');
@@ -48,10 +50,17 @@ const onlyBackupHolds = reasons => reasons.length > 0 && reasons.every(reason =>
  * update is ready as soon as the verified backup clears the last reason. Writes: the
  * reconciler's (`uid` columns and its work rows) and the backup's (its work row and the
  * backup directory). Logs stay off the database.
+ *
+ * The `apply` step is the saved contract gate record of the held file (the assessment reads
+ * it). The update itself is applied by the maintenance re-run after the ready exit, through
+ * the runner's gate, never here. An administrator may Cancel it while it waits to be applied
+ * (it then stays held until Retry) and Retry it once it was cancelled or failed; both name
+ * the record's revision. Writes: only those two changes to the gate record.
  */
 export function createUpgradeCoordinator({ database, state, requestRerun, rerun, schemaEnvironment = {},
   assessment = null, assess = assessUpgradeHold, intervalMs = UPGRADE_ASSESSMENT_INTERVAL_MS, reconcile = null,
-  dump = null, now = () => new Date(), timers = { setTimeout, clearTimeout } }) {
+  dump = null, gateStore = { cancel: cancelContractGate, retry: retryContractGate }, now = () => new Date(),
+  timers = { setTimeout, clearTimeout } }) {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 1) throw new Error('upgrade_assessment_interval_invalid');
   let stopped = false;
   let ready = false;
@@ -61,6 +70,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
   let work = [];
   let postgres = assessment?.postgres ?? null;
   let heldBefore = assessment?.heldBefore ?? null;
+  let gate = assessment?.gate ?? null;
   const check = { lastCheckedAt: assessment ? now().toISOString() : null, nextCheckAt: null, lastFailedAt: null, failure: null };
 
   const schedule = () => {
@@ -104,6 +114,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     check.failure = null;
     postgres = result.postgres ?? null;
     heldBefore = result.heldBefore ?? null;
+    gate = result.gate ?? null;
     if (dump) await dump.refresh(result.dump ?? null);
     return result;
   };
@@ -155,9 +166,19 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     checkNow().catch(error => logger.warn('Upgrade maintenance check after an administrator action failed', { error: error?.message }));
   };
 
-  const backupLastError = steps => {
-    const failed = steps.find(step => (step.id === 'backup' || step.id === 'verify') && step.lastError);
+  /** The backup's or its verification's last problem first, then the apply step's. */
+  const stepLastError = steps => {
+    const failed = steps.find(step => (step.id === 'backup' || step.id === 'verify') && step.lastError)
+      ?? steps.find(step => step.id === 'apply' && step.lastError);
     return failed ? { step: failed.id, ...failed.lastError } : null;
+  };
+
+  const applyActions = () => {
+    const available = !ready && !stopped ? contractGateActionAvailability(gate) : { cancel: false, retry: false };
+    return [
+      { id: 'cancel_apply', available: available.cancel, unavailableReason: available.cancel ? null : 'apply_not_waiting' },
+      { id: 'retry_apply', available: available.retry, unavailableReason: available.retry ? null : 'apply_nothing_to_retry' },
+    ];
   };
 
   const backupActions = () => {
@@ -174,6 +195,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     const backupSteps = dump ? dump.steps() : [pendingStep('backup'), pendingStep('verify')];
     const steps = UPGRADE_STEPS.map(id => {
       if (id === 'reconcile' && reconcile) return summarizeReconcileStep(work);
+      if (id === 'apply') return summarizeApplyStep(gate);
       return backupSteps.find(step => step.id === id) ?? pendingStep(id);
     });
     const pausable = work.some(row => row.actions.pause);
@@ -185,11 +207,13 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
       heldBefore,
       steps,
       progress: { stepsComplete: steps.filter(step => step.status === 'complete').length, stepsTotal: UPGRADE_STEPS.length },
-      lastError: backupLastError(steps),
+      lastError: stepLastError(steps),
       work: work.map(row => ({ ...row, actions: { ...row.actions } })),
       backup: dump?.status() ?? null,
+      apply: presentApplyStatus(gate),
       actions: [
         ...backupActions(),
+        ...applyActions(),
         { id: 'pause', available: pausable, unavailableReason: pausable ? null : 'nothing_to_pause' },
         { id: 'resume', available: resumable, unavailableReason: resumable ? null : 'nothing_paused' },
       ],
@@ -225,6 +249,25 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     return result;
   };
 
+  /**
+   * Cancel or Retry of the held update's apply step, on the gate record the administrator saw.
+   * Refused once the update is ready or the coordinator stopped. A change is logged with the
+   * administrator (container log) and starts a check, so a retried update continues at once.
+   */
+  const applyAction = name => async (action, user) => {
+    if (stopped || ready) return { outcome: 'unavailable', work: null };
+    if (!gate || action.workKey !== gate.workKey) return { outcome: 'not_found', work: null };
+    const result = await gateStore[name](database, action);
+    if (result.work) gate = result.work;
+    if (result.outcome === 'changed') {
+      logger.warn(name === 'cancel' ? 'An administrator cancelled applying the held update; it stays held until Retry'
+        : 'An administrator asked to apply the held update again', { heldBefore: action.workKey,
+        userId: user?.userId ?? null, username: user?.username ?? null });
+      checkSoon();
+    }
+    return result;
+  };
+
   return {
     start() {
       // The start assessment's backup target, so the page shows the backup before the first check.
@@ -247,6 +290,10 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
       retry: backupAction('retry'),
       deleteOldest: backupAction('deleteOldest'),
       attest: backupAction('attest'),
+    }),
+    applyActions: Object.freeze({
+      cancel: applyAction('cancel'),
+      retry: applyAction('retry'),
     }),
   };
 }

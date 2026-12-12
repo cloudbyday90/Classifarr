@@ -1,17 +1,24 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import express from 'express';
 import rateLimit from 'express-rate-limit';
-import { upgradeBackupActionLimiterConfig, upgradeStatusLimiterConfig, upgradeWorkActionLimiterConfig } from '../config/rateLimits.mjs';
+import { upgradeApplyActionLimiterConfig, upgradeBackupActionLimiterConfig, upgradeStatusLimiterConfig,
+  upgradeWorkActionLimiterConfig } from '../config/rateLimits.mjs';
 import { authenticateToken } from '../middleware/auth.mjs';
 import { ForbiddenError, ValidationError } from '../utils/appError.mjs';
 import { ADMIN_SESSION_REQUIRED, createUpgradeWorkActionHandler, requireAdminAccessSession } from './upgradeWorkActions.mjs';
 import { createUpgradeBackupActionHandler } from './upgradeBackupActions.mjs';
+import { createUpgradeApplyActionHandler } from './upgradeApplyActions.mjs';
 
 const BACKUP_ROUTES = Object.freeze([
   ['/backup/cancel', 'cancel'],
   ['/backup/retry', 'retry'],
   ['/backup/delete-oldest', 'deleteOldest'],
   ['/backup/attest', 'attest'],
+]);
+
+const APPLY_ROUTES = Object.freeze([
+  ['/apply/cancel', 'cancel'],
+  ['/apply/retry', 'retry'],
 ]);
 
 /**
@@ -22,11 +29,13 @@ const BACKUP_ROUTES = Object.freeze([
  * With `pauseWork` and `resumeWork` (the coordinator's), the upgrade preparation pause and
  * resume routes are served; each names one work row and the revision the administrator saw.
  * With `backupActions` (the coordinator's `{ cancel, retry, deleteOldest, attest }`), the
- * pre-contract backup routes are served the same way.
+ * pre-contract backup routes are served the same way, and with `applyActions` (`{ cancel,
+ * retry }`) the Cancel and Retry of the held update's apply step.
  */
 export function createUpgradeRouter({ getStatus, getState, pauseWork = null, resumeWork = null, backupActions = null,
-  authenticate = authenticateToken, limiter = rateLimit(upgradeStatusLimiterConfig),
-  actionLimiter = rateLimit(upgradeWorkActionLimiterConfig), backupLimiter = rateLimit(upgradeBackupActionLimiterConfig) }) {
+  applyActions = null, authenticate = authenticateToken, limiter = rateLimit(upgradeStatusLimiterConfig),
+  actionLimiter = rateLimit(upgradeWorkActionLimiterConfig), backupLimiter = rateLimit(upgradeBackupActionLimiterConfig),
+  applyLimiter = rateLimit(upgradeApplyActionLimiterConfig) }) {
   const router = express.Router();
   const gate = (req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -52,6 +61,11 @@ export function createUpgradeRouter({ getStatus, getState, pauseWork = null, res
     if (typeof backupActions?.[name] !== 'function') continue;
     router.post(path, gate, backupLimiter, authenticate, requireAdminAccessSession,
       createUpgradeBackupActionHandler(name, backupActions[name]));
+  }
+  for (const [path, name] of APPLY_ROUTES) {
+    if (typeof applyActions?.[name] !== 'function') continue;
+    router.post(path, gate, applyLimiter, authenticate, requireAdminAccessSession,
+      createUpgradeApplyActionHandler(applyActions[name]));
   }
   return router;
 }

@@ -15,7 +15,10 @@
  */
 
 import {
+  CONTRACT_PRECONDITION_CHECKS,
+  CONTRACT_PRECONDITION_MESSAGE_PREFIX,
   CONTRACT_PRECONDITION_SQLSTATE,
+  effectiveMigrationRequires,
   isGatedMigrationClass,
   parseMigrationClassHeader,
 } from '../server/src/config/migrationClass.mjs';
@@ -156,12 +159,52 @@ function checkUidTightening(sql, problems) {
   }
 }
 
-function checkContractPrecondition(sql, problems) {
-  const code = CONTRACT_PRECONDITION_SQLSTATE;
-  const raises = new RegExp(`\\bRAISE\\b[^;]*?(?:\\bERRCODE\\s*=\\s*'${code}'|\\bSQLSTATE\\s+'${code}')`, 'i');
-  const blocks = [...sql.matchAll(/\bDO\s+(?:LANGUAGE\s+plpgsql\s+)?(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$)([\s\S]*?)\1/gi)];
-  if (!blocks.some(([, , body]) => raises.test(body))) {
-    problems.push(`a contract file must contain a precondition DO block that raises SQLSTATE '${code}'`);
+const PRECONDITION_CODE = CONTRACT_PRECONDITION_SQLSTATE;
+const RAISES_PRECONDITION = new RegExp(`(?:\\bERRCODE\\s*=\\s*'${PRECONDITION_CODE}'|\\bSQLSTATE\\s+'${PRECONDITION_CODE}')`, 'i');
+const PLACEHOLDER = '%[sIL]?';
+// The raised text, before RAISE or format() fills the placeholders. The runner reads the
+// filled message with parseContractPreconditionMessage; the reference may be literal or filled.
+const PRECONDITION_TEMPLATE = new RegExp(`^${CONTRACT_PRECONDITION_MESSAGE_PREFIX}` +
+  `(?:[a-z_][a-z0-9_]{0,62}\\.[a-z_][a-z0-9_]{0,62}|${PLACEHOLDER}) ` +
+  `check=(?:${CONTRACT_PRECONDITION_CHECKS.join('|')}|${PLACEHOLDER}) count=(?:%[sL]?|[1-9][0-9]{0,18})$`);
+const PRECONDITION_GRAMMAR = `'${CONTRACT_PRECONDITION_MESSAGE_PREFIX}<table>.<column> check=<` +
+  `${CONTRACT_PRECONDITION_CHECKS.join('|')}> count=%'`;
+
+/** RAISE statements that use the reserved SQLSTATE, with the DO body they sit in (null outside one). */
+function preconditionRaises(sql) {
+  const raises = [];
+  const doBodies = [...sql.matchAll(/\bDO\s+(?:LANGUAGE\s+plpgsql\s+)?(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$)([\s\S]*?)\1/gi)]
+    .map(([, , body]) => body);
+  for (const [statement] of sql.matchAll(/\bRAISE\b(?:'(?:[^']|'')*'|[^;'])*/gi)) {
+    if (RAISES_PRECONDITION.test(statement)) raises.push({ statement, inDo: doBodies.some(body => body.includes(statement)) });
+  }
+  return raises;
+}
+
+/**
+ * A gated file whose effective requirements (the same reading the runner's contract gate and the
+ * upgrade assessment use) name a reconcile domain changes reconciled references: its precondition
+ * block lets a failed final check hold the update and re-open the reconcile work. A contract file
+ * always requires its own domain, whether or not its header lists it.
+ */
+function checkPreconditionRaises(sql, header, problems) {
+  const gated = isGatedMigrationClass(header?.migrationClass);
+  const raises = preconditionRaises(sql);
+  const reconciles = effectiveMigrationRequires(header).some(gate => gate.startsWith('reconcile:'));
+  if (reconciles && !raises.some(raise => raise.inDo)) {
+    problems.push(`a ${header.migrationClass} file that requires reconciled data must contain a precondition DO block `
+      + `that raises SQLSTATE '${PRECONDITION_CODE}'`);
+  }
+  if (raises.length && !gated) {
+    problems.push(`SQLSTATE '${PRECONDITION_CODE}' is reserved for the precondition block of a gated file (contract or tighten)`);
+    return;
+  }
+  for (const { statement } of raises) {
+    const literals = [...statement.matchAll(/'((?:[^']|'')*)'/g)].map(([, text]) => text.replaceAll("''", "'"));
+    if (!literals.some(text => PRECONDITION_TEMPLATE.test(text))) {
+      problems.push(`a SQLSTATE '${PRECONDITION_CODE}' message must follow ${PRECONDITION_GRAMMAR}; ` +
+        'the upgrade page shows only what this fixed form names');
+    }
   }
 }
 
@@ -197,6 +240,6 @@ export function lintProgramMigration(contents) {
   checkTimeouts(sql, problems);
   checkTransactionControl(sql, problems);
   if (migrationClass === 'expand') checkExpand(sql, problems);
-  if (migrationClass === 'contract') checkContractPrecondition(sql, problems);
+  checkPreconditionRaises(sql, parsed.ok ? parsed.header : null, problems);
   return problems;
 }

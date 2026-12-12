@@ -139,6 +139,26 @@ export function domainReconcileState(work, registry, domain) {
   return paused ? 'paused' : 'incomplete';
 }
 
+/**
+ * Re-opens the complete work of these domains after a gated file's own precondition found
+ * rows still to prepare (SQLSTATE CF001): each complete enrolment goes back to `running` with
+ * a verification next, so the reconciler counts again and fills what a writer left behind
+ * before the update is tried again. Paused, failed and unfinished work is left as it is.
+ * `database` is anything with `query`. Returns how many rows were re-opened.
+ */
+export async function reopenDomainReconcileWork({ database, registry = UUID_RECONCILE_REGISTRY, domains }) {
+  const enrolments = registry.filter(enrolment => domains.includes(enrolment.domain));
+  if (enrolments.length === 0) return 0;
+  const { rowCount } = await database.query(`UPDATE public.schema_upgrade_work
+    SET status = 'running', reason_id = NULL, attempts = 0, revision = revision + 1, updated_at = now(),
+        resume_after = jsonb_build_object('phase', 'verify', 'sweep',
+          CASE WHEN jsonb_typeof(resume_after -> 'sweep') = 'number' THEN (resume_after ->> 'sweep')::bigint ELSE 0 END,
+          'after', NULL)
+    WHERE status = 'complete' AND (work_kind, work_key) IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
+  [enrolments.map(enrolment => enrolment.workKind), enrolments.map(enrolment => enrolment.referenceId)]);
+  return rowCount ?? 0;
+}
+
 /** Validates an action body: `{ workKind, workKey, revision }`. Returns the action or null. */
 export function parseUpgradeWorkAction(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;

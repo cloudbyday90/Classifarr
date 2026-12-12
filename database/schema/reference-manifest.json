@@ -7058,10 +7058,11 @@
       "type": "text",
       "class": "symbolic",
       "writers": [
+        "server/src/services/contractGateRecord.mjs",
         "server/src/services/uuidReconcile/batch.mjs",
         "server/src/services/uuidReconcile/status.mjs"
       ],
-      "note": "Upgrade work reason from a fixed vocabulary (uuidReconcile/status.mjs); CHECK schema_upgrade_work_reason_check snake_case."
+      "note": "Upgrade work reason from a fixed vocabulary (uuidReconcile/status.mjs; for contract_gate rows, the held-update reason ids in config/upgradeMaintenanceContract.mjs); CHECK schema_upgrade_work_reason_check snake_case."
     },
     {
       "table": "source_catalog_mappings",
@@ -11507,12 +11508,15 @@
       "phase": 2,
       "ids": "opaque",
       "writers": [
-        "server/src/services/uuidReconcile/batch.mjs"
+        "server/src/services/contractGateRecord.mjs",
+        "server/src/services/uuidReconcile/batch.mjs",
+        "server/src/services/uuidReconcile/status.mjs"
       ],
       "readers": [
+        "server/src/services/contractGateRecord.mjs",
         "server/src/services/uuidReconcile/batch.mjs"
       ],
-      "note": "Reconciler-owned keyset position {phase, sweep, after: {ms, key[], ordinal}} over whichever table is enrolled; key values are decimal text of that table's legacy key. Saved with each committed batch, reduced to {phase, sweep} when work completes, never a link and never resolved, so no conversion phase rewrites it. The table has no key or reference; phase 2 is its internal-leaf placement."
+      "note": "Reconciler keyset position {phase, sweep, after: {ms, key[], ordinal}} over the enrolled table, keys as decimal text of its legacy key; {phase, sweep} once complete, {phase: verify, sweep, after: null} when a failed contract precondition re-opens it. contract_gate rows keep fixed failure fields; referenceId is a manifest id. Never a link or resolved. No key or reference; phase 2 internal leaf."
     },
     {
       "table": "source_catalog_mappings",

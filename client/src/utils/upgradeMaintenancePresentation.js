@@ -46,6 +46,8 @@ const ACTION_LABELS = Object.freeze({
   retry: 'Retry',
   delete_oldest: 'Delete oldest upgrade backup',
   attest: 'Confirm a backup taken by other means',
+  cancel_apply: 'Cancel applying the update',
+  retry_apply: 'Retry the update',
 })
 
 const ACTION_UNAVAILABLE_COPY = Object.freeze({
@@ -53,6 +55,8 @@ const ACTION_UNAVAILABLE_COPY = Object.freeze({
   nothing_to_retry: 'Nothing has failed that can be retried.',
   storage_not_full: 'Upgrade backup storage is not full.',
   backup_possible: 'Classifarr can create its own backup on this installation.',
+  apply_not_waiting: 'The update is not waiting to be applied automatically.',
+  apply_nothing_to_retry: 'The update has not failed and was not cancelled.',
 })
 
 const RERUN_COPY = Object.freeze({

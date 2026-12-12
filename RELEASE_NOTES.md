@@ -32,6 +32,18 @@
   take its own backup, an administrator can confirm on the page that a current
   backup was taken by other means. This release contains no such update yet. See
   [Database backup before an update](docs/migrations.md#database-backup-before-an-update).
+- An update that changes existing data is applied only when the records it
+  changes are prepared and a verified backup made for it exists; Classifarr
+  checks this again by itself before every attempt. If an attempt does not
+  finish, for example because new records still need preparing or it ran out of
+  time, it is rolled back and held instead of stopping the container. The
+  upgrade page shows the reason, the database error code and how many records
+  were affected. Classifarr prepares those records again and tries once more on
+  its own, waits 1 and then 2 minutes after other failures, and after the third
+  failed attempt waits for an administrator to select Retry the update. An
+  administrator can also select Cancel applying the update. This release
+  contains no such update yet. See
+  [Applying an update that changes existing data](docs/migrations.md#applying-an-update-that-changes-existing-data).
 
 ## v0.49.5-beta
 

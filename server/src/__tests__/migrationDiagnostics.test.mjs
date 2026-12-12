@@ -6,7 +6,8 @@ import path from 'node:path';
 import { createMigrationDiagnostics } from '../services/migrationDiagnostics.mjs';
 import { createMigrationDiagnosticStore } from '../services/migrationDiagnosticStore.mjs';
 import { readMigrationDiagnostic, createMigrationDiagnosticReader } from '../services/migrationDiagnosticReader.mjs';
-import { migrationDiagnosticGuidance, sanitizeMigrationError, MAX_DIAGNOSTIC_BYTES } from '../services/migrationDiagnosticContract.mjs';
+import { migrationDiagnosticGuidance, migrationDiagnosticKind, sanitizeMigrationError, MAX_DIAGNOSTIC_BYTES }
+  from '../services/migrationDiagnosticContract.mjs';
 import { runMigrationDiagnosticCommand } from '../scripts/readMigrationDiagnostics.mjs';
 import { createMigrationRunner } from '../config/migrations.mjs';
 import { runDatabaseSchemaMaintenance } from '../services/databaseSchemaMaintenance.mjs';
@@ -60,6 +61,26 @@ test('recovered snapshot failures are clearly labelled', async () => {
     return true;
   });
   expect((await store.read()).report.outcome).toBe('recovered');
+});
+test('a held update whose attempt failed and rolled back is saved as failed with the hold reason and the database code', async () => {
+  const held = { status: 'held', heldBefore: filename, reasons: ['contract_attempt_failed'], applied: 0, total: 1 };
+  const cause = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+  const result = await createMigrationDiagnostics({ environment, store, enabled: true }).run(async record => {
+    record('migration_execute', { migration: filename, contentHash: 'a'.repeat(64) });
+    record('migration_failed', { migration: filename, error: new Error('contract_attempt_failed', { cause }) });
+    return held;
+  });
+  expect(result).toBe(held);
+  const { report } = await store.read();
+  expect(report.outcome).toBe('failed');
+  expect(migrationDiagnosticKind(report)).toBe('upgrade_held');
+  expect(report.events.flatMap(event => event.errors ?? []).map(error => error.code)).toContain('57014');
+  expect(migrationDiagnosticGuidance(report)).toContain('Nothing from the held update on was applied');
+});
+test('a hold without a failed attempt saves nothing', async () => {
+  const held = { status: 'held', heldBefore: filename, reasons: ['reconcile_incomplete'], applied: 0, total: 1 };
+  await createMigrationDiagnostics({ environment, store, enabled: true }).run(async () => held);
+  expect(await fs.readdir(directory)).toEqual([]);
 });
 test('test mode performs no writes unless explicitly enabled', async () => {
   const write = jest.fn();

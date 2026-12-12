@@ -297,6 +297,149 @@ describe('PostgreSQL admission for program migrations', () => {
     });
 });
 
+describe('the contract gate in the runner', () => {
+    const CONTRACT_FILE = '20990101_000200_pilot_contract.sql';
+    const AFTER_FILE = '20990101_000300_pilot_after.sql';
+    const CONTRACT_SQL = `${LICENCE}\n-- classifarr-migration: class=contract domain=pilot\nSELECT 'contract';\n`;
+    const AFTER_SQL = `${LICENCE}\n-- classifarr-migration: class=additive\nSELECT 'after';\n`;
+    const files = {
+        files: [LEGACY_FILE, PROGRAM_FILE, CONTRACT_FILE, AFTER_FILE],
+        contents: { [PROGRAM_FILE]: PROGRAM_SQL, [CONTRACT_FILE]: CONTRACT_SQL, [AFTER_FILE]: AFTER_SQL },
+    };
+    const executed = statements => statements.filter(statement => statement.inTransaction).map(statement => statement.sql);
+
+    function stubGate({ admit = { proceed: true, revision: 7, attempts: 1 }, lockForApply = async () => {},
+        recordFailure = async () => ({ reopened: 0 }) } = {}) {
+        return {
+            admit: jest.fn(async () => (admit instanceof Error ? Promise.reject(admit) : admit)),
+            lockForApply: jest.fn(lockForApply),
+            markApplied: jest.fn(async () => {}),
+            recordFailure: jest.fn(recordFailure),
+        };
+    }
+
+    /** A recording runner whose contract file fails with `error` when its SQL runs. */
+    function failingRunner(error, gate, options = {}) {
+        const run = createRecordingRunner({ ...files, contractGate: gate, ...options });
+        const query = run.runner.db.withTransaction;
+        run.runner.db.withTransaction = callback => query(client => callback({
+            query: async (sql, params) => {
+                if (sql === CONTRACT_SQL) throw error;
+                return client.query(sql, params);
+            },
+        }));
+        return run;
+    }
+
+    test('a held gate stops the runner before the gated file: nothing at or after it is applied', async () => {
+        const gate = stubGate({ admit: { proceed: false, reasons: ['reconcile_incomplete', 'dump_required'] } });
+        const { runner, statements, events } = createRecordingRunner({ ...files, contractGate: gate, returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toEqual({ status: 'held', heldBefore: CONTRACT_FILE,
+            reasons: ['reconcile_incomplete', 'dump_required'], applied: 2, total: 2 });
+        expect(gate.admit).toHaveBeenCalledWith(expect.anything(), { filename: CONTRACT_FILE,
+            gates: expect.objectContaining({ requires: ['reconcile:pilot', 'dump'], reconcileDomains: ['pilot'], dump: true }) });
+        expect(executed(statements)).not.toContain(CONTRACT_SQL);
+        expect(executed(statements)).not.toContain(AFTER_SQL);
+        expect(events.map(event => event.step)).not.toContain('migration_failed');
+    });
+
+    test('a caller that did not opt in receives the hold as an error with the outcome attached', async () => {
+        const gate = stubGate({ admit: { proceed: false, reasons: ['dump_stale'] } });
+        const { runner } = createRecordingRunner({ ...files, contractGate: gate });
+        await expect(runner.run()).rejects.toMatchObject({ message: 'dump_stale',
+            outcome: { status: 'held', heldBefore: CONTRACT_FILE, reasons: ['dump_stale'] } });
+    });
+
+    test('an admitted file runs with its record locked and completes it in the same transaction, then continues', async () => {
+        const gate = stubGate();
+        const { runner, statements } = createRecordingRunner({ ...files, contractGate: gate });
+        await expect(runner.run()).resolves.toMatchObject({ applied: 4 });
+        expect(gate.lockForApply).toHaveBeenCalledWith(expect.anything(), { filename: CONTRACT_FILE, revision: 7 });
+        expect(gate.markApplied).toHaveBeenCalledWith(expect.anything(), { filename: CONTRACT_FILE, revision: 7 });
+        expect(executed(statements)).toEqual(expect.arrayContaining([CONTRACT_SQL, AFTER_SQL]));
+        expect(gate.admit).toHaveBeenCalledTimes(1);
+    });
+
+    test('SQLSTATE CF001 from the precondition block holds with contract_precondition_failed and saves the failure', async () => {
+        const error = Object.assign(new Error('contract_precondition_failed reference=pilot_parent.id check=uid_missing count=3'),
+            { code: 'CF001' });
+        const gate = stubGate();
+        const { runner, statements, events } = failingRunner(error, gate, { returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toEqual({ status: 'held', heldBefore: CONTRACT_FILE,
+            reasons: ['contract_precondition_failed'], applied: 2, total: 2 });
+        expect(gate.recordFailure).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ filename: CONTRACT_FILE, revision: 7,
+            failure: { reasonId: 'contract_precondition_failed', failure: 'precondition', sqlstate: 'CF001',
+                referenceId: 'pilot_parent.id', check: 'uid_missing', count: 3 } }));
+        expect(gate.markApplied).not.toHaveBeenCalled();
+        const failed = events.find(event => event.step === 'migration_failed');
+        expect(failed).toMatchObject({ migration: CONTRACT_FILE, error: { message: 'contract_precondition_failed', cause: { code: 'CF001' } } });
+        expect(executed(statements)).not.toContain(AFTER_SQL);
+    });
+
+    test.each([
+        ['57014', 'timeout'], ['55P03', 'lock_timeout'], ['42P01', 'sql_error'],
+    ])('any other failure (SQLSTATE %s) holds with contract_attempt_failed instead of failing the run', async (code, failure) => {
+        const gate = stubGate();
+        const { runner, events } = failingRunner(Object.assign(new Error('x'), { code }), gate, { returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toMatchObject({ status: 'held', reasons: ['contract_attempt_failed'] });
+        expect(gate.recordFailure.mock.calls[0][1].failure).toEqual({ reasonId: 'contract_attempt_failed', failure, sqlstate: code });
+        expect(events.find(event => event.step === 'migration_failed').error.message).toBe('contract_attempt_failed');
+    });
+
+    test('a failure that cannot be saved still holds; the record stays running and counts as interrupted', async () => {
+        const gate = stubGate({ recordFailure: async () => { throw new Error('Connection terminated'); } });
+        const { runner } = failingRunner(Object.assign(new Error('x'), { code: '25P04' }), gate, { returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toMatchObject({ status: 'held', reasons: ['contract_attempt_failed'] });
+    });
+
+    test('an administrator Cancel that wins the race holds with operator_confirmation_required and saves no failure', async () => {
+        const { ContractGateChangedError } = await import('../services/contractGate.mjs');
+        const gate = stubGate({ lockForApply: async () => { throw new ContractGateChangedError('operator_confirmation_required'); } });
+        const { runner, statements } = createRecordingRunner({ ...files, contractGate: gate, returnHeldOutcome: true });
+        await expect(runner.run()).resolves.toMatchObject({ status: 'held', reasons: ['operator_confirmation_required'] });
+        expect(gate.recordFailure).not.toHaveBeenCalled();
+        expect(executed(statements)).not.toContain(CONTRACT_SQL);
+    });
+
+    test('a gate that cannot be evaluated fails the run like any file', async () => {
+        const gate = stubGate({ admit: new Error('contract_gate_work_table_missing') });
+        const { runner, events } = createRecordingRunner({ ...files, contractGate: gate, returnHeldOutcome: true });
+        await expect(runner.run()).rejects.toMatchObject({ message: `Migration failed: ${CONTRACT_FILE}`,
+            cause: { message: 'contract_gate_work_table_missing' } });
+        expect(events.map(event => event.step)).toContain('migration_failed');
+    });
+
+    test('a failing ungated file still fails the run', async () => {
+        const gate = stubGate();
+        const { runner } = createRecordingRunner({ files: [PROGRAM_FILE], contents: { [PROGRAM_FILE]: PROGRAM_SQL }, contractGate: gate,
+            returnHeldOutcome: true });
+        const query = runner.db.withTransaction;
+        runner.db.withTransaction = callback => query(() => callback({ query: async sql => {
+            if (sql === PROGRAM_SQL) throw Object.assign(new Error('x'), { code: '57014' });
+            return { rows: [] };
+        } }));
+        await expect(runner.run()).rejects.toThrow(`Migration failed: ${PROGRAM_FILE}`);
+        expect(gate.admit).not.toHaveBeenCalled();
+    });
+
+    test('applying a gated file directly, without the gate, is refused before its transaction opens', async () => {
+        const gate = stubGate();
+        const { runner, statements } = createRecordingRunner({ ...files, contractGate: gate });
+        await expect(runner.applyMigration(CONTRACT_FILE)).rejects.toThrow('contract_gate_required');
+        expect(statements.some(statement => statement.inTransaction)).toBe(false);
+    });
+
+    test('the packaged migration set never reaches the gate', async () => {
+        const directory = path.resolve(__dirname, '../../../database/migrations');
+        const packaged = fs.readdirSync(directory).filter(name => name.endsWith('.sql'));
+        const contents = Object.fromEntries(packaged.map(name => [name, fs.readFileSync(path.join(directory, name), 'utf8')]));
+        const gate = stubGate({ admit: new Error('the gate must not be called') });
+        const { runner } = createRecordingRunner({ files: packaged, contents, contractGate: gate });
+        await expect(runner.run()).resolves.toMatchObject({ applied: packaged.length });
+        expect(gate.admit).not.toHaveBeenCalled();
+    });
+});
+
 describe('Migration Sorting', () => {
     test('getMigrationSortKey should handle numeric migrations', () => {
         expect(getMigrationSortKey('001_initial.sql')).toBe('00000000_000000_0000000001');

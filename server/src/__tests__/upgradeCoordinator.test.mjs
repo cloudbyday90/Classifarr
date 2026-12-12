@@ -142,11 +142,14 @@ test('status: reasons with the server version, placeholder steps, unavailable ac
     lastError: null,
     work: [],
     backup: null,
+    apply: null,
     actions: [
       { id: 'cancel', available: false, unavailableReason: 'nothing_running' },
       { id: 'retry', available: false, unavailableReason: 'nothing_to_retry' },
       { id: 'delete_oldest', available: false, unavailableReason: 'storage_not_full' },
       { id: 'attest', available: false, unavailableReason: 'backup_possible' },
+      { id: 'cancel_apply', available: false, unavailableReason: 'apply_not_waiting' },
+      { id: 'retry_apply', available: false, unavailableReason: 'apply_nothing_to_retry' },
       { id: 'pause', available: false, unavailableReason: 'nothing_to_pause' },
       { id: 'resume', available: false, unavailableReason: 'nothing_paused' },
     ],
@@ -395,4 +398,99 @@ test('the start hook gives the coordinator a backup driver', () => {
 test('without a reconcile driver, pause and resume are unavailable', async () => {
   const s = setup();
   expect(await s.coordinator.pauseWork({ workKind: 'key_backfill', workKey: 'a.id', revision: 0 })).toEqual({ outcome: 'unavailable', work: null });
+});
+
+const CONTRACT = '20990101_000200_pilot_contract.sql';
+const gateRecord = (overrides = {}) => ({ workKind: 'contract_gate', workKey: CONTRACT, domain: 'pilot', status: 'failed',
+  reasonId: 'contract_attempt_failed', attempts: 1, maxAttempts: 3, revision: 5, failure: 'timeout', sqlstate: '57014',
+  referenceId: null, check: null, count: null, startedAt: '2026-12-11T11:58:00.000Z', updatedAt: '2026-12-11T11:59:00.000Z',
+  completedAt: null, appliedAt: null, applied: false, ...overrides });
+const heldForApply = (gate = gateRecord(), reasons = ['contract_attempt_failed']) => ({ ...held(reasons), heldBefore: CONTRACT, gate });
+
+function setupWithApply({ gate = gateRecord(), assess = jest.fn().mockResolvedValue(heldForApply(gate)), gateStore } = {}) {
+  const state = fakeState(['contract_attempt_failed']);
+  const requestRerun = jest.fn(() => true);
+  const store = gateStore ?? {
+    cancel: jest.fn(async () => ({ outcome: 'changed', work: gateRecord({ status: 'cancelled', reasonId: 'operator_confirmation_required', revision: 6 }) })),
+    retry: jest.fn(async () => ({ outcome: 'changed', work: gateRecord({ status: 'pending', reasonId: null, attempts: 0, revision: 6 }) })),
+  };
+  const database = { pool: {} };
+  const coordinator = createUpgradeCoordinator({ database, state, requestRerun, rerun: 'supervisor',
+    assessment: heldForApply(gate), assess, gateStore: store });
+  return { coordinator, state, requestRerun, assess, store, database };
+}
+
+test('status: the apply step, attempts and last error by reason id, with the retry time', () => {
+  const s = setupWithApply();
+  const status = s.coordinator.getStatus();
+  expect(status.steps.at(-1)).toEqual({ id: 'apply', status: 'failed', progress: null, updatedAt: '2026-12-11T11:59:00.000Z',
+    lastError: { reasonId: 'contract_attempt_failed', at: '2026-12-11T11:59:00.000Z' } });
+  expect(status.lastError).toEqual({ step: 'apply', reasonId: 'contract_attempt_failed', at: '2026-12-11T11:59:00.000Z' });
+  expect(status.apply).toMatchObject({ workKind: 'contract_gate', workKey: CONTRACT, revision: 5, status: 'failed', attempts: 1,
+    maxAttempts: 3, failure: 'timeout', sqlstate: '57014', retryAt: '2026-12-11T12:00:00.000Z', waitingForAdministrator: false });
+  expect(status.actions.filter(action => action.id.endsWith('_apply'))).toEqual([
+    { id: 'cancel_apply', available: true, unavailableReason: null },
+    { id: 'retry_apply', available: true, unavailableReason: null },
+  ]);
+});
+
+test('after the third failure the update waits for Retry; Cancel is no longer offered', () => {
+  const s = setupWithApply({ gate: gateRecord({ attempts: 3 }) });
+  const status = s.coordinator.getStatus();
+  expect(status.apply).toMatchObject({ waitingForAdministrator: true, retryAt: null });
+  expect(status.actions.find(action => action.id === 'cancel_apply')).toEqual({ id: 'cancel_apply', available: false,
+    unavailableReason: 'apply_not_waiting' });
+});
+
+test('a failed precondition shows its reference id, check and count', () => {
+  const s = setupWithApply({ gate: gateRecord({ reasonId: 'contract_precondition_failed', failure: 'precondition', sqlstate: 'CF001',
+    referenceId: 'pilot_parent.id', check: 'uid_missing', count: 12 }) });
+  expect(s.coordinator.getStatus().apply).toMatchObject({ reasonId: 'contract_precondition_failed', referenceId: 'pilot_parent.id',
+    check: 'uid_missing', count: 12, retryAt: null });
+});
+
+test('Cancel and Retry name the record and revision; a change is logged, starts a check and is shown at once', async () => {
+  const s = setupWithApply();
+  const user = { userId: '1', username: 'admin' };
+  const action = { workKind: 'contract_gate', workKey: CONTRACT, revision: 5 };
+  // The check the change starts reads the saved record again.
+  s.assess.mockResolvedValue(heldForApply(gateRecord({ status: 'cancelled', reasonId: 'operator_confirmation_required', revision: 6 }),
+    ['operator_confirmation_required']));
+  const cancelled = await s.coordinator.applyActions.cancel(action, user);
+  expect(cancelled.outcome).toBe('changed');
+  expect(s.store.cancel).toHaveBeenCalledWith(s.database, action);
+  expect(s.coordinator.getStatus().apply).toMatchObject({ status: 'cancelled', revision: 6, waitingForAdministrator: true });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(s.assess).toHaveBeenCalledTimes(1);
+  expect((await s.coordinator.applyActions.retry({ ...action, revision: 6 }, user)).outcome).toBe('changed');
+  expect(s.store.retry).toHaveBeenCalledWith(s.database, { ...action, revision: 6 });
+  s.coordinator.stop();
+});
+
+test('an action for another file, after stop or once ready is refused without touching the record', async () => {
+  const s = setupWithApply();
+  const action = { workKind: 'contract_gate', workKey: '20990101_000999_other.sql', revision: 5 };
+  expect(await s.coordinator.applyActions.cancel(action, {})).toEqual({ outcome: 'not_found', work: null });
+  s.coordinator.stop();
+  expect(await s.coordinator.applyActions.retry({ ...action, workKey: CONTRACT }, {})).toEqual({ outcome: 'unavailable', work: null });
+  expect(s.store.cancel).not.toHaveBeenCalled();
+  expect(s.store.retry).not.toHaveBeenCalled();
+
+  const ready = setupWithApply({ assess: jest.fn().mockResolvedValue({ ...heldForApply(gateRecord({ status: 'pending', reasonId: null })), reasons: [] }) });
+  await ready.coordinator.checkNow();
+  expect(ready.requestRerun).toHaveBeenCalledWith('cleared');
+  expect(await ready.coordinator.applyActions.cancel({ workKind: 'contract_gate', workKey: CONTRACT, revision: 5 }, {}))
+    .toEqual({ outcome: 'unavailable', work: null });
+  expect(ready.coordinator.getStatus().actions.find(entry => entry.id === 'cancel_apply').available).toBe(false);
+});
+
+test('a conflict answers with the current record and starts no check', async () => {
+  const current = gateRecord({ revision: 9 });
+  const s = setupWithApply({ gateStore: { cancel: jest.fn(async () => ({ outcome: 'conflict', work: current })), retry: jest.fn() } });
+  expect(await s.coordinator.applyActions.cancel({ workKind: 'contract_gate', workKey: CONTRACT, revision: 5 }, {}))
+    .toEqual({ outcome: 'conflict', work: current });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(s.assess).not.toHaveBeenCalled();
+  expect(s.coordinator.getStatus().apply.revision).toBe(9);
+  s.coordinator.stop();
 });

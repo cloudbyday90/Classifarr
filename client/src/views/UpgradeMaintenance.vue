@@ -152,6 +152,37 @@
       </section>
 
       <section
+        v-if="status.apply"
+        aria-labelledby="upgrade-apply-heading"
+        class="bg-gray-800 border border-gray-700 rounded-lg p-6"
+      >
+        <h2
+          id="upgrade-apply-heading"
+          class="text-lg font-medium mb-2"
+        >
+          Applying the update
+        </h2>
+        <p class="text-gray-400 text-sm mb-4">
+          Classifarr applies this update in one step that is rolled back completely if it does not finish.
+        </p>
+        <UpgradeApplyPanel
+          :apply="status.apply"
+          :actions="status.actions ?? []"
+          :busy="acting"
+          @action="actOnApply"
+        />
+        <p
+          role="status"
+          aria-atomic="true"
+          class="mt-3 text-sm"
+          :class="applyMessage.error ? 'text-red-300' : 'text-gray-300'"
+          data-test="apply-message"
+        >
+          {{ applyMessage.text }}
+        </p>
+      </section>
+
+      <section
         v-if="actionLines.length"
         aria-labelledby="upgrade-actions-heading"
         class="bg-gray-800 border border-gray-700 rounded-lg p-6"
@@ -211,9 +242,11 @@ import {
   getUpgradeModeSummary,
   getUpgradeStatus,
   resumeUpgradeSession,
+  runUpgradeApplyAction,
   runUpgradeBackupAction,
   setUpgradeWorkPaused,
 } from '@/api/upgradeApi'
+import UpgradeApplyPanel from '@/components/system/UpgradeApplyPanel.vue'
 import UpgradeBackupPanel from '@/components/system/UpgradeBackupPanel.vue'
 import UpgradeWorkList from '@/components/system/UpgradeWorkList.vue'
 import {
@@ -221,6 +254,7 @@ import {
   describeUpgradeBackupActionResult,
   describeUpgradeLastError,
 } from '@/utils/upgradeBackupPresentation'
+import { describeUpgradeApplyActionError, describeUpgradeApplyActionResult } from '@/utils/upgradeApplyPresentation'
 import {
   describeUpgradeAction,
   describeUpgradeReason,
@@ -231,6 +265,7 @@ import { describeUpgradeWorkActionError } from '@/utils/upgradeWorkPresentation'
 
 // Pause and resume act on one work row each; the work list carries them.
 const ROW_ACTIONS = new Set(['pause', 'resume'])
+const APPLY_ACTIONS = new Set(['cancel_apply', 'retry_apply'])
 
 const POLL_MS = 10_000
 const MAX_POLL_MS = 60_000
@@ -276,14 +311,21 @@ const reasonLines = computed(() => {
   return reasons.map(reason => ({ id: typeof reason === 'string' ? reason : reason?.id, text: describeUpgradeReason(reason) }))
 })
 const stepLines = computed(() => (Array.isArray(status.value?.steps) ? status.value.steps : []).map(describeUpgradeStep))
-// Available backup actions are operated in the backup section; the rest explain why not.
+// Available backup and apply actions are operated in their sections; the rest explain why not.
+// Apply actions mean nothing when the held update has no apply step, so they are left out then.
+function listedUnderActions(action) {
+  if (ROW_ACTIONS.has(action?.id)) return false
+  if (APPLY_ACTIONS.has(action?.id)) return Boolean(status.value?.apply) && action.available !== true
+  return !(status.value?.backup && action?.available === true)
+}
 const actionLines = computed(() => (Array.isArray(status.value?.actions) ? status.value.actions : [])
-  .filter(action => !ROW_ACTIONS.has(action?.id) && !(status.value?.backup && action?.available === true))
+  .filter(listedUnderActions)
   .map(describeUpgradeAction))
 const workRows = computed(() => (Array.isArray(status.value?.work) ? status.value.work : []))
 const acting = ref(false)
 const workMessage = ref({ text: '', error: false })
 const backupMessage = ref({ text: '', error: false })
+const applyMessage = ref({ text: '', error: false })
 const progressText = computed(() => {
   const { stepsComplete, stepsTotal } = status.value?.progress ?? {}
   return Number.isSafeInteger(stepsComplete) && Number.isSafeInteger(stepsTotal) ? `${stepsComplete} of ${stepsTotal} steps done.` : ''
@@ -367,6 +409,21 @@ async function actOnBackup({ action, ...target }) {
     backupMessage.value = { text: describeUpgradeBackupActionResult(action, result), error: false }
   } catch (error) {
     if (!disposed) backupMessage.value = { text: describeUpgradeBackupActionError(error), error: true }
+  } finally {
+    if (!disposed) acting.value = false
+  }
+  await refresh()
+}
+
+async function actOnApply({ action, ...target }) {
+  if (acting.value || disposed) return
+  acting.value = true
+  try {
+    const result = await runUpgradeApplyAction(action, target)
+    if (disposed) return
+    applyMessage.value = { text: describeUpgradeApplyActionResult(action, result), error: false }
+  } catch (error) {
+    if (!disposed) applyMessage.value = { text: describeUpgradeApplyActionError(error), error: true }
   } finally {
     if (!disposed) acting.value = false
   }
