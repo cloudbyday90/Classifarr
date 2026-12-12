@@ -177,7 +177,8 @@ describe('pg_dump into the backup directory', () => {
 describe('verification', () => {
   const archive = async () => {
     await storage.prepare();
-    await fs.writeFile(path.join(root, `${DUMP_ID}.dump`), ARCHIVE);
+    // 0600 like a real backup: on POSIX the storage refuses files others can read.
+    await fs.writeFile(path.join(root, `${DUMP_ID}.dump`), ARCHIVE, { mode: 0o600 });
   };
 
   test('reads the table of contents, counts TABLE DATA entries and checks the header', () => {
