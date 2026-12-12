@@ -45,6 +45,18 @@
   contains no such update yet. See
   [Applying an update that changes existing data](docs/migrations.md#applying-an-update-that-changes-existing-data).
 
+### See upgrade readiness before an update needs it
+
+- The System page shows administrators an **Upgrade readiness** card. Every six
+  hours Classifarr checks that a future update could take its backup and apply:
+  the PostgreSQL version, the backup tools, read access to every table, free
+  space for the backup and the preparation of existing records, with the time of
+  the last upgrade backup for reference. Command Center shows one alert while
+  something would hold a future update. **Rehearse upgrade backup now** takes and
+  verifies a full backup exactly as an update would, shows its progress, can be
+  cancelled and then deletes it; it is never kept as an upgrade backup. See
+  [Upgrade readiness](docs/migrations.md#upgrade-readiness).
+
 ## v0.49.5-beta
 
 **Review the current decision, recover retries without repeating routing, and

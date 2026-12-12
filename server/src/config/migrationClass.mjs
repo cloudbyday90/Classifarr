@@ -146,6 +146,34 @@ export function effectiveMigrationRequires(header) {
   return Object.freeze(gates);
 }
 
+/**
+ * Whether a file needs pre-contract work before it applies: its effective requirements name a
+ * backup (`dump`) or a reconcile domain. These are the files that must sort first among a
+ * release's new files (the release ordering rule, checked in CI), so the backup taken before
+ * the first of them holds exactly the previous release's schema.
+ */
+export function requiresPreContractWork(header) {
+  return effectiveMigrationRequires(header).length > 0;
+}
+
+/**
+ * The release ordering rule over files in apply order: every file that requires pre-contract
+ * work must sort before every file that does not. `entries` is `[{ filename, gated }]` in the
+ * order the runner applies them, `gated` meaning `requiresPreContractWork`. Returns the first
+ * violation as `{ gated, before }` (the gated file and the first ungated file sorting before
+ * it), or null. Only the migration check applies it, to a release's new files against the
+ * previous release tag. The runner does not: it cannot see release boundaries, and an upgrade
+ * that skips a release must still apply the skipped release's files and this one's in one run.
+ */
+export function findGatedOrderViolation(entries) {
+  let firstUngated = null;
+  for (const entry of entries) {
+    if (!entry.gated) firstUngated ??= entry.filename;
+    else if (firstUngated !== null) return Object.freeze({ gated: entry.filename, before: firstUngated });
+  }
+  return null;
+}
+
 /** Domains named by `reconcile:<domain>` gates, in order. */
 export function migrationReconcileDomains(requires) {
   return requires.filter(gate => gate.startsWith('reconcile:')).map(gate => gate.slice('reconcile:'.length));

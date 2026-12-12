@@ -23,6 +23,7 @@ const { apiMock } = vi.hoisted(() => ({
     getArrConfigStatus: vi.fn(),
     getSystemStatus: vi.fn(),
     getUpgradeWork: vi.fn(),
+    getSchemaUpgradeReadiness: vi.fn(),
     getPolicyPurposeHealth: vi.fn(),
     searchTMDB: vi.fn(),
     submitManualRequest: vi.fn(),

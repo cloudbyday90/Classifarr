@@ -1,8 +1,8 @@
 -- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0
 -- classifarr-migration: class=additive
 -- Saved state of upgrade preparation work: background key backfills and
--- reference reconciliation, later the pre-contract dump mirror and the contract
--- gate record. One row per unit of work, keyed by kind and a stable work key (a
+-- reference reconciliation, later the pre-contract dump mirror, the contract
+-- gate record and the upgrade readiness checks and backup rehearsal. One row per unit of work, keyed by kind and a stable work key (a
 -- reference manifest id or a contract file name). The natural composite key adds
 -- no sequence, so the table never joins the key replacement set. It is
 -- operational state, not configuration, and is not part of the configuration
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS public.schema_upgrade_work (
     completed_at timestamptz,
     CONSTRAINT schema_upgrade_work_pkey PRIMARY KEY (work_kind, work_key),
     CONSTRAINT schema_upgrade_work_kind_check CHECK (
-        work_kind IN ('key_backfill', 'reference_reconcile', 'pre_contract_dump', 'contract_gate')),
+        work_kind IN ('key_backfill', 'reference_reconcile', 'pre_contract_dump', 'contract_gate', 'upgrade_readiness')),
     CONSTRAINT schema_upgrade_work_status_check CHECK (
         status IN ('pending', 'running', 'paused', 'complete', 'failed', 'cancelled')),
     CONSTRAINT schema_upgrade_work_key_check CHECK (work_key ~ '^[A-Za-z0-9_.+:-]{1,200}$'),
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS public.schema_upgrade_work (
 );
 
 COMMENT ON TABLE public.schema_upgrade_work IS
-    'Saved upgrade preparation state (key backfill, reference reconcile, dump mirror, contract gate). Operational; not in the configuration backup and never a key replacement target.';
+    'Saved upgrade preparation state (key backfill, reference reconcile, dump mirror, contract gate, upgrade readiness). Operational; not in the configuration backup and never a key replacement target.';
 COMMENT ON COLUMN public.schema_upgrade_work.backfill_ceiling IS
     'Key backfill only: the expand transaction''s now() - 1 ms, written once by the expand file. Every backfilled uid is clamped to it; the reconciler never substitutes its own clock.';
 COMMENT ON COLUMN public.schema_upgrade_work.resume_after IS

@@ -4,7 +4,14 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { lintProgramMigration, parsePostgresDurationMs, stripSqlComments } from '../migration-rules.mjs';
+import {
+  compareReleaseTags,
+  findReleaseOrderViolation,
+  lintProgramMigration,
+  parsePostgresDurationMs,
+  readReleaseBoundary,
+  stripSqlComments,
+} from '../migration-rules.mjs';
 import {
   CONTRACT_PRECONDITION_SQLSTATE,
   UUID_PROGRAM_FIRST_MIGRATION,
@@ -39,6 +46,7 @@ test('npm run migration:check passes on the real migrations directory and lints 
     { cwd: root, encoding: 'utf8', shell: false, windowsHide: true, timeout: 60_000 });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Migration program rule check passed/);
+  assert.match(result.stdout, /Migration release order check (passed|skipped)/);
   const existing = readdirSync(new URL('../../database/migrations/', import.meta.url)).filter(name => name.endsWith('.sql'));
   assert.ok(existing.length > 300);
   const programFiles = existing.filter(name => isUuidProgramMigration(name));
@@ -210,4 +218,56 @@ test('the generated migration template passes the program rules', () => {
   const template = /const template = `([\s\S]*?)`;/.exec(source)[1]
     .replaceAll('${description}', 'probe').replaceAll('${now.toISOString()}', '2026-12-11T00:00:00.000Z');
   assert.deepEqual(lint(template), []);
+});
+
+test('release tags sort by semantic version, letter suffixes and prereleases included', () => {
+  const tags = ['v0.48.0-beta', 'v0.9.10-beta', 'v0.48.0c-beta', 'v0.48.0', 'v0.48.0a-beta', 'v0.10.0-beta', 'v0.48.0-beta.2', 'next'];
+  assert.deepEqual([...tags].sort(compareReleaseTags),
+    ['next', 'v0.9.10-beta', 'v0.10.0-beta', 'v0.48.0-beta', 'v0.48.0-beta.2', 'v0.48.0', 'v0.48.0a-beta', 'v0.48.0c-beta']);
+});
+
+test('the release boundary is the newest earlier tag; without history or tags the check is skipped', () => {
+  const fakeGit = answers => args => {
+    const key = args.slice(0, 2).join(' ');
+    return answers[key] ?? { status: 1, stdout: '' };
+  };
+  const full = {
+    'rev-parse --is-shallow-repository': { status: 0, stdout: 'false\n' },
+    'tag --merged': { status: 0, stdout: 'v0.9.0\nv0.10.0-beta\nv0.11.0\nnot-a-release\n' },
+    'tag --points-at': { status: 0, stdout: 'v0.11.0\n' },
+    'ls-tree --name-only': { status: 0, stdout: 'database/migrations/001_a.sql\ndatabase/migrations/LEGACY_MIGRATIONS.txt\n' },
+  };
+  const calls = [];
+  const git = args => { calls.push(args); return fakeGit(full)(args); };
+  assert.deepEqual(readReleaseBoundary(git), { tag: 'v0.10.0-beta', files: ['001_a.sql'] });
+  assert.deepEqual(calls.at(-1), ['ls-tree', '--name-only', 'v0.10.0-beta', '--', 'database/migrations/']);
+
+  assert.match(readReleaseBoundary(fakeGit({})).skipped, /history is unavailable/);
+  assert.match(readReleaseBoundary(fakeGit({ ...full, 'rev-parse --is-shallow-repository': { status: 0, stdout: 'true\n' } })).skipped, /shallow/);
+  assert.match(readReleaseBoundary(fakeGit({ ...full, 'tag --merged': { status: 0, stdout: 'v0.11.0\n' } })).skipped, /no earlier release tag/);
+  assert.match(readReleaseBoundary(fakeGit({ ...full, 'ls-tree --name-only': { status: 128, stdout: '' } })).skipped, /cannot be listed/);
+});
+
+test('among new files, one that needs pre-contract work must sort before every one that does not', () => {
+  const released = ['20261211_202315_add_backfill_uuidv7_constructor.sql'];
+  const files = {
+    '20261211_202315_add_backfill_uuidv7_constructor.sql': additive('SELECT 1;'),
+    '20990101_000100_pilot_contract.sql': contract(PRECONDITION),
+    '20990101_000200_pilot_after.sql': additive('SELECT 1;'),
+  };
+  assert.equal(findReleaseOrderViolation(files, released), null);
+  // The released file is not judged, even though it is ungated and sorts first.
+  assert.equal(findReleaseOrderViolation({ ...files, '20990101_000050_pilot_expand.sql': expand('SELECT 1;') }, released)
+    ?.gated, '20990101_000100_pilot_contract.sql');
+  assert.deepEqual(findReleaseOrderViolation({ ...files, '20990101_000050_pilot_expand.sql': expand('SELECT 1;') }, released),
+    { gated: '20990101_000100_pilot_contract.sql', before: '20990101_000050_pilot_expand.sql' });
+  // A tighten file without requirements needs no pre-contract work, so it must sort after the contract;
+  // one that requires a backup does need it.
+  assert.equal(findReleaseOrderViolation({ ...files, '20990101_000300_pilot_tighten.sql': tighten('SELECT 1;') }, released), null);
+  assert.equal(findReleaseOrderViolation({ ...files, '20990101_000050_pilot_tighten.sql': tighten('SELECT 1;') }, released)?.before,
+    '20990101_000050_pilot_tighten.sql');
+  assert.deepEqual(findReleaseOrderViolation({
+    '20990101_000050_pilot_expand.sql': expand('SELECT 1;'),
+    '20990101_000060_pilot_tighten.sql': file('class=tighten domain=pilot_logs requires=dump', 'SELECT 1;'),
+  }, []), { gated: '20990101_000060_pilot_tighten.sql', before: '20990101_000050_pilot_expand.sql' });
 });

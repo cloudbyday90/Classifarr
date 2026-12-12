@@ -7,9 +7,11 @@ import {
   GATED_MIGRATION_CLASSES,
   MIGRATION_CLASSES,
   UUID_PROGRAM_FIRST_MIGRATION,
+  findGatedOrderViolation,
   isGatedMigrationClass,
   isUuidProgramMigration,
   parseMigrationClassHeader,
+  requiresPreContractWork,
 } from '../config/migrationClass.mjs';
 import { compareMigrations } from '../config/migrations.mjs';
 
@@ -131,5 +133,25 @@ describe('class constants', () => {
     expect(GATED_MIGRATION_CLASSES).toEqual(['contract', 'tighten']);
     expect(MIGRATION_CLASSES.filter(isGatedMigrationClass)).toEqual(['contract', 'tighten']);
     expect(CONTRACT_PRECONDITION_SQLSTATE).toMatch(/^CF[0-9A-Z]{3}$/);
+  });
+});
+
+describe('release ordering rule', () => {
+  test('a file needs pre-contract work when its effective requirements are not empty', () => {
+    const header = line => parse(line).header;
+    expect(requiresPreContractWork(header('-- classifarr-migration: class=contract domain=pilot'))).toBe(true);
+    expect(requiresPreContractWork(header('-- classifarr-migration: class=tighten domain=pilot requires=dump'))).toBe(true);
+    expect(requiresPreContractWork(header('-- classifarr-migration: class=tighten domain=pilot'))).toBe(false);
+    expect(requiresPreContractWork(header('-- classifarr-migration: class=expand domain=pilot'))).toBe(false);
+    expect(requiresPreContractWork(header('-- classifarr-migration: class=additive'))).toBe(false);
+  });
+
+  test('an ungated file before a gated one is the violation; gated files first are fine', () => {
+    const entry = (filename, gated) => ({ filename, gated });
+    expect(findGatedOrderViolation([])).toBeNull();
+    expect(findGatedOrderViolation([entry('a', true), entry('b', true), entry('c', false)])).toBeNull();
+    expect(findGatedOrderViolation([entry('a', false), entry('b', false)])).toBeNull();
+    expect(findGatedOrderViolation([entry('a', true), entry('b', false), entry('c', false), entry('d', true)]))
+      .toEqual({ gated: 'd', before: 'b' });
   });
 });
