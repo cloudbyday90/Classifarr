@@ -15,6 +15,7 @@
     "benchmark:resources:compose": "node scripts/run-resource-study.mjs",
     "test:local:library-profile-upgrade-rehearsal": "node server/src/scripts/runLibraryProfileUpgradeRehearsal.mjs",
     "test:local:schema-release-replay": "node server/src/scripts/runSchemaReleaseReplay.mjs",
+    "test:local:uuid-rehearsal": "node server/src/scripts/runUuidRehearsal.mjs",
     "test:local:restore-recovery-drill": "node scripts/run-restore-recovery-drill.mjs",
     "test:local:embedded-isolation-drill": "node scripts/run-embedded-isolation-drill.mjs",
     "test:local:embedded-shutdown-drill": "node scripts/run-embedded-shutdown-drill.mjs",

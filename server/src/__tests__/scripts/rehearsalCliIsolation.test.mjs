@@ -5,7 +5,7 @@ import { main as rehearseProfiles } from '../../scripts/runLibraryProfileUpgrade
 import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 test('importing rehearsal entry points does not start application file logging', async () => {
-    const entries = ['runSchemaReleaseReplay.mjs', 'runLibraryProfileUpgradeRehearsal.mjs']
+    const entries = ['runSchemaReleaseReplay.mjs', 'runLibraryProfileUpgradeRehearsal.mjs', 'runUuidRehearsal.mjs']
         .map(name => new URL(`../../scripts/${name}`, import.meta.url).href);
     const { stdout: output } = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '--eval', `
         for (const entry of ${JSON.stringify(entries)}) await import(entry);

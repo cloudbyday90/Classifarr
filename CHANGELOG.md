@@ -11,6 +11,15 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **UUIDv7 rehearsal tool** — Add a developer tool,
+  `npm run test:local:uuid-rehearsal`, that rehearses a database update in its
+  own disposable PostgreSQL container, on synthetic data or a custom-format
+  dump file. It copies the data up to ten times with every declared reference
+  kept consistent, checks that protected records do not change by a byte, takes
+  and restores a backup, interrupts migrations to check that they recover, and
+  writes a local receipt with per-file timings. At ten copies a file over 30
+  seconds fails the run. It never connects to a running installation, and the
+  database test job runs a small version of it.
 - **Checked apply for updates that change existing data** — Such an update is
   now applied only after Classifarr checks again, right before each attempt,
   that the records it changes are prepared and that a verified backup made for
