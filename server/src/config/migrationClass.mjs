@@ -14,7 +14,7 @@
 export const UUID_PROGRAM_FIRST_MIGRATION = '20261211_202315_add_backfill_uuidv7_constructor.sql';
 
 export const MIGRATION_CLASSES = Object.freeze(['additive', 'expand', 'contract', 'tighten']);
-/** Gate behaviour belongs to the contract gate; the runner and lint only parse the class. */
+/** Classes the runner applies only through the contract gate (services/contractGate.mjs). */
 export const GATED_MIGRATION_CLASSES = Object.freeze(['contract', 'tighten']);
 /** `dump` takes no argument; `reconcile:<domain>` names one domain. */
 export const MIGRATION_GATE_KINDS = Object.freeze(['dump', 'reconcile']);
@@ -24,6 +24,20 @@ export const MIGRATION_GATE_KINDS = Object.freeze(['dump', 'reconcile']);
  * maps it to a held outcome.
  */
 export const CONTRACT_PRECONDITION_SQLSTATE = 'CF001';
+/**
+ * What a precondition block counts, one value per raised message:
+ * `uid_missing` (a row without its own uid), `reference_uid_missing` (a
+ * `<ref>_uid` sibling still NULL while the target exists), `reference_uid_mismatch`
+ * (a sibling that disagrees with the target's uid) and `reference_orphaned` (the
+ * target row is gone and the reference does not survive its deletion).
+ */
+export const CONTRACT_PRECONDITION_CHECKS = Object.freeze([
+  'uid_missing', 'reference_uid_missing', 'reference_uid_mismatch', 'reference_orphaned',
+]);
+/** Fixed start of a precondition message; the full grammar is in parseContractPreconditionMessage. */
+export const CONTRACT_PRECONDITION_MESSAGE_PREFIX = 'contract_precondition_failed reference=';
+// The checks are spelled out to keep the pattern literal; a test pins them to CONTRACT_PRECONDITION_CHECKS.
+const PRECONDITION_MESSAGE = /^contract_precondition_failed reference=([a-z_][a-z0-9_]{0,62}\.[a-z_][a-z0-9_]{0,62}) check=(uid_missing|reference_uid_missing|reference_uid_mismatch|reference_orphaned) count=([1-9][0-9]{0,18})$/;
 export const MIGRATION_CLASS_HEADER_PREFIX = '-- classifarr-migration:';
 
 const TIMESTAMP_PREFIX = /^(\d{8}_\d{6})(?:_|$)/;
@@ -112,4 +126,58 @@ export function parseMigrationClassHeader(contents) {
       migrationClass, domain, requires: Object.freeze(requires), gated: isGatedMigrationClass(migrationClass),
     }),
   });
+}
+
+/**
+ * The gates a gated file must pass before it is applied. A `contract` file always
+ * requires `reconcile:<its domain>` and `dump`, whether its header lists them or not;
+ * a `tighten` file requires exactly what it lists. Ungated classes require nothing.
+ * The runner, the upgrade hold assessment and the lint all read requirements through
+ * this one function, so they cannot disagree about what a file needs.
+ */
+export function effectiveMigrationRequires(header) {
+  if (!header?.gated) return Object.freeze([]);
+  const gates = [...header.requires];
+  if (header.migrationClass === 'contract') {
+    const own = `reconcile:${header.domain}`;
+    if (!gates.includes(own)) gates.push(own);
+    if (!gates.includes('dump')) gates.push('dump');
+  }
+  return Object.freeze(gates);
+}
+
+/** Domains named by `reconcile:<domain>` gates, in order. */
+export function migrationReconcileDomains(requires) {
+  return requires.filter(gate => gate.startsWith('reconcile:')).map(gate => gate.slice('reconcile:'.length));
+}
+
+/**
+ * A gated file's header and effective requirements, or null for an ungated file or
+ * an invalid header (the runner refuses the latter when it applies the file).
+ */
+export function readMigrationGates(contents) {
+  const parsed = parseMigrationClassHeader(contents);
+  if (!parsed.ok || !parsed.header.gated) return null;
+  const requires = effectiveMigrationRequires(parsed.header);
+  return Object.freeze({
+    header: parsed.header,
+    requires,
+    reconcileDomains: Object.freeze(migrationReconcileDomains(requires)),
+    dump: requires.includes('dump'),
+  });
+}
+
+/**
+ * Reads the message a precondition block raised with SQLSTATE CF001. Strict grammar:
+ * `contract_precondition_failed reference=<table>.<column> check=<check> count=<n>`, where
+ * the reference is the reference manifest id the reconciler enrols (`error_log.id` for a
+ * table's own uid, `rag_logs.error_log_id` for a reference). Anything else is `null`: the
+ * message is never shown or stored as text.
+ */
+export function parseContractPreconditionMessage(message) {
+  if (typeof message !== 'string' || !message.startsWith(CONTRACT_PRECONDITION_MESSAGE_PREFIX)) return null;
+  const match = PRECONDITION_MESSAGE.exec(message);
+  if (!match) return null;
+  const count = Number(match[3]);
+  return Object.freeze({ referenceId: match[1], check: match[2], count: Number.isSafeInteger(count) ? count : null });
 }

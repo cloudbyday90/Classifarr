@@ -126,6 +126,15 @@ export const upgradeBackupActionLimiterConfig = {
   legacyHeaders: false,
 };
 
+/** Upgrade apply-step cancel and retry (per IP, per minute), in upgrade maintenance. */
+export const upgradeApplyActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many upgrade apply actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
 /** Database-health aggregate reads (per IP, per 15 minutes). */
 export const databaseHealthSummaryLimiterConfig = {
   windowMs: 15 * 60 * 1000,

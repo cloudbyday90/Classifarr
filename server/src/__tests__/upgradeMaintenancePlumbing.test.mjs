@@ -178,7 +178,7 @@ describe('external readiness and the read-only hold assessment', () => {
     fs.writeFileSync(path.join(directory, 'legacy-only', LEGACY), `${LICENCE}\nSELECT 1;\n`);
     const db = database({ ledger: [LEGACY], versionNum: 170004 });
     await expect(assessUpgradeHold({ database: db, environment: { MIGRATIONS_DIR: path.join(directory, 'legacy-only') } }))
-      .resolves.toEqual({ reasons: [], heldBefore: null, postgres: null, dump: null });
+      .resolves.toEqual({ reasons: [], heldBefore: null, postgres: null, dump: null, gate: null });
     expect(db.client.query.mock.calls.map(([sql]) => sql)).not.toContain(VERSION_SQL);
   });
 

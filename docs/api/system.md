@@ -223,11 +223,14 @@ requests a minute (429).
       "actions": { "pause": true, "resume": false } }
   ],
   "backup": null,
+  "apply": null,
   "actions": [
     { "id": "cancel", "available": false, "unavailableReason": "nothing_running" },
     { "id": "retry", "available": false, "unavailableReason": "nothing_to_retry" },
     { "id": "delete_oldest", "available": false, "unavailableReason": "storage_not_full" },
     { "id": "attest", "available": false, "unavailableReason": "backup_possible" },
+    { "id": "cancel_apply", "available": false, "unavailableReason": "apply_not_waiting" },
+    { "id": "retry_apply", "available": false, "unavailableReason": "apply_nothing_to_retry" },
     { "id": "pause", "available": true, "unavailableReason": null },
     { "id": "resume", "available": false, "unavailableReason": "nothing_paused" }
   ],
@@ -247,11 +250,12 @@ requests a minute (429).
 | `state` | `held`, or `ready` once nothing holds the update and the process is ending so maintenance can run again |
 | `reasons[].id` | One of the fixed hold reasons listed in [migrations](../migrations.md#upgrade-maintenance-mode); each has fixed copy in the page. `postgres_version_unsupported` also carries the connected server's `postgres` object, shaped like the one from `GET /api/system/status` |
 | `heldBefore` | The first update not applied, `current.sql` for a database without migration history, or `null` |
-| `steps[]` | `reconcile`, `backup`, `verify`, `apply`, in order. `status` is `pending`, `running`, `paused`, `complete`, `failed` or `cancelled`; `progress` is `null` or `{ done, total }`; `lastError` is `null` or `{ reasonId, at }` with an [upgrade work reason](#upgrade-work-reasons) for `reconcile` or a [backup reason](#upgrade-backup-reasons) for `backup` and `verify`. The `reconcile` step summarizes `work`; `backup` and `verify` follow the `backup` object |
-| `lastError` | `null` or `{ step, reasonId, at }`: the last problem of the backup or its verification, with a [backup reason](#upgrade-backup-reasons) |
+| `steps[]` | `reconcile`, `backup`, `verify`, `apply`, in order. `status` is `pending`, `running`, `paused`, `complete`, `failed` or `cancelled`; `progress` is `null` or `{ done, total }`; `lastError` is `null` or `{ reasonId, at }` with an [upgrade work reason](#upgrade-work-reasons) for `reconcile`, a [backup reason](#upgrade-backup-reasons) for `backup` and `verify`, or a hold reason for `apply`. The `reconcile` step summarizes `work`; `backup` and `verify` follow the `backup` object; `apply` follows the `apply` object |
+| `lastError` | `null` or `{ step, reasonId, at }`: the last problem of the backup or its verification, with a [backup reason](#upgrade-backup-reasons), or else of the `apply` step, with a hold reason |
 | `work[]` | Upgrade preparation work, as in [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work). Empty when nothing is enrolled |
 | `backup` | `null` unless the next update to apply needs a verified database backup first; then the [backup object](#the-backup-object) |
-| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. `cancel`, `retry`, `delete_oldest` and `attest` act on the backup through the [backup routes](#post-apiupgradebackupcancel-retry-delete-oldest-and-attest) (`unavailableReason` `nothing_running`, `nothing_to_retry`, `storage_not_full`, `backup_possible`). `pause` and `resume` act on one `work` item each, through the routes below |
+| `apply` | `null` unless the next update to apply is one that changes existing data; then the [apply object](#the-apply-object) |
+| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. `cancel`, `retry`, `delete_oldest` and `attest` act on the backup through the [backup routes](#post-apiupgradebackupcancel-retry-delete-oldest-and-attest) (`unavailableReason` `nothing_running`, `nothing_to_retry`, `storage_not_full`, `backup_possible`). `cancel_apply` and `retry_apply` act on the `apply` step through the [apply routes](#post-apiupgradeapplycancel-and-post-apiupgradeapplyretry) (`unavailableReason` `apply_not_waiting`, `apply_nothing_to_retry`). `pause` and `resume` act on one `work` item each, through the routes below |
 | `rerun` | `supervisor`: the Docker image runs maintenance once more and starts normally. `restart`: the process ends and the update continues at the next start |
 | `check` | The read-only check for a cleared hold: its interval, last success, next run, and `failure: "assessment_failed"` with `lastFailedAt` when the last check could not finish |
 
@@ -359,6 +363,74 @@ for an action already done answers `changed: false`. 409
 `UPGRADE_BACKUP_CONFIRMATION_REQUIRED` when `confirmation` is not the exact phrase.
 `work` is `{ workKind, workKey, status, reasonId, attempts, revision, updatedAt }`. A
 change starts a check at once.
+
+#### The apply object
+
+An update that changes existing data is applied only after everything it depends on is
+in place: existing records are prepared, a verified backup exists, and nothing else holds
+it. Classifarr then applies it in one step that is rolled back completely if it does not
+finish. See [migrations](../migrations.md#applying-an-update-that-changes-existing-data).
+
+```json
+{
+  "workKind": "contract_gate",
+  "workKey": "20261211_120000_example.sql",
+  "revision": 5,
+  "status": "failed",
+  "reasonId": "contract_attempt_failed",
+  "attempts": 1,
+  "maxAttempts": 3,
+  "failure": "timeout",
+  "sqlstate": "57014",
+  "referenceId": null,
+  "check": null,
+  "count": null,
+  "retryAt": "2026-12-11T12:01:00.000Z",
+  "waitingForAdministrator": false,
+  "updatedAt": "2026-12-11T12:00:00.000Z",
+  "appliedAt": null
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `workKey`, `revision` | The update, and the revision every apply action must name |
+| `status` | `pending` (applied once nothing holds it), `failed` (the last attempt did not complete and was rolled back), `cancelled` (an administrator cancelled it) or `complete` |
+| `reasonId` | `null`, `contract_precondition_failed`, `contract_attempt_failed` or `operator_confirmation_required` |
+| `attempts`, `maxAttempts` | Failed or started attempts since the last `retry_apply`. After `maxAttempts` (3) Classifarr stops trying on its own |
+| `failure` | Why the last attempt did not complete: `precondition` (a final check found records that still need preparation), `timeout`, `lock_timeout`, `database_busy`, `connection_lost`, `sql_error`, or `interrupted` (for example by a restart) |
+| `sqlstate` | The five-character PostgreSQL error code of the last failure, or `null`. The saved migration report has the details |
+| `referenceId`, `check`, `count` | With `failure: "precondition"`: the reference the final check counted (a `table.column` name from the reference manifest), what it counted (`uid_missing`, `reference_uid_missing`, `reference_uid_mismatch` or `reference_orphaned`) and how many. Only values in this fixed form are kept |
+| `retryAt` | When the next automatic attempt may start (1 minute after the first failure, 2 minutes after the second), or `null` |
+| `waitingForAdministrator` | `true` when only `retry_apply` continues the update: after `maxAttempts` failures, or after `cancel_apply` |
+| `appliedAt` | When the update was applied, or `null` |
+
+A failed final check also starts the preparation of existing records again for the
+records it names; the update is tried again, without waiting, once that preparation is
+complete. Other failures are tried again after `retryAt`.
+
+### POST /api/upgrade/apply/cancel and POST /api/upgrade/apply/retry
+
+Served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, CSRF and `no-store` rules as the pause and resume routes.
+Each client is limited to 10 apply actions a minute (429). Query parameters are refused
+with 400.
+
+**Body:** exactly `{ "workKind": "contract_gate", "workKey": "<apply.workKey>",
+"revision": <apply.revision> }`. Any other field or shape is 400.
+
+| Route | Available when | Effect |
+| --- | --- | --- |
+| `cancel` | The update waits to be applied, or waits for an automatic retry | Classifarr does not apply it on its own. It stays held with `operator_confirmation_required` until `retry` |
+| `retry` | The update failed or was cancelled | Applies it again as soon as nothing else holds it, with a fresh budget of `maxAttempts` |
+
+**Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
+for an action already done answers `changed: false`. 409 `UPGRADE_WORK_REVISION_CONFLICT`
+when the update changed since it was shown, 404 `UPGRADE_WORK_NOT_FOUND` when the update
+named is not the one waiting, and 409 `UPGRADE_WORK_ACTION_UNAVAILABLE` once the update is
+ready. `work` is `{ workKind, workKey, status, reasonId, attempts, revision, updatedAt }`. A
+change starts a check at once, and the administrator's account is written to the
+container log.
 
 ### GET /api/system/upgrade-work
 

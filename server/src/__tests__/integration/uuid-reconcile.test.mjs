@@ -311,9 +311,10 @@ describe('reconciler batches on PostgreSQL', () => {
     await getPool().query(`INSERT INTO ${CHILD} (parent_id) SELECT id FROM ${PARENT}`);
     await expandWork(getPool());
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'classifarr-reconcile-'));
-    const contract = '20991231_000000_fixture_contract.sql';
+    // A tighten file requires only the gates it lists; a contract file would also require a backup.
+    const contract = '20991231_000000_fixture_tighten.sql';
     fs.writeFileSync(path.join(directory, contract),
-      '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=contract domain=fixture requires=reconcile:fixture\nSELECT 1;\n');
+      '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=tighten domain=fixture requires=reconcile:fixture\nSELECT 1;\n');
     try {
       const ledger = (await getPool().query('SELECT filename FROM public.schema_migrations ORDER BY filename')).rows.map(row => row.filename);
       const runnerFactory = () => ({ getMigrationFiles: () => [...ledger, contract], fs, path, migrationsDir: directory });

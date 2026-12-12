@@ -13,12 +13,13 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import * as db from './database.mjs';
-import { isUuidProgramMigration, parseMigrationClassHeader } from './migrationClass.mjs';
+import { isGatedMigrationClass, isUuidProgramMigration, parseMigrationClassHeader, readMigrationGates } from './migrationClass.mjs';
 import { MIGRATION_REHEARSAL_BUDGET_MS, migrationSessionLimitsSql, resolveMigrationTimeBudget } from './migrationTimeBudget.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { createMigrationDiagnostics } from '../services/migrationDiagnostics.mjs';
 import { assertKnownMigrations } from '../services/databaseSchemaReadiness.mjs';
 import { POSTGRES_VERSION_UNSUPPORTED, formatServerVersion, readDatabaseServerVersion } from '../services/databaseServerVersion.mjs';
+import { classifyContractFailure, ContractGateChangedError, createContractGate } from '../services/contractGate.mjs';
 
 const logger = createLogger('Migrations');
 
@@ -93,6 +94,7 @@ class MigrationRunner {
         monotonicNow = () => performance.now(),
         readServerVersion = readDatabaseServerVersion,
         returnHeldOutcome = false,
+        contractGate = createContractGate(),
     } = {}) {
         this.db = dbClient;
         this.env = env;
@@ -107,6 +109,8 @@ class MigrationRunner {
         this.readServerVersion = readServerVersion;
         // Callers that can serve the held outcome opt in; every other caller gets it as a thrown error.
         this.returnHeldOutcome = returnHeldOutcome;
+        // Gated files (class contract or tighten) are applied only through the contract gate.
+        this.contractGate = contractGate;
 
         // Resolve paths intelligently for both Local development and Docker environments
         // Local:  server/src/config/migrations.mjs -> ../../../database/migrations
@@ -221,12 +225,15 @@ class MigrationRunner {
         return { migrationClass: parsed.header.migrationClass, sessionLimitsSql: migrationSessionLimitsSql(this.timeBudget) };
     }
 
-    async applyMigration(filename, onEvent = this.onEvent) {
+    /** `gate` is `{ revision }` for a gated file the contract gate admitted; its record completes in the same commit. */
+    async applyMigration(filename, onEvent = this.onEvent, { gate = null } = {}) {
         onEvent('migration_read', { migration: filename });
         const filepath = this.path.join(this.migrationsDir, filename);
         const sql = this.fs.readFileSync(filepath, 'utf8').replace(/^\uFEFF/, '');
         const context = { migration: filename, contentHash: createHash('sha256').update(sql).digest('hex') };
         const plan = this.planMigration(filename, sql);
+        // No caller applies a gated file except through the contract gate (applyGatedMigration).
+        if (isGatedMigrationClass(plan.migrationClass) && !gate) throw new Error('contract_gate_required');
 
         const startedAt = this.monotonicNow();
         await this.db.withTransaction(async (client) => {
@@ -234,12 +241,14 @@ class MigrationRunner {
             // Inside the file's own transaction, before its SQL. The file may lower the lock and
             // statement limits; PostgreSQL keeps an armed transaction_timeout (the lint forbids changing it).
             if (plan.sessionLimitsSql) await client.query(plan.sessionLimitsSql);
+            if (gate) await this.contractGate.lockForApply(client, { filename, revision: gate.revision });
             await client.query(sql);
             onEvent('migration_ledger', context);
             await client.query(
                 'INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING',
                 [filename]
             );
+            if (gate) await this.contractGate.markApplied(client, { filename, revision: gate.revision });
         });
         const durationMs = Math.max(0, Math.round(this.monotonicNow() - startedAt));
         const overBudget = durationMs > MIGRATION_REHEARSAL_BUDGET_MS;
@@ -277,6 +286,68 @@ class MigrationRunner {
             'PostgreSQL and restart Classifarr.', { heldBefore, notApplied, versionNum: version.versionNum });
         if (this.returnHeldOutcome) return outcome;
         throw Object.assign(new Error(POSTGRES_VERSION_UNSUPPORTED), { outcome });
+    }
+
+    /** A pending program file's gates, or null (legacy, ungated, or an invalid header that applyMigration refuses). */
+    readGates(filename) {
+        if (!isUuidProgramMigration(filename)) return null;
+        const sql = this.fs.readFileSync(this.path.join(this.migrationsDir, filename), 'utf8').replace(/^\uFEFF/, '');
+        return readMigrationGates(sql);
+    }
+
+    /** The contract gate held a gated file: nothing from heldBefore on is applied. */
+    holdForContractGate({ heldBefore, reasons, applied, total, notApplied }) {
+        const outcome = Object.freeze({ status: 'held', heldBefore, reasons: Object.freeze([...reasons]), applied, total });
+        logger.warn('[Migrations] ' + heldBefore + ' is held (' + reasons.join(', ') + '). ' + notApplied +
+            ' migration(s) from it on were not applied; upgrade maintenance shows why and continues on its own.',
+        { heldBefore, reasons, notApplied });
+        if (this.returnHeldOutcome) return outcome;
+        throw Object.assign(new Error(reasons[0]), { outcome });
+    }
+
+    /**
+     * A gated file runs only when the contract gate admits it, right before its own
+     * transaction. A failed attempt rolled back, so it is a hold, not a failure:
+     * SQLSTATE CF001 from the file's precondition block holds with
+     * `contract_precondition_failed` and re-opens the reconcile work; anything else
+     * (time limits, lock waits, lost connection, SQL errors) holds with
+     * `contract_attempt_failed`. The failure is saved for the page and the migration
+     * diagnostic. If the gate itself cannot be evaluated the runner fails as for any file.
+     */
+    async applyGatedMigration(filename, gates, onEvent) {
+        let admission;
+        try {
+            admission = await this.db.withTransaction(client => this.contractGate.admit(client, { filename, gates }));
+        } catch (error) {
+            onEvent('migration_failed', { migration: filename, error });
+            logger.error('[Migrations] Could not check whether ' + filename + ' may be applied; see migration diagnostics');
+            throw new Error('Migration failed: ' + filename, { cause: error });
+        }
+        if (!admission.proceed) return { held: true, reasons: admission.reasons };
+        logger.info('[Migrations] Applying gated update ' + filename + ' (attempt ' + admission.attempts + ')');
+        try {
+            await this.applyMigration(filename, onEvent, { gate: { revision: admission.revision } });
+            return { held: false };
+        } catch (error) {
+            if (error instanceof ContractGateChangedError) {
+                logger.warn('[Migrations] ' + filename + ' changed underneath its attempt and was not applied', { reason: error.reasonId });
+                return { held: true, reasons: [error.reasonId] };
+            }
+            const failure = classifyContractFailure(error);
+            // The saved diagnostic names the hold reason with the database error as its cause.
+            onEvent('migration_failed', { migration: filename, error: new Error(failure.reasonId, { cause: error }) });
+            logger.error('[Migrations] ' + filename + ' did not complete and was rolled back; the database is unchanged. ' +
+                'See migration diagnostics.', { migration: filename, failure: failure.failure, sqlstate: failure.sqlstate,
+                referenceId: failure.referenceId ?? null, count: failure.count ?? null });
+            try {
+                await this.db.withTransaction(client => this.contractGate.recordFailure(client, { filename, gates,
+                    revision: admission.revision, failure }));
+            } catch {
+                // A terminated session cannot save it; the record stays running and counts as interrupted.
+                logger.warn('[Migrations] The failed attempt of ' + filename + ' could not be saved; it counts as interrupted');
+            }
+            return { held: true, reasons: [failure.reasonId] };
+        }
     }
 
     async run() {
@@ -343,6 +414,16 @@ class MigrationRunner {
                         return this.holdForServerVersion({ heldBefore: filename, version, applied: successCount,
                             total: applied.length + successCount, notApplied: pending.length - successCount });
                     }
+                }
+                const gates = this.readGates(filename);
+                if (gates) {
+                    const gated = await this.applyGatedMigration(filename, gates, onEvent);
+                    if (gated.held) {
+                        return this.holdForContractGate({ heldBefore: filename, reasons: gated.reasons, applied: successCount,
+                            total: applied.length + successCount, notApplied: pending.length - successCount });
+                    }
+                    successCount++;
+                    continue;
                 }
                 try {
                     logger.info('[Migrations] Applying: ' + filename);

@@ -55,6 +55,24 @@ export function runUpgradeBackupAction(action, { workKey, revision, dumpId, conf
   return apiClient.post(path, body, POLL_OPTIONS).then(unwrapResponseData)
 }
 
+const APPLY_ACTION_PATHS = Object.freeze({
+  cancel_apply: '/upgrade/apply/cancel',
+  retry_apply: '/upgrade/apply/retry',
+})
+
+/**
+ * Administrator access session only: cancel applying the held update automatically, or apply
+ * it again after it was cancelled or failed. The body names the update and the revision shown;
+ * an older revision answers 409.
+ * @param {'cancel_apply' | 'retry_apply'} action
+ * @param {{ workKey: string, revision: number }} update
+ */
+export function runUpgradeApplyAction(action, { workKey, revision }) {
+  const path = APPLY_ACTION_PATHS[action]
+  if (!path) throw new Error('upgrade_apply_action_invalid')
+  return apiClient.post(path, { workKind: 'contract_gate', workKey, revision }, POLL_OPTIONS).then(unwrapResponseData)
+}
+
 /** One attempt to renew an expired access session from the sign-in cookie. */
 export function resumeUpgradeSession() {
   return apiClient.post('/auth/refresh', {}, POLL_OPTIONS)

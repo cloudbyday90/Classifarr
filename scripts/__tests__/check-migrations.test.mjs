@@ -23,7 +23,8 @@ DECLARE missing bigint;
 BEGIN
   SELECT count(*) INTO missing FROM error_log WHERE uid IS NULL;
   IF missing > 0 THEN
-    RAISE EXCEPTION 'error_log.uid has % NULL rows', missing USING ERRCODE = '${CONTRACT_PRECONDITION_SQLSTATE}';
+    RAISE EXCEPTION 'contract_precondition_failed reference=error_log.id check=uid_missing count=%', missing
+      USING ERRCODE = '${CONTRACT_PRECONDITION_SQLSTATE}';
   END IF;
 END $$;`;
 
@@ -131,7 +132,51 @@ test('a contract file must raise the reserved SQLSTATE from a precondition DO bl
   fails(contract("DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = 'P0001'; END $$;"), /precondition DO block/);
   fails(contract(`-- RAISE EXCEPTION 'x' USING ERRCODE = 'CF001' in a comment does not count
 ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;`), /precondition DO block/);
-  assert.deepEqual(lint(contract("DO $check$ BEGIN IF false THEN RAISE SQLSTATE 'CF001'; END IF; END $check$;")), []);
+  assert.deepEqual(lint(contract(`DO $check$ BEGIN IF false THEN RAISE SQLSTATE 'CF001' USING MESSAGE =
+  'contract_precondition_failed reference=error_log.id check=uid_missing count=1'; END IF; END $check$;`)), []);
+  // A header that lists no gates is still a contract file: the default gates apply and so does the block.
+  fails(file('class=contract domain=pilot_logs', 'ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;'),
+    /a contract file that requires reconciled data must contain a precondition DO block/);
+  // The same effective requirements the runner's gate reads: a tighten file needs the block only
+  // when it requires a reconciled domain.
+  fails(file('class=tighten domain=pilot_logs requires=reconcile:pilot_logs', 'ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;'),
+    /a tighten file that requires reconciled data must contain a precondition DO block/);
+  assert.deepEqual(lint(file('class=tighten domain=pilot_logs requires=reconcile:pilot_logs',
+    `${PRECONDITION}\nALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;`)), []);
+  assert.deepEqual(lint(file('class=tighten domain=pilot_logs requires=dump', 'ALTER TABLE error_log ALTER COLUMN uid SET NOT NULL;')), []);
+});
+
+test('a precondition message must follow the fixed grammar the upgrade page reads', () => {
+  fails(contract("DO $$ BEGIN RAISE EXCEPTION 'error_log.uid has % NULL rows', 3 USING ERRCODE = 'CF001'; END $$;"),
+    /message must follow 'contract_precondition_failed reference=<table>\.<column> check=/);
+  fails(contract("DO $$ BEGIN RAISE SQLSTATE 'CF001'; END $$;"), /message must follow/);
+  fails(contract(`DO $$ BEGIN RAISE EXCEPTION 'contract_precondition_failed reference=error_log.id check=rows_wrong count=%', 3
+  USING ERRCODE = 'CF001'; END $$;`), /message must follow/);
+  fails(contract(`DO $$ BEGIN RAISE EXCEPTION 'contract_precondition_failed reference=Error_Log.uid check=uid_missing count=%', 3
+  USING ERRCODE = 'CF001'; END $$;`), /message must follow/);
+  // Every raise of the reserved code is checked, not only the first.
+  fails(contract(`${PRECONDITION}
+DO $$ BEGIN RAISE EXCEPTION 'two' USING ERRCODE = 'CF001'; END $$;`), /message must follow/);
+  assert.deepEqual(lint(contract(`DO $$ DECLARE n bigint := 0; BEGIN
+  IF n > 0 THEN RAISE EXCEPTION USING ERRCODE = 'CF001', MESSAGE = format(
+    'contract_precondition_failed reference=%s check=%s count=%s', 'rag_logs.error_log_id', 'reference_orphaned', n); END IF;
+END $$;`)), []);
+});
+
+test('the reserved SQLSTATE is only for the precondition block of a gated file', () => {
+  const raise = `DO $$ BEGIN RAISE EXCEPTION 'contract_precondition_failed reference=error_log.id check=uid_missing count=%', 1
+  USING ERRCODE = 'CF001'; END $$;`;
+  fails(additive(raise), /SQLSTATE 'CF001' is reserved for the precondition block of a gated file/);
+  fails(expand(raise), /is reserved/);
+  assert.deepEqual(lint(tighten(raise)), []);
+});
+
+test('the precondition fixtures document the passing and failing block forms', () => {
+  const fixture = name => readFileSync(new URL(`./fixtures/migrations/${name}`, import.meta.url), 'utf8');
+  assert.deepEqual(lint(fixture('contract-precondition-pass.sql')), []);
+  assert.deepEqual(lint(fixture('contract-precondition-fail.sql')).map(problem => problem.split(';')[0]),
+    ["a SQLSTATE 'CF001' message must follow 'contract_precondition_failed reference=<table>.<column> " +
+      "check=<uid_missing|reference_uid_missing|reference_uid_mismatch|reference_orphaned> count=%'"]);
 });
 
 test('top-level transaction control is rejected but function and DO bodies are not', () => {

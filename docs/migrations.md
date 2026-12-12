@@ -110,7 +110,8 @@ upgrade maintenance mode instead of normal operation:
   backup, apply the update) with their saved status, the last problem, and
   what happens when the hold clears. The backup actions (Cancel backup, Retry,
   Delete oldest upgrade backup, and confirming a backup taken by other means)
-  are offered when they apply; otherwise they are shown unavailable with an
+  and the apply actions (Cancel applying the update, Retry the update) are
+  offered when they apply; otherwise they are shown unavailable with an
   explanation. The page refreshes every 10 seconds. If the database has no
   administrator yet, the page says that sign-in is unavailable until the update
   is applied.
@@ -129,7 +130,8 @@ policy. Outside the image, start Classifarr again. With separately managed
 migrations, run the maintenance operation above first, as for any release.
 
 Other migration failures are unchanged: the container exits and no web server
-starts.
+starts. The exception is an update that changes existing data: when it does not
+complete, it is rolled back and held, as described below.
 
 ### Database backup before an update
 
@@ -171,6 +173,41 @@ last 60 minutes. No backup is taken when no such update is waiting.
   typing the confirmation phrase shown. The confirmation applies to this update
   only, expires after 60 minutes, and is recorded with the administrator's account
   and the time.
+
+### Applying an update that changes existing data
+
+An update that changes existing data, for example by replacing record keys, is
+applied only when everything it depends on is in place. Before each attempt
+Classifarr checks again, by itself, that:
+
+- the existing records this update needs are prepared and verified, and no
+  administrator paused that preparation;
+- a verified backup made for exactly this update and the current database in the
+  last 60 minutes exists in the backup folder, or an administrator confirmed a
+  backup taken by other means for this update (a saved backup status alone is not
+  enough);
+- no administrator cancelled applying the update, and it is not waiting for Retry.
+
+Otherwise the update stays held, nothing from it on is applied, and the upgrade
+page says why. The same check applies however the update starts: at container
+start, after the hold clears, or when maintenance is run separately.
+
+The update is applied in one step. Its first part is a final check of the records
+it changes. If that check finds records that still need preparation, for example
+rows a writer added after the preparation finished, the update is rolled back,
+held, and the page names what was found and how many. Classifarr then prepares
+those records again and tries the update once that is done.
+
+If an attempt does not finish for another reason, such as its time limit, a lock
+held by other database activity, a lost connection or a database error, it is
+rolled back so the database is unchanged, and the update is held instead of the
+container stopping. The page shows the reason and the database error code, and the
+saved migration report has the details. Classifarr tries again after 1 minute, then
+after 2 minutes. After the third failed attempt it stops trying on its own and the
+page offers Retry the update. An administrator can also select Cancel applying the
+update while it waits; it then stays held until Retry. Both actions name the state
+the page showed, so a stale or repeated click changes nothing, and the
+administrator's account is written to the container log.
 
 For the bundled database, `CLASSIFARR_SCHEMA_MAINTENANCE` must be omitted (the
 default) or `startup`. The staged `external` mode is for separately maintained

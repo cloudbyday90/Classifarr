@@ -77,6 +77,9 @@ async function performMaintenance({ database, environment, runnerFactory, onEven
     // Held: nothing from heldBefore on was applied. Upgrade maintenance mode serves it, so the
     // completeness check is skipped; the ledger and restore gate are still verified.
     const held = readHeldOutcome(result);
+    // A gated attempt that ended its session (transaction_timeout terminates it) rolled back with
+    // it. The session can no longer read the ledger; upgrade maintenance re-reads everything itself.
+    if (held && (lease.failed || transactionFailure)) return result;
     onEvent('postflight');
     const after = await readSchemaLedger(adapter);
     assertKnownMigrations(after, files);
