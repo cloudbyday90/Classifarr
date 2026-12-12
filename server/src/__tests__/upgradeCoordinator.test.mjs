@@ -141,9 +141,12 @@ test('status: reasons with the server version, placeholder steps, unavailable ac
     progress: { stepsComplete: 0, stepsTotal: 4 },
     lastError: null,
     work: [],
+    backup: null,
     actions: [
       { id: 'cancel', available: false, unavailableReason: 'nothing_running' },
       { id: 'retry', available: false, unavailableReason: 'nothing_to_retry' },
+      { id: 'delete_oldest', available: false, unavailableReason: 'storage_not_full' },
+      { id: 'attest', available: false, unavailableReason: 'backup_possible' },
       { id: 'pause', available: false, unavailableReason: 'nothing_to_pause' },
       { id: 'resume', available: false, unavailableReason: 'nothing_paused' },
     ],
@@ -156,10 +159,12 @@ test('status: reasons with the server version, placeholder steps, unavailable ac
   expect(s.coordinator.getStatus().reasons[0].postgres.major).toBe(17);
 });
 
-test('cancel and retry report that they are unavailable and change nothing', async () => {
+test('without a backup driver, the backup actions are unavailable and change nothing', async () => {
   const s = setup();
-  expect(s.coordinator.cancel()).toEqual({ accepted: false, code: 'action_unavailable', action: 'cancel', reason: 'nothing_running' });
-  expect(s.coordinator.retry()).toEqual({ accepted: false, code: 'action_unavailable', action: 'retry', reason: 'nothing_to_retry' });
+  for (const name of ['cancel', 'retry', 'deleteOldest', 'attest']) {
+    expect(await s.coordinator.backupActions[name]({ workKind: 'pre_contract_dump', workKey: 'a.sql', revision: 0 }))
+      .toEqual({ outcome: 'unavailable', work: null });
+  }
   expect(s.assess).not.toHaveBeenCalled();
   expect(s.requestRerun).not.toHaveBeenCalled();
 });
@@ -269,6 +274,122 @@ test('pause and resume go to the driver with the action named; a change refreshe
   s.coordinator.stop();
   expect(await s.coordinator.pauseWork(action)).toEqual({ outcome: 'unavailable', work: null });
   expect(s.reconcile.setPaused).toHaveBeenCalledTimes(2);
+});
+
+const DUMP_TARGET = Object.freeze({ heldBefore: '20990101_000000_program.sql', domain: 'media', ledgerDigest: 'a'.repeat(64),
+  ledgerCount: 3, evidence: { status: 'none', evidence: null } });
+const heldForBackup = (reasons = ['dump_required'], dump = DUMP_TARGET) => ({ ...held(reasons), dump });
+
+function fakeDump({ order = [], runIfDue = async () => ({ ran: true, outcome: 'complete' }) } = {}) {
+  return {
+    refresh: jest.fn(async target => { order.push(`refresh:${target ? 'target' : 'none'}`); }),
+    runIfDue: jest.fn(async target => { order.push('backup'); return runIfDue(target); }),
+    steps: jest.fn(() => [{ id: 'backup', status: 'running', progress: null, updatedAt: null, lastError: null },
+      { id: 'verify', status: 'failed', progress: null, updatedAt: null, lastError: { reasonId: 'verify_read_failed', at: 'x' } }]),
+    actions: jest.fn(() => [{ id: 'cancel', available: true, unavailableReason: null },
+      { id: 'retry', available: false, unavailableReason: 'nothing_to_retry' }]),
+    status: jest.fn(() => ({ workKind: 'pre_contract_dump', status: 'running' })),
+    cancel: jest.fn(async () => ({ outcome: 'changed', work: { status: 'cancelled' } })),
+    retry: jest.fn(async () => ({ outcome: 'conflict', work: null })),
+    deleteOldest: jest.fn(async () => ({ outcome: 'changed', work: null })),
+    attest: jest.fn(async () => ({ outcome: 'changed', work: null })),
+    stop: jest.fn(),
+  };
+}
+
+function setupWithDump({ dump = fakeDump(), assess = jest.fn().mockResolvedValue(heldForBackup()), reconcile = null } = {}) {
+  const state = fakeState(['dump_required']);
+  const requestRerun = jest.fn(() => true);
+  const coordinator = createUpgradeCoordinator({ database: { pool: {} }, state, requestRerun, rerun: 'supervisor',
+    assessment: heldForBackup(), assess, dump, reconcile });
+  return { coordinator, state, requestRerun, assess, dump };
+}
+
+test('a check that finds only backup reasons runs the backup inside the check, then assesses again and becomes ready', async () => {
+  const order = [];
+  const assess = jest.fn(async () => { order.push('assess'); return assess.mock.calls.length > 1 ? heldForBackup([]) : heldForBackup(); });
+  const s = setupWithDump({ dump: fakeDump({ order }), assess });
+  s.coordinator.start();
+  expect(order).toEqual(['refresh:target']);
+  await jest.advanceTimersByTimeAsync(30_000);
+  expect(order).toEqual(['refresh:target', 'assess', 'refresh:target', 'backup', 'assess', 'refresh:target']);
+  expect(s.dump.runIfDue).toHaveBeenCalledWith(DUMP_TARGET);
+  expect(s.requestRerun.mock.calls).toEqual([['cleared']]);
+});
+
+test.each([
+  ['another reason still holds', heldForBackup(['reconcile_incomplete', 'dump_required'])],
+  ['the PostgreSQL version holds', heldForBackup(['postgres_version_unsupported', 'dump_required'])],
+  ['no update needs a backup', heldForBackup(['reconcile_incomplete'], null)],
+  ['no packaged file requires a backup, even with a backup reason', heldForBackup(['dump_required'], null)],
+])('no backup runs when %s', async (_label, result) => {
+  const s = setupWithDump({ assess: jest.fn().mockResolvedValue(result) });
+  await s.coordinator.checkNow();
+  expect(s.dump.runIfDue).not.toHaveBeenCalled();
+  expect(s.assess).toHaveBeenCalledTimes(1);
+  s.coordinator.stop();
+});
+
+test('a backup that is not due, or that throws, does not trigger a second assessment and keeps the update held', async () => {
+  const dump = fakeDump({ runIfDue: async () => ({ ran: false, reason: 'waiting_for_administrator' }) });
+  const s = setupWithDump({ dump });
+  await s.coordinator.checkNow();
+  expect(s.assess).toHaveBeenCalledTimes(1);
+  dump.runIfDue.mockRejectedValueOnce(new Error('connection lost'));
+  await s.coordinator.checkNow();
+  expect(s.assess).toHaveBeenCalledTimes(2);
+  expect(s.requestRerun).not.toHaveBeenCalled();
+  s.coordinator.stop();
+});
+
+test('status: backup and verify steps, the last backup error, the backup object and its live actions', async () => {
+  const s = setupWithDump();
+  const status = s.coordinator.getStatus();
+  expect(status.steps.map(step => [step.id, step.status])).toEqual([['reconcile', 'pending'], ['backup', 'running'],
+    ['verify', 'failed'], ['apply', 'pending']]);
+  expect(status.lastError).toEqual({ step: 'verify', reasonId: 'verify_read_failed', at: 'x' });
+  expect(status.backup).toEqual({ workKind: 'pre_contract_dump', status: 'running' });
+  expect(status.actions.slice(0, 4)).toEqual([
+    { id: 'cancel', available: true, unavailableReason: null },
+    { id: 'retry', available: false, unavailableReason: 'nothing_to_retry' },
+    { id: 'delete_oldest', available: false, unavailableReason: 'storage_not_full' },
+    { id: 'attest', available: false, unavailableReason: 'backup_possible' },
+  ]);
+  s.coordinator.stop();
+  expect(s.dump.stop).toHaveBeenCalledTimes(1);
+  expect(s.coordinator.getStatus().actions[0]).toEqual({ id: 'cancel', available: false, unavailableReason: 'nothing_running' });
+});
+
+test('a changed backup action starts a check, after the one in flight; a refused one does not', async () => {
+  let release;
+  const assess = jest.fn(() => new Promise(resolve => { release = () => resolve(heldForBackup(['dump_cancelled'])); }));
+  const s = setupWithDump({ assess, dump: fakeDump({ runIfDue: async () => ({ ran: false, reason: 'waiting_for_administrator' }) }) });
+  const user = { userId: '1', username: 'admin' };
+  const action = { workKind: 'pre_contract_dump', workKey: DUMP_TARGET.heldBefore, revision: 2 };
+  const inFlight = s.coordinator.checkNow();
+  expect(await s.coordinator.backupActions.cancel(action, user)).toEqual({ outcome: 'changed', work: { status: 'cancelled' } });
+  expect(s.dump.cancel).toHaveBeenCalledWith(action, user);
+  release();
+  await inFlight;
+  await jest.advanceTimersByTimeAsync(0);
+  expect(assess).toHaveBeenCalledTimes(2);
+  release();
+  await jest.advanceTimersByTimeAsync(0);
+  expect((await s.coordinator.backupActions.retry(action, user)).outcome).toBe('conflict');
+  await jest.advanceTimersByTimeAsync(0);
+  expect(assess).toHaveBeenCalledTimes(2);
+  s.coordinator.stop();
+  expect(await s.coordinator.backupActions.attest(action, user)).toEqual({ outcome: 'unavailable', work: null });
+  expect(s.dump.attest).not.toHaveBeenCalled();
+});
+
+test('the start hook gives the coordinator a backup driver', () => {
+  const state = fakeState(['dump_required']);
+  const coordinator = startUpgradeCoordinator({ database: {}, state, requestRerun: jest.fn(), rerun: 'supervisor',
+    assess: jest.fn().mockResolvedValue(held(['dump_required'])) });
+  expect(Object.keys(coordinator.backupActions)).toEqual(['cancel', 'retry', 'deleteOldest', 'attest']);
+  expect(coordinator.getStatus().backup).toBeNull();
+  coordinator.stop();
 });
 
 test('without a reconcile driver, pause and resume are unavailable', async () => {

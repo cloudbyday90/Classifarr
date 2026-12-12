@@ -11,6 +11,18 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Database backup before an upgrade** — When a future database update needs
+  it, upgrade maintenance first takes a full database backup on its own,
+  verifies that it can be read back completely, and keeps the update held until
+  a verified backup made in the last hour exists. The upgrade page shows the
+  progress, where backups are kept (`schema-upgrade-backups` in the data folder,
+  not encrypted, at most two), the disk space needed and the time limit.
+  Administrators can cancel, retry, delete the oldest kept backup, or, where
+  Classifarr cannot run the backup tools, confirm a backup taken by other means
+  by typing a fixed phrase. Adds `POST /api/upgrade/backup/cancel`, `retry`,
+  `delete-oldest` and `attest` (administrator access sessions only, no API keys,
+  CSRF, 10 requests a minute, each naming the item and the revision shown) and a
+  `backup` object in `GET /api/upgrade/status`. No update requires a backup yet.
 - **Upgrade preparation work** — Classifarr can prepare existing records for a
   database update in small background batches (every 30 seconds, at most 20
   batches of 500 rows within 5 seconds, never during a restore or schema

@@ -185,9 +185,10 @@ describe('the hold assessment and reconciliation', () => {
     const files = { [CONTRACT]: `${LICENCE}\n-- classifarr-migration: ${header}\nSELECT 1;\n` };
     const runner = { getMigrationFiles: () => [FIRST, CONTRACT], migrationsDir: '/fixed', path: { join: (...parts) => parts.join('/') },
       fs: { readFileSync: file => files[String(file).split('/').at(-1)] } };
+    const readDumpEvidence = jest.fn(async () => ({ status: 'none', readable: true, evidence: null, stale: null, dumps: [] }));
     const assess = () => assessUpgradeHold({ database: { pool: { connect: async () => client } }, registry: REGISTRY,
-      runnerFactory: () => runner, readServerVersion: async () => describeServerVersion(180004) });
-    return { assess, statements, client };
+      runnerFactory: () => runner, readServerVersion: async () => describeServerVersion(180004), readDumpEvidence });
+    return { assess, statements, client, readDumpEvidence };
   }
   const complete = kind => saved({ work_kind: kind, work_key: kind === 'key_backfill' ? 'parents.id' : 'children.parent_id',
     status: 'complete', verified_at: AT, completed_at: AT });
@@ -208,7 +209,36 @@ describe('the hold assessment and reconciliation', () => {
     for (const options of [{ header: 'class=contract domain=fixture requires=dump' }, { ledger: null }, { header: 'class=expand domain=fixture' }]) {
       const s = fixture(options);
       await s.assess();
-      expect(s.statements.some(text => text.includes('schema_upgrade_work'))).toBe(false);
+      expect(s.statements.some(text => text.includes("work_kind IN ('key_backfill', 'reference_reconcile')"))).toBe(false);
+    }
+  });
+
+  test('a gate that requires a backup reads only the backup row, inside the read-only transaction, and holds until evidence exists', async () => {
+    const s = fixture({ header: 'class=contract domain=fixture requires=dump' });
+    const result = await s.assess();
+    expect(result.reasons).toEqual(['dump_required']);
+    expect(result.dump).toEqual(expect.objectContaining({ heldBefore: CONTRACT, domain: 'fixture', ledgerCount: 1,
+      ledgerDigest: expect.stringMatching(/^[a-f0-9]{64}$/), evidence: { status: 'none', evidence: null } }));
+    const dumpRead = s.statements.findIndex(text => text.includes("work_kind = 'pre_contract_dump'"));
+    expect(dumpRead).toBeGreaterThan(0);
+    expect(dumpRead).toBeLessThan(s.statements.indexOf('COMMIT'));
+    expect(s.readDumpEvidence).toHaveBeenCalledWith(expect.objectContaining({
+      identity: { heldBefore: CONTRACT, ledgerDigest: result.dump.ledgerDigest, ledgerCount: 1 }, attestation: null }));
+  });
+
+  test('valid backup evidence clears the backup hold; reconcile and backup gates combine', async () => {
+    const s = fixture({ header: 'class=contract domain=fixture requires=dump' });
+    s.readDumpEvidence.mockResolvedValue({ status: 'valid', readable: true, evidence: { kind: 'dump', id: 'x', createdAt: AT }, stale: null, dumps: [] });
+    expect((await s.assess()).reasons).toEqual([]);
+    const both = fixture({ header: 'class=contract domain=fixture requires=reconcile:fixture,dump' });
+    expect((await both.assess()).reasons).toEqual(['reconcile_incomplete', 'dump_required']);
+  });
+
+  test('no backup target without a ledger, for an ungated class or without requires=dump', async () => {
+    for (const options of [{ ledger: null, header: 'class=contract domain=fixture requires=dump' }, { header: 'class=expand domain=fixture' }, {}]) {
+      const s = fixture(options);
+      expect((await s.assess()).dump).toBeNull();
+      expect(s.readDumpEvidence).not.toHaveBeenCalled();
     }
   });
 });

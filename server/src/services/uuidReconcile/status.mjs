@@ -71,14 +71,16 @@ function unsavedRow(enrolment) {
 }
 
 /**
- * Every saved work row (at most 500), plus each enrolment that has none yet. `database`
- * is anything with `query`: the pool module, a pinned client or a transaction client.
+ * Every saved reconcile work row (at most 500), plus each enrolment that has none yet. The
+ * pre-contract backup's row has its own status. `database` is anything with `query`: the
+ * pool module, a pinned client or a transaction client.
  */
 export async function readUpgradeWork({ database, registry = UUID_RECONCILE_REGISTRY }) {
   const present = await database.query("SELECT to_regclass('public.schema_upgrade_work') IS NOT NULL AS present");
   const rows = present.rows[0]?.present === true ? (await database.query(`SELECT work_kind, work_key, domain, status,
       rows_total, rows_done, rows_unresolved, reason_id, attempts, revision, verified_at, started_at, updated_at, completed_at
-    FROM public.schema_upgrade_work ORDER BY work_kind, work_key LIMIT ${MAX_ROWS}`)).rows : [];
+    FROM public.schema_upgrade_work WHERE work_kind IN ('key_backfill', 'reference_reconcile')
+    ORDER BY work_kind, work_key LIMIT ${MAX_ROWS}`)).rows : [];
   const byKey = new Map(registry.map(enrolment => [`${enrolment.workKind}:${enrolment.referenceId}`, enrolment]));
   const seen = new Set();
   const work = rows.map(row => {

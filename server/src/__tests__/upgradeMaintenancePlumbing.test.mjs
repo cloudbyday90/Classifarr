@@ -34,7 +34,8 @@ const held = Object.freeze({ status: 'held', heldBefore: PROGRAM, reasons: Objec
 describe('held-upgrade vocabulary', () => {
   test('reasons are a closed set of fixed ids, each with fixed copy that contains no command or path', () => {
     expect(UPGRADE_HOLD_REASONS).toEqual(['postgres_version_unsupported', 'reconcile_incomplete', 'reconcile_paused', 'dump_required',
-      'dump_unverified', 'dump_stale', 'contract_precondition_failed', 'contract_attempt_failed', 'operator_confirmation_required']);
+      'dump_unverified', 'dump_stale', 'dump_unavailable', 'dump_space_insufficient', 'dump_storage_full', 'dump_timeout',
+      'dump_failed', 'dump_cancelled', 'contract_precondition_failed', 'contract_attempt_failed', 'operator_confirmation_required']);
     expect(Object.isFrozen(UPGRADE_HOLD_REASONS)).toBe(true);
     expect(Object.keys(UPGRADE_HOLD_REASON_COPY)).toEqual(UPGRADE_HOLD_REASONS);
     for (const copy of Object.values(UPGRADE_HOLD_REASON_COPY)) {
@@ -177,7 +178,7 @@ describe('external readiness and the read-only hold assessment', () => {
     fs.writeFileSync(path.join(directory, 'legacy-only', LEGACY), `${LICENCE}\nSELECT 1;\n`);
     const db = database({ ledger: [LEGACY], versionNum: 170004 });
     await expect(assessUpgradeHold({ database: db, environment: { MIGRATIONS_DIR: path.join(directory, 'legacy-only') } }))
-      .resolves.toEqual({ reasons: [], heldBefore: null, postgres: null });
+      .resolves.toEqual({ reasons: [], heldBefore: null, postgres: null, dump: null });
     expect(db.client.query.mock.calls.map(([sql]) => sql)).not.toContain(VERSION_SQL);
   });
 

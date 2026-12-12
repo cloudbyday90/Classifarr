@@ -32,6 +32,29 @@ export function setUpgradeWorkPaused(action, { workKind, workKey, revision }) {
   return apiClient.post(`/upgrade/work/${action}`, { workKind, workKey, revision }, POLL_OPTIONS).then(unwrapResponseData)
 }
 
+const BACKUP_ACTION_PATHS = Object.freeze({
+  cancel: '/upgrade/backup/cancel',
+  retry: '/upgrade/backup/retry',
+  delete_oldest: '/upgrade/backup/delete-oldest',
+  attest: '/upgrade/backup/attest',
+})
+
+/**
+ * Administrator access session only: cancel, retry, delete the oldest upgrade backup, or
+ * confirm a backup taken by other means. The body names the backup and the revision shown
+ * (an older revision answers 409), plus `dumpId` for delete_oldest and `confirmation` for attest.
+ * @param {'cancel' | 'retry' | 'delete_oldest' | 'attest'} action
+ * @param {{ workKey: string, revision: number, dumpId?: string, confirmation?: string }} backup
+ */
+export function runUpgradeBackupAction(action, { workKey, revision, dumpId, confirmation }) {
+  const path = BACKUP_ACTION_PATHS[action]
+  if (!path) throw new Error('upgrade_backup_action_invalid')
+  const body = { workKind: 'pre_contract_dump', workKey, revision }
+  if (action === 'delete_oldest') body.dumpId = dumpId
+  if (action === 'attest') body.confirmation = confirmation
+  return apiClient.post(path, body, POLL_OPTIONS).then(unwrapResponseData)
+}
+
 /** One attempt to renew an expired access session from the sign-in cookie. */
 export function resumeUpgradeSession() {
   return apiClient.post('/auth/refresh', {}, POLL_OPTIONS)

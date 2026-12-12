@@ -12,6 +12,12 @@ export const UPGRADE_REASON_COPY = Object.freeze({
   dump_required: 'A verified database backup is required before this upgrade continues. Classifarr creates it automatically.',
   dump_unverified: 'The database backup for this upgrade could not be verified. The upgrade waits until a verified backup exists.',
   dump_stale: 'The database backup for this upgrade is no longer current. A new backup is required before the upgrade continues.',
+  dump_unavailable: 'Classifarr cannot create its own database backup on this installation. An administrator can confirm a backup taken by other means, or fix the cause shown on this page.',
+  dump_space_insufficient: 'There is not enough free disk space for the database backup this upgrade needs. This page shows how much space to free and whether a retry is needed.',
+  dump_storage_full: 'Classifarr already keeps two upgrade backups, and the oldest cannot be removed automatically yet. An administrator can delete it.',
+  dump_timeout: 'The database backup for this upgrade did not finish within its time limit. An administrator can retry it.',
+  dump_failed: 'The database backup for this upgrade did not complete after repeated attempts. An administrator can retry it.',
+  dump_cancelled: 'An administrator cancelled the database backup. The update stays held until an administrator retries it.',
   contract_precondition_failed: 'A final check found records that still need preparation. Classifarr prepares them before trying again.',
   contract_attempt_failed: 'The upgrade step did not complete and was rolled back, so the database is unchanged. The saved migration report has details.',
   operator_confirmation_required: 'An administrator must confirm before this upgrade continues.',
@@ -35,11 +41,18 @@ const STEP_STATUS_LABELS = Object.freeze({
   cancelled: 'Cancelled',
 })
 
-const ACTION_LABELS = Object.freeze({ cancel: 'Cancel', retry: 'Retry' })
+const ACTION_LABELS = Object.freeze({
+  cancel: 'Cancel backup',
+  retry: 'Retry',
+  delete_oldest: 'Delete oldest upgrade backup',
+  attest: 'Confirm a backup taken by other means',
+})
 
 const ACTION_UNAVAILABLE_COPY = Object.freeze({
   nothing_running: 'Nothing is running that can be cancelled.',
   nothing_to_retry: 'Nothing has failed that can be retried.',
+  storage_not_full: 'Upgrade backup storage is not full.',
+  backup_possible: 'Classifarr can create its own backup on this installation.',
 })
 
 const RERUN_COPY = Object.freeze({

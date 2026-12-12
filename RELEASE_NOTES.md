@@ -20,6 +20,18 @@
   returning HTTP 200, so the container is not restarted. Classifarr checks
   again every 30 seconds and continues on its own once nothing holds the
   update. See [Upgrade maintenance mode](docs/migrations.md#upgrade-maintenance-mode).
+- Before an update that changes existing data in a way that cannot simply be
+  undone, Classifarr backs up the whole database on its own and verifies the
+  backup; the update continues only with a verified backup made for it in the
+  last 60 minutes. The upgrade page shows the progress, where the backup is
+  kept (the `schema-upgrade-backups` folder in Classifarr's data folder) and any
+  problem, with Cancel backup and Retry. The backup needs free disk space of
+  about 1.2 times the database size plus 1 GiB and is not encrypted. At most two
+  backups are kept; the page offers to delete the oldest when it cannot be
+  removed automatically yet, and says what that gives up. Where Classifarr cannot
+  take its own backup, an administrator can confirm on the page that a current
+  backup was taken by other means. This release contains no such update yet. See
+  [Database backup before an update](docs/migrations.md#database-backup-before-an-update).
 
 ## v0.49.5-beta
 
