@@ -88,7 +88,8 @@ afterEach(async () => { await fs.rm(path.dirname(root), { recursive: true, force
 /** A fake verified backup: the files a real one leaves, with a valid manifest. */
 const writeBackup = async ({ dumpId, heldBefore = HELD, ledgerDigest = DIGEST, createdAt = clock().toISOString(), bytes = 64 }) => {
   await storage.prepare();
-  await fs.writeFile(path.join(root, `${dumpId}.dump`), Buffer.alloc(bytes, 1));
+  // 0600 like a real backup: on POSIX the storage refuses files others can read.
+  await fs.writeFile(path.join(root, `${dumpId}.dump`), Buffer.alloc(bytes, 1), { mode: 0o600 });
   const manifest = buildDumpManifest({ dumpId, createdAt, bytes, sha256: 'e'.repeat(64), serverVersionNum: 180004,
     pgDumpVersion: '18.4', databaseBytes: 1000, ledgerCount: 2, ledgerDigest, heldBefore, buildRevision: 'unknown',
     tableDataEntries: 10, verification: { list: 'ok', readThrough: 'ok' } });
