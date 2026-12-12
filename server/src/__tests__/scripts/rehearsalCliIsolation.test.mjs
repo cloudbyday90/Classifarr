@@ -5,7 +5,7 @@ import { main as replaySchema } from '../../scripts/runSchemaReleaseReplay.mjs';
 import { main as rehearseProfiles } from '../../scripts/runLibraryProfileUpgradeRehearsal.mjs';
 
 test('importing rehearsal entry points does not start application file logging', () => {
-    const entries = ['runSchemaReleaseReplay.mjs', 'runLibraryProfileUpgradeRehearsal.mjs']
+    const entries = ['runSchemaReleaseReplay.mjs', 'runLibraryProfileUpgradeRehearsal.mjs', 'runUuidRehearsal.mjs']
         .map(name => new URL(`../../scripts/${name}`, import.meta.url).href);
     const output = execFileSync(process.execPath, ['--input-type=module', '--eval', `
         for (const entry of ${JSON.stringify(entries)}) await import(entry);

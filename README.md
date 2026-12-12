@@ -125,6 +125,12 @@ Classifarr is a full operations platform for classification, routing, review, an
   checks and bounded local receipts; dirty-tree runs are diagnostic, not CI
   acceptance. See the [CI design](docs/architecture/runtime-installation-acceptance-design.md)
   and [verified scope](docs/architecture/runtime-installation-acceptance-outcome.md).
+  `npm run test:local:uuid-rehearsal` rehearses the record key replacement in its
+  own disposable PostgreSQL container on synthetic data or a custom-format dump file,
+  amplified to ten copies, with restore and interrupted-migration checks and a local
+  receipt; it never connects to a running installation. See the
+  [design](docs/architecture/uuidv7-rehearsal-harness-design.md) and
+  [outcome](docs/architecture/uuidv7-rehearsal-harness-outcome.md).
 - Migration dashboard and migration APIs for legacy rule movement.
 - Scheduler for recurring sync, queue, enrichment, and maintenance tasks.
 
