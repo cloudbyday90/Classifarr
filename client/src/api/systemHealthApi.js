@@ -64,6 +64,25 @@ export function resumeUpgradeWork({ workKind, workKey, revision }) {
   return apiClient.post('/system/upgrade-work/resume', { workKind, workKey, revision }).then(unwrapResponseData)
 }
 
+/** Administrator access session only: the upgrade readiness checks, blockers and backup rehearsal. */
+export function getSchemaUpgradeReadiness() {
+  return getDataRequest('/system/upgrade-readiness')
+}
+
+/**
+ * Start a backup rehearsal. The body names the rehearsal and the revision shown (0 when none
+ * was ever run); a repeated request while one is waiting or running changes nothing.
+ * @param {{ workKind: string, workKey: string, revision: number }} rehearsal
+ */
+export function startUpgradeBackupRehearsal({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-readiness/rehearsal/start', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
+/** @param {{ workKind: string, workKey: string, revision: number }} rehearsal */
+export function cancelUpgradeBackupRehearsal({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-readiness/rehearsal/cancel', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
 export function refreshSystemHealth() {
   return apiClient.post('/system/health/refresh')
 }
@@ -84,6 +103,9 @@ const systemHealthApi = {
   getUpgradeWork,
   pauseUpgradeWork,
   resumeUpgradeWork,
+  getSchemaUpgradeReadiness,
+  startUpgradeBackupRehearsal,
+  cancelUpgradeBackupRehearsal,
   refreshSystemHealth,
   resetOmdbCircuitBreaker,
   browseFolders,

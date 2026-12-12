@@ -19,8 +19,11 @@ import {
   CONTRACT_PRECONDITION_MESSAGE_PREFIX,
   CONTRACT_PRECONDITION_SQLSTATE,
   effectiveMigrationRequires,
+  findGatedOrderViolation,
   isGatedMigrationClass,
   parseMigrationClassHeader,
+  readMigrationGates,
+  requiresPreContractWork,
 } from '../server/src/config/migrationClass.mjs';
 import { MIGRATION_TIME_BUDGET } from '../server/src/config/migrationTimeBudget.mjs';
 
@@ -242,4 +245,76 @@ export function lintProgramMigration(contents) {
   if (migrationClass === 'expand') checkExpand(sql, problems);
   checkPreconditionRaises(sql, parsed.ok ? parsed.header : null, problems);
   return problems;
+}
+
+/*
+ * Release ordering. A file that needs pre-contract work (effective requires include a reconciled
+ * domain or a backup) must sort before every new file of the same release that does not: the
+ * runner holds before applying anything otherwise. The release boundary is the newest `v*` tag
+ * reachable from HEAD; files absent from that tag are this release's new files.
+ */
+
+const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)([a-z]?)(?:-([0-9A-Za-z.-]+))?$/;
+
+function parseReleaseTag(tag) {
+  const match = RELEASE_TAG.exec(tag);
+  if (!match) return null;
+  return { numbers: match.slice(1, 4).map(Number), letter: match[4], prerelease: match[5] ? match[5].split('.') : null };
+}
+
+function comparePrerelease(a, b) {
+  if (a === null || b === null) return a === b ? 0 : (a === null ? 1 : -1);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if (a[index] === undefined || b[index] === undefined) return a[index] === undefined ? -1 : 1;
+    const [left, right] = [a[index], b[index]];
+    const [leftNumber, rightNumber] = [/^\d+$/.test(left), /^\d+$/.test(right)];
+    if (leftNumber && rightNumber && Number(left) !== Number(right)) return Number(left) - Number(right);
+    if (leftNumber !== rightNumber) return leftNumber ? -1 : 1;
+    if (!leftNumber && left !== right) return left < right ? -1 : 1;
+  }
+  return 0;
+}
+
+/** Semantic-version order for release tags (`v1.2.3`, `v1.2.3c-beta`); tags that do not parse sort first. */
+export function compareReleaseTags(a, b) {
+  const [left, right] = [parseReleaseTag(a), parseReleaseTag(b)];
+  if (!left || !right) return (left ? 1 : 0) - (right ? 1 : 0);
+  for (let index = 0; index < 3; index += 1) {
+    if (left.numbers[index] !== right.numbers[index]) return left.numbers[index] - right.numbers[index];
+  }
+  if (left.letter !== right.letter) return left.letter < right.letter ? -1 : 1;
+  return comparePrerelease(left.prerelease, right.prerelease);
+}
+
+/**
+ * The previous release and its migration files, read through `git(args)` (returns { status, stdout }).
+ * HEAD's own tags are excluded, so a release build is checked against the release before it.
+ * Returns { tag, files } or { skipped: <reason> } when history or tags are unavailable.
+ */
+export function readReleaseBoundary(git) {
+  const shallow = git(['rev-parse', '--is-shallow-repository']);
+  if (shallow.status !== 0) return { skipped: 'git history is unavailable' };
+  if (shallow.stdout.trim() === 'true') return { skipped: 'the checkout is shallow' };
+  const lines = result => (result.status === 0 ? result.stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : null);
+  const reachable = lines(git(['tag', '--merged', 'HEAD', '--list', 'v*']));
+  const atHead = new Set(lines(git(['tag', '--points-at', 'HEAD'])) ?? []);
+  const tags = (reachable ?? []).filter(tag => !atHead.has(tag) && parseReleaseTag(tag));
+  if (tags.length === 0) return { skipped: 'no earlier release tag is reachable' };
+  const tag = tags.sort(compareReleaseTags).at(-1);
+  const listed = lines(git(['ls-tree', '--name-only', tag, '--', 'database/migrations/']));
+  if (listed === null) return { skipped: `the files of ${tag} cannot be listed` };
+  return { tag, files: listed.map(name => name.split('/').at(-1)).filter(name => name.endsWith('.sql')) };
+}
+
+/**
+ * The first new file that needs pre-contract work but sorts after a new file that does not,
+ * or null. `files` maps each current filename to its contents; `released` holds the boundary's.
+ */
+export function findReleaseOrderViolation(files, released) {
+  const known = new Set(released);
+  const fresh = Object.keys(files).filter(name => !known.has(name)).sort();
+  return findGatedOrderViolation(fresh.map(filename => {
+    const gates = readMigrationGates(files[filename]);
+    return { filename, gated: Boolean(gates) && requiresPreContractWork(gates.header) };
+  }));
 }

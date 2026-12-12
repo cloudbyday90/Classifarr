@@ -519,6 +519,104 @@ newer attempt.
 | 404 `UPGRADE_WORK_NOT_FOUND` | No such item |
 | 400 | Any other body or query parameters |
 
+### GET /api/system/upgrade-readiness
+
+The saved upgrade readiness checks and the backup rehearsal, for the System
+page's **Upgrade readiness** card. The checks run five minutes after start and
+then every six hours through the scheduler; this endpoint only reads their saved
+result. Command Center shows one alert while `blockers` is not empty.
+
+**Authentication:** as for [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work):
+an administrator access session only, no query parameters, `Cache-Control:
+no-store`, 20 requests a minute.
+
+**Success Response (200):**
+```json
+{
+  "checkedAt": "2026-12-12T06:00:00.000Z",
+  "blockers": ["space_insufficient"],
+  "items": [
+    { "id": "postgres_version", "state": "ok", "reasonId": null, "details": { "serverVersion": "18.4", "minimumMajor": 18 } },
+    { "id": "backup_tools", "state": "ok", "reasonId": null, "details": { "pgDumpVersion": "18.4", "serverMajor": 18 } },
+    { "id": "table_access", "state": "ok", "reasonId": null, "details": {} },
+    { "id": "free_space", "state": "blocked", "reasonId": "space_insufficient",
+      "details": { "neededBytes": 3650722201, "availableBytes": 1073741824, "databaseBytes": 2147483648 } },
+    { "id": "reconcile", "state": "ok", "reasonId": "nothing_to_prepare", "details": {} },
+    { "id": "last_backup", "state": "info", "reasonId": null, "details": { "createdAt": "2026-12-10T08:00:00.000Z" } },
+    { "id": "backup_rehearsal", "state": "info", "reasonId": "rehearsal_never_run", "details": {} }
+  ],
+  "location": "/app/data/schema-upgrade-backups",
+  "rehearsal": { "workKind": "upgrade_readiness", "workKey": "backup_rehearsal", "revision": 0, "status": null,
+    "reasonId": null, "phase": null, "failedPhase": null, "bytesWritten": null, "databaseBytes": null, "elapsedMs": null,
+    "timeLimitMs": null, "durationMs": null, "tableDataEntries": null, "startedAt": null, "completedAt": null,
+    "updatedAt": null, "canStart": true, "canCancel": false }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `checkedAt` | When the saved checks ran; `null` before the first run |
+| `blockers` | Reason ids of the checks with state `blocked` |
+| `items[].id` | `postgres_version`, `backup_tools`, `table_access`, `free_space`, `reconcile`, `last_backup`, `backup_rehearsal`, in this order |
+| `items[].state` | `ok`, `blocked` (would hold a future update), `notice` (needs a look), `info` (for reference) or `unknown` (not checked yet, or the check could not run) |
+| `items[].reasonId` | `null` or a [readiness reason](#upgrade-readiness-reasons) |
+| `items[].details` | Numbers and versions only: server and tool versions, byte counts, area counts, or the last backup's or rehearsal's time |
+| `location` | The backup folder the rehearsal and update backups use |
+| `rehearsal` | The rehearsal's saved status, with live progress while it runs. `status` is `null` (never run), `pending`, `running`, `complete`, `failed` or `cancelled`; `reasonId` is `null` or a [rehearsal reason](#upgrade-readiness-reasons). A rehearsal left `pending` or `running` by a stopped process is shown as `failed` with `rehearsal_interrupted` |
+
+#### Upgrade readiness reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `postgres_version_unsupported` | Blocks: the server is older than PostgreSQL 18 |
+| `pg_dump_missing` | Blocks: the backup tools are missing |
+| `pg_dump_older_than_server` | Blocks: the backup tools are older than the server |
+| `role_cannot_read_all_tables` | Blocks: the database account cannot read every table, schema or row |
+| `space_insufficient` | Blocks: the backup folder has less free space than the database size times 1.2 plus 1 GiB |
+| `platform_unsupported` | Notice: backups can only be checked inside the Linux container |
+| `connection_unsupported` | Notice: the connection uses settings the backup tools cannot use; an update asks for a backup taken another way |
+| `storage_unavailable` | Notice: the backup folder cannot be used |
+| `nothing_to_prepare`, `reconcile_complete`, `reconcile_in_progress`, `reconcile_needs_attention` | Record preparation per area: nothing enrolled, all prepared, still running, or paused or failed somewhere |
+| `backup_never_taken` | No verified upgrade backup is in the backup folder |
+| `rehearsal_never_run` | No rehearsal has run |
+| `check_failed` | The check could not run; it runs again at the next check |
+
+A rehearsal that does not complete carries one of the backup reasons
+`platform_unsupported`, `pg_dump_missing`, `pg_dump_older_than_server`,
+`role_cannot_read_all_tables`, `connection_unsupported`, `storage_unavailable`,
+`space_insufficient`, `no_space_left`, `dump_timeout`, `dump_failed`,
+`verify_list_failed`, `verify_table_count_mismatch`, `verify_read_failed`,
+`storage_write_failed` or `cancelled_by_administrator` (see
+[upgrade backup reasons](#upgrade-backup-reasons)), or `maintenance_active` (a
+restore or schema maintenance held the database), `rehearsal_interrupted`
+(Classifarr stopped during it), `rehearsal_not_admitted` (the scheduler had no
+room for it) or `rehearsal_check_failed` (its checks could not run).
+
+### POST /api/system/upgrade-readiness/rehearsal/start and POST /api/system/upgrade-readiness/rehearsal/cancel
+
+Start or cancel a backup rehearsal: a full backup and its verification, run as a
+scheduler task and deleted when it finishes. It is never kept, never counts toward
+the kept upgrade backups and is never upgrade evidence. It holds the runtime
+maintenance lock in shared mode, so a restore or schema maintenance cannot start
+under it, and it is bounded by the backup time limit (10 to 60 minutes by database
+size). Authentication and response headers are as for the status; the CSRF token
+is required, and each client is limited to 10 actions a minute (429).
+
+**Request body:** exactly these three fields; `revision` is the one shown (0 when
+no rehearsal has ever run).
+
+```json
+{ "workKind": "upgrade_readiness", "workKey": "backup_rehearsal", "revision": 4 }
+```
+
+| Answer | Meaning |
+| --- | --- |
+| 200 `{ "accepted": true, "changed": true, "work": {...} }` | Started (`pending`, then `running`) or cancelled; `work` carries the new revision. Cancel answers after the tool is stopped and its file removed, or after 15 seconds |
+| 200 `{ "accepted": true, "changed": false, "work": {...} }` | Start while one is waiting or running, or cancel of a cancelled one: nothing changed |
+| 409 `UPGRADE_REHEARSAL_REVISION_CONFLICT` | The rehearsal changed since it was shown; `work` is its current state |
+| 404 `UPGRADE_REHEARSAL_NOT_FOUND` | Cancel when no rehearsal ever ran |
+| 400 | Any other body or query parameters |
+
 ---
 
 ### GET /api/system/health

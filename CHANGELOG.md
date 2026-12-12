@@ -11,6 +11,24 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Upgrade readiness** — The System page shows administrators an Upgrade
+  readiness card. Five minutes after start and then every six hours,
+  Classifarr checks with cheap, read-only checks that a future update could
+  take its backup and apply: PostgreSQL 18 or newer, backup tools present and
+  not older than the server, read access to every table, free space for the
+  backup and the preparation of existing records, with the last upgrade
+  backup's time for reference. Command Center shows one alert while any of the
+  first four would hold an update. **Rehearse upgrade backup now** takes and
+  verifies a full backup as an update would, with progress and cancel, then
+  deletes it; it never counts as an upgrade backup. Adds
+  `GET /api/system/upgrade-readiness` and `POST
+  /api/system/upgrade-readiness/rehearsal/start` and `cancel` (administrator
+  access sessions only, no API keys, CSRF, `no-store`), saved as a new
+  `upgrade_readiness` kind in `schema_upgrade_work`. The migration check now
+  fails when a file that needs a backup or prepared records sorts after another
+  file new since the last release tag, and CI's build job fetches full history
+  for it. A database test drills the whole update path on a test-only table,
+  including an upgrade that skips a release.
 - **UUIDv7 rehearsal tool** — Add a developer tool,
   `npm run test:local:uuid-rehearsal`, that rehearses a database update in its
   own disposable PostgreSQL container, on synthetic data or a custom-format

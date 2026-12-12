@@ -14,12 +14,15 @@
  * - All new migrations must use timestamp format: YYYYMMDD_HHMMSS_description.sql
  * - Files at or after UUID_PROGRAM_FIRST_MIGRATION follow the UUIDv7 program
  *   rules in migration-rules.mjs (class header, time budget, safe DDL)
+ * - Among the files new since the previous release tag, every file that needs
+ *   pre-contract work sorts before every file that does not
  */
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { isUuidProgramMigration } from '../server/src/config/migrationClass.mjs';
-import { lintProgramMigration } from './migration-rules.mjs';
+import { findReleaseOrderViolation, lintProgramMigration, readReleaseBoundary } from './migration-rules.mjs';
 
 const migrationsDir = join(import.meta.dirname, '../database/migrations');
 const legacyListCandidates = [
@@ -133,6 +136,31 @@ if (programProblems.length) {
   process.exit(1);
 }
 console.log(`Migration program rule check passed (${programFiles.length} file(s) in regime).`);
+
+// Release order: compared with the newest earlier release tag, a new file that needs a reconciled
+// domain or a backup may not sort after a new file that needs neither: the backup taken before
+// it must hold exactly the previous release's schema. Only CI enforces this; the runner cannot
+// see release boundaries, and an upgrade that skips a release applies both releases in one run.
+const repositoryRoot = join(import.meta.dirname, '..');
+const git = args => {
+  const result = spawnSync('git', args, { cwd: repositoryRoot, encoding: 'utf8', shell: false, windowsHide: true, timeout: 30_000 });
+  return { status: result.error ? 1 : result.status, stdout: result.stdout ?? '' };
+};
+const boundary = readReleaseBoundary(git);
+if (boundary.skipped) {
+  console.log(`Migration release order check skipped: ${boundary.skipped} (fetch full history and tags to run it).`);
+} else {
+  const current = Object.fromEntries(files.map(file => [file, fs.readFileSync(join(migrationsDir, file), 'utf8')]));
+  const violation = findReleaseOrderViolation(current, boundary.files);
+  if (violation) {
+    console.error(`Migration release order check FAILED against ${boundary.tag} (docs/migrations.md):`);
+    console.error(`  - ${violation.gated} needs pre-contract work but sorts after ${violation.before}, which does not.`);
+    console.error('  Rename the gated file to sort first, or ship the other file in an earlier release.');
+    process.exit(1);
+  }
+  const added = files.filter(file => !boundary.files.includes(file)).length;
+  console.log(`Migration release order check passed (${added} file(s) new since ${boundary.tag}).`);
+}
 
 // ---------------------------------------------------------------------------
 // Schema snapshot integrity: verify critical infrastructure is present in

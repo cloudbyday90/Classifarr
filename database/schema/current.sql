@@ -9013,7 +9013,7 @@ CREATE TABLE public.schema_upgrade_work (
     CONSTRAINT schema_upgrade_work_counts_check CHECK (((rows_done >= 0) AND (rows_unresolved >= 0) AND (attempts >= 0) AND (revision >= 0) AND ((rows_total IS NULL) OR (rows_total >= 0)))),
     CONSTRAINT schema_upgrade_work_domain_check CHECK ((domain ~ '^[a-z][a-z0-9_]{0,62}$'::text)),
     CONSTRAINT schema_upgrade_work_key_check CHECK ((work_key ~ '^[A-Za-z0-9_.+:-]{1,200}$'::text)),
-    CONSTRAINT schema_upgrade_work_kind_check CHECK ((work_kind = ANY (ARRAY['key_backfill'::text, 'reference_reconcile'::text, 'pre_contract_dump'::text, 'contract_gate'::text]))),
+    CONSTRAINT schema_upgrade_work_kind_check CHECK ((work_kind = ANY (ARRAY['key_backfill'::text, 'reference_reconcile'::text, 'pre_contract_dump'::text, 'contract_gate'::text, 'upgrade_readiness'::text]))),
     CONSTRAINT schema_upgrade_work_reason_check CHECK (((reason_id IS NULL) OR (reason_id ~ '^[a-z][a-z0-9_]{1,63}$'::text))),
     CONSTRAINT schema_upgrade_work_resume_check CHECK (((resume_after IS NULL) OR ((jsonb_typeof(resume_after) = 'object'::text) AND (pg_column_size(resume_after) <= 2048)))),
     CONSTRAINT schema_upgrade_work_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'paused'::text, 'complete'::text, 'failed'::text, 'cancelled'::text])))
@@ -9024,7 +9024,7 @@ CREATE TABLE public.schema_upgrade_work (
 -- Name: TABLE schema_upgrade_work; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.schema_upgrade_work IS 'Saved upgrade preparation state (key backfill, reference reconcile, dump mirror, contract gate). Operational; not in the configuration backup and never a key replacement target.';
+COMMENT ON TABLE public.schema_upgrade_work IS 'Saved upgrade preparation state (key backfill, reference reconcile, dump mirror, contract gate, upgrade readiness). Operational; not in the configuration backup and never a key replacement target.';
 
 
 --

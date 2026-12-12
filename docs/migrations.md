@@ -56,6 +56,22 @@ and not every migration is safe to run twice. Test upgrades and fresh installs o
 isolated databases. Update the authoritative schema snapshot using the repository
 schema tools and document behavior changes under Unreleased.
 
+**Order within a release.** A file that needs prepared records or a backup before
+it applies (a `contract` file, or a `tighten` file that lists `requires=`) must
+sort before every other file new in the same release. Otherwise an earlier file
+would be applied first and the backup could no longer be restored by the previous
+version. `npm run migration:check` compares the migration files with the newest
+earlier `v*` release tag and fails when a file without those needs sorts before
+one with them. Without the history or tags (a shallow clone) it prints that the
+check was skipped; CI fetches the full history so the check runs there.
+
+This rule is enforced only in CI, against the newest release tag. There is no
+startup hold for it: the running application cannot see release boundaries, and
+an installation that skips a release must still upgrade in one run. Its pending
+files then include the skipped release's files, which may sort before a later
+contract file, and the update applies them in order and holds before the contract
+for preparation and its backup as usual.
+
 ## Diagnose a failed update
 
 Startup logs name the file with `Failed to apply <filename>` and its error. A
@@ -212,6 +228,33 @@ administrator's account is written to the container log.
 For the bundled database, `CLASSIFARR_SCHEMA_MAINTENANCE` must be omitted (the
 default) or `startup`. The staged `external` mode is for separately maintained
 non-embedded runtimes, not a general workaround for Docker startup failures.
+
+### Upgrade readiness
+
+In normal operation the System page shows an **Upgrade readiness** card to
+administrators. Classifarr checks, five minutes after it starts and then every six
+hours, whether a future update that needs a backup could take one and apply:
+
+- the PostgreSQL server is version 18 or newer;
+- the backup tools are present and not older than the server;
+- the database account can read every table (from the database catalog only);
+- the backup folder has the free space a backup would need (the database size
+  times 1.2 plus 1 GiB);
+- the existing records are prepared, per area ("Nothing to prepare" when no update
+  needs it);
+- when the last upgrade backup was taken, for reference.
+
+The checks are cheap and read no table data. The result is saved and shown with
+the time it was checked. While the PostgreSQL version, the backup tools, table
+access or free space would hold a future update, Command Center shows one alert
+that links to the System page; the other rows are for reference only.
+
+**Rehearse upgrade backup now** takes a full backup and verifies it exactly as an
+update would, then deletes it. It runs only when an administrator asks, with the
+same time limit as a real backup, and can be cancelled; the card shows its progress
+and result. It is never kept, never counts toward the two kept upgrade backups and
+is never accepted as the backup for an update. It does not start while a restore or
+schema maintenance holds the database, and neither can start while it runs.
 
 ## Library import diagnostics
 
