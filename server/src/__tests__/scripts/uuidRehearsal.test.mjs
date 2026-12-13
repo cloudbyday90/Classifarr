@@ -15,8 +15,10 @@ import { compareEvidenceHashes, hashEvidenceColumn, immutableEvidenceColumns } f
 import { SOURCE_LIMITATION, createReceipt, createRunId, toReceiptJson, validateReceipt, writeReceipt }
   from '../../scripts/uuidRehearsal/receipt.mjs';
 import { catalogDifference, seededRandom } from '../../scripts/uuidRehearsal/interruption.mjs';
-import { GATED_AFTER, GATED_BASE, GATED_CONTRACT, GATED_CONTRACT_STATEMENTS, GATED_EXPAND, contractWithBoundaryWait,
-  gatedFixtureFiles } from '../../scripts/uuidRehearsal/gatedFixtures.mjs';
+import { BOUNDARY_LOCK_KEY, GATED_AFTER, GATED_BASE, GATED_CONTRACT, GATED_CONTRACT_STATEMENTS, GATED_EXPAND, GATED_REBUILD,
+  GATED_REBUILD_STATEMENTS, GATED_REBUILD_TABLES, contractWithBoundaryWait, gatedFixtureFiles, rebuildWithBoundaryWait }
+  from '../../scripts/uuidRehearsal/gatedFixtures.mjs';
+import { compareSnapshots, rebuiltTables } from '../../scripts/uuidRehearsal/verifier.mjs';
 import { main } from '../../scripts/runUuidRehearsal.mjs';
 import { lintProgramMigration } from '../../../../scripts/migration-rules.mjs';
 
@@ -349,12 +351,63 @@ describe('interruption helpers and the test-only gated files', () => {
 
   test('the gated files pass the packaged migration rules, and each boundary variant waits exactly once', () => {
     const files = gatedFixtureFiles();
-    for (const file of [GATED_BASE, GATED_EXPAND, GATED_CONTRACT, GATED_AFTER]) expect(lintProgramMigration(files[file])).toEqual([]);
+    for (const file of [GATED_BASE, GATED_EXPAND, GATED_CONTRACT, GATED_REBUILD, GATED_AFTER]) {
+      expect(lintProgramMigration(files[file], { rebuildTables: GATED_REBUILD_TABLES })).toEqual([]);
+    }
+    expect(Object.keys(files).sort()).toEqual(Object.keys(files));
     for (let boundary = 0; boundary <= GATED_CONTRACT_STATEMENTS.length; boundary += 1) {
       const variant = contractWithBoundaryWait(boundary);
       expect(lintProgramMigration(variant)).toEqual([]);
       expect(variant.match(/pg_advisory_xact_lock/g)).toHaveLength(1);
     }
     expect(() => contractWithBoundaryWait(GATED_CONTRACT_STATEMENTS.length + 1)).toThrow('gated_boundary_invalid');
+    for (let boundary = 0; boundary <= GATED_REBUILD_STATEMENTS.length; boundary += 1) {
+      const variant = rebuildWithBoundaryWait(boundary);
+      // The wait is the only statement the rebuild rules refuse: it exists only in the drill.
+      expect(lintProgramMigration(variant, { rebuildTables: GATED_REBUILD_TABLES })).toEqual([
+        expect.stringContaining(`found: SELECT pg_advisory_xact_lock(${BOUNDARY_LOCK_KEY})`)]);
+      expect(variant.match(/pg_advisory_xact_lock/g)).toHaveLength(1);
+    }
+    expect(() => rebuildWithBoundaryWait(-1)).toThrow('gated_boundary_invalid');
+  });
+});
+
+describe('verification of a rebuilt table', () => {
+  const snapshot = ({ count, type, defaultExpression = null, jsonTotal = '4' }) => ({
+    counts: { rag_logs: count, users: '3' },
+    references: {},
+    jsonPaths: { 'rag_logs.details#$.error_id': { status: 'checked', total: jsonTotal, unresolved: '0' } },
+    keys: {},
+    lookups: {},
+    keyShapes: { rag_logs: { type, default: defaultExpression }, users: { type: 'integer', default: "nextval('users_id_seq'::regclass)" } },
+  });
+  const before = snapshot({ count: '40', type: 'bigint', defaultExpression: "nextval('rag_logs_id_seq'::regclass)" });
+
+  test('a marked table that a rebuild emptied and re-keyed passes; its counts and JSON paths are not compared', () => {
+    const after = snapshot({ count: '0', type: 'uuid', defaultExpression: 'uuidv7()', jsonTotal: '0' });
+    expect(rebuiltTables(before, after, ['rag_logs'])).toEqual(['rag_logs']);
+    expect(compareSnapshots(before, after, { rebuildTables: ['rag_logs'] })).toEqual([]);
+  });
+
+  test('a rebuilt table that still holds rows or lacks the uuidv7() default fails', () => {
+    const after = snapshot({ count: '2', type: 'uuid', defaultExpression: 'gen_random_uuid()', jsonTotal: '1' });
+    expect(compareSnapshots(before, after, { rebuildTables: ['rag_logs'] })).toEqual([
+      'rebuilt table rag_logs holds 2 row(s); a rebuild empties it',
+      'rebuilt table rag_logs key default is gen_random_uuid(), not uuidv7()',
+      'JSON path rag_logs.details#$.error_id of a rebuilt table holds 1 value(s)',
+    ]);
+  });
+
+  test('emptying a table the manifest does not mark, or converting a key outside a rebuild, fails closed', () => {
+    const after = snapshot({ count: '0', type: 'uuid', defaultExpression: 'uuidv7()', jsonTotal: '0' });
+    expect(rebuiltTables(before, after, [])).toEqual([]);
+    expect(compareSnapshots(before, after)).toEqual([
+      'key of rag_logs changed from bigint to uuid outside a rebuild; legacy lookups after a contract are not verified yet',
+      'row count of rag_logs changed from 40 to 0',
+      'JSON path rag_logs.details#$.error_id holds 0 value(s), not 4',
+    ]);
+    // A marked table that was not converted in this run is compared as before.
+    const unchanged = snapshot({ count: '40', type: 'bigint', defaultExpression: "nextval('rag_logs_id_seq'::regclass)" });
+    expect(compareSnapshots(before, unchanged, { rebuildTables: ['rag_logs'] })).toEqual([]);
   });
 });

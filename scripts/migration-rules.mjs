@@ -211,6 +211,222 @@ function checkPreconditionRaises(sql, header, problems) {
   }
 }
 
+/**
+ * Splits comment-stripped SQL into top-level statements at semicolons outside quoted text and
+ * dollar-quoted bodies. Each statement is trimmed; empty statements are dropped.
+ */
+export function splitSqlStatements(sql) {
+  const statements = [];
+  let start = 0;
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index];
+    if (char === "'" || char === '"') {
+      let end = index + 1;
+      while (end < sql.length) {
+        if (sql[end] === char && sql[end + 1] === char) { end += 2; continue; }
+        if (sql[end] === char) break;
+        end++;
+      }
+      index = end + 1;
+      continue;
+    }
+    if (char === '$' && !/[A-Za-z0-9_]/.test(sql[index - 1] ?? '')) {
+      const tag = DOLLAR_TAG.exec(sql.slice(index))?.[0];
+      const close = tag ? sql.indexOf(tag, index + tag.length) : -1;
+      if (tag && close !== -1) { index = close + tag.length; continue; }
+    }
+    if (char === ';') {
+      statements.push(sql.slice(start, index));
+      start = index + 1;
+    }
+    index++;
+  }
+  statements.push(sql.slice(start));
+  return statements.map(statement => statement.trim()).filter(Boolean);
+}
+
+/**
+ * The text the destructive-statement rule reads: top-level single-quoted literals are emptied
+ * (they are data, such as a COMMENT ON text), while dollar-quoted bodies are kept whole,
+ * literals included, because a DO block runs at migration time and EXECUTE runs its strings.
+ */
+function destructiveScanText(sql) {
+  let output = '';
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index];
+    if (char === "'") {
+      let end = index + 1;
+      while (end < sql.length) {
+        if (sql[end] === "'" && sql[end + 1] === "'") { end += 2; continue; }
+        if (sql[end] === "'") break;
+        end++;
+      }
+      output += "''";
+      index = end + 1;
+      continue;
+    }
+    if (char === '$' && !/[A-Za-z0-9_]/.test(sql[index - 1] ?? '')) {
+      const tag = DOLLAR_TAG.exec(sql.slice(index))?.[0];
+      const close = tag ? sql.indexOf(tag, index + tag.length) : -1;
+      if (tag && close !== -1) {
+        output += ` ${sql.slice(index, close + tag.length)} `;
+        index = close + tag.length;
+        continue;
+      }
+    }
+    output += char;
+    index++;
+  }
+  return output;
+}
+
+/** The depth-0 text of a DELETE statement from `from` to its end (a semicolon, a closing parenthesis or a dollar tag). */
+function deleteStatementTail(text, from) {
+  let depth = 0;
+  let tail = '';
+  for (let index = from; index < text.length; index++) {
+    const char = text[index];
+    if (char === ';') break;
+    if (char === '$' && DOLLAR_TAG.test(text.slice(index))) break;
+    if (char === '(') { depth++; continue; }
+    if (char === ')') { if (depth === 0) break; depth--; continue; }
+    tail += depth === 0 ? char : ' ';
+  }
+  return tail;
+}
+
+// TRUNCATE as a statement: at the start, after a semicolon, opening a dollar body or a string
+// (EXECUTE 'TRUNCATE ...'), or after a PL/pgSQL keyword. Trigger events (BEFORE TRUNCATE) and
+// privileges (GRANT TRUNCATE) do not match.
+const TRUNCATE_STATEMENT = /(?:^|[;']|\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$|\b(?:BEGIN|THEN|ELSE|LOOP|EXECUTE)\b)\s*TRUNCATE\b/i;
+
+/**
+ * Every program file except a `rebuild` file: no TRUNCATE, no DROP TABLE and no DELETE without a
+ * WHERE clause. Emptying or dropping a table destroys rows, so it belongs only to the gated
+ * rebuild class, which requires a verified backup and a table the manifest marks for it.
+ */
+function checkDestructiveStatements(sql, problems) {
+  const text = destructiveScanText(sql);
+  if (TRUNCATE_STATEMENT.test(text)) {
+    problems.push('TRUNCATE empties a table; only a rebuild file may do that, for tables the reference manifest marks "strategy": "rebuild"');
+  }
+  if (/\bDROP\s+TABLE\b/i.test(text)) {
+    problems.push('DROP TABLE destroys a table and its rows; it is not allowed in a program file');
+  }
+  for (const match of text.matchAll(/\bDELETE\s+FROM\b/gi)) {
+    if (!/\bWHERE\b/i.test(deleteStatementTail(text, match.index + match[0].length))) {
+      problems.push('DELETE without a WHERE clause empties a table; only a rebuild file may do that, with TRUNCATE');
+      break;
+    }
+  }
+}
+
+const NAME_PART = '(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+const QUALIFIED_NAME = `${NAME_PART}(?:\\s*\\.\\s*${NAME_PART}){0,2}`;
+const unquote = part => (part.startsWith('"') ? part.slice(1, -1).replaceAll('""', '"') : part.toLowerCase());
+
+/** `public.t`, `"t"` and `t` are `t`; another schema keeps its prefix, so it never matches a manifest table. */
+function normaliseRelationName(raw) {
+  const parts = raw.match(new RegExp(NAME_PART, 'g')).map(unquote);
+  if (parts.length === 2 && parts[0] === 'public') return parts[1];
+  return parts.join('.');
+}
+
+/** The table of `COMMENT ON COLUMN [schema.]table.column`. */
+function commentColumnTable(raw) {
+  const parts = raw.match(new RegExp(NAME_PART, 'g')).map(unquote);
+  if (parts.length === 3 && parts[0] === 'public') return parts[1];
+  return parts.length === 2 ? parts[0] : parts.slice(0, -1).join('.');
+}
+
+const REBUILD_STATEMENTS = 'TRUNCATE, ALTER TABLE, CREATE INDEX, COMMENT ON, ALTER SEQUENCE, DROP SEQUENCE and SET LOCAL';
+
+/** What one rebuild statement does: `{ kind, tables, sequences }`, or `{ kind: 'other' }`. */
+function readRebuildStatement(statement) {
+  const flat = statement.replace(/\s+/g, ' ');
+  if (/^SET LOCAL\b/i.test(flat)) return { kind: 'set' };
+  let match = new RegExp('^TRUNCATE (?:TABLE )?(.+?)((?: (?:RESTART|CONTINUE) IDENTITY)?(?: (?:CASCADE|RESTRICT))?)$', 'i').exec(flat);
+  if (match) {
+    const names = match[1].split(',').map(name => name.trim().replace(/^ONLY /i, '').replace(/ ?\*$/, ''));
+    if (names.some(name => !new RegExp(`^${QUALIFIED_NAME}$`).test(name))) return { kind: 'other' };
+    return { kind: 'truncate', tables: names.map(normaliseRelationName), cascade: /\bCASCADE$/i.test(match[2]) };
+  }
+  match = new RegExp(`^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?(${QUALIFIED_NAME})(?: \\*)? `, 'i').exec(flat);
+  if (match) return { kind: 'alter', tables: [normaliseRelationName(match[1])] };
+  match = new RegExp(`^CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?(?:${NAME_PART} )?ON (?:ONLY )?(${QUALIFIED_NAME})[ (]`, 'i').exec(flat);
+  if (match) return { kind: 'index', tables: [normaliseRelationName(match[1])] };
+  match = new RegExp(`^COMMENT ON TABLE (${QUALIFIED_NAME}) IS `, 'i').exec(flat);
+  if (match) return { kind: 'comment', tables: [normaliseRelationName(match[1])] };
+  match = new RegExp(`^COMMENT ON COLUMN (${QUALIFIED_NAME}) IS `, 'i').exec(flat);
+  if (match) return { kind: 'comment', tables: [commentColumnTable(match[1])] };
+  match = new RegExp(`^COMMENT ON CONSTRAINT ${NAME_PART} ON (${QUALIFIED_NAME}) IS `, 'i').exec(flat);
+  if (match) return { kind: 'comment', tables: [normaliseRelationName(match[1])] };
+  match = new RegExp(`^ALTER SEQUENCE (?:IF EXISTS )?(${QUALIFIED_NAME}) `, 'i').exec(flat);
+  if (match) return { kind: 'sequence', sequences: [normaliseRelationName(match[1])], cascade: false };
+  match = /^DROP SEQUENCE (?:IF EXISTS )?(.+?)( (?:CASCADE|RESTRICT))?$/i.exec(flat);
+  if (match) {
+    const names = match[1].split(',').map(name => name.trim());
+    if (names.some(name => !new RegExp(`^${QUALIFIED_NAME}$`).test(name))) return { kind: 'other' };
+    return { kind: 'sequence', sequences: names.map(normaliseRelationName), cascade: /CASCADE/i.test(match[2] ?? '') };
+  }
+  return { kind: 'other' };
+}
+
+/**
+ * A `rebuild` file empties and re-keys tables the reference manifest marks `strategy: "rebuild"`.
+ * It may run only plain statements of a fixed list, so every table it touches is visible here:
+ * a table is touched when a statement names it as its target (TRUNCATE, ALTER TABLE, CREATE INDEX
+ * ... ON, COMMENT ON TABLE/COLUMN/CONSTRAINT ... ON); a sequence is touched by ALTER or DROP
+ * SEQUENCE. Every touched table must be marked and emptied by a TRUNCATE before any other
+ * statement names it; every touched sequence must be a marked table's key sequence. CASCADE is
+ * refused because it would reach tables the file does not name. Tables named only inside a
+ * constraint definition (REFERENCES) are not counted as touched.
+ */
+function checkRebuild(sql, rebuildTables, problems) {
+  const marked = rebuildTables ?? new Map();
+  const sequences = new Set([...marked.values()].map(entry => entry?.sequence).filter(Boolean));
+  const emptied = new Set();
+  const unmarked = new Set();
+  for (const statement of splitSqlStatements(sql)) {
+    const read = readRebuildStatement(statement);
+    if (read.kind === 'set') continue;
+    if (read.kind === 'other') {
+      problems.push(`a rebuild file may run only ${REBUILD_STATEMENTS} statements, so every table it touches can be checked; ` +
+        `found: ${statement.replace(/\s+/g, ' ').slice(0, 80)}`);
+      continue;
+    }
+    if (read.cascade) problems.push(`CASCADE is not allowed in a rebuild file; it reaches tables the file does not name: ${statement.replace(/\s+/g, ' ').slice(0, 80)}`);
+    if (read.kind === 'sequence') {
+      for (const name of read.sequences) {
+        if (!sequences.has(name)) problems.push(`sequence ${name} is not the key sequence of a table marked "strategy": "rebuild" in the reference manifest`);
+      }
+      continue;
+    }
+    for (const table of read.tables) {
+      if (!marked.has(table)) unmarked.add(table);
+      if (read.kind === 'truncate') emptied.add(table);
+      else if (!emptied.has(table)) problems.push(`${table} must be emptied by TRUNCATE before a rebuild file alters it`);
+    }
+  }
+  for (const table of [...unmarked].sort()) {
+    problems.push(`${table} is not marked "strategy": "rebuild" in the reference manifest; a rebuild file may touch only marked tables`);
+  }
+  if (emptied.size === 0) problems.push('a rebuild file must empty at least one marked table with TRUNCATE');
+}
+
+/**
+ * Tables the reference manifest marks for rebuild, from the raw JSON (the lint runs before server
+ * dependencies are installed, so it does not use the manifest's zod schema). Map of table to
+ * `{ column, sequence }`.
+ */
+export function rebuildTablesFromManifest(manifest) {
+  const keys = Array.isArray(manifest?.keys) ? manifest.keys : [];
+  return new Map(keys.filter(key => key?.strategy === 'rebuild' && typeof key.table === 'string')
+    .map(key => [key.table, { column: key.column, sequence: key.sequence }]));
+}
+
 function checkTransactionControl(sql, problems) {
   // Function and DO bodies have their own BEGIN/END; only top-level statements count.
   const topLevel = sql.replace(/(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$)[\s\S]*?\1/g, '$1$1');
@@ -219,13 +435,17 @@ function checkTransactionControl(sql, problems) {
   if (control) problems.push('transaction control (BEGIN, COMMIT, ROLLBACK, END) is not allowed: the runner owns the transaction and its time bound');
 }
 
-/** Problems for one in-regime file; an empty array means it passes. */
-export function lintProgramMigration(contents) {
+/**
+ * Problems for one in-regime file; an empty array means it passes. `rebuildTables` is the
+ * manifest's rebuild-marked tables (`rebuildTablesFromManifest`); without it no table is marked,
+ * so any rebuild file fails.
+ */
+export function lintProgramMigration(contents, { rebuildTables = new Map() } = {}) {
   const problems = [];
   const parsed = parseMigrationClassHeader(contents);
   if (!parsed.ok) {
     problems.push(`line 2 must be a valid class header (${parsed.reason}): ` +
-      '-- classifarr-migration: class=<additive|expand|contract|tighten> [domain=<slug>] [requires=<gate>,...]');
+      '-- classifarr-migration: class=<additive|expand|contract|tighten|rebuild> [domain=<slug>] [requires=<gate>,...]');
   }
   const migrationClass = parsed.ok ? parsed.header.migrationClass : null;
   const sql = stripSqlComments(String(contents).replace(/^﻿/, ''));
@@ -243,6 +463,8 @@ export function lintProgramMigration(contents) {
   checkTimeouts(sql, problems);
   checkTransactionControl(sql, problems);
   if (migrationClass === 'expand') checkExpand(sql, problems);
+  if (migrationClass === 'rebuild') checkRebuild(sql, rebuildTables, problems);
+  else checkDestructiveStatements(sql, problems);
   checkPreconditionRaises(sql, parsed.ok ? parsed.header : null, problems);
   return problems;
 }

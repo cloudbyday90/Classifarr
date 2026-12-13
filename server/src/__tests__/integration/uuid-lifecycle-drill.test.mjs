@@ -9,8 +9,11 @@ import { createPreContractDumpDriver } from '../../services/preContractDump/driv
 import { computeLedgerDigest, readPreContractEvidence } from '../../services/preContractDump/manifest.mjs';
 import { createPreContractStorage } from '../../services/preContractDump/storage.mjs';
 import { createReconcileRegistry } from '../../services/uuidReconcile/registry.mjs';
-import { lintProgramMigration } from '../../../../scripts/migration-rules.mjs';
+import { lintProgramMigration, rebuildTablesFromManifest } from '../../../../scripts/migration-rules.mjs';
 import { preparePinnedReleaseExtensions, readPinnedReleaseSchema } from '../../scripts/pinnedReleaseSchema.mjs';
+import { readReferenceCatalog } from '../../scripts/referenceManifest/catalogQueries.mjs';
+import { diffReferenceManifest, formatReferenceManifestDiff } from '../../scripts/referenceManifest/manifestDiff.mjs';
+import { loadReferenceManifest, validateReferenceManifest } from '../../scripts/referenceManifest/manifestSchema.mjs';
 import { compareEvidenceHashes, hashImmutableEvidence } from '../../scripts/uuidRehearsal/evidenceHashes.mjs';
 import { catalogDifference, runPendingFileInterruptions } from '../../scripts/uuidRehearsal/interruption.mjs';
 import { migrateToCompletion, REHEARSAL_MIGRATIONS_DIR, reconcileToCompletion } from '../../scripts/uuidRehearsal/migrationStep.mjs';
@@ -38,6 +41,9 @@ const BASE = '20990101_000050_drill_base.sql';
 const EXPAND = '20990101_000100_drill_expand.sql';
 const CONTRACT = '20990101_000200_drill_contract.sql';
 const DOMAIN = 'drill';
+const REBUILD_BASE = '20990101_000300_drill_rebuild_base.sql';
+const REBUILD = '20990101_000400_drill_rebuild.sql';
+const REBUILD_DOMAIN = 'drill_rebuild';
 
 const FILES = Object.freeze({
   [BASE]: program('class=additive', `CREATE TABLE drill_parent (id bigserial PRIMARY KEY, name text NOT NULL,
@@ -68,7 +74,26 @@ END $precondition$;
 ALTER TABLE drill_parent ALTER COLUMN uid SET NOT NULL;
 ALTER TABLE drill_child ALTER COLUMN parent_id_uid SET NOT NULL;
 ALTER TABLE drill_child ADD CONSTRAINT drill_child_parent_id_uid_fkey FOREIGN KEY (parent_id_uid) REFERENCES drill_parent (uid);`),
+  // A disposable table that nothing points at, rebuilt in one release: emptied and re-keyed in place.
+  [REBUILD_BASE]: program('class=additive', `CREATE TABLE drill_disposable (id bigserial PRIMARY KEY, note text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX drill_disposable_note_idx ON drill_disposable (note);`),
+  [REBUILD]: program(`class=rebuild domain=${REBUILD_DOMAIN}`, `TRUNCATE drill_disposable;
+ALTER TABLE drill_disposable ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE drill_disposable ALTER COLUMN id TYPE uuid USING NULL::uuid;
+ALTER TABLE drill_disposable ALTER COLUMN id SET DEFAULT uuidv7();
+ALTER TABLE drill_disposable ADD CONSTRAINT drill_disposable_id_v7 CHECK (uuid_extract_version(id) = 7);
+DROP SEQUENCE drill_disposable_id_seq;`),
 });
+
+/** The packaged reference manifest plus the disposable table, marked for rebuild, in `state`. */
+function rebuildManifest(state) {
+  const manifest = structuredClone(loadReferenceManifest());
+  manifest.keys.push({ table: 'drill_disposable', column: 'id', type: 'bigint', sequence: 'drill_disposable_id_seq', generator: 'serial',
+    exposure: 'D', legacy: 'drop', phase: 2, state, strategy: 'rebuild' });
+  return manifest;
+}
+const REBUILD_TABLES = rebuildTablesFromManifest(rebuildManifest('legacy'));
 
 const REGISTRY = createReconcileRegistry([
   { referenceId: 'drill_parent.id', domain: DOMAIN, mode: 'fill_own_uid', table: 'drill_parent', keyColumns: ['id'], uidColumn: 'uid',
@@ -192,17 +217,17 @@ describe('the key replacement lifecycle on test-only tables', () => {
     return opened;
   }
 
-  /** The real backup driver takes and verifies a backup for the held contract; returns its valid evidence. */
-  async function takeBackup(on, store) {
+  /** The real backup driver takes and verifies a backup for the held gated file; returns its valid evidence. */
+  async function takeBackup(on, store, { heldBefore = CONTRACT, domain = DOMAIN } = {}) {
     const current = await ledger(on);
     const driver = createPreContractDumpDriver({ database: { ...poolDbClient(on), pool: on }, storage: store, platform: 'linux',
       run: containerTools(handle), canExecute: async () => {}, statfs: async () => ({ bavail: 1e12, bsize: 1 }), logger: NO_LOG });
-    const target = { heldBefore: CONTRACT, domain: DOMAIN, ledgerDigest: computeLedgerDigest(current), ledgerCount: current.length,
+    const target = { heldBefore, domain, ledgerDigest: computeLedgerDigest(current), ledgerCount: current.length,
       evidence: { status: 'missing', evidence: null } };
     await driver.refresh(target);
     expect(await driver.runIfDue(target)).toMatchObject({ ran: true, outcome: 'complete' });
     const evidence = await readPreContractEvidence({ storage: store, now: new Date(),
-      identity: { heldBefore: CONTRACT, ledgerDigest: target.ledgerDigest, ledgerCount: target.ledgerCount } });
+      identity: { heldBefore, ledgerDigest: target.ledgerDigest, ledgerCount: target.ledgerCount } });
     expect(evidence.status).toBe('valid');
     return { ledger: current, evidence: evidence.evidence };
   }
@@ -222,7 +247,11 @@ describe('the key replacement lifecycle on test-only tables', () => {
   }, 120_000);
 
   test('the test-only files pass the rules packaged files must pass', () => {
-    for (const file of Object.values(FILES)) expect(lintProgramMigration(file)).toEqual([]);
+    for (const file of Object.values(FILES)) expect(lintProgramMigration(file, { rebuildTables: REBUILD_TABLES })).toEqual([]);
+    // The rebuild file passes only because the test manifest marks its table, and that mark is valid.
+    expect(lintProgramMigration(FILES[REBUILD])).toEqual(expect.arrayContaining([
+      expect.stringContaining('drill_disposable is not marked "strategy": "rebuild"')]));
+    expect(validateReferenceManifest(rebuildManifest('legacy'))).toEqual([]);
   });
 
   test('release by release: the packaged files and the base table, then a copy for the interruption drill', async () => {
@@ -353,4 +382,121 @@ describe('the key replacement lifecycle on test-only tables', () => {
     expect(contract.findings).toEqual([]);
     expect(contract.files[0]).toMatchObject({ migration: CONTRACT, terminated: true, ledgerUnchanged: true, catalogUnchanged: true, recovered: true });
   }, 300_000);
+
+  describe('a rebuild: a disposable table emptied and given a UUIDv7 key in one release', () => {
+    const REBUILT = 'uuid_rehearsal_drill_rebuild';
+    const REBUILT_COPY = 'uuid_rehearsal_drill_rebuild_interrupt';
+    const REBUILT_RESTORED = 'uuid_rehearsal_drill_rebuild_restored';
+    let rebuilt, rebuildStorage;
+    const rebuildEvidence = evidence => readPreContractEvidence({ storage: rebuildStorage, ...evidence });
+    const rebuildState = {};
+
+    /** Rows, key shape and sequence of the disposable table. */
+    async function disposable(on) {
+      const { rows } = await on.query(`SELECT (SELECT count(*) FROM drill_disposable)::int AS rows,
+          format_type(a.atttypid, a.atttypmod) AS type, pg_get_expr(d.adbin, d.adrelid) AS default_expression,
+          to_regclass('public.drill_disposable_id_seq') IS NOT NULL AS sequence,
+          EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'drill_disposable_id_v7') AS version_check,
+          EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'drill_disposable_note_idx') AS note_index
+        FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = 'drill_disposable'::regclass AND a.attname = 'id'`);
+      return rows[0];
+    }
+    const disposableRows = async on => (await on.query('SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) AS rows FROM drill_disposable t')).rows[0].rows;
+
+    beforeAll(async () => {
+      rebuildStorage = createPreContractStorage({ root: path.join(root, 'rebuild-backups') });
+      rebuilt = await pinnedDatabase(REBUILT);
+    }, 300_000);
+
+    afterAll(async () => {
+      await rebuilt?.end();
+    });
+
+    test('the packaged files and the disposable table with rows, then a copy for the interruption drill', async () => {
+      await migrateToCompletion({ dbClient: poolDbClient(rebuilt), pool: rebuilt, fileSystem: releaseFiles([REBUILD_BASE]), registry: REGISTRY });
+      await rebuilt.query("INSERT INTO drill_disposable (note) SELECT 'disposable ' || g FROM generate_series(1, 40) AS g");
+      expect(await disposable(rebuilt)).toEqual({ rows: 40, type: 'bigint', default_expression: "nextval('drill_disposable_id_seq'::regclass)",
+        sequence: true, version_check: false, note_index: true });
+      rebuildState.ledgerBefore = await ledger(rebuilt);
+      await rebuilt.end();
+      await handle.createDatabase(REBUILT_COPY, { template: REBUILT });
+      rebuilt = handle.pool(REBUILT);
+    }, 300_000);
+
+    test('held for its backup alone (no reconcile work), then the backup driver takes and verifies a real backup', async () => {
+      const options = { on: rebuilt, store: rebuildStorage };
+      expect(await run([REBUILD_BASE, REBUILD], options)).toEqual({ status: 'held', heldBefore: REBUILD, reasons: ['dump_required'],
+        applied: 0, total: rebuildState.ledgerBefore.length });
+      expect(await disposable(rebuilt)).toMatchObject({ rows: 40, type: 'bigint' });
+      const backup = await takeBackup(rebuilt, rebuildStorage, { heldBefore: REBUILD, domain: REBUILD_DOMAIN });
+      rebuildState.backupFile = rebuildStorage.path(`${backup.evidence.id}.dump`);
+      rebuildState.before = { ledger: backup.ledger, catalog: await handle.dumpCatalog(REBUILT), rows: await disposableRows(rebuilt) };
+      expect(rebuildState.before.rows).toHaveLength(40);
+    }, 300_000);
+
+    test('applied through the gate: empty, id is a uuid defaulting to uuidv7(), the sequence is gone and new rows get UUIDv7 keys', async () => {
+      expect(await run([REBUILD_BASE, REBUILD], { on: rebuilt, store: rebuildStorage }))
+        .toEqual({ applied: 1, total: rebuildState.before.ledger.length + 1, method: 'migrations' });
+      expect((await ledger(rebuilt)).at(-1)).toBe(REBUILD);
+      expect(await disposable(rebuilt)).toEqual({ rows: 0, type: 'uuid', default_expression: 'uuidv7()', sequence: false,
+        version_check: true, note_index: true });
+      const gateRow = (await rebuilt.query(`SELECT status, domain, completed_at IS NOT NULL AS completed FROM schema_upgrade_work
+        WHERE work_kind = 'contract_gate' AND work_key = $1`, [REBUILD])).rows[0];
+      expect(gateRow).toEqual({ status: 'complete', domain: REBUILD_DOMAIN, completed: true });
+      // The manifest's contracted shape (uuid primary key, uuidv7() default, version check, no uid, no legacy_id) holds
+      // for the rebuilt key; the legacy shape no longer does. Other findings come from the pinned release's ledger table.
+      const manifest = rebuildManifest('contracted');
+      expect(validateReferenceManifest(manifest)).toEqual([]);
+      const client = await rebuilt.connect();
+      let catalog;
+      try {
+        await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        catalog = await readReferenceCatalog(client);
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+      const drillFindings = value => diffReferenceManifest(value, catalog).filter(finding => finding.subject.startsWith('drill_disposable'));
+      expect(formatReferenceManifestDiff(drillFindings(manifest))).toBe(formatReferenceManifestDiff([]));
+      expect(drillFindings(rebuildManifest('legacy')).length).toBeGreaterThan(0);
+      rebuildState.after = { ledger: await ledger(rebuilt), catalog: await handle.dumpCatalog(REBUILT) };
+
+      const inserted = (await rebuilt.query(`INSERT INTO drill_disposable (note) VALUES ('after rebuild')
+        RETURNING id::text AS id, uuid_extract_version(id) AS version`)).rows[0];
+      expect(inserted.version).toBe(7);
+      expect(inserted.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      await expect(rebuilt.query("INSERT INTO drill_disposable (id, note) VALUES ('00000000-0000-4000-8000-000000000000', 'v4')"))
+        .rejects.toMatchObject({ code: '23514' });
+    }, 300_000);
+
+    test('the verified backup restores the rows and the integer key as they were before the rebuild', async () => {
+      await handle.createDatabase(REBUILT_RESTORED, { template: 'template0' });
+      await handle.copyFileIn(rebuildState.backupFile, 'drill_rebuild_restore.dump');
+      await handle.restoreDump(REBUILT_RESTORED, 'drill_rebuild_restore.dump');
+      const restored = handle.pool(REBUILT_RESTORED);
+      try {
+        expect(await ledger(restored)).toEqual(rebuildState.before.ledger);
+        expect(catalogDifference(await handle.dumpCatalog(REBUILT_RESTORED), rebuildState.before.catalog)).toBeNull();
+        expect(await disposableRows(restored)).toEqual(rebuildState.before.rows);
+        expect(await disposable(restored)).toMatchObject({ rows: 40, type: 'bigint', sequence: true, version_check: false });
+      } finally {
+        await restored.end();
+      }
+    }, 300_000);
+
+    test('interrupted once on a copy and run again, the rebuild converges to the uninterrupted result', async () => {
+      const drill = await runPendingFileInterruptions({ handle, database: REBUILT_COPY, baseline: rebuildState.ledgerBefore, pending: [REBUILD],
+        seed: 12, readEvidence: rebuildEvidence, registry: REGISTRY, fileSystem: releaseFiles([REBUILD_BASE, REBUILD]),
+        expected: rebuildState.after });
+      expect(drill.findings).toEqual([]);
+      expect(drill.files[0]).toMatchObject({ migration: REBUILD, terminated: true, ledgerUnchanged: true, catalogUnchanged: true, recovered: true });
+      const copy = handle.pool(REBUILT_COPY);
+      try {
+        expect(await disposable(copy)).toMatchObject({ rows: 0, type: 'uuid', default_expression: 'uuidv7()', sequence: false });
+      } finally {
+        await copy.end();
+      }
+    }, 300_000);
+  });
 });

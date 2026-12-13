@@ -110,7 +110,7 @@ describe('manifest structure rules', () => {
             'references: id child.note_parent_id is listed more than once',
             'classification: child.note_parent_id is classified more than once',
             'child.parent_id: a constrained reference cannot survive target deletion',
-            'child.id: class D keys drop the legacy value and every other class retains it',
+            'child.id: class D and rebuilt keys drop the legacy value and every other key retains it',
         ]));
     });
 
@@ -127,6 +127,87 @@ describe('manifest structure rules', () => {
             'child.id: a loose_pk reference needs a sharedKeys entry',
             'classification: child.id is classified more than once',
         ]));
+    });
+
+    test('the rebuild marker is accepted on a key nothing points at, with legacy drop', () => {
+        const manifest = legacyManifest();
+        // child is a class D leaf: no reference, JSON path, cursor, text ID column or surface targets it.
+        key(manifest, 'child').strategy = 'rebuild';
+        expect(validateReferenceManifest(manifest)).toEqual([]);
+        key(manifest, 'child').state = 'contracted';
+        expect(validateReferenceManifest(manifest)).toEqual([]);
+        // A class C key may be rebuilt, but it then drops its legacy value too.
+        const configuration = legacyManifest();
+        Object.assign(key(configuration, 'child'), { exposure: 'C', legacy: 'drop', strategy: 'rebuild' });
+        expect(validateReferenceManifest(configuration)).toEqual([]);
+        key(configuration, 'child').legacy = 'retain';
+        expect(validateReferenceManifest(configuration)).toEqual(expect.arrayContaining([
+            'child.id: class D and rebuilt keys drop the legacy value and every other key retains it',
+            'child.id: strategy rebuild drops the legacy value; legacy must be drop',
+        ]));
+        key(manifest, 'child').strategy = 'migrate';
+        expect(validateReferenceManifest(manifest).some(issue => issue.startsWith('keys.0.strategy'))).toBe(true);
+    });
+
+    test('the rebuild marker is refused on a table anything kept points at', () => {
+        const manifest = legacyManifest();
+        // parent is the target of a foreign key and a loose reference.
+        Object.assign(key(manifest, 'parent'), { strategy: 'rebuild', exposure: 'D', legacy: 'drop' });
+        expect(validateReferenceManifest(manifest)).toEqual([
+            'parent.id: strategy rebuild is refused: reference child.note_parent_id (loose) points at it',
+            'parent.id: strategy rebuild is refused: reference child.parent_id (fk) points at it',
+        ]);
+
+        const refused = issues => validateReferenceManifest(issues).filter(issue => issue.startsWith('child.id: strategy rebuild'));
+        const marked = () => {
+            const value = legacyManifest();
+            key(value, 'child').strategy = 'rebuild';
+            return value;
+        };
+        const json = (paths, table = 'parent') => ({ table, column: 'payload', type: 'jsonb', phase: 7, ids: 'paths',
+            writers: ['server/src/scripts/runReferenceManifestReport.mjs'], paths });
+        const path = extra => ({ path: '$.child', target: 'child.id', encoding: 'number', role: 'link', immutable: false, ...extra });
+
+        let manifestWith = marked();
+        manifestWith.jsonColumns.push(json([path({ role: 'idempotency_key' })]));
+        expect(refused(manifestWith)).toEqual(['child.id: strategy rebuild is refused: JSON path parent.payload#$.child (idempotency_key) points at it']);
+
+        manifestWith = marked();
+        manifestWith.jsonColumns.push(json([{ path: '$.note', target: 'parent.id', encoding: 'number', role: 'evidence', immutable: true,
+            evidenceScope: '$' }], 'child'));
+        expect(refused(manifestWith)).toEqual(['child.id: strategy rebuild is refused: JSON path child.payload#$.note is immutable evidence']);
+
+        manifestWith = marked();
+        manifestWith.textIdColumns.push({ table: 'parent', column: 'child_ref', type: 'text', class: 'internal_ref', target: 'child.id',
+            encoding: 'decimal_text', role: 'link', immutable: false, phase: 2, writers: [], note: 'A test-only text reference.' });
+        manifestWith.textIdColumns.push({ table: 'child', column: 'proof', type: 'text', class: 'internal_ref', target: 'parent.id',
+            encoding: 'decimal_text', role: 'evidence', immutable: true, phase: 7, writers: [], note: 'A test-only immutable column.' });
+        expect(refused(manifestWith)).toEqual([
+            'child.id: strategy rebuild is refused: text ID column parent.child_ref points at it',
+            'child.id: strategy rebuild is refused: text ID column child.proof is immutable evidence',
+        ]);
+
+        manifestWith = marked();
+        manifestWith.cursors.push({ id: 'parent.child_scan', storage: 'transient', target: 'child.id', ordering: 'Ascending child id.',
+            consumers: ['server/src/scripts/runReferenceManifestReport.mjs'], phase: 2 });
+        manifestWith.externalSurfaces.push({ id: 'child.route', kind: 'rest_path', format: '/api/child/:id', carries: ['child.id'],
+            producers: [], parsers: ['server/src/scripts/runReferenceManifestReport.mjs'], legacyResolution: 'none_historical',
+            immutable: false, phase: 2, note: 'A test-only route carrying child ids.' });
+        manifestWith.gateway.references[0].target = 'child.id';
+        expect(refused(manifestWith)).toEqual([
+            'child.id: strategy rebuild is refused: gateway reference ollama_gateway.request_binding.source_task_id points at it',
+            'child.id: strategy rebuild is refused: cursor parent.child_scan points at it',
+            'child.id: strategy rebuild is refused: external surface child.route carries its IDs',
+        ]);
+
+        for (const exposure of ['A', 'B', 'E']) {
+            manifestWith = marked();
+            Object.assign(key(manifestWith, 'child'), { exposure, legacy: 'drop' });
+            expect(refused(manifestWith)).toEqual([expect.stringContaining(`is refused for exposure ${exposure}`)]);
+        }
+        manifestWith = marked();
+        key(manifestWith, 'child').state = 'expanded';
+        expect(refused(manifestWith)).toEqual(['child.id: strategy rebuild moves from legacy straight to contracted; state expanded is refused']);
     });
 
     test('rejects malformed writer paths and unknown fields through zod', () => {

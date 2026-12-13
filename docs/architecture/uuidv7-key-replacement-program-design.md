@@ -71,9 +71,23 @@ counts come from one small instance and are not a sizing study.
 
 - **Scope.** All 114 keys. Release N ships expand and code conversion, and
   release N+1 ships the PK swap (contract). The committed scope is Phase 0 plus
-  the Phase 1 pilot (`error_log`, `app_log`, `rag_logs`,
-  `task_queue_cleanup_history`) through contract and soak. The program is then
+  the Phase 1 pilot through contract and soak: migrate `error_log`, `app_log`
+  and `task_queue_cleanup_history`; rebuild `rag_logs`. The program is then
   reassessed.
+- **Rebuild instead of migrate (named exception, 2026-12-12).** A table may be
+  rebuilt (emptied and given a UUIDv7 key in place) instead of migrated only under
+  a strict rule: its data is disposable or re-fetchable, and nothing kept points at
+  it (no receipts, History or evidence JSON links, Discord controls, archives, or
+  external surfaces that need old IDs). The loss scope is the lossless and
+  stated-loss tables of the
+  [rebuild analysis](uuidv7-rebuild-class-design.md#candidates-not-marks), each
+  confirmed by a reader and writer check when its phase starts; a wrong guess moves
+  the table back to migrate. `media_server_items` migrates. A rebuild is one
+  release, with no expand and contract split, and has the same safety net as a
+  contract: an automatic verified backup, held instead of crashed, and the in-app
+  restore built before the first rebuild ships. Refilling rebuilt data that needs
+  it (collections, profiles, embeddings) is automatic bounded background work with
+  UI status. Old IDs of a rebuilt table never resolve; it keeps no `legacy_id`.
 - **Mechanism.** Expand and contract per domain. The application writes both
   IDs and no synchronisation triggers are used. Each table's own `uid` is
   added nullable and then gets `DEFAULT uuidv7()`, because a volatile default
@@ -155,7 +169,7 @@ counts come from one small instance and are not a sizing study.
 | Phase | Scope |
 | --- | --- |
 | 0 | Foundations; no table converted |
-| 1 | Pilot: the four log tables, through contract and soak |
+| 1 | Pilot: migrate `error_log`, `app_log`, `task_queue_cleanup_history`; rebuild `rag_logs`; through contract and soak |
 | 2 | Remaining internal-only leaves |
 | 3 | Queue, including gateway `source_task_id` |
 | 4 | Classification History, Discord marker `v2`, frame `v4` |
@@ -227,6 +241,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-10 | [Backfill UUIDv7 constructor](uuidv7-backfill-constructor-design.md): deterministic SQL function, clamp and caller patterns, first program migration ([outcome](uuidv7-backfill-constructor-outcome.md)) | P0-4, P0-5 |
 | P0-11 | [Rehearsal harness](uuidv7-rehearsal-harness-design.md): developer tool in its own PostgreSQL 18 container (dump file or synthetic source, never a live target); manifest-driven key-offset 10x amplifier with hints in `reference-amplifier.json`; immutable evidence digests; real runner, contract gate and reconciler to completion; 30 s per-file budget at 10 copies; pre-migration dump restored and compared with the pinned previous release; interruption per pending file and at every gated statement boundary; receipt under `.tmp/uuid-rehearsal/`; small end-to-end run in CI ([outcome](uuidv7-rehearsal-harness-outcome.md)) | P0-3b, P0-9, P0-10 |
 | P0-12 | [Upgrade readiness](uuidv7-upgrade-readiness-design.md): CI lifecycle drill on test-only tables through the real runner, gate, reconciler, backup and restore, including a one-shot skip-release upgrade and interruptions; gated-first ordering checked in CI against the newest release tag (no runtime hold, so skipped releases still upgrade); System page readiness card with scheduled read-only checks, one Command Center alert on blockers, and an administrator backup rehearsal that is verified and deleted; `upgrade_readiness` kind in `schema_upgrade_work` ([outcome](uuidv7-upgrade-readiness-outcome.md)) | P0-9, P0-11 |
+| P0-12b | [Rebuild class](uuidv7-rebuild-class-design.md): gated `rebuild` runner class (one release; always requires the verified dump, no reconcile domain or precondition block) through the contract gate; `strategy: rebuild` manifest marker, refused on any table something points at, with no packaged table marked; rebuild-file lint (only TRUNCATE, ALTER and index/comment/sequence statements on marked tables) and a destructive-statement lint for every other program file (no TRUNCATE, DROP TABLE or unfiltered DELETE); rebuild boundaries in the rehearsal tool and the CI drill ([outcome](uuidv7-rebuild-class-outcome.md)) | P0-9, P0-11, P0-12 |
 | P0-13 | Phase 0 outcome and pilot entry check | all |
 
 ## Legacy Discord clarification controls

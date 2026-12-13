@@ -13,7 +13,9 @@
  *   or LEGACY_MIGRATIONS.md
  * - All new migrations must use timestamp format: YYYYMMDD_HHMMSS_description.sql
  * - Files at or after UUID_PROGRAM_FIRST_MIGRATION follow the UUIDv7 program
- *   rules in migration-rules.mjs (class header, time budget, safe DDL)
+ *   rules in migration-rules.mjs (class header, time budget, safe DDL, no
+ *   emptying or dropping of tables outside a rebuild file, and rebuild files
+ *   only on tables the reference manifest marks for rebuild)
  * - Among the files new since the previous release tag, every file that needs
  *   pre-contract work sorts before every file that does not
  */
@@ -22,7 +24,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { isUuidProgramMigration } from '../server/src/config/migrationClass.mjs';
-import { findReleaseOrderViolation, lintProgramMigration, readReleaseBoundary } from './migration-rules.mjs';
+import { findReleaseOrderViolation, lintProgramMigration, readReleaseBoundary, rebuildTablesFromManifest } from './migration-rules.mjs';
 
 const migrationsDir = join(import.meta.dirname, '../database/migrations');
 const legacyListCandidates = [
@@ -126,10 +128,20 @@ for (const file of files) {
 
 console.log('Migration naming check passed.');
 
-// UUIDv7 program rules. Earlier files are exempt and are never edited.
+// UUIDv7 program rules. Earlier files are exempt and are never edited. A rebuild file may touch
+// only tables the reference manifest marks "strategy": "rebuild".
+const manifestPath = join(import.meta.dirname, '../database/schema/reference-manifest.json');
+let rebuildTables;
+try {
+  rebuildTables = rebuildTablesFromManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf8')));
+} catch (error) {
+  console.error(`Could not read the reference manifest ${manifestPath}: ${error.message}`);
+  process.exit(1);
+}
 const programFiles = files.filter(file => isUuidProgramMigration(file)).sort();
 const programProblems = programFiles.flatMap(file =>
-  lintProgramMigration(fs.readFileSync(join(migrationsDir, file), 'utf8')).map(problem => `  - ${file}: ${problem}`));
+  lintProgramMigration(fs.readFileSync(join(migrationsDir, file), 'utf8'), { rebuildTables })
+    .map(problem => `  - ${file}: ${problem}`));
 if (programProblems.length) {
   console.error('Migration program rule check FAILED (docs/architecture/uuidv7-migration-runner-rules-design.md):');
   programProblems.forEach(problem => console.error(problem));

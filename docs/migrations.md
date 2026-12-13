@@ -33,6 +33,27 @@ a class header on line 2, a per-file time bound (`lock_timeout` 5 s,
 `statement_timeout` and `transaction_timeout` 90 s), and lint checks in
 `npm run migration:check`. Each committed file reports its duration.
 
+The header names one class:
+
+| Class | Applied | Purpose |
+| --- | --- | --- |
+| `additive` | Directly | New objects and other changes that keep existing data |
+| `expand` | Directly | Adds key columns beside the legacy ones; never drops or renames a column |
+| `contract` | Through the gate, after preparation and a verified backup | Swaps keys once existing records are prepared |
+| `tighten` | Through the gate, with what its header lists | Tightens constraints |
+| `rebuild` | Through the gate, after a verified backup | Empties a table whose data is disposable and gives it a UUIDv7 key in place, in one release |
+
+Only a `rebuild` file may empty a table, and only tables the reference manifest
+(`database/schema/reference-manifest.json`) marks `"strategy": "rebuild"`. Such a
+file runs only `TRUNCATE`, `ALTER TABLE`, `CREATE INDEX`, `COMMENT ON`,
+`ALTER SEQUENCE`, `DROP SEQUENCE` and `SET LOCAL` statements, empties each table it
+touches before altering it, and never uses `CASCADE`. Every other file in these
+rules is refused when it contains `TRUNCATE`, `DROP TABLE` or a `DELETE FROM`
+without a `WHERE` clause, including inside `DO` blocks and function bodies.
+Comments and single-quoted text are ignored. See the
+[rebuild class design](architecture/uuidv7-rebuild-class-design.md) for the
+eligibility rule and the lint's limits.
+
 Those files need PostgreSQL 18 or newer. Before the first of them, the runner
 reads the connected server's version once. Below 18 it applies nothing from that
 file on, writes nothing for the check, and refuses with
@@ -57,7 +78,7 @@ isolated databases. Update the authoritative schema snapshot using the repositor
 schema tools and document behavior changes under Unreleased.
 
 **Order within a release.** A file that needs prepared records or a backup before
-it applies (a `contract` file, or a `tighten` file that lists `requires=`) must
+it applies (a `contract` or `rebuild` file, or a `tighten` file that lists `requires=`) must
 sort before every other file new in the same release. Otherwise an earlier file
 would be applied first and the backup could no longer be restored by the previous
 version. `npm run migration:check` compares the migration files with the newest
@@ -207,6 +228,12 @@ Classifarr checks again, by itself, that:
 Otherwise the update stays held, nothing from it on is applied, and the upgrade
 page says why. The same check applies however the update starts: at container
 start, after the hold clears, or when maintenance is run separately.
+
+An update that empties a table of disposable data, such as old log entries, and
+gives it new record keys has no records to prepare and no final check: it waits
+only for its verified backup and the administrator actions above. The rows it
+removes come back only by restoring that backup. A failed attempt is rolled back
+and held exactly as described below.
 
 The update is applied in one step. Its first part is a final check of the records
 it changes. If that check finds records that still need preparation, for example

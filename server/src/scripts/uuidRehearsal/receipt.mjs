@@ -40,6 +40,10 @@ const fileSchema = z.strictObject({
   overBudget: z.boolean(),
 });
 
+const boundarySchema = z.strictObject({ boundary: count, terminated: z.boolean(), held: z.array(z.string()),
+  gateFailure: z.string().nullable(), ledgerUnchanged: z.boolean(), catalogUnchanged: z.boolean(),
+  ledgerConverged: z.boolean(), catalogConverged: z.boolean() });
+
 export const receiptSchema = z.strictObject({
   contract: z.literal(REHEARSAL_RECEIPT_CONTRACT),
   runId: z.string().regex(RUN_ID),
@@ -128,9 +132,8 @@ export const receiptSchema = z.strictObject({
     gated: z.strictObject({
       contract: z.string(),
       statements: count,
-      boundaries: z.array(z.strictObject({ boundary: count, terminated: z.boolean(), held: z.array(z.string()),
-        gateFailure: z.string().nullable(), ledgerUnchanged: z.boolean(), catalogUnchanged: z.boolean(),
-        ledgerConverged: z.boolean(), catalogConverged: z.boolean() })),
+      boundaries: z.array(boundarySchema),
+      rebuild: z.strictObject({ file: z.string(), statements: count, boundaries: z.array(boundarySchema) }),
       findings: z.array(z.string()),
     }).nullable(),
   }),

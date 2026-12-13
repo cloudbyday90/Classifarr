@@ -69,6 +69,9 @@ describe('class header parser', () => {
     ['-- classifarr-migration: requires=dump domain=queue class=tighten',
       { migrationClass: 'tighten', domain: 'queue', requires: ['dump'], gated: true }],
     ['-- classifarr-migration: class=tighten domain=queue2   ', { migrationClass: 'tighten', domain: 'queue2', requires: [], gated: true }],
+    ['-- classifarr-migration: class=rebuild domain=pilot_logs', { migrationClass: 'rebuild', domain: 'pilot_logs', requires: [], gated: true }],
+    ['-- classifarr-migration: class=rebuild domain=pilot_logs requires=dump',
+      { migrationClass: 'rebuild', domain: 'pilot_logs', requires: ['dump'], gated: true }],
   ])('accepts %s', (line, header) => {
     const parsed = parse(line);
     expect(parsed).toEqual({ ok: true, header });
@@ -105,6 +108,9 @@ describe('class header parser', () => {
     ['expand without domain', '-- classifarr-migration: class=expand', 'domain_required'],
     ['contract without domain', '-- classifarr-migration: class=contract requires=dump', 'domain_required'],
     ['tighten without domain', '-- classifarr-migration: class=tighten', 'domain_required'],
+    ['rebuild without domain', '-- classifarr-migration: class=rebuild', 'domain_required'],
+    ['rebuild requiring a reconcile domain', '-- classifarr-migration: class=rebuild domain=x requires=reconcile:x', 'requires_reconcile_not_allowed'],
+    ['rebuild requiring a reconcile domain and a dump', '-- classifarr-migration: class=rebuild domain=x requires=dump,reconcile:y', 'requires_reconcile_not_allowed'],
     ['requires on an ungated class', '-- classifarr-migration: class=expand domain=x requires=dump', 'requires_not_gated'],
     ['requires on additive', '-- classifarr-migration: class=additive requires=dump', 'requires_not_gated'],
     ['empty requires entry', '-- classifarr-migration: class=contract domain=x requires=dump,', 'requires_invalid'],
@@ -128,10 +134,10 @@ describe('class header parser', () => {
 });
 
 describe('class constants', () => {
-  test('gated classes are contract and tighten, and the reserved SQLSTATE is outside PostgreSQL classes', () => {
-    expect(MIGRATION_CLASSES).toEqual(['additive', 'expand', 'contract', 'tighten']);
-    expect(GATED_MIGRATION_CLASSES).toEqual(['contract', 'tighten']);
-    expect(MIGRATION_CLASSES.filter(isGatedMigrationClass)).toEqual(['contract', 'tighten']);
+  test('gated classes are contract, tighten and rebuild, and the reserved SQLSTATE is outside PostgreSQL classes', () => {
+    expect(MIGRATION_CLASSES).toEqual(['additive', 'expand', 'contract', 'tighten', 'rebuild']);
+    expect(GATED_MIGRATION_CLASSES).toEqual(['contract', 'tighten', 'rebuild']);
+    expect(MIGRATION_CLASSES.filter(isGatedMigrationClass)).toEqual(['contract', 'tighten', 'rebuild']);
     expect(CONTRACT_PRECONDITION_SQLSTATE).toMatch(/^CF[0-9A-Z]{3}$/);
   });
 });
@@ -142,6 +148,8 @@ describe('release ordering rule', () => {
     expect(requiresPreContractWork(header('-- classifarr-migration: class=contract domain=pilot'))).toBe(true);
     expect(requiresPreContractWork(header('-- classifarr-migration: class=tighten domain=pilot requires=dump'))).toBe(true);
     expect(requiresPreContractWork(header('-- classifarr-migration: class=tighten domain=pilot'))).toBe(false);
+    // A rebuild always needs its backup, so it sorts with the gated files.
+    expect(requiresPreContractWork(header('-- classifarr-migration: class=rebuild domain=pilot'))).toBe(true);
     expect(requiresPreContractWork(header('-- classifarr-migration: class=expand domain=pilot'))).toBe(false);
     expect(requiresPreContractWork(header('-- classifarr-migration: class=additive'))).toBe(false);
   });

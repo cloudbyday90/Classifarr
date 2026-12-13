@@ -13,9 +13,13 @@
  */
 export const UUID_PROGRAM_FIRST_MIGRATION = '20261211_202315_add_backfill_uuidv7_constructor.sql';
 
-export const MIGRATION_CLASSES = Object.freeze(['additive', 'expand', 'contract', 'tighten']);
-/** Classes the runner applies only through the contract gate (services/contractGate.mjs). */
-export const GATED_MIGRATION_CLASSES = Object.freeze(['contract', 'tighten']);
+export const MIGRATION_CLASSES = Object.freeze(['additive', 'expand', 'contract', 'tighten', 'rebuild']);
+/**
+ * Classes the runner applies only through the contract gate (services/contractGate.mjs). A
+ * `rebuild` file empties tables the reference manifest marks `strategy: "rebuild"` and gives
+ * them a UUIDv7 key in place, in one release; it always requires a verified backup.
+ */
+export const GATED_MIGRATION_CLASSES = Object.freeze(['contract', 'tighten', 'rebuild']);
 /** `dump` takes no argument; `reconcile:<domain>` names one domain. */
 export const MIGRATION_GATE_KINDS = Object.freeze(['dump', 'reconcile']);
 /**
@@ -45,7 +49,7 @@ const DOMAIN_CHARACTERS = /^[a-z][a-z0-9_]*$/;
 const MAX_DOMAIN_LENGTH = 63;
 const LICENCE_LINE = /^--.*\bCopyright \(C\)/;
 const HEADER_KEYS = new Set(['class', 'domain', 'requires']);
-const DOMAIN_REQUIRED = new Set(['expand', 'contract', 'tighten']);
+const DOMAIN_REQUIRED = new Set(['expand', 'contract', 'tighten', 'rebuild']);
 
 /** Numeric legacy names and names without a timestamp are never in regime. */
 export function isUuidProgramMigration(filename, firstMigration = UUID_PROGRAM_FIRST_MIGRATION) {
@@ -118,6 +122,10 @@ export function parseMigrationClassHeader(contents) {
     if (!isGatedMigrationClass(migrationClass)) return failure('requires_not_gated');
     const parsed = parseRequires(fields.get('requires'));
     if (parsed.reason) return failure(parsed.reason);
+    // A rebuild has nothing to reconcile: its tables are emptied, so no row waits for a uid.
+    if (migrationClass === 'rebuild' && parsed.gates.some(gate => gate.startsWith('reconcile:'))) {
+      return failure('requires_reconcile_not_allowed');
+    }
     requires = parsed.gates;
   }
   return Object.freeze({
@@ -131,9 +139,10 @@ export function parseMigrationClassHeader(contents) {
 /**
  * The gates a gated file must pass before it is applied. A `contract` file always
  * requires `reconcile:<its domain>` and `dump`, whether its header lists them or not;
- * a `tighten` file requires exactly what it lists. Ungated classes require nothing.
- * The runner, the upgrade hold assessment and the lint all read requirements through
- * this one function, so they cannot disagree about what a file needs.
+ * a `rebuild` file always requires `dump` and never a reconcile domain (the header
+ * parser refuses one); a `tighten` file requires exactly what it lists. Ungated classes
+ * require nothing. The runner, the upgrade hold assessment and the lint all read
+ * requirements through this one function, so they cannot disagree about what a file needs.
  */
 export function effectiveMigrationRequires(header) {
   if (!header?.gated) return Object.freeze([]);
@@ -141,8 +150,8 @@ export function effectiveMigrationRequires(header) {
   if (header.migrationClass === 'contract') {
     const own = `reconcile:${header.domain}`;
     if (!gates.includes(own)) gates.push(own);
-    if (!gates.includes('dump')) gates.push('dump');
   }
+  if ((header.migrationClass === 'contract' || header.migrationClass === 'rebuild') && !gates.includes('dump')) gates.push('dump');
   return Object.freeze(gates);
 }
 
