@@ -228,11 +228,16 @@ and dispatch from a `v*` release tag containing the tag-only guard, never from
 retroactively alter historical tagged workflows or replace secret-access controls.
 
 For v0.49.5-beta, the maintainer chose GitHub's full-release designation to set
-the Latest badge while retaining the beta identifier. The tagged workflow
-applies that designation at publication and skips automatic Docker Hub
-retention for this exact tag. The separately approved GitHub release-page
-retention follows the [release design](../../docs/architecture/release-0.49.5-beta-design.md)
+the Latest badge while retaining the beta identifier. The separately approved
+GitHub release-page retention followed the
+[release design](../../docs/architecture/release-0.49.5-beta-design.md)
 after successful publication verification.
+
+The workflow scopes the Latest designation and the automatic Docker Hub
+retention skip to one exact tag at a time. For v0.49.6-beta the maintainer
+chose both again: the tagged workflow publishes it as Latest and keeps every
+existing Docker Hub version tag. See the
+[release design](../../docs/architecture/release-0.49.6-beta-design.md).
 
 ## 4. Publish only the approved tag
 

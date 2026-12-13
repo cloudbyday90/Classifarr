@@ -9,6 +9,8 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+## [v0.49.6-beta] - 2026-12-13
+
 Development entries were consolidated on 2026-12-13. The
 [complete original record](docs/changelog/CHANGELOG-2026-12-pre-release-0.49.6.md)
 preserves per-change entries, intermediate rehearsals and dependency reviews.

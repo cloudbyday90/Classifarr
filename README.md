@@ -3,20 +3,21 @@
 Route every request to the right library with policy-driven decisions you can trust.
 
 ![License](https://img.shields.io/github/license/cloudbyday90/Classifarr)
-![Version](https://img.shields.io/badge/version-v0.49.5--beta-blue.svg)
+![Version](https://img.shields.io/badge/version-v0.49.6--beta-blue.svg)
 ![Docker Pulls](https://img.shields.io/docker/pulls/cloudbyday90/classifarr)
 
 Classifarr is an AI- and RAG-powered media classification and routing service. It runs as the decision layer between request inputs (Overseerr/Jellyseerr webhooks, manual/API submissions, and media sync) and your automation stack, then uses metadata, policy rules, and AI/RAG signals to auto-route high-confidence matches to the correct Radarr/Sonarr destination while sending low-confidence cases to review.
 
 Classifarr supports movies and TV shows. Library-agnostic learning means discovering what belongs in your movie and TV libraries from their contents, without depending on predefined library names or categories. Music libraries and audio items are ignored based on their source media type.
 
-**Source version:** `v0.49.5-beta`. This beta improves pending-review evidence,
-retry recovery and History ID precision, and adds paginated Policy Tuning
-Suggestions. Read the five-migration upgrade guidance and compatibility notes
-before updating an installation. [Release notes](RELEASE_NOTES.md) ·
-[GitHub release and signed evidence](https://github.com/cloudbyday90/Classifarr/releases/tag/v0.49.5-beta)
+**Source version:** `v0.49.6-beta`. This beta keeps scheduled work from
+stalling the queue, names the cause of background errors in the Logs view and
+keeps exact record IDs across the queue, History and policy recovery. It adds
+no database migration. Read the upgrade notes before updating an installation.
+[Release notes](RELEASE_NOTES.md) ·
+[GitHub release and signed evidence](https://github.com/cloudbyday90/Classifarr/releases/tag/v0.49.6-beta)
 
-**22,338 Docker Hub image pulls** as of 2026-11-24. This count excludes GHCR.
+**22,779 Docker Hub image pulls** as of 2026-12-13. This count excludes GHCR.
 [Repository statistics](https://hub.docker.com/v2/repositories/cloudbyday90/classifarr/)
 
 The production image uses Node 24.22.3 and excludes npm/npx. Source and CI

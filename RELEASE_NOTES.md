@@ -1,11 +1,15 @@
 # Classifarr Release Notes
 
-> Versioning note: these release notes and the UI use public labels such as `v0.49.5-beta`. Package files use semver-safe versions such as `0.49.5-beta`.
+> Versioning note: these release notes and the UI use public labels such as `v0.49.6-beta`. Package files use semver-safe versions such as `0.49.6-beta`.
 
-## Unreleased
+## v0.49.6-beta
 
 **Steadier scheduled work, error logs that name their cause, and exact record
 IDs across the queue, History and policy recovery.**
+
+Classifarr reached **22,779 Docker Hub image pulls** on December 13, 2026.
+This count excludes GHCR.
+[Live repository statistics](https://hub.docker.com/v2/repositories/cloudbyday90/classifarr/)
 
 ### Before upgrading
 
@@ -20,7 +24,8 @@ IDs across the queue, History and policy recovery.**
   change is needed.
 - Scripts that read classification History detail or profiles now receive
   `400` for a malformed or out-of-range ID.
-- The version remains beta.
+- The version remains beta. GitHub lists this version as Latest. Existing
+  deployments update through their configured image channel.
 
 ### Background work and logs
 
@@ -53,7 +58,7 @@ IDs across the queue, History and policy recovery.**
   its policy or library is flagged for maintenance review.
 - The History API guide now describes the administrator requirement, response
   shape and exact ID handling.
-  [Classification History API](https://github.com/cloudbyday90/Classifarr/blob/main/docs/api/classification.md)
+  [Classification History API](https://github.com/cloudbyday90/Classifarr/blob/v0.49.6-beta/docs/api/classification.md)
 
 ### Security and release tooling
 
@@ -75,7 +80,7 @@ IDs across the queue, History and policy recovery.**
 - Moving identifiers to UUIDv7 remains future work. Existing IDs and APIs stay
   compatible.
 
-[Full changelog, including dependency, CI and rehearsal changes](https://github.com/cloudbyday90/Classifarr/blob/main/CHANGELOG.md)
+[Full changelog, including dependency, CI and rehearsal changes](https://github.com/cloudbyday90/Classifarr/blob/v0.49.6-beta/CHANGELOG.md)
 
 ---
 
