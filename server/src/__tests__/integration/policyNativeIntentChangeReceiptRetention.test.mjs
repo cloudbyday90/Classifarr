@@ -80,6 +80,75 @@ async function createNativePurposeFixture({ fixtureKey, term }) {
   return fixture;
 }
 
+function readReceipts(policyId) {
+  return db.query(`
+    SELECT
+      id,
+      receipt_version,
+      policy_id,
+      actor_id,
+      idempotency_key,
+      command_fingerprint,
+      source_intent_version,
+      target_intent_id,
+      target_intent_version,
+      migration_event_id,
+      applied_command_ids,
+      result_status_id
+    FROM policy_native_intent_change_receipts
+    WHERE policy_id = $1
+    ORDER BY target_intent_version ASC
+  `, [policyId]);
+}
+
+/** Re-create one receipt with a creation time this many days before the database clock. */
+async function backdateReceipt(receipt, days) {
+  await db.withTransaction(async client => {
+    await client.query(
+      "SELECT set_config('classifarr.policy_native_intent_change_receipt_maintenance', 'replace_restore', true)",
+    );
+    await client.query(
+      `DELETE FROM policy_native_intent_change_receipts
+       WHERE id = $1`,
+      [receipt.id],
+    );
+    await client.query(
+      `INSERT INTO policy_native_intent_change_receipts (
+         receipt_version,
+         policy_id,
+         actor_id,
+         idempotency_key,
+         command_fingerprint,
+         source_intent_version,
+         target_intent_id,
+         target_intent_version,
+         migration_event_id,
+         applied_command_ids,
+         result_status_id,
+         created_at
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11,
+         NOW() - make_interval(days => $12::integer)
+       )`,
+      [
+        receipt.receipt_version,
+        receipt.policy_id,
+        receipt.actor_id,
+        receipt.idempotency_key,
+        receipt.command_fingerprint,
+        receipt.source_intent_version,
+        receipt.target_intent_id,
+        receipt.target_intent_version,
+        receipt.migration_event_id,
+        JSON.stringify(receipt.applied_command_ids),
+        receipt.result_status_id,
+        days,
+      ],
+    );
+  });
+}
+
 describe('native intent change receipt retention integration', () => {
   const fixtures = [];
 
@@ -119,70 +188,11 @@ describe('native intent change receipt retention integration', () => {
     });
     expect(second.statusId).toBe(POLICY_NATIVE_INTENT_CHANGE_RESULT_STATUS_IDS.APPLIED);
 
-    const receipts = await db.query(`
-      SELECT
-        id,
-        receipt_version,
-        policy_id,
-        actor_id,
-        idempotency_key,
-        command_fingerprint,
-        source_intent_version,
-        target_intent_id,
-        target_intent_version,
-        migration_event_id,
-        applied_command_ids,
-        result_status_id
-      FROM policy_native_intent_change_receipts
-      WHERE policy_id = $1
-      ORDER BY target_intent_version ASC
-    `, [fixture.policyId]);
+    const receipts = await readReceipts(fixture.policyId);
     const expiredReceipt = receipts.rows[0];
     const recentReceiptId = receipts.rows[1].id;
 
-    await db.withTransaction(async client => {
-      await client.query(
-        "SELECT set_config('classifarr.policy_native_intent_change_receipt_maintenance', 'replace_restore', true)",
-      );
-      await client.query(
-        `DELETE FROM policy_native_intent_change_receipts
-         WHERE id = $1`,
-        [expiredReceipt.id],
-      );
-      await client.query(
-        `INSERT INTO policy_native_intent_change_receipts (
-           receipt_version,
-           policy_id,
-           actor_id,
-           idempotency_key,
-           command_fingerprint,
-           source_intent_version,
-           target_intent_id,
-           target_intent_version,
-           migration_event_id,
-           applied_command_ids,
-           result_status_id,
-           created_at
-         )
-         VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11,
-           NOW() - INTERVAL '31 days'
-         )`,
-        [
-          expiredReceipt.receipt_version,
-          expiredReceipt.policy_id,
-          expiredReceipt.actor_id,
-          expiredReceipt.idempotency_key,
-          expiredReceipt.command_fingerprint,
-          expiredReceipt.source_intent_version,
-          expiredReceipt.target_intent_id,
-          expiredReceipt.target_intent_version,
-          expiredReceipt.migration_event_id,
-          JSON.stringify(expiredReceipt.applied_command_ids),
-          expiredReceipt.result_status_id,
-        ],
-      );
-    });
+    await backdateReceipt(expiredReceipt, 31);
 
     await expect(db.withTransaction(async client => {
       await client.query(
@@ -248,5 +258,56 @@ describe('native intent change receipt retention integration', () => {
       [fixture.policyId],
     );
     expect(intentVersions.rows.map(row => row.intent_version)).toEqual([3, 4, 5]);
+  });
+
+  test('keeps a receipt the database still protects when the application clock runs ahead', async () => {
+    const fixture = await createNativePurposeFixture({
+      fixtureKey: 'clock-ahead',
+      term: 'clock-ahead-purpose-token',
+    });
+    fixtures.push(fixture);
+
+    for (const [expectedRevision, key, term] of [[3, 'e', 'older-token'], [4, 'f', 'newer-token']]) {
+      const applied = await applyPolicyNativeIntentChange({
+        dbClient: db,
+        policyId: fixture.policyId,
+        expectedRevision,
+        actorId: 1,
+        actorRole: 'admin',
+        idempotencyKey: key.repeat(32),
+        changeCommands: [purposeCommand(term)],
+      });
+      expect(applied.statusId).toBe(POLICY_NATIVE_INTENT_CHANGE_RESULT_STATUS_IDS.APPLIED);
+    }
+
+    const receipts = await readReceipts(fixture.policyId);
+    const [expiredReceipt, protectedReceipt] = receipts.rows;
+    // 31 days old by the database clock: expired by both clocks.
+    await backdateReceipt(expiredReceipt, 31);
+    // 29 days old by the database clock, but past 30 days by an application clock two days ahead.
+    await backdateReceipt(protectedReceipt, 29);
+
+    const logger = { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() };
+    const retentionService = new PolicyNativeIntentChangeReceiptRetentionService({
+      db,
+      logger,
+      lockKey: 2013,
+    });
+    const aheadOfDatabase = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const cleanup = await retentionService.cleanup({ now: aheadOfDatabase, batchSize: 100 });
+
+    expect(cleanup).toEqual(expect.objectContaining({
+      statusId: 'completed',
+      deletedReceiptCount: 1,
+      expiredReceiptCount: 0,
+      hasMore: false,
+    }));
+    expect(logger.error).not.toHaveBeenCalled();
+
+    const persisted = await db.query(
+      'SELECT target_intent_version FROM policy_native_intent_change_receipts WHERE policy_id = $1',
+      [fixture.policyId],
+    );
+    expect(persisted.rows).toEqual([{ target_intent_version: protectedReceipt.target_intent_version }]);
   });
 });

@@ -12,12 +12,21 @@ import {
   POLICY_NATIVE_INTENT_CHANGE_RECEIPT_TABLE,
 } from './policyNativeIntentChangeReceiptContract.mjs';
 import {
+  POLICY_NATIVE_INTENT_CHANGE_RECEIPT_RETENTION_DAYS,
   normalizeReceiptCount,
 } from './policyNativeIntentChangeReceiptRetentionContract.mjs';
 
 const RETENTION_MAINTENANCE_SETTING =
   'classifarr.policy_native_intent_change_receipt_maintenance';
 const RETENTION_MAINTENANCE_PERMIT = 'retention_cleanup';
+
+// The delete guard protects receipts by the database clock. Select by the
+// earlier of the caller's cutoff and that same database cutoff, so an
+// application clock running ahead cannot pick a receipt the guard protects
+// and roll back the whole batch. NOW() is fixed for the transaction, so the
+// summary and the delete agree.
+const EXPIRED_RECEIPT_CUTOFF_SQL =
+  'LEAST($1::timestamptz, NOW() - make_interval(days => $2::integer))';
 
 function firstRow(result) {
   return Array.isArray(result?.rows) ? result.rows[0] || {} : {};
@@ -36,10 +45,10 @@ export async function loadPolicyNativeIntentChangeReceiptRetentionSummary({ clie
     `SELECT
        COUNT(*)::integer AS total_receipt_count,
        COUNT(*) FILTER (
-         WHERE created_at < $1::timestamptz
+         WHERE created_at < ${EXPIRED_RECEIPT_CUTOFF_SQL}
        )::integer AS expired_receipt_count
      FROM ${POLICY_NATIVE_INTENT_CHANGE_RECEIPT_TABLE}`,
-    [cutoff],
+    [cutoff, POLICY_NATIVE_INTENT_CHANGE_RECEIPT_RETENTION_DAYS],
   );
   const row = firstRow(result);
   return {
@@ -60,9 +69,9 @@ export async function deleteExpiredPolicyNativeIntentChangeReceipts({ client, cu
     `WITH expired_receipts AS MATERIALIZED (
        SELECT id
        FROM ${POLICY_NATIVE_INTENT_CHANGE_RECEIPT_TABLE}
-       WHERE created_at < $1::timestamptz
+       WHERE created_at < ${EXPIRED_RECEIPT_CUTOFF_SQL}
        ORDER BY created_at ASC, id ASC
-       LIMIT $2
+       LIMIT $3
        FOR UPDATE SKIP LOCKED
      ),
      deleted_receipts AS (
@@ -73,7 +82,7 @@ export async function deleteExpiredPolicyNativeIntentChangeReceipts({ client, cu
      )
      SELECT COUNT(*)::integer AS deleted_receipt_count
      FROM deleted_receipts`,
-    [cutoff, limit],
+    [cutoff, POLICY_NATIVE_INTENT_CHANGE_RECEIPT_RETENTION_DAYS, limit],
   );
   return normalizeReceiptCount(firstRow(result).deleted_receipt_count);
 }

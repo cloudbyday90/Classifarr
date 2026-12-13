@@ -116,7 +116,16 @@ describe('policyNativeIntentChangeReceiptRetentionService', () => {
     expect(client.calls[permitIndex].params).toEqual(['retention_cleanup']);
     expect(client.calls[deleteIndex].sql).toContain('ORDER BY created_at ASC, id ASC');
     expect(client.calls[deleteIndex].sql).toContain('FOR UPDATE SKIP LOCKED');
-    expect(client.calls[deleteIndex].params).toEqual(['2026-07-17T12:00:00.000Z', 2]);
+    expect(client.calls[deleteIndex].params).toEqual(['2026-07-17T12:00:00.000Z', 30, 2]);
+    const summaryCalls = client.calls.filter(call => call.sql.includes('total_receipt_count'));
+    expect(summaryCalls).toHaveLength(2);
+    for (const call of [...summaryCalls, client.calls[deleteIndex]]) {
+      // Never select a receipt the database guard still protects by its own clock.
+      expect(call.sql).toContain(
+        'created_at < LEAST($1::timestamptz, NOW() - make_interval(days => $2::integer))',
+      );
+      expect(call.params.slice(0, 2)).toEqual(['2026-07-17T12:00:00.000Z', 30]);
+    }
     expect(logger.info).toHaveBeenCalledWith(
       'Native intent change receipt retention cleanup completed',
       expect.objectContaining({ deletedReceiptCount: 2 }),

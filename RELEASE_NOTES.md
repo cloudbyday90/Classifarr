@@ -44,6 +44,9 @@ This count excludes GHCR.
   view as a warning, at most once an hour for each step and cause.
 - A lost database connection during native policy reconciliation counts as a
   temporary failure, so the circuit breaker and emergency stop see it.
+- Cleanup of saved policy change receipts follows the database clock as well
+  as its own. A server clock running ahead of an external database no longer
+  makes the cleanup fail; the 30-day replay window is unchanged.
 
 ### Exact IDs and safer restores
 

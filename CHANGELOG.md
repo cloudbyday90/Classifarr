@@ -109,6 +109,11 @@ publishing is unchanged.
   with a fixed cause. Control state saves again, so failures reach the circuit
   breaker and emergency stop. The ten-minute pass now runs at minutes 3, 13,
   23, 33, 43 and 53, away from the shared five-minute task burst.
+- **Native-intent change receipt cleanup** — Cleanup selects expired receipts
+  by the earlier of its own 30-day cutoff and the database clock's. An
+  application clock running ahead of an external database can no longer select
+  a receipt the database still protects and roll back the whole cleanup. The
+  30-day window and the database guard are unchanged.
 - **Exact queue task IDs** — Task actions, decision witnesses, queued-evaluation
   reports, identity checks and repair, metadata-failure diagnostics, intake and
   historic refresh receipts, and retry ownership transfer keep exact BIGINT task

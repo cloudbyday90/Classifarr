@@ -10,6 +10,11 @@ Use the [release runbook](../../.agent/workflows/release.md).
 - Base the release on clean `main` after the consolidated changelog commit.
   Compare with the published v0.49.5-beta. The original development record is
   preserved verbatim. See the [changelog review](release-0.49.6-beta-changelog-review.md).
+- After the version commit, the maintainer added one fix: native-intent change
+  receipt cleanup selects by the earlier of its own cutoff and the database
+  clock's, so a fast application clock cannot roll back the cleanup. It came
+  from a review of test clock handling, which found no other defect needing a
+  change. The retention window and the database guard are unchanged.
 - No file under `database/` changed since v0.49.5-beta. The release adds no
   migration, so the checked-in schema snapshot stays as it is.
 - The UUIDv7 identifier program stays on its own branch and is not part of
