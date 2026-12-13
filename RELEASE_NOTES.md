@@ -2,6 +2,83 @@
 
 > Versioning note: these release notes and the UI use public labels such as `v0.49.5-beta`. Package files use semver-safe versions such as `0.49.5-beta`.
 
+## Unreleased
+
+**Steadier scheduled work, error logs that name their cause, and exact record
+IDs across the queue, History and policy recovery.**
+
+### Before upgrading
+
+- Back up persistent appdata, PostgreSQL and the encryption keys, and stop
+  older Classifarr writers sharing the database. This update adds no database
+  migration.
+- Keep the existing Compose or Unraid mounts, ownership, credentials and
+  template settings. The production image keeps the v0.49.5-beta Node, Alpine,
+  PostgreSQL and pgvector versions.
+- Native policy reconciliation still runs every ten minutes, now at minutes 3,
+  13, 23, 33, 43 and 53, away from the busy five-minute boundary. No setting
+  change is needed.
+- Scripts that read classification History detail or profiles now receive
+  `400` for a malformed or out-of-range ID.
+- The version remains beta.
+
+### Background work and logs
+
+- Scheduled tasks now take turns for database connections. A busy five-minute
+  boundary no longer stalls the queue worker and web pages for about 16
+  seconds. A task that cannot start within 15 seconds skips that run, logs the
+  reason and runs at its next scheduled time.
+- Enrichment retries continue between minute ticks instead of one batch per
+  minute, and the repeated `Error processing enrichment retry queue` entry is
+  gone.
+- Errors raised after background work releases its database lock, or loses its
+  connection, now appear in the Logs view. RAG logging, scheduler and native
+  policy reconciliation failures name a fixed cause such as
+  `database_connection`, without driver text or SQL.
+- A library comparison incident that cannot be saved now appears in the Logs
+  view as a warning, at most once an hour for each step and cause.
+- A lost database connection during native policy reconciliation counts as a
+  temporary failure, so the circuit breaker and emergency stop see it.
+
+### Exact IDs and safer restores
+
+- Queue actions and evidence, History, Discord answers, manual corrections,
+  web-search provider records and native policy recovery keep exact database
+  IDs beyond the JavaScript safe integer range. Safe IDs stay numbers; larger
+  IDs are exact strings. Most installations never reach these values; the
+  change keeps records from being mixed up if they do.
+- Configuration restore checks History and rollback references before writing
+  and refuses ambiguous ones. Reverting an initial native policy setup requires
+  its saved receipt and creation event. Restored evidence that does not match
+  its policy or library is flagged for maintenance review.
+- The History API guide now describes the administrator requirement, response
+  shape and exact ID handling.
+  [Classification History API](https://github.com/cloudbyday90/Classifarr/blob/main/docs/api/classification.md)
+
+### Security and release tooling
+
+- The server's HTTP client (undici) and WebSocket transport (Engine.IO, ws and
+  the Socket.IO adapter) are updated for published advisories. Development
+  tools also pick up patched cross-spawn, glob, minimatch and protobufjs.
+- GitHub Actions pins for Node setup and CodeQL are updated. The Copyright
+  Compliance workflow verifies its locked actions and no longer keeps checkout
+  credentials.
+
+### Known limits
+
+- Release publishing is unchanged. The new release-publisher, signed receipt
+  and registry custody work is rehearsal only: it ran on local or disposable
+  registries and a separate private GHCR fixture, and is not enabled.
+- Logs still fall back to the container output when the database itself is
+  unavailable. A lost lock connection during library comparison is reported by
+  the scheduled task failure instead of a separate warning.
+- Moving identifiers to UUIDv7 remains future work. Existing IDs and APIs stay
+  compatible.
+
+[Full changelog, including dependency, CI and rehearsal changes](https://github.com/cloudbyday90/Classifarr/blob/main/CHANGELOG.md)
+
+---
+
 ## v0.49.5-beta
 
 **Review the current decision, recover retries without repeating routing, and

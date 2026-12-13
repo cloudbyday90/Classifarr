@@ -5,396 +5,148 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELOG-2026-11-pre-release-0.49.5.md) | [November 2026 v0.49.4 Development](docs/changelog/CHANGELOG-2026-11-pre-release-0.49.4.md) | [October 2026 v0.49.1–v0.49.2 Releases](docs/changelog/CHANGELOG-2026-10-releases-0.49.1-through-0.49.2.md) | [October 2026 v0.49.3 Release](docs/changelog/CHANGELOG-2026-10-release-0.49.3.md) | [October 2026 v0.49.3 Development](docs/changelog/CHANGELOG-2026-10-pre-release-0.49.3.md) | [October 2026 v0.49.2 Development](docs/changelog/CHANGELOG-2026-10-pre-release-0.49.2.md) | [October 2026 through v0.49.0](docs/changelog/CHANGELOG-2026-10-releases-through-0.49.0.md) | [October 2026 v0.49.1 Development](docs/changelog/CHANGELOG-2026-10-pre-release-0.49.1.md) | [October 2026 Pre-release Details](docs/changelog/CHANGELOG-2026-10-pre-release.md) | [August 2026 Release Details](docs/changelog/CHANGELOG-2026-08-releases.md) | [August 2026 Pre-release Details](docs/changelog/CHANGELOG-2026-08-pre-release.md) | [June 2026](docs/changelog/CHANGELOG-2026-06.md) | [May 2026 Late](docs/changelog/CHANGELOG-2026-05-late.md) | [May 2026 Early](docs/changelog/CHANGELOG-2026-05-early.md) | [April 2026](docs/changelog/CHANGELOG-2026-04.md) | [March 2026](docs/changelog/CHANGELOG-2026-03.md)
+Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELOG-2026-12-pre-release-0.49.6.md) | [November 2026 v0.49.4 Release](docs/changelog/CHANGELOG-2026-11-release-0.49.4.md) | [November 2026 v0.49.5 Development](docs/changelog/CHANGELOG-2026-11-pre-release-0.49.5.md) | [November 2026 v0.49.4 Development](docs/changelog/CHANGELOG-2026-11-pre-release-0.49.4.md) | [October 2026 v0.49.1–v0.49.2 Releases](docs/changelog/CHANGELOG-2026-10-releases-0.49.1-through-0.49.2.md) | [October 2026 v0.49.3 Release](docs/changelog/CHANGELOG-2026-10-release-0.49.3.md) | [October 2026 v0.49.3 Development](docs/changelog/CHANGELOG-2026-10-pre-release-0.49.3.md) | [October 2026 v0.49.2 Development](docs/changelog/CHANGELOG-2026-10-pre-release-0.49.2.md) | [October 2026 through v0.49.0](docs/changelog/CHANGELOG-2026-10-releases-through-0.49.0.md) | [October 2026 v0.49.1 Development](docs/changelog/CHANGELOG-2026-10-pre-release-0.49.1.md) | [October 2026 Pre-release Details](docs/changelog/CHANGELOG-2026-10-pre-release.md) | [August 2026 Release Details](docs/changelog/CHANGELOG-2026-08-releases.md) | [August 2026 Pre-release Details](docs/changelog/CHANGELOG-2026-08-pre-release.md) | [June 2026](docs/changelog/CHANGELOG-2026-06.md) | [May 2026 Late](docs/changelog/CHANGELOG-2026-05-late.md) | [May 2026 Early](docs/changelog/CHANGELOG-2026-05-early.md) | [April 2026](docs/changelog/CHANGELOG-2026-04.md) | [March 2026](docs/changelog/CHANGELOG-2026-03.md)
 
 ## [Unreleased]
 
+Development entries were consolidated on 2026-12-13. The
+[complete original record](docs/changelog/CHANGELOG-2026-12-pre-release-0.49.6.md)
+preserves per-change entries, intermediate rehearsals and dependency reviews.
+
+**TL;DR** — Scheduled tasks no longer exhaust the database pool at five-minute
+boundaries, enrichment retries proceed between minute ticks, and errors raised
+after a lock scope closes reach the Logs view with fixed cause IDs. Queue,
+History, Discord, backup and policy-lifecycle paths keep exact BIGINT IDs above
+the JavaScript safe-integer limit. Server HTTP, WebSocket and development
+dependencies receive security updates. No database migration is added.
+Release-publisher and registry custody work remains rehearsal only; production
+publishing is unchanged.
+
 ### Added
 
-- **OCI gateway replacement with an unresolved alias write** — Replace the
-  gateway after a lost reply. Verify exact readback, refuse replay with the
-  fresh writer, and retain the unresolved job with one total upstream PUT.
-- **OCI lost reply after alias acceptance rehearsal** — Disconnect the caller
-  after Distribution accepts the PUT. Verify exact readback and refuse replay
-  through the same gateway with one total upstream write.
-- **OCI client disconnect rehearsal** — Disconnect an alias PUT before dispatch.
-  Verify that the gateway observes the close and the original permit still
-  allows one exact retry.
-- **Overlapping OCI alias writes rehearsal** — Send two identical PUTs under
-  one permit. Verify that Distribution records one write and that the alias
-  returns the exact manifest bytes.
-- **OCI alias permit withdrawal rehearsal** — Withdraw the exact alias permit after
-  authority and projection verification. Verify zero upstream write attempts
-  while custody stays unpaused and one exact write under a fresh permit in a
-  separate control.
-- **OCI publisher custody pause rehearsal** — Pause custody after an eligible
-  alias PUT verifies its authority and projection. Verify refusal before
-  forwarding and one exact write with the same credential and permit after unpause.
-- **OCI writer credential rotation rehearsal** — Rotate the protected gateway
-  writer after authority and projection verification. Verify the retired
-  request receives a Bearer challenge and only the replacement reaches the registry.
-- **OCI alias PUT race rehearsal** — Pause a genuine alias PUT after its
-  PostgreSQL lookup, change the local projection, and verify the gateway
-  refuses it before forwarding. Bind authority-backed permits to the enrolled job.
-- **OCI authority-backed gateway rehearsal** — Require a fresh PostgreSQL
-  admission and exact SQLite projection before forwarding. Verify that
-  authority loss and an older or conflicting projection preserve the write hold.
-- **OCI admission authority rehearsal** — Commit one exact signed admission in
-  isolated PostgreSQL and verify that its SQLite projection can be rebuilt
-  after a lost reply, primary restart, or older local restore.
-- **OCI custody evidence inventory rehearsal** — Compare a pending admission,
-  the committed pair after observer loss, and a matching older restore with a
-  read-only verifier. Verify that the independent records still require a hold.
-- **OCI custody observer loss rehearsal** — Kill the receipt observer before
-  insertion and after commit. Verify that an empty journal keeps the gateway
-  held and that a saved receipt permits exact checkpoint recovery without
-  another registry write.
-- **OCI custody completion recovery rehearsal** — Save a signed admission
-  receipt before checkpoint finalization and kill the controller. Verify that
-  exactly one fresh controller can finalize with matching custody evidence.
-- **OCI custody freshness checkpoint rehearsal** — Persist a pending checkpoint
-  outside the publisher SQLite pair before the covered admission. Refuse
-  forwarding after a lost update or restore to two matching older copies.
-- **OCI one-sided custody restore rehearsal** — Restore an older publisher
-  primary and witness one at a time. Verify the running gateway refuses both
-  mismatches and resumes reads when the committed pair is restored.
-- **OCI custody commit acknowledgement rehearsal** — Kill the writer after
-  alias admission commits and before it reports success. Verify exact replay
-  preserves the single queued job and the existing registry write hold.
-- **OCI custody rollback rehearsal** — Crash a writer after SQLite spills
-  uncommitted pages to both custody files. Verify the read-only gateway blocks
-  forwarding until the writable owner restores both copies, while the original
-  unacknowledged registry write stays held.
-- **OCI protected supervisor rehearsal** — Run the credential gateway against
-  authenticated Distribution with read-only custody. Recover gateway ownership
-  from its signed exit journal while keeping an unacknowledged index PUT held.
-- **OCI supervisor exit journal rehearsal** — Qualify separate Linux identities
-  for the supervisor, gateway and coordinator. Verify recovery from the exact
-  exit proof after the supervisor dies before handoff. Preserve exact numeric
-  generations and Boolean checkpoints in the local custody encoding.
-- **OCI exit observer loss rehearsal** — Verify that a clean gateway exit
-  leaves ownership and an unacknowledged registry write held when the observer
-  dies before it saves the signed proof.
-- **OCI predecessor exit evidence rehearsal** — Record the exact gateway's
-  clean exit through an independently enrolled observer. Allow a fresh
-  coordinator to retire that owner while preserving holds on unacknowledged
-  registry writes.
-- **OCI coordinator restart rehearsal** — Persist writer generations and
-  ownership in a separately witnessed authority. Reject old grants and retain
-  the ownership hold after an unverified predecessor exit.
-- **OCI gateway replacement rehearsal** — Verify current authorization and
-  original journal custody before reopening writer admission. Consume each
-  live permit once and keep an unresolved write blocked across replacement.
-- **OCI writer credential rotation rehearsal** — Verify that a revoked writer
-  and a read-only recovery identity cannot change the protected registry.
-  Keep promotion blocked if an already forwarded write loses its acknowledgement.
-- **Durable OCI compatibility index acknowledgements** — Reserve the single
-  PUT before sending it and persist its confirmed reply after the worker exits.
-  Restarted recovery trusts the committed evidence. Unknown results keep
-  promotion blocked.
-- **OCI compatibility index reconciliation rehearsal** — Verify the original
-  writer stopped and its request completed, then record independent index and
-  proof readback before releasing a local hold. The rehearsal issues no retry PUT.
-- **OCI referrer publication rehearsal** — Verify native attestation discovery
-  and separately journal compatibility index writes. An unconfirmed index
-  write keeps alias promotion held after restart.
-- **Single-target registry and artifact custody rehearsal** — Verify exact
-  writes against two disposable Distribution registries. Retain verified
-  staged bytes across restart and hold effects whose replies are lost.
-- **Single-target publisher rehearsal** — Bind each signed request to one
-  enrolled repository and save one receipt after exact registry readback.
-  Hold ambiguous writes across restart.
-- **Publisher enrollment contract** — Document versioned requests and two
-  repository enrollments. Verify that a mismatched caller, destination, source
-  revision, or artifact digest creates no publication record.
-- **Archived receipt and PostgreSQL journal rehearsal** — Pair sealed GitHub
-  receipts with a stopped disposable writer's exact journal and keep the alias
-  held while a verified claim remains open.
-- **Local release publisher handoff** — Rehearse one paused-by-default queue
-  for version images, attestations, and `latest` with signed intake, verified
-  registry outcomes, and stale-restore detection.
-- **Archived provider receipt fixture** — Verify the five sealed synthetic
-  receipts through a read-only GitHub observer after the writer freeze.
-- **Read-only provider receipt export rehearsal** — Verify a sealed namespace
-  through bounded tag pages, exact annotated refs, and original signatures.
-- **Read-only release receipt cutover assessment** — Compare the legacy journal
-  and signed receipts to one stopped writer's snapshots and report alias holds.
-- **PostgreSQL release receipt custody rehearsal** — Exercise bounded legacy
-  evidence import, a shared v1/v2 gate, and a fenced standby promotion locally.
-- **Offline release receipt custody** — Rehearse one durable alias gate for
-  v1 and v2 receipts with signed evidence, restart checks, and a legacy fence.
-- **Offline release receipt v2** — Define a provider-neutral signed format,
-  a version-aware verifier, and shared Node and Python conformance fixtures.
-- **GHCR staged copy verification** — Qualify reading the preserved build
-  and destination copy proofs from the same pinned registry digest locally.
-- **GHCR fixture upload denial** — Verify manifest reads and an explicit
-  upload denial for a read-only Actions job on the existing private fixture.
-- **GHCR fixture metadata verification** — Check the reviewed package ID,
-  private visibility, and reported source link in the writer and reader.
-  Document the package administrator's grant review before rehearsal.
-- **GHCR signer source verification** — Compare the disabled signer's
-  complete GitHub tree with an exact reviewed Classifarr commit.
-- **Private GHCR rehearsal baseline** — Seed a synthetic fixture from a
-  private repository and verify its exact digest with a read-only job.
-- **GHCR fixture privacy guard** — Require verified private visibility and
-  exact baseline readback before an isolated rehearsal writes a manifest.
-- **GHCR production grant review** — Record the production package's
-  inheritance and Actions repository access for the isolated rehearsal.
-- **Isolated GHCR rehearsal** — Add separate writer and reader checks and
-  stop fixture publication when GHCR leaves production scope unverified.
-- **Staged copy attestation** — Bind the original repository and copied
-  digest to a destination claim while preserving the original build proof.
-- **Docker Hub provenance rehearsal** — Verify registry-local bundles for
-  both signed Docker Hub hostnames and reject a hostname mismatch.
-- **Registry-local provenance rehearsal** — Verify a real GitHub-signed
-  OCI bundle with exact repository, digest, signer, and run identity.
-- **Release staging copy rehearsal** — Verify exact OCI content, embedded
-  attestations, referrers, and distinct destination evidence on local registries.
-- **Release registry grant review** — Assess redacted provider grants and
-  publisher bindings offline before planning a credential cutover.
-- **Release alias failover qualification** — Verify synchronous standby
-  readback, safe promotion, and scoped PostgreSQL writer and observer roles.
-- **Release alias PostgreSQL store** — Qualify atomic journal enrollment,
-  cross-connection fencing, and crash recovery on disposable PostgreSQL.
-- **Release alias manifest transport** — Qualify authenticated, journaled
-  manifest writes on loopback HTTPS and document public registry custody.
-- **Release alias dispatch journal** — Qualify durable per-registry reservations,
-  exact manifest acknowledgements, and fenced drain evidence locally.
-- **Release alias reconciliation** — Qualify evidence-bound settlement for
-  fully completed paired promotions, with a separate durable audit entry.
-- **Release alias admission** — Qualify a durable claim across the paired
-  Docker Hub and GHCR aliases, with exact settlement and no automatic takeover.
-- **Hosted receipt storage** — Add a synthetic GitHub store adapter and
-  verify exact receipt bytes and protected reference behavior.
-- **Docker Hub alias evidence** — Qualify an opt-in promotion publisher
-  with durable claims, exact readback, and no replay of uncertain writes.
-- **Release promotion receipts** — Define a versioned, signed wire format
-  and add synthetic Node and Python checks for exact stage and observation
-  evidence.
+- **Release publisher and receipt rehearsals** — Qualify, locally and offline,
+  a proposed single release publisher: signed receipt v1 checks and a
+  provider-neutral v2 format with shared Node and Python fixtures, synthetic
+  hosted receipt storage, durable paired Docker Hub and GHCR alias admission,
+  dispatch journal, authenticated manifest transport and reconciliation,
+  PostgreSQL custody with fenced standby promotion, read-only legacy cutover,
+  provider-export and archived-receipt assessments, and a paused-by-default
+  single-target publisher with repository-scoped enrollment and a draft request
+  schema. The design remains proposed and disabled by default. See the
+  [cutover plan](docs/architecture/classifarr-single-publisher-cutover.md) and
+  [release evidence baseline](docs/operations/release-promotion-evidence.md).
+- **OCI registry custody rehearsals** — Disposable Distribution, PostgreSQL and
+  SQLite fixtures exercise a credential gateway that forwards an alias PUT only
+  with fresh admission authority, an exact local projection and a one-shot
+  permit. Writer crash, lost acknowledgement, one-sided restore, rollback,
+  observer and supervisor loss, gateway replacement, coordinator restart,
+  credential rotation, custody pause, permit withdrawal, overlapping and
+  disconnected PUTs, and referrer and compatibility index writes keep
+  unresolved writes held without replay. The rehearsals run from local
+  scripts; CI runs offline checks.
+- **Registry provenance and GHCR rehearsals** — Verify registry-local
+  GitHub-signed provenance bundles, including both Docker Hub hostnames,
+  destination-bound staged-copy attestations, exact copies between local
+  registries and an offline grant review. A separate private rehearsal
+  repository published one synthetic image to an unlinked private GHCR fixture
+  under a fixture-only grant; read-only jobs verified readback and upload
+  denial. The production package, its grants and image promotion are unchanged.
 
 ### Changed
 
-- **Server analysis tooling** — Update knip to `6.53.0` and globals to
-  `17.15.0`, and review knip's new `globster` dependency.
-- **Server YAML parsing** — Update js-yaml to `5.5.1`, which rejects content
-  after a document end marker on the same line and quotes ambiguous keys and
-  date-like strings when dumping.
-- **Root HTTP client** — Update root axios to `1.22.0`, which moves proxy
-  environment lookup into axios. Verify proxy and `NO_PROXY` routing and keep
-  the reviewed `follow-redirects` pin.
-- **Workflow Node setup** — Update every `actions/setup-node` pin to `7.2.0`
-  and advance the exact revision asserted by the workflow contract checks.
-- **Retry refusal measurement** — Verify current retained coverage on the
-  approved local instance with a bounded, aggregate-only read.
-- **Offline retry refusal coverage** — Add an exact retained denominator
-  and report both sample limits against the same read-only snapshot.
-- **Retry refusal assessment study** — Measure sample coverage and read latency
-  on three disposable PostgreSQL profiles at the default queue row cap.
-- **Retry refusal assessment** — Qualify a bounded, read-only snapshot that
-  counts exact source links, retained proofs, ownership and completion evidence.
-- **Release receipt verification** — Test signed publisher isolation when
-  two repositories use the same release ID and registry target. Verify
-  adjacent publisher IDs, reject numeric identifiers before signing, and
-  verify that v1 refuses unknown versions, other signature domains,
-  escaped duplicate fields, and invalid UTF-8.
-- **History provenance verification** — Exercise configuration export and
-  merge restore across two PostgreSQL databases with colliding History IDs.
-  Document where current consumers resolve those IDs.
-- **GHCR fixture rehearsal** — Record the reviewed package grants and the
-  hosted writer result. A separate read-only job verified the existing image
-  by tag and digest after the original reader stopped on a source link.
-- **Trivy workflow dependency review** — Record the transitive lockfile
-  pilot and the repository and owner checks needed for hosted adoption.
-- **Copyright Compliance** — Lock the workflow's two pinned actions and
-  verify their reviewed GitHub owner and repository identities in CI.
-- **Workflow dependency review** — Document the Copyright Compliance lockfile
-  pilot, including reproducible generation and repository identity checks.
-- **Server tooling** — Update ESLint to `10.16.0` and Knip to `6.49.0`,
-  and record the verified ESLint version for ingestion ownership review.
-- **Code scanning** — Update all four CodeQL Action pins to `4.39.5` and
-  advance the exact revision asserted by the workflow tests.
-- **Server development tooling** — Update Node 24 type declarations,
-  `eslint-plugin-n`, and Knip after verifying lint and dependency analysis.
-- **Initial establishment restore verification** — PostgreSQL tests check
-  exact restored links and preserved manifests for routed and unrouted
-  policies across repeated configuration restores.
-- **Queue evidence verification** — PostgreSQL regression coverage verifies
-  that exact task IDs and attempts stay bound through question reduction.
-- **Observed-evidence backup verification** — PostgreSQL regression coverage
-  checks historical retention markers, remapped owners, and redaction after
-  configuration restore.
+- **Server dependencies and tooling** — js-yaml 5.5.1 rejects content after a
+  same-line document end marker and quotes ambiguous keys and date-like strings
+  when dumping. Root axios 1.22.0 reads proxy settings itself; proxy and
+  `NO_PROXY` routing were verified and the `follow-redirects` pin is kept.
+  ESLint 10.16.0, eslint-plugin-n 18.6.0, Knip 6.53.0 (new `globster`
+  dependency reviewed), globals 17.15.0 and Node 24 types pass lint and analysis.
+- **CI and workflow supply chain** — Every workflow uses `actions/setup-node`
+  7.2.0 and all four CodeQL Action pins use 4.39.5, with exact revisions
+  asserted by workflow contract checks. Copyright Compliance verifies its two
+  locked actions' owner and repository identities and no longer persists
+  checkout credentials. The Trivy lockfile pilot is recorded; hosted adoption
+  still needs repository and owner checks. Source ownership review covers the
+  isolated alias custody store.
+- **Retry refusal assessment** — A bounded, read-only, aggregate-only snapshot
+  counts exact source links, retained proofs, ownership and completion evidence
+  against an exact retained denominator, with samples ordered numerically. It
+  was profiled on disposable PostgreSQL and run once on the approved local
+  instance. Retry behavior is unchanged.
+- **Regression coverage and developer notes** — PostgreSQL tests cover restores
+  with colliding History IDs, repeated initial-establishment restores,
+  observed-evidence markers and queue evidence fingerprints. The bulk-intent
+  fixture follows the real clock, so it no longer fails once its seed date
+  leaves the rollback window. History ID consumers, the working server Jest
+  runner, December artifact cleanup and the v0.49.5-beta outcome are documented.
 
 ### Fixed
 
-- **Scheduler database contention** — Scheduled tasks now start through a
-  bounded admission gate sized from the database pool, so tasks that hold an
-  advisory-lock connection can no longer exhaust the pool at five-minute
-  boundaries and stall other tasks, the queue worker and web requests for
-  about 16 seconds. A task that cannot start within 15 seconds skips that tick
-  with a logged reason and runs at its next one. Scheduled-task failure logs
-  carry a fixed cause ID instead of raw driver text. Pool size, timeouts and
-  retries are unchanged.
-- **Enrichment retry wake-ups** — Follow-up wake-ups requested during the
-  scheduled retry pass now run instead of failing against the pass's already
-  released advisory-lock context, so retry backlogs, provider-wait hints and
-  maintenance continuations proceed between minute ticks rather than one batch
-  per minute. The repeated `Error processing enrichment retry queue` log entry
-  is gone, and scheduler shutdown cancels a pending wake-up. Lock-ownership
-  checks are unchanged.
-- **Error log persistence** — Errors and warnings raised after a database
-  advisory-lock scope has closed, or after its lock connection was lost, are
-  now saved to the error log and appear in the Logs view instead of being
-  dropped with only a generic stderr notice. Lock-ownership checks for all
-  other database work are unchanged, and the stderr fallback remains for real
-  database outages. The RAG logger's three fallback warnings (`Failed to log
-  second-pass stage event`, `Failed to log RAG error` and `Failed to log RAG
-  operation`) and `Failed to persist rag loop stage logs` now carry a fixed
-  cause ID, such as `database_lock_scope_closed` or `database_connection`,
-  under Additional Data, so a refused RAG log write names its cause. No driver
-  text, SQL or stack is stored. A checked-out connection lost without a driver
-  error now reports `database_connection` instead of `unclassified` in these
-  rows and in scheduler and native-intent failure logs, and native-intent
-  reconciliation counts it as a transient database failure, like other
-  connection losses. When the library comparison incident ledger cannot be
-  read or updated, `Library comparison incident persistence deferred` is now
-  saved as a warning in the Logs view with the failed step and a fixed cause
-  ID, instead of appearing only in the container log. It repeats at most once
-  an hour per step and cause; a lost lock connection is still reported by the
-  scheduled task failure instead.
-- **Native-intent reconciliation failures** — Record a pass that cannot get
-  a database connection as a transient failure with a fixed cause in the log
-  and bug report. Save control state again so failures reach the circuit
-  breaker and emergency stop and resume work. Run at minutes 3, 13, 23, 33,
-  43 and 53, away from the shared five-minute task burst.
-- **Retry refusal sample order** — Select the highest queue IDs numerically
-  across digit boundaries before returning exact decimal text.
-- **Retry ownership transfer** — Verify the exact saved task ID against
-  the active worker claim, including legacy numeric IDs through BIGINT maximum.
-- **History Retry Task IDs** — Preserve exact legacy task IDs in outcome
-  edits and display them in History through the BIGINT maximum.
-- **History outcome edits** — Preserve exact stored replacement IDs and
-  transition references when updating an outcome. Lock standalone edits
-  through the same transaction boundary.
-- **History replacement references** — Preserve exact legacy numeric
-  replacement IDs in History list, detail, and timeline responses.
-- **History timeline event IDs** — Preserve exact BIGINT IDs in timeline
-  events while keeping safe IDs numeric.
-- **History detail and profiles** — Validate exact History IDs before lookup
-  and prevent caching of administrator detail and profile responses.
-- **Discord delivery identity** — Reject inexact History IDs before delivery
-  and include the largest valid History ID on the first review page.
-- **Backup evidence provenance** — Reject inexact source History IDs before
-  configuration restore. Preserve exact BIGINT references across backup and
-  restore, even when the destination has no matching History row.
-- **GHCR rehearsal linking** — Omit repository-linking image metadata so
-  the synthetic writer follows the unlinked package policy.
-- **GHCR fixture grants** — Require an explicit fixture-only Write grant
-  for the rehearsal repository before qualifying its writer and reader.
-- **GHCR rehearsal target** — Bind the writer and reader to the same reviewed
-  private package while keeping the signer repository fixed.
-- **Inventory ownership CI** — Record the exact review of the isolated
-  PostgreSQL alias custody store.
-- **Initial establishment rollback readiness** — Report maintenance review
-  when a restored snapshot lacks verified evidence or its saved manifest
-  belongs to different policy or library IDs.
-- **Initial establishment reversion** — Require the exact saved receipt and
-  creation event before reverting a snapshot or replaying its result.
-- **Initial establishment rollback provenance** — Retention attributes
-  expired snapshots to their verified creation event. Backup restore
-  rejects ambiguous establishment references before writing.
-- **Conversion rollback provenance** — Post-upgrade conversion and native
-  intent reconciliation record the exact rollback snapshot ID. Backup
-  restore preserves its verified link for later redaction.
-- **Rollback snapshot restore** — Fresh redaction retains verified
-  creation-event provenance when configuration restore remaps rebuild
-  snapshot IDs.
-- **Queue decision evidence** — The witness endpoint and queued evaluation
-  report preserve exact History IDs above the JavaScript safe-integer limit.
-- **Queue task actions** — Retry, dismiss, cancel, and manual classification
-  target exact BIGINT task IDs and refuse invalid task selectors.
-- **Queued evaluation** — Decision witnesses and sweep reports preserve large
-  queue task IDs, and polling requires evidence tied to the submitted task.
-- **Queue identity repair** — Metadata checks, repair commands, and selected
-  backfill preserve exact BIGINT task IDs and readiness cursors.
-- **Classification diagnostics** — Metadata-failure details, bug reports, and
-  exports retain exact queue task IDs above JavaScript's safe-integer limit.
-- **Historic route-safety refresh** — Retry receipts bind exact BIGINT queue
-  task IDs so valid retries can commit and reconcile at large IDs.
-- **Classification intake** — Lifecycle receipts retain exact BIGINT queue
-  task IDs for private reporting after queue cleanup.
-- **Request-import outcomes** — Terminal queue results retain exact BIGINT
-  History references in their event keys and outcome summaries.
-- **Discord pending-answer intake** — Derived event keys preserve exact
-  History IDs and complete native fingerprints within the existing limit.
-- **Manual corrections** — Correction outcomes, evidence, and receipts stay
-  bound to the selected History row for exact BIGINT IDs.
-- **pgvector recall audit** — Target exact BIGINT History IDs and reject
-  malformed or conflicting selectors before querying embeddings.
-- **Web-search provider diagnostics** — Keep large health-event and route
-  decision IDs exact so distinct records retain their own row identity.
-- **Native-intent reversion** — Bind new reconciliation holds to the exact
-  rollback event for their policy and preserve large event IDs during reentry.
-- **Native-intent rollback snapshots** — Restore the requested snapshot and
-  its intended authority with exact BIGINT IDs in replay and audit records.
-- **Initial native intent establishment** — Preserve exact BIGINT receipt
-  IDs in establishment, replay, and readiness, and read the declared rules
-  for the saved intent.
-- **Library rebuild rollback evidence** — Carry exact snapshot IDs through
-  cutover and removal readiness, and refuse ambiguous historical
-  numeric audit references.
-- **Library rebuild execution evidence** — Preserve exact gate IDs through
-  replacement and removal readiness, and verify the gate acknowledgement
-  before replacement commits.
-- **Library rebuild replacement events** — Keep event IDs exact through
-  replacement and removal readiness, and verify the saved event link
-  before replacement commits.
-- **Library rebuild capture events** — Preserve exact event IDs in capture
-  and replay receipts, and verify the saved event link before committing.
-- **Library rebuild verification runs** — Keep exact receipt IDs from claim
-  through removal readiness and require capture evidence before using a
-  large pending verification link.
-- **Native policy loading** — Load rules, templates, validation, routing,
-  and evidence for exact BIGINT intent IDs in the policy engine's bulk read.
-- **Library rebuild replacement intents** — Keep generated intent IDs
-  exact through dependent writes, replay, and removal readiness.
-- **Library rebuild original intents** — Preserve exact intent IDs
-  from acceptance through verification, capture, and removal readiness.
-- **Rollback snapshot retention** — Preserve exact BIGINT snapshot, intent,
-  and source event IDs, and keep redacting expired payloads when capture
-  provenance is unavailable.
-- **Observed-evidence retention** — Preserve exact BIGINT snapshot, intent,
-  and establishment IDs and verify the saved marker before redaction commits.
-- **Policy-change outcome observation** — Accept exact BIGINT source receipts
-  and verify the private receipt link before saving an observation.
-- **Native intent change receipts** — Preserve exact receipt, target intent,
-  and migration event IDs, and require stored evidence to replay large links.
-- **Active-intent integrity report** — Preserve exact BIGINT intent IDs in
-  duplicate findings and block repair candidates when identity evidence is incomplete.
-- **Policy-purpose lifecycle reports** — Require saved attempt proof before
-  counting native changes with large intent or migration event IDs.
-- **Policy-purpose rebuild receipts** — Verify saved capture and replacement
-  evidence before counting a library rebuild with large linked IDs.
-- **Policy-purpose establishment receipts** — Count an initial establishment
-  only when its revision-one intent and saved migration event agree.
+- **Scheduler database contention** — Scheduled tasks start through a bounded
+  admission gate sized from the database pool, so tasks holding advisory-lock
+  connections can no longer exhaust the pool at five-minute boundaries and stall
+  other tasks, the queue worker and web requests for about 16 seconds. A task
+  that cannot start within 15 seconds skips that tick with a logged reason.
+  Failure logs carry fixed cause IDs instead of raw driver text. Pool size,
+  timeouts and retries are unchanged.
+- **Enrichment retry wake-ups** — Follow-up wake-ups requested during the retry
+  pass now run outside its released lock context, so backlogs, provider-wait
+  hints and maintenance continuations proceed between minute ticks. The
+  repeated `Error processing enrichment retry queue` entry is gone, and
+  scheduler shutdown cancels a pending wake-up.
+- **Error log persistence** — Errors and warnings raised after an advisory-lock
+  scope closes, or after its connection is lost, appear in the Logs view
+  instead of only on stderr. RAG log write failures carry a fixed cause ID such
+  as `database_lock_scope_closed` or `database_connection`, without driver
+  text, SQL or stacks. `Library comparison incident persistence deferred` is
+  saved as a warning with its step and cause, at most hourly per step and
+  cause; a lost lock connection there is still reported by the scheduled task
+  failure. The stderr fallback remains for real database outages, and
+  lock-ownership checks are unchanged.
+- **Native-intent reconciliation failures** — A pass without a database
+  connection, including a loss without a driver error, is a transient failure
+  with a fixed cause. Control state saves again, so failures reach the circuit
+  breaker and emergency stop. The ten-minute pass now runs at minutes 3, 13,
+  23, 33, 43 and 53, away from the shared five-minute task burst.
+- **Exact queue task IDs** — Task actions, decision witnesses, queued-evaluation
+  reports, identity checks and repair, metadata-failure diagnostics, intake and
+  historic refresh receipts, and retry ownership transfer keep exact BIGINT task
+  IDs and refuse invalid selectors.
+- **Exact History IDs** — History detail and profile reads reject malformed or
+  out-of-range IDs with 400 and send `no-store`. Timeline events, replacement
+  references, Retry Task IDs, locked outcome edits, Discord delivery and
+  pending answers, request-import outcomes, manual corrections, pgvector recall
+  audits and web-search provider records keep exact IDs. Safe IDs remain
+  numbers; larger IDs are decimal strings. The
+  [History API](docs/api/classification.md) documents the administrator
+  requirement, `data` key and 200-item limit.
+- **Exact policy lifecycle IDs** — Native-intent reversion and rollback, initial
+  establishment, library rebuild snapshots, gates, events, runs and intents,
+  bulk policy reads, retention, policy-change observations, change receipts and
+  the integrity report keep exact BIGINT IDs and verify saved links before
+  commit or replay. Purpose reports count lifecycle changes only with saved proof.
+- **Rollback and backup provenance** — Establishment reversion and rollback
+  readiness require the exact saved receipt and creation event, and report
+  maintenance review when restored evidence is missing or belongs to other
+  policy or library IDs. Retention attributes expired snapshots to their
+  verified creation event, and conversion rollback records the exact snapshot
+  ID. Configuration restore rejects inexact History IDs and ambiguous
+  references before writing, and keeps exact references and redaction
+  provenance when IDs are remapped.
 
 ### Security
 
-- **Server HTTP transport** — Update undici to `8.14.1` to address the
-  high-severity advisories published with it, including GHSA-fgj4-8x8v-fqhm,
-  GHSA-5p8q-mfqp-v63m and GHSA-v75p-g438-v7rr. Verify that the redirect and
-  cache composition guard, header handling, TLS identity checks and
-  content-encoding refusal are unchanged.
-- **Protocol buffer decoding** — Update the server's development protobufjs
-  to `7.6.6` to address GHSA-vr58-973w-rrxh and GHSA-85hq-9rm8-3w8q, keeping
-  its install script denied.
-- **Glob matcher cache** — Update minimatch to `11.0.10` in both workspaces
-  to address GHSA-3924-r96c-gp9w. Verify that an inherited options key no
-  longer changes later matches.
-- **Development dependency security** — Update `cross-spawn` and `glob` in
-  both workspaces to address published security advisories. Verify ordinary
-  Windows process arguments and file matching through the installed consumers.
-- **Server WebSocket dependencies** — Update Engine.IO, ws, and the
-  Socket.IO adapter to address the December 2026 transport advisories.
+- **Server HTTP transport** — undici 8.14.1 addresses high-severity advisories
+  including GHSA-fgj4-8x8v-fqhm, GHSA-5p8q-mfqp-v63m and GHSA-v75p-g438-v7rr.
+  Redirect and cache composition, header, TLS identity and content-encoding
+  guards are unchanged.
+- **Server WebSocket transport** — Engine.IO 6.6.13, ws 8.23.1 and Socket.IO
+  adapter 2.5.9 address GHSA-v775-f652-7rv6 and GHSA-37g9-w4hg-h9qr. Socket.IO
+  stays at 4.8.4, and the Discord gateway shares the patched ws.
+- **Development dependency advisories** — Both workspaces resolve cross-spawn
+  7.1.2, glob 14.0.7 and minimatch 11.0.10 (GHSA-ghv9-86vm-4v8m,
+  GHSA-qxr8-q827-836c, GHSA-3924-r96c-gp9w). Server development protobufjs
+  7.6.6 addresses GHSA-vr58-973w-rrxh and GHSA-85hq-9rm8-3w8q; its install
+  script stays denied.
 
 ## [v0.49.5-beta] - 2026-11-24
 
@@ -501,112 +253,3 @@ review outcomes. The production image uses the patched runtime and excludes npm.
   Discord and dotenv dependencies and scoped client test transport. Keep known
   builder-only advisory findings visible. Pin GitHub Actions and OSV Scanner,
   and retire the expired server-only deepmerge exception without weakening scans.
-
-## [v0.49.4-beta] - 2026-11-02
-
-**TL;DR:** Clearer movie/TV purpose evidence, explicit History assessments and
-compact automatic evaluation summaries make classification disagreements easier
-to investigate. Database-failure handling, bounded background reads, capture
-ownership and logging are hardened. These changes do not establish an accuracy
-rate or retroactively turn current media placements into confirmed labels.
-
-Development entries were consolidated on 2026-11-02. The
-[complete original record](docs/changelog/CHANGELOG-2026-11-pre-release-0.49.4.md)
-preserves intermediate implementation details, decisions and dependency reviews.
-
-### Added
-
-- **Automatic evaluation visibility** — Independent provider-free evidence-gap
-  and destination-review jobs save bounded aggregates in existing administrator
-  Evaluation progress. Missing, empty, deferred, failed and stale states remain
-  distinct; protected status reads never trigger work. Routine use needs no CLI
-  command or extra dashboard.
-- **History assessment** — Eligible completed automated decisions can be assessed
-  against their preserved original destination through an actor-bound,
-  ten-minute administrator reference and one atomic feedback receipt. Exact
-  replay recovery preserves statistics semantics without moving media,
-  reclassifying, creating rules or granting additional learning authority.
-- **Prospective evidence** — Freeze typed ranking identity, successful explicit
-  choices and the retained complete live policy pool, including matched purpose
-  proof. Immutable classification/event binding, conflict checks and holdouts
-  preserve separate confirmation/change cohorts and explicit legacy gaps.
-- **Private developer diagnostics** — Optional bounded aggregate, disagreement
-  and policy-context modes retain separate original/policy/experimental meanings.
-  Whole-window validation precedes the 50-case / 1-MiB display cap; titles, raw
-  contracts, actor identifiers and credentials remain excluded.
-- **Development housekeeping** — A discoverable maintenance skill inventories
-  local growth and removes only verified stale Classifarr artifacts while
-  protecting recovery assets, current evidence, worktrees and other projects.
-
-### Changed
-
-- **Upgrade and retention** — Eight startup migrations add prospective evidence,
-  review references, aggregate checkpoints and private capture claims. Back up
-  database/appdata/encryption keys and stop older shared-database writers before
-  upgrading. Thirty-day evidence payloads expire without refilling tombstones;
-  portable exports omit diagnostics, restores clear transient checkpoints and
-  invalidate claims, and History deletion cascades applicable child evidence.
-- **Runtime dependencies** — Root/client Axios is 1.21.0 and server dotenv is
-  18.0.9, preserving authentication, CSRF, cancellation, environment precedence
-  and explicit no-replay behavior. Node 24.22.1 and npm 12.2.1 remain pinned.
-- **Build and analysis tooling** — Client Vite 8.3.5/PostCSS 8.5.32 and both ESLint
-  10.14.0 graphs have real-tool controls; updated Vue/server lint plugins and
-  Knip preserve rule policy. Retain vue-tsc 3.3.13 after five 3.3.14 regressions.
-  Ownership parser review preserves bindings, classifications and unresolved debt.
-- **CI publication controls** — Docker Login 4.7.0 and CodeQL 4.39.1 use full SHA
-  pins, retaining workflow permissions, event restrictions, promotion provenance
-  and failure checks.
-
-### Fixed
-
-- **Purpose authority and explanations** — Shared provenance checks and v2
-  evidence cards distinguish declared, inferred, mixed and unknown purpose.
-  Declared specialized support requires genuine bound declared-rule matches;
-  inferred rules keep ranking/comparison roles. Saved policies, numeric scores,
-  thresholds and legacy statistics are not silently rewritten.
-- **Refresh storage failures** — Database-proven disk-full failures retain safe
-  incident diagnostics, preserve completed database caches and delay heavy work
-  for one hour. Bounded readiness warnings distinguish genuine database evidence
-  from provider errors or local cancellation. Holds are process-local; no file
-  deletion, restart or proven storage recovery is implied.
-- **Background read lifecycle** — Three-second readiness/workload budgets cover
-  pool wait and result acceptance, with bounded cancellation cleanup and fixed
-  admission slots held through actual acquisition settlement. Preserve fresh
-  reservation checks and existing provider limits; cooperative stop does not
-  promise immediate SQL/provider termination or whole-worker shutdown.
-- **Capture durability** — Acknowledged owner claims guard reservations,
-  checkpoints, publication, rotation and finalization. Cleanup remains admitted,
-  valid longer cooldowns and charged attempts survive, and uncertain commits are
-  not replayed or refunded. Serialized maintenance protects time-sensitive
-  pruning; permanent stop is rechecked after outer maintenance settles.
-- **Publication regression protection** — Real PostgreSQL tests verify healthy
-  capture/evaluator exclusion through queued writes, rollback and delayed/lost
-  acknowledgements. Runtime progression SQL stays unchanged because the shared
-  admission boundary prevents the hypothesized healthy-worker interleaving.
-- **Logging resilience** — Logging-only bounded data projection preserves safe
-  context, redaction and record identity without invoking accessors or hooks.
-  Persistence failure emits fixed text at most once a minute while every normal
-  INSERT is still attempted. Native stack/record limits remain separate.
-
-### Security
-
-- **HTTP parser patches** — body-parser 2.4.0 and qs 6.16.1 address decoder-crash
-  and coercion defects, retaining normal/restore HTTP limits, CSRF and maintenance
-  restrictions. Zstandard support is available on the pinned Node runtime.
-- **Redirect credentials** — Both root/client follow-redirects copies are exactly
-  1.16.2, fixing cross-realm custom-header filtering across origins while retaining
-  legitimate same-origin and Axios behavior.
-- **Request counting and lint parser** — express-rate-limit 8.7.2 fixes upstream
-  cross-window un-counting without changing application policy. Markdownlint's
-  scoped RE2JS 2.8.7 override patches lookbehind-scanning work; the inspected lint
-  path did not enable that vulnerable condition.
-- **Tooling traversal patches** — Pair exact glob 14.0.3/minimatch 11.0.4
-  overrides in server/client, with cancellation, bounded expansion and real
-  consumer controls. Repair integration setup through supported parent deletion
-  while preserving immutable evidence guards and release gates.
-- **Advisory triage and residual risk** — Keep full development audits visible.
-  A server-local deepmerge OSV entry expires November 9 and cites the official
-  rejected CVE; it does not claim remediation. The maintainer explicitly accepts
-  npm's separately bundled moderate ip-address finding for v0.49.4-beta only,
-  conditional on all other fresh gates. Verified remediation is required before
-  later releases; workspace overrides do not patch npm.
