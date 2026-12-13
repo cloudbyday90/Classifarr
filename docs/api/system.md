@@ -255,7 +255,8 @@ requests a minute (429).
 | `work[]` | Upgrade preparation work, as in [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work). Empty when nothing is enrolled |
 | `backup` | `null` unless the next update to apply needs a verified database backup first; then the [backup object](#the-backup-object) |
 | `apply` | `null` unless the next update to apply is one that changes existing data; then the [apply object](#the-apply-object) |
-| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. `cancel`, `retry`, `delete_oldest` and `attest` act on the backup through the [backup routes](#post-apiupgradebackupcancel-retry-delete-oldest-and-attest) (`unavailableReason` `nothing_running`, `nothing_to_retry`, `storage_not_full`, `backup_possible`). `cancel_apply` and `retry_apply` act on the `apply` step through the [apply routes](#post-apiupgradeapplycancel-and-post-apiupgradeapplyretry) (`unavailableReason` `apply_not_waiting`, `apply_nothing_to_retry`). `pause` and `resume` act on one `work` item each, through the routes below |
+| `restore` | The [restore object](#the-restore-object): kept backups taken before an update that can be restored here, the open restore request, a restore in progress and the last result |
+| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. `cancel`, `retry`, `delete_oldest` and `attest` act on the backup through the [backup routes](#post-apiupgradebackupcancel-retry-delete-oldest-and-attest) (`unavailableReason` `nothing_running`, `nothing_to_retry`, `storage_not_full`, `backup_possible`). `cancel_apply` and `retry_apply` act on the `apply` step through the [apply routes](#post-apiupgradeapplycancel-and-post-apiupgradeapplyretry) (`unavailableReason` `apply_not_waiting`, `apply_nothing_to_retry`). `start_restore`, `cancel_restore` and `retry_restore_records` act on the `restore` object through the [restore routes](#post-apiupgraderestorestart-cancel-and-retry-records). `pause` and `resume` act on one `work` item each, through the routes below |
 | `rerun` | `supervisor`: the Docker image runs maintenance once more and starts normally. `restart`: the process ends and the update continues at the next start |
 | `check` | The read-only check for a cleared hold: its interval, last success, next run, and `failure: "assessment_failed"` with `lastFailedAt` when the last check could not finish |
 
@@ -432,6 +433,98 @@ ready. `work` is `{ workKind, workKey, status, reasonId, attempts, revision, upd
 change starts a check at once, and the administrator's account is written to the
 container log.
 
+#### The restore object
+
+Before an update that changes existing data, Classifarr keeps a verified backup of the
+whole database (see [the backup object](#the-backup-object)). The restore puts the
+database back to how it was when that backup was taken, for example when an update
+must be undone. See [migrations](../migrations.md#restoring-the-backup-taken-before-an-update).
+
+```json
+{
+  "available": true,
+  "unavailableReason": null,
+  "location": "/app/data/schema-upgrade-backups",
+  "shortIdLength": 8,
+  "candidates": [
+    { "dumpId": "pcd-20261213T100000Z-0a1b2c3d", "shortId": "0a1b2c3d", "createdAt": "2026-12-13T10:00:00.000Z",
+      "bytes": 52428800, "heldBefore": "20261213_000000_example.sql", "revision": 0,
+      "target": { "mapAvailable": true, "releases": ["v0.49.6-beta"], "release": "v0.49.6-beta",
+        "heldBefore": "20261213_000000_example.sql", "buildRevision": "0123abc" } }
+  ],
+  "request": null,
+  "running": null,
+  "result": null,
+  "actions": [
+    { "id": "start_restore", "available": true, "unavailableReason": null },
+    { "id": "cancel_restore", "available": false, "unavailableReason": "nothing_to_cancel" },
+    { "id": "retry_restore_records", "available": false, "unavailableReason": "records_saved" }
+  ],
+  "buildRevision": "4567def"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `available`, `unavailableReason` | Whether Classifarr can restore here, and otherwise a [restore reason](#upgrade-restore-reasons) of the first group |
+| `candidates[]` | Kept, verified backups taken right before the update now held, before an update already applied, or named by the open request. `shortId` is the last 8 characters of `dumpId`, which the administrator types to confirm; `revision` is the revision of the backup's saved request (0 for none), which `start` names |
+| `candidates[].target` | Which Classifarr release matches the restored database: `release` when exactly one published release ends where the backup was taken, otherwise `null`, with `releases` listing any matches. `mapAvailable` is `false` when the image was built without its release list; `buildRevision` is the revision of the image that took the backup |
+| `request` | `null` or the open (or last shown) restore: `status` `pending`, `running`, `complete`, `failed` or `cancelled`, `reasonId`, `unusable` (the backup itself cannot be restored), `origin` (`normal` when asked for on the System page, `upgrade` from this page), `requestedBy`, `requestedAt`, `failedPhase` and the backup's `heldBefore`, `dumpCreatedAt` and `bytes` |
+| `running` | `null` or `{ workKey, phase, elapsedMs, timeLimitMs, cancel }`. `phase` is `verify` (the backup is checked again), `restore` (the database is replaced in one transaction) or `records`; `cancel` is `cancel`, `stop_and_roll_back` or `null` |
+| `result` | `null` or the last restore of this process: `outcome` `restored` or `unknown`, `heldBefore`, `target` and `recordsSaved` |
+
+A pending, running or failed restore request holds every start with the hold reason
+`restore_requested` until it completes or an administrator cancels it. While the
+restore runs, sign-in and session renewal answer 503 `UPGRADE_RESTORE_RUNNING`; the
+status keeps being served to a signed-in administrator.
+
+#### Upgrade restore reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `platform_unsupported` | Classifarr restores only from its Linux container image |
+| `pg_dump_missing` | The PostgreSQL tools the restore needs are missing |
+| `pg_dump_older_than_server` | The PostgreSQL tools are older than the database server |
+| `connection_unsupported` | The connection uses settings the tools cannot use |
+| `role_cannot_replace_database` | The database account is not a superuser, so it cannot replace the whole database (for example a separate, restricted runtime account) |
+| `database_outside_public` | The database holds other schemas, publications or large objects that a restore would leave behind or break |
+| `schema_maintenance_external` | Database updates are applied by a separate maintenance process |
+| `storage_unavailable` | The backup folder cannot be read or is not private |
+| `restore_check_failed` | The check could not run; it runs again shortly |
+| `manifest_invalid`, `unverified`, `file_missing`, `length_mismatch`, `hash_mismatch`, `list_failed`, `table_count_mismatch`, `update_not_packaged` | The backup is not usable: its description is damaged, it was never verified, its file is missing, changed or unreadable, it lacks tables, or this image does not package the update it was taken for. Retry does not help |
+| `restore_failed`, `restore_timeout`, `restore_interrupted`, `restore_busy`, `cancelled_by_administrator`, `restore_outcome_unknown` | The restore did not take effect and was rolled back: an error, its time limit, a restart, another task holding the database, an administrator's cancel, or a result that proved unchanged on a later check. The database is unchanged |
+| `records_not_saved` | The database was restored, but the restore records could not be saved yet |
+
+### POST /api/upgrade/restore/start, cancel and retry-records
+
+Served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, CSRF and `no-store` rules as the pause and resume routes.
+Each client is limited to 6 restore actions a minute (429). Query parameters are refused
+with 400.
+
+**Body:** exactly `{ "workKind": "pre_contract_restore", "workKey": "<dumpId>",
+"revision": <revision shown> }`, and for `start` also `"confirmation": "<short id>"` (at
+most 64 characters; compared without case and surrounding spaces). Any other field or
+shape is 400.
+
+| Route | Available when | Effect |
+| --- | --- | --- |
+| `start` | A backup is offered and nothing is restoring | Saves the request and starts at once: the backup is verified again (manifest, length, SHA-256 and its table list), then the `public` schema is dropped and recreated and the backup is restored into it in one transaction. Retrying a failed restore is a new `start` |
+| `cancel` | A request waits or failed, or a restore runs | Withdraws the request, or stops the running verification or restore. A stopped restore is rolled back; the answer comes after both tools are stopped, or after 15 seconds |
+| `retry-records` | The database was restored but the records were not saved | Writes the restore row, the cancelled update record and the backup rows again |
+
+**Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
+answers `changed: false`. 400 `UPGRADE_RESTORE_CONFIRMATION_REQUIRED` when the typed short
+id does not match, 409 `UPGRADE_WORK_REVISION_CONFLICT` when the restore changed since it
+was shown, 404 `UPGRADE_WORK_NOT_FOUND` when the backup is not offered, and 409
+`UPGRADE_WORK_ACTION_UNAVAILABLE` otherwise. `work` is `{ workKind, workKey, status,
+reasonId, attempts, revision, updatedAt }`. The administrator's account and the backup id
+are written to the container log and saved in the restore record.
+
+After a restore the database is back to how it was before `heldBefore`, and the update
+that followed it is saved as cancelled (`operator_confirmation_required`): the running
+image does not apply it again until an administrator selects Retry. To keep the
+restored database, start the release named by `target`.
 ### GET /api/system/upgrade-work
 
 Saved upgrade preparation work. Before some updates, Classifarr prepares
@@ -617,6 +710,63 @@ no rehearsal has ever run).
 | 404 `UPGRADE_REHEARSAL_NOT_FOUND` | Cancel when no rehearsal ever ran |
 | 400 | Any other body or query parameters |
 
+### GET /api/system/upgrade-restore
+
+The System page's **Restore the pre-update backup** card. It lists kept,
+verified backups taken before an update that was applied in the last 14 days. Nothing
+is restored in the normal runtime: an administrator saves a restore request and
+confirms a restart, and the restore runs in upgrade maintenance at the next start.
+
+**Authentication:** as for [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work):
+an administrator access session only, no query parameters, `Cache-Control:
+no-store`, 20 requests a minute.
+
+**Success Response (200):**
+```json
+{
+  "available": true,
+  "unavailableReason": null,
+  "location": "/app/data/schema-upgrade-backups",
+  "offerDays": 14,
+  "shortIdLength": 8,
+  "candidates": [
+    { "dumpId": "pcd-20261213T100000Z-0a1b2c3d", "shortId": "0a1b2c3d", "createdAt": "2026-12-13T10:00:00.000Z",
+      "bytes": 52428800, "heldBefore": "20261213_000000_example.sql", "appliedAt": "2026-12-13T10:05:00.000Z",
+      "revision": 0, "target": { "mapAvailable": true, "releases": ["v0.49.6-beta"], "release": "v0.49.6-beta",
+        "heldBefore": "20261213_000000_example.sql", "buildRevision": "0123abc" } }
+  ],
+  "request": null,
+  "restarting": false,
+  "actions": [
+    { "id": "request_restore", "available": true, "unavailableReason": null },
+    { "id": "restart_to_restore", "available": false, "unavailableReason": "nothing_requested" },
+    { "id": "cancel_restore", "available": false, "unavailableReason": "nothing_requested" }
+  ]
+}
+```
+
+Fields are as in [the restore object](#the-restore-object), plus `appliedAt` (when the
+update was applied), `offerDays` and `restarting` (a confirmed restart is under way).
+`request` is the open request: `pending`, or `failed` after a restore that did not take
+effect. Where Classifarr cannot restore, `available` is `false` with a
+[restore reason](#upgrade-restore-reasons); installations whose database updates are
+applied by a separate maintenance process report `schema_maintenance_external`.
+
+### POST /api/system/upgrade-restore/request, restart and cancel
+
+Authentication and response headers are as for the status; the CSRF token is required,
+and each client is limited to 6 actions a minute (429).
+
+**Body:** exactly `{ "workKind": "pre_contract_restore", "workKey": "<dumpId>",
+"revision": <revision shown> }`, and for `request` also `"confirmation": "<short id>"`.
+
+| Route | Effect |
+| --- | --- |
+| `request` | Saves a `pending` restore request after the typed short id. From then on every start holds in upgrade maintenance with `restore_requested`, where the restore runs on its own |
+| `restart` | For the `pending` request at the revision shown: answers `{ ..., "restart": { "exitCode": 84 } }`, then ends Classifarr through its normal graceful shutdown. The container's restart policy starts it again, now in upgrade maintenance |
+| `cancel` | Withdraws a `pending` or `failed` request |
+
+Answers and error codes are as for [the upgrade maintenance restore routes](#post-apiupgraderestorestart-cancel-and-retry-records).
 ---
 
 ### GET /api/system/health

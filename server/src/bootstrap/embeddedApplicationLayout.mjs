@@ -6,7 +6,10 @@ import { readEmbeddedAccounts, requireSeparatedEmbeddedAccounts } from './embedd
 import { runEmbeddedDatabaseOperation } from './embeddedDatabaseOperation.mjs';
 
 const PARENT = '/app/data';
-const CHILDREN = Object.freeze(['/app/data/config', '/app/data/secrets', '/app/data/logs', '/app/data/backups']);
+// `schema-upgrade-backups` holds the pre-update database backups that upgrade maintenance (the
+// application identity) takes, verifies and lists; 0700 like the others.
+const CHILDREN = Object.freeze(['/app/data/config', '/app/data/secrets', '/app/data/logs', '/app/data/backups',
+  '/app/data/schema-upgrade-backups']);
 const FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const invalid = () => new Error('embedded_application_directory_invalid');
 
@@ -43,7 +46,7 @@ export async function provisionEmbeddedApplicationLayout({ signal, io = fs,
         finally { await directory.close(); }
         entry.handoff = true;
       }
-      // No data/permission write occurs until the complete four-child preflight.
+      // No data/permission write occurs until the complete fixed-child preflight.
       for (const entry of entries) {
         cancelled.throwIfAborted();
         if (entry.create) {

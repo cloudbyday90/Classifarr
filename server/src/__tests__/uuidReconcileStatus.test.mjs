@@ -178,6 +178,7 @@ describe('the hold assessment and reconciliation', () => {
         if (text.includes('now() AS db_now')) return { rows: [{ db_now: AT }] };
         if (text.includes("work_kind = 'contract_gate'")) return { rows: gateRows };
         if (text.includes("work_kind = 'pre_contract_dump'")) return { rows: [] };
+        if (text.includes("work_kind = 'pre_contract_restore'")) return { rows: [] };
         if (text.includes('FROM public.schema_migrations')) return { rows: (ledger ?? []).map(filename => ({ filename })) };
         if (text.includes("to_regclass('public.schema_upgrade_work')")) return { rows: [{ present: true }] };
         if (text.includes('FROM public.schema_upgrade_work')) return { rows };

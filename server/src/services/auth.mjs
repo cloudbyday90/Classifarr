@@ -205,8 +205,18 @@ export async function cleanupExpiredTokens() {
   return result.rowCount;
 }
 
-export async function verifyToken(token) {
-  const secret = await getJWTSecret();
+/**
+ * The active signing secret, read only (never created). Upgrade maintenance keeps it while a
+ * backup restore holds the database's tables, so its own sign-in checks do not wait on them.
+ */
+export async function readActiveJwtSecret(queryable) {
+  const result = await queryable.query('SELECT secret FROM jwt_secrets WHERE is_active = true ORDER BY created_at DESC LIMIT 1');
+  return typeof result.rows[0]?.secret === 'string' ? result.rows[0].secret : null;
+}
+
+/** `secret` (optional) is a secret read earlier with readActiveJwtSecret; otherwise the active one is read now. */
+export async function verifyToken(token, { secret: knownSecret = null } = {}) {
+  const secret = knownSecret ?? await getJWTSecret();
   const decoded = jwt.verify(token, secret, {
     algorithms: ACCESS_TOKEN_JWT_ALGORITHMS,
     issuer: ACCESS_TOKEN_JWT_ISSUER,

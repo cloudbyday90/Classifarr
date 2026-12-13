@@ -33,7 +33,7 @@ test.each(['SIGTERM', 'SIGINT'])('own assessment decides what is served; HTTP st
   expect(refreshFromDatabase).toHaveBeenCalledTimes(1);
   const [{ getState, authRouter, database }] = s.createApp.mock.calls[0];
   expect({ authRouter, database }).toEqual({ authRouter: 'auth', database: s.database });
-  expect(getState()).toEqual({ reasons: ['postgres_version_unsupported'], signInAvailable: false });
+  expect(getState()).toEqual({ reasons: ['postgres_version_unsupported'], signInAvailable: false, restoring: false });
   expect(s.listen).toHaveBeenCalledWith(0, '0.0.0.0', expect.any(Function));
   s.processRef.emit(signal);
   expect(s.server.close).toHaveBeenCalledTimes(1);
@@ -76,7 +76,7 @@ test('the coordinator starts before HTTP, backs the status route and stops with 
   expect(getStatus).toBe(coordinator.getStatus);
   expect(pauseWork).toBe(coordinator.pauseWork);
   expect(resumeWork).toBe(coordinator.resumeWork);
-  expect(getState()).toEqual({ reasons: ['postgres_version_unsupported'], signInAvailable: false });
+  expect(getState()).toEqual({ reasons: ['postgres_version_unsupported'], signInAvailable: false, restoring: false });
   expect(s.createApp.mock.calls[0][0].upgradeRouter).toBe('upgrade-router');
   s.processRef.emit('SIGTERM');
   expect(coordinator.stop).toHaveBeenCalledTimes(1);
@@ -114,7 +114,7 @@ test('an invalid rerun mode or a listen error is fatal', async () => {
 
 test('state accepts only closed-set reasons', () => {
   const state = createUpgradeState({ reasons: ['dump_required', 'dump_required'], signInAvailable: true });
-  expect(state.getState()).toEqual({ reasons: ['dump_required'], signInAvailable: true });
+  expect(state.getState()).toEqual({ reasons: ['dump_required'], signInAvailable: true, restoring: false });
   expect(() => state.setReasons(['private'])).toThrow('upgrade_reason_invalid');
   expect(() => createUpgradeState({ reasons: 'dump_required', signInAvailable: false })).toThrow('upgrade_reason_invalid');
   state.setReasons([]);

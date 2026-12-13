@@ -63,6 +63,7 @@ export async function gracefulShutdown({
   exit = defaultExit,
   setTimeoutFn = defaultSetTimeout,
   clearTimeoutFn = clearTimeout,
+  exitCode = 0,
 }) {
   logger.info(`Received ${signal}, starting graceful shutdown`);
 
@@ -99,8 +100,23 @@ export async function gracefulShutdown({
   await httpClosed;
 
   clearTimeoutFn(forceExit);
-  exit(0);
+  exit(exitCode);
 }
+
+let registeredShutdown = null;
+
+/**
+ * Ends the normal runtime through the same graceful shutdown as SIGTERM, with `exitCode`.
+ * Used once an administrator confirmed restarting into upgrade maintenance for a backup
+ * restore (UPGRADE_RESTORE_RESTART_EXIT). False when no process handlers are registered.
+ */
+export function requestRegisteredShutdown(reason, exitCode) {
+  if (!registeredShutdown) return false;
+  registeredShutdown(reason, exitCode);
+  return true;
+}
+
+export const canRequestRegisteredShutdown = () => registeredShutdown !== null;
 
 export function normalizeUnhandledReason(reason) {
   if (reason instanceof Error) {
@@ -129,7 +145,7 @@ export function registerProcessHandlers({
   clearTimeoutFn = clearTimeout,
 }) {
   let shutdownPromise;
-  const requestShutdown = signal => shutdownPromise ??= gracefulShutdown({
+  const requestShutdown = (signal, exitCode = 0) => shutdownPromise ??= gracefulShutdown({
     signal,
     queueService,
     schedulerService,
@@ -138,7 +154,9 @@ export function registerProcessHandlers({
     exit,
     setTimeoutFn,
     clearTimeoutFn,
+    exitCode,
   });
+  registeredShutdown = requestShutdown;
   processRef.on('SIGTERM', () => requestShutdown('SIGTERM'));
   processRef.on('SIGINT', () => requestShutdown('SIGINT'));
 

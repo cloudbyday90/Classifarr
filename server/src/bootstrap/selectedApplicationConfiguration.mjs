@@ -8,9 +8,11 @@ export const SELECTED_APPLICATION_DEFAULTS = Object.freeze({
   API_KEY_ENCRYPTION_KEY_FILE: encryptionKeyPath,
   RUNTIME_SETTINGS_FILE: '/app/data/config/runtime.json',
   LOG_DIR: '/app/data/logs', BACKUP_DIR: '/app/data/backups',
+  SCHEMA_UPGRADE_BACKUP_DIR: '/app/data/schema-upgrade-backups',
   LOG_LEVEL: 'info', FILE_LOGGING_ENABLED: 'true', PORT: '21324', TZ: 'UTC',
 });
-const paths = new Set(['API_KEY_ENCRYPTION_KEY_FILE', 'RUNTIME_SETTINGS_FILE', 'LOG_DIR', 'BACKUP_DIR', 'CLASSIFARR_OLLAMA_ROUTING_FILE']);
+const paths = new Set(['API_KEY_ENCRYPTION_KEY_FILE', 'RUNTIME_SETTINGS_FILE', 'LOG_DIR', 'BACKUP_DIR', 'SCHEMA_UPGRADE_BACKUP_DIR',
+  'CLASSIFARR_OLLAMA_ROUTING_FILE']);
 const booleans = new Set(['FILE_LOGGING_ENABLED', 'FORCE_SECURE_COOKIES', 'CSRF_PROTECTION',
   'SECURITY_HEADERS_STRICT', 'ENFORCE_HTTPS_HEADERS', 'REFRESH_TOKEN_CLEANUP_ENABLED',
   'POLICY_INTENT_REPLAY_TMDB_METADATA_LIVE_PREVIEW_ENABLED']);
@@ -30,7 +32,7 @@ export function assertSelectedConfigurationPath(value) {
     || value.split('/').length > 32) throw invalid();
   const top = value.split('/')[1];
   if (['proc', 'sys', 'dev', 'etc', 'usr', 'bin', 'sbin', 'lib', 'lib64', 'boot', 'root'].includes(top)
-    || (top === 'app' && !/^\/app\/data\/(config|secrets|logs|backups)(\/|$)/.test(value))) throw invalid();
+    || (top === 'app' && !/^\/app\/data\/(config|secrets|logs|backups|schema-upgrade-backups)(\/|$)/.test(value))) throw invalid();
 }
 
 /** Reviewed application settings only. No implicit inheritance or authority fields. */

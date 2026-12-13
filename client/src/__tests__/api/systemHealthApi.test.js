@@ -40,6 +40,10 @@ import {
   getUpgradeWork,
   pauseUpgradeWork,
   resumeUpgradeWork,
+  getUpgradeRestore,
+  requestUpgradeRestore,
+  restartForUpgradeRestore,
+  cancelUpgradeRestore,
 } from '../../api/systemHealthApi'
 
 describe('systemHealthApi', () => {
@@ -109,6 +113,21 @@ describe('systemHealthApi', () => {
     expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-work/pause', target)
     await resumeUpgradeWork(target)
     expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-work/resume', target)
+  })
+
+  it('reads the pre-update backup restore and sends request, restart and cancel with only the backup and revision', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ candidates: [] })
+    expect(await getUpgradeRestore()).toEqual({ candidates: [] })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/system/upgrade-restore')
+    mockPost.mockResolvedValue({ data: { accepted: true, changed: true } })
+    const target = { workKey: 'pcd-20261213T100000Z-0a1b2c3d', revision: 2 }
+    const body = { workKind: 'pre_contract_restore', ...target }
+    await requestUpgradeRestore({ ...target, confirmation: '0a1b2c3d', status: 'x' })
+    expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-restore/request', { ...body, confirmation: '0a1b2c3d' })
+    await restartForUpgradeRestore({ ...target, confirmation: 'ignored' })
+    expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-restore/restart', body)
+    await cancelUpgradeRestore(target)
+    expect(mockPost).toHaveBeenLastCalledWith('/system/upgrade-restore/cancel', body)
   })
 
   it('browseFolders encodes path in URL', async () => {

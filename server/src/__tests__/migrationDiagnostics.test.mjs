@@ -219,6 +219,8 @@ test('runner records SQL and ledger steps and preserves the original SQL excepti
     if (sql.includes('SELECT EXISTS')) return { rows: [{ exists: true }] };
     if (sql.startsWith('SELECT filename')) return { rows: [] };
     if (sql.includes('server_version_num')) return { rows: [{ version_num: 180007 }] };
+    // The open restore request read: no upgrade work table yet, so nothing holds.
+    if (sql.includes("to_regclass('public.schema_upgrade_work')")) return { rows: [{ present: false }] };
     throw error;
   });
   const runner = createMigrationRunner({ dbClient: { query, withTransaction: callback => callback({ query }) },

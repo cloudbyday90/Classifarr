@@ -11,6 +11,22 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Restore the backup taken before an update** — When an update has changed
+  existing data, an administrator can restore the verified backup taken just
+  before it, from the System page. They type the backup's short ID to confirm
+  and restart; Classifarr then starts in upgrade maintenance and applies nothing
+  until the restore is done or cancelled. The backup is checked again before
+  anything is written, and the whole database is replaced in one transaction
+  with progress and cancel; any failure leaves the database as it was and
+  offers a retry. Afterwards the update stays held until an administrator
+  retries it. Adds `GET /api/system/upgrade-restore`, `POST
+  /api/system/upgrade-restore/request`, `restart` and `cancel` (administrator
+  access sessions only, no API keys, CSRF, `no-store`) and
+  `/api/upgrade/restore/start`, `cancel` and `retry-records` in upgrade
+  maintenance, saved as a new `pre_contract_restore` kind in
+  `schema_upgrade_work`. Images now carry a table of which release each
+  database version belongs to, generated from release tags in CI. The selected
+  deployment now keeps these backups too, but cannot restore them yet.
 - **Rebuild migrations for disposable tables** — A database update can now
   rebuild a table whose data is disposable or comes back on its own, and that
   nothing kept points at: it empties the table and gives it a UUIDv7 key in

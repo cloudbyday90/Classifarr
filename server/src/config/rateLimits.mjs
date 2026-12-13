@@ -135,6 +135,19 @@ export const upgradeApplyActionLimiterConfig = {
   legacyHeaders: false,
 };
 
+/**
+ * Pre-update backup restore: request, cancel and the record retry (per IP, per minute), in
+ * upgrade maintenance and the normal runtime. The normal runtime's restore status is read
+ * at the status rate.
+ */
+export const upgradeRestoreActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 6,
+  message: { error: 'Too many backup restore actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
 /** Database-health aggregate reads (per IP, per 15 minutes). */
 export const databaseHealthSummaryLimiterConfig = {
   windowMs: 15 * 60 * 1000,

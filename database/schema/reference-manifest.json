@@ -7060,11 +7060,13 @@
       "writers": [
         "server/src/services/contractGateRecord.mjs",
         "server/src/services/preContractDump/workRow.mjs",
+        "server/src/services/preContractRestore/records.mjs",
+        "server/src/services/preContractRestore/workRow.mjs",
         "server/src/services/schemaUpgradeReadiness/store.mjs",
         "server/src/services/uuidReconcile/batch.mjs",
         "server/src/services/uuidReconcile/status.mjs"
       ],
-      "note": "Upgrade work reason from a fixed vocabulary (uuidReconcile/status.mjs; for contract_gate rows, the held-update reason ids in config/upgradeMaintenanceContract.mjs; for pre_contract_dump rows, preContractDump/reasons.mjs; for upgrade_readiness rows, schemaUpgradeReadiness/reasons.mjs); CHECK schema_upgrade_work_reason_check snake_case."
+      "note": "Upgrade work reason from a fixed vocabulary (uuidReconcile/status.mjs; for contract_gate rows, the held-update reason ids in config/upgradeMaintenanceContract.mjs; for pre_contract_dump rows, preContractDump/reasons.mjs; for upgrade_readiness rows, schemaUpgradeReadiness/reasons.mjs; for pre_contract_restore rows, preContractRestore/reasons.mjs); CHECK schema_upgrade_work_reason_check snake_case."
     },
     {
       "table": "source_catalog_mappings",
@@ -11512,6 +11514,8 @@
       "writers": [
         "server/src/services/contractGateRecord.mjs",
         "server/src/services/preContractDump/workRow.mjs",
+        "server/src/services/preContractRestore/records.mjs",
+        "server/src/services/preContractRestore/workRow.mjs",
         "server/src/services/schemaUpgradeReadiness/store.mjs",
         "server/src/services/uuidReconcile/batch.mjs",
         "server/src/services/uuidReconcile/status.mjs"
@@ -11519,10 +11523,12 @@
       "readers": [
         "server/src/services/contractGateRecord.mjs",
         "server/src/services/preContractDump/workRow.mjs",
+        "server/src/services/preContractRestore/records.mjs",
+        "server/src/services/preContractRestore/workRow.mjs",
         "server/src/services/schemaUpgradeReadiness/store.mjs",
         "server/src/services/uuidReconcile/batch.mjs"
       ],
-      "note": "Reconciler keyset position {phase, sweep, after: {ms, key[], ordinal}} over the enrolled table, keys as decimal text of its legacy key; {phase, sweep} once complete, {phase: verify, sweep, after: null} when a failed contract precondition re-opens it. contract_gate rows keep fixed failure fields; referenceId is a manifest id. Never a link or resolved. No key or reference; phase 2 internal leaf."
+      "note": "Reconciler keyset {phase, sweep, after: {ms, key[], ordinal}} over the enrolled table, keys as legacy-key decimal text; {phase, sweep} once complete, {phase: verify, sweep, after: null} when a failed precondition re-opens it. contract_gate rows: fixed failure fields, referenceId a manifest id; pre_contract_restore: fixed fields, requester audit copy. Never a link, key or reference; phase 2 leaf."
     },
     {
       "table": "source_catalog_mappings",

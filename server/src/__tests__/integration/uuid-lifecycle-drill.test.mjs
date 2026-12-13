@@ -17,7 +17,10 @@ import { loadReferenceManifest, validateReferenceManifest } from '../../scripts/
 import { compareEvidenceHashes, hashImmutableEvidence } from '../../scripts/uuidRehearsal/evidenceHashes.mjs';
 import { catalogDifference, runPendingFileInterruptions } from '../../scripts/uuidRehearsal/interruption.mjs';
 import { migrateToCompletion, REHEARSAL_MIGRATIONS_DIR, reconcileToCompletion } from '../../scripts/uuidRehearsal/migrationStep.mjs';
-import { DUMP_DIRECTORY, poolDbClient, startRehearsalContainer } from '../../scripts/uuidRehearsal/rehearsalContainer.mjs';
+import { poolDbClient, startRehearsalContainer } from '../../scripts/uuidRehearsal/rehearsalContainer.mjs';
+import { createPreContractRestoreDriver } from '../../services/preContractRestore/driver.mjs';
+import { assertKnownMigrations } from '../../services/databaseSchemaReadiness.mjs';
+import { rehearsalBackupTools, rehearsalRestorePipeline } from './helpers/rehearsalBackupTools.mjs';
 
 /*
  * One key replacement, end to end, on test-only tables (never packaged) in a disposable
@@ -31,7 +34,10 @@ import { DUMP_DIRECTORY, poolDbClient, startRehearsalContainer } from '../../scr
  * skips the release that carries the expand file: from the pinned release, the base, expand
  * and contract files are pending together in one run, and the update converges through the
  * same holds to the same schema. The interruption driver then kills each of the two files
- * once on a copy and checks it converges. Nothing here depends on the host platform: every
+ * once on a copy and checks it converges. Finally the in-app restore (upgrade maintenance's
+ * restore driver, started as from the upgrade page) puts the kept backup back over the
+ * contracted and the rebuilt databases: the ledger is the backup's again, the release before
+ * accepts it, and the update waits for an administrator. Nothing here depends on the host platform: every
  * PostgreSQL tool runs inside the container.
  */
 
@@ -128,35 +134,6 @@ function releaseFiles(extra) {
   };
 }
 
-/**
- * The backup driver's tools, run inside the rehearsal container: pg_dump connects there and
- * its archive is copied to the host backup directory; pg_restore reads a copy of that file.
- */
-function containerTools(handle) {
-  const inside = name => `${DUMP_DIRECTORY}/${name}`;
-  const text = result => String(result.stdout ?? result.output ?? '');
-  return async (command, args, { environment, onChunk, signal } = {}) => {
-    if (signal?.aborted) throw Object.assign(new Error('backup_cancelled'), { failure: 'cancelled' });
-    const tool = command.endsWith('pg_dump') ? 'pg_dump' : 'pg_restore';
-    await handle.ensureDumpDirectory();
-    if (args[0] === '--version') {
-      await onChunk?.(Buffer.from(text(await handle.exec([tool, '--version']))));
-      return;
-    }
-    if (tool === 'pg_dump') {
-      const hostFile = args.find(arg => arg.startsWith('--file=')).slice('--file='.length);
-      await handle.exec(['pg_dump', ...args.filter(arg => !arg.startsWith('--file=')), `--file=${inside('drill_backup.dump')}`,
-        '--host', '127.0.0.1', '--username', environment.PGUSER, '--dbname', environment.PGDATABASE]);
-      fs.writeFileSync(hostFile, Buffer.from(text(await handle.exec(['base64', '-w0', inside('drill_backup.dump')])).trim(), 'base64'));
-      return;
-    }
-    await handle.container.copyFilesToContainer([{ source: args.at(-1), target: inside('drill_verify.dump') }]);
-    await handle.exec(['chmod', '0644', inside('drill_verify.dump')]);
-    const result = await handle.exec(['pg_restore', ...args.slice(0, -1), inside('drill_verify.dump')]);
-    await onChunk?.(Buffer.from(text(result)));
-  };
-}
-
 const ledger = async pool => (await pool.query('SELECT filename FROM schema_migrations ORDER BY filename')).rows.map(row => row.filename);
 
 /** Every drill row as JSON, in key order. */
@@ -221,7 +198,7 @@ describe('the key replacement lifecycle on test-only tables', () => {
   async function takeBackup(on, store, { heldBefore = CONTRACT, domain = DOMAIN } = {}) {
     const current = await ledger(on);
     const driver = createPreContractDumpDriver({ database: { ...poolDbClient(on), pool: on }, storage: store, platform: 'linux',
-      run: containerTools(handle), canExecute: async () => {}, statfs: async () => ({ bavail: 1e12, bsize: 1 }), logger: NO_LOG });
+      run: rehearsalBackupTools(handle), canExecute: async () => {}, statfs: async () => ({ bavail: 1e12, bsize: 1 }), logger: NO_LOG });
     const target = { heldBefore, domain, ledgerDigest: computeLedgerDigest(current), ledgerCount: current.length,
       evidence: { status: 'missing', evidence: null } };
     await driver.refresh(target);
@@ -230,6 +207,42 @@ describe('the key replacement lifecycle on test-only tables', () => {
       identity: { heldBefore, ledgerDigest: target.ledgerDigest, ledgerCount: target.ledgerCount } });
     expect(evidence.status).toBe('valid');
     return { ledger: current, evidence: evidence.evidence };
+  }
+
+  /**
+   * Upgrade maintenance's restore, as an administrator runs it from the upgrade page: the image
+   * packages `extra`, the backup is the kept one for `heldBefore`, the short id is typed, and the
+   * real driver verifies the file again and runs pg_restore in one transaction. Resolves the
+   * driver once the restore and its records are finished.
+   */
+  async function restoreFromPage(on, store, extra, heldBefore) {
+    const driver = createPreContractRestoreDriver({ database: { ...poolDbClient(on), pool: on }, storage: store, platform: 'linux',
+      run: rehearsalBackupTools(handle), canExecute: async () => {}, runPipeline: rehearsalRestorePipeline(handle), releaseMap: () => null, logger: NO_LOG,
+      sleep: async () => {},
+      runnerFactory: () => createMigrationRunner({ env: { MIGRATIONS_DIR: REHEARSAL_MIGRATIONS_DIR }, fileSystem: releaseFiles(extra) }) });
+    await driver.refresh({ heldBefore: null });
+    const offered = driver.status().candidates.filter(candidate => candidate.heldBefore === heldBefore);
+    expect(offered).toHaveLength(1);
+    const { dumpId } = offered[0];
+    expect(driver.status()).toMatchObject({ available: true, actions: expect.arrayContaining([
+      { id: 'start_restore', available: true, unavailableReason: null }]) });
+    expect((await driver.start({ workKind: 'pre_contract_restore', workKey: dumpId, revision: 0, confirmation: 'pcd-2026' },
+      { userId: '1', username: 'drill' })).outcome).toBe('confirmation_mismatch');
+    expect((await driver.start({ workKind: 'pre_contract_restore', workKey: dumpId, revision: 0, confirmation: dumpId.slice(-8) },
+      { userId: '1', username: 'drill' })).outcome).toBe('changed');
+    for (let waited = 0; driver.isRunning(); waited += 100) {
+      if (waited > 240_000) throw new Error('The restore did not finish in time');
+      await new Promise(resolve => { setTimeout(resolve, 100); });
+    }
+    return { driver, dumpId };
+  }
+
+  /** The restore row and the update's gate record after an in-app restore. */
+  async function restoreRecords(on, { dumpId, heldBefore }) {
+    const { rows } = await on.query(`SELECT work_kind, work_key, status, reason_id, resume_after FROM schema_upgrade_work
+      WHERE (work_kind = 'pre_contract_restore' AND work_key = $1) OR (work_kind = 'contract_gate' AND work_key = $2) ORDER BY work_kind`,
+    [dumpId, heldBefore]);
+    return Object.fromEntries(rows.map(row => [row.work_kind, row]));
   }
 
   beforeAll(async () => {
@@ -383,6 +396,35 @@ describe('the key replacement lifecycle on test-only tables', () => {
     expect(contract.files[0]).toMatchObject({ migration: CONTRACT, terminated: true, ledgerUnchanged: true, catalogUnchanged: true, recovered: true });
   }, 300_000);
 
+  test('the in-app restore: the kept backup replaces the contracted database, the older set is accepted and the update waits', async () => {
+    const { driver, dumpId } = await restoreFromPage(pool, storage, [BASE, EXPAND, CONTRACT], CONTRACT);
+    expect(driver.status().result).toMatchObject({ dumpId, heldBefore: CONTRACT, outcome: 'restored', recordsSaved: true });
+    expect(driver.blocking()).toBe(false);
+    expect(await ledger(pool)).toEqual(state.beforeContract.ledger);
+    expect(catalogDifference(await handle.dumpCatalog(MAIN), state.beforeContract.catalog)).toBeNull();
+    expect(await drillRows(pool)).toEqual(state.beforeContract.rows);
+    expect(compareEvidenceHashes(state.beforeContract.evidence, await hashImmutableEvidence(pool, EVIDENCE_MANIFEST))).toEqual([]);
+    const records = await restoreRecords(pool, { dumpId, heldBefore: CONTRACT });
+    expect(records.contract_gate).toMatchObject({ status: 'cancelled', reason_id: 'operator_confirmation_required' });
+    expect(records.pre_contract_restore).toMatchObject({ status: 'complete', reason_id: null,
+      resume_after: expect.objectContaining({ heldBefore: CONTRACT, origin: 'upgrade', recordsSaved: true,
+        requestedBy: { userId: '1', username: 'drill' } }) });
+    // The backup it came from is still kept and still a backup row.
+    expect((await pool.query("SELECT status FROM schema_upgrade_work WHERE work_kind = 'pre_contract_dump' AND work_key = $1", [CONTRACT]))
+      .rows).toEqual([{ status: 'complete' }]);
+    expect(fs.existsSync(storage.path(`${dumpId}.dump`))).toBe(true);
+    expect(fs.readdirSync(storage.root).filter(name => name.includes('.restore'))).toEqual([]);
+
+    // The release before the contract accepts the restored ledger and finds nothing to apply.
+    const older = createMigrationRunner({ dbClient: poolDbClient(pool), env: { MIGRATIONS_DIR: REHEARSAL_MIGRATIONS_DIR },
+      fileSystem: releaseFiles([BASE, EXPAND]), contractGate: gate(), returnHeldOutcome: true });
+    expect(() => assertKnownMigrations(state.beforeContract.ledger, older.getMigrationFiles())).not.toThrow();
+    expect(await older.run()).toEqual({ applied: 0, total: state.beforeContract.ledger.length, method: 'migrations' });
+    // The release with the contract holds it until an administrator retries.
+    expect(await run([BASE, EXPAND, CONTRACT])).toMatchObject({ status: 'held', heldBefore: CONTRACT,
+      reasons: ['operator_confirmation_required'], applied: 0 });
+  }, 300_000);
+
   describe('a rebuild: a disposable table emptied and given a UUIDv7 key in one release', () => {
     const REBUILT = 'uuid_rehearsal_drill_rebuild';
     const REBUILT_COPY = 'uuid_rehearsal_drill_rebuild_interrupt';
@@ -497,6 +539,19 @@ describe('the key replacement lifecycle on test-only tables', () => {
       } finally {
         await copy.end();
       }
+    }, 300_000);
+
+    test('the in-app restore brings back the rows and the integer key, and the rebuild waits for an administrator', async () => {
+      const { driver, dumpId } = await restoreFromPage(rebuilt, rebuildStorage, [REBUILD_BASE, REBUILD], REBUILD);
+      expect(driver.status().result).toMatchObject({ outcome: 'restored', recordsSaved: true });
+      expect(await ledger(rebuilt)).toEqual(rebuildState.before.ledger);
+      expect(catalogDifference(await handle.dumpCatalog(REBUILT), rebuildState.before.catalog)).toBeNull();
+      expect(await disposableRows(rebuilt)).toEqual(rebuildState.before.rows);
+      const records = await restoreRecords(rebuilt, { dumpId, heldBefore: REBUILD });
+      expect(records.contract_gate).toMatchObject({ status: 'cancelled', reason_id: 'operator_confirmation_required' });
+      expect(records.pre_contract_restore).toMatchObject({ status: 'complete' });
+      expect(await run([REBUILD_BASE, REBUILD], { on: rebuilt, store: rebuildStorage })).toMatchObject({ status: 'held',
+        heldBefore: REBUILD, reasons: ['operator_confirmation_required'] });
     }, 300_000);
   });
 });

@@ -83,6 +83,38 @@ export function cancelUpgradeBackupRehearsal({ workKind, workKey, revision }) {
   return apiClient.post('/system/upgrade-readiness/rehearsal/cancel', { workKind, workKey, revision }).then(unwrapResponseData)
 }
 
+/**
+ * Administrator access session only: kept backups of updates applied in the last 14 days that
+ * can be restored, the saved restore request and its actions.
+ */
+export function getUpgradeRestore() {
+  return getDataRequest('/system/upgrade-restore')
+}
+
+/**
+ * Ask to restore a kept backup. The body names the backup, the revision of its saved request
+ * (0 when there is none) and the typed short id; Classifarr restores it after a restart.
+ * @param {{ workKey: string, revision: number, confirmation: string }} restore
+ */
+export function requestUpgradeRestore({ workKey, revision, confirmation }) {
+  return apiClient.post('/system/upgrade-restore/request', { workKind: 'pre_contract_restore', workKey, revision, confirmation })
+    .then(unwrapResponseData)
+}
+
+/**
+ * Restart Classifarr to run the requested restore; answers `{ restart: { exitCode } }` before it stops.
+ * @param {{ workKey: string, revision: number }} restore
+ */
+export function restartForUpgradeRestore({ workKey, revision }) {
+  return apiClient.post('/system/upgrade-restore/restart', { workKind: 'pre_contract_restore', workKey, revision })
+    .then(unwrapResponseData)
+}
+
+/** @param {{ workKey: string, revision: number }} restore */
+export function cancelUpgradeRestore({ workKey, revision }) {
+  return apiClient.post('/system/upgrade-restore/cancel', { workKind: 'pre_contract_restore', workKey, revision })
+    .then(unwrapResponseData)
+}
 export function refreshSystemHealth() {
   return apiClient.post('/system/health/refresh')
 }
@@ -106,6 +138,10 @@ const systemHealthApi = {
   getSchemaUpgradeReadiness,
   startUpgradeBackupRehearsal,
   cancelUpgradeBackupRehearsal,
+  getUpgradeRestore,
+  requestUpgradeRestore,
+  restartForUpgradeRestore,
+  cancelUpgradeRestore,
   refreshSystemHealth,
   resetOmdbCircuitBreaker,
   browseFolders,

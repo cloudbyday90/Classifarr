@@ -8,6 +8,8 @@ import { assessUpgradeHold } from '../services/upgradeHoldAssessment.mjs';
 import { startUpgradeCoordinator } from '../services/upgradeCoordinator.mjs';
 import { isUpgradeHoldReason, UPGRADE_HOLD_REASON_COPY, UPGRADE_READY_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { createTokenAuthenticator } from '../middleware/auth.mjs';
+import { readActiveJwtSecret, verifyToken } from '../services/auth.mjs';
 
 // The logger is never bound to the database here: the first converted tables are the
 // log tables, and upgrade maintenance must not write rows in a shape about to change.
@@ -21,15 +23,30 @@ export async function readSignInAvailability(database) {
   return admin.rows[0]?.has_admin === true;
 }
 
-/** Mutable serving state. Reasons only ever come from the closed set. */
+/**
+ * Mutable serving state. Reasons only ever come from the closed set. While a backup restore
+ * writes (`restoring`), sign-in is closed and the upgrade routes check sessions with the
+ * signing secret read right before it started, so no request waits on the restored tables.
+ */
 export function createUpgradeState({ reasons, signInAvailable }) {
   let current = Object.freeze([]);
+  let restoring = false;
+  let restoreSecret = null;
   const state = {
     setReasons(next) {
       if (!Array.isArray(next) || !next.every(isUpgradeHoldReason)) throw new Error('upgrade_reason_invalid');
       current = Object.freeze([...new Set(next)]);
     },
-    getState: () => ({ reasons: current, signInAvailable }),
+    beginRestoreWrite(secret) {
+      restoring = true;
+      restoreSecret = typeof secret === 'string' && secret ? secret : null;
+    },
+    endRestoreWrite() {
+      restoring = false;
+      restoreSecret = null;
+    },
+    restoreSecret: () => (restoring ? restoreSecret : null),
+    getState: () => ({ reasons: current, signInAvailable, restoring }),
   };
   state.setReasons(reasons);
   return state;
@@ -66,12 +83,15 @@ export function createUpgradeRerunRequest({ processRef = process, getServer = ()
  * assessment, assess }` and may return `{ getStatus, stop, pauseWork, resumeWork,
  * backupActions, applyActions }`; with getStatus, the status route is served, with pauseWork
  * and resumeWork the upgrade preparation actions, with backupActions the backup actions, and
- * with applyActions the Cancel and Retry of the held update's apply step.
+ * with applyActions the Cancel and Retry of the held update's apply step, and with
+ * restoreActions the restore of a pre-update backup. It also receives `onRestoreWriteStart`
+ * and `onRestoreWriteEnd`, called around the restore's write (see createUpgradeState).
  */
 export async function startUpgradeServer({ database, held = null, rerun = 'restart', schemaEnvironment = {},
   port = process.env.PORT || 21324, processRef = process, authRouter = defaultAuthRouter,
   assess = assessUpgradeHold, readSignIn = readSignInAvailability, refreshSettings = refreshFromDatabase,
-  createApp = createUpgradeApp, startCoordinator = startUpgradeCoordinator, createRouter = createUpgradeRouter }) {
+  createApp = createUpgradeApp, startCoordinator = startUpgradeCoordinator, createRouter = createUpgradeRouter,
+  readSecret = readActiveJwtSecret }) {
   if (!['supervisor', 'restart'].includes(rerun)) throw new Error('upgrade_rerun_mode_invalid');
   let server = null;
   const requestRerun = createUpgradeRerunRequest({ processRef, getServer: () => server });
@@ -88,11 +108,16 @@ export async function startUpgradeServer({ database, held = null, rerun = 'resta
   // Started before HTTP so the status route always has a coordinator. Its first check is one
   // interval after the start assessment; a ready request before listen exits at once.
   const coordinator = (await startCoordinator?.({ database, state, requestRerun, rerun, schemaEnvironment,
-    assessment, assess })) ?? null;
+    assessment, assess,
+    // Without a secret read (none saved, or the read failed) sessions are checked as usual.
+    onRestoreWriteStart: async () => state.beginRestoreWrite(await readSecret(database).catch(() => null)),
+    onRestoreWriteEnd: () => state.endRestoreWrite() })) ?? null;
   const upgradeRouter = typeof coordinator?.getStatus === 'function'
     ? createRouter({ getStatus: coordinator.getStatus, getState: state.getState,
       pauseWork: coordinator.pauseWork ?? null, resumeWork: coordinator.resumeWork ?? null,
-      backupActions: coordinator.backupActions ?? null, applyActions: coordinator.applyActions ?? null }) : null;
+      backupActions: coordinator.backupActions ?? null, applyActions: coordinator.applyActions ?? null,
+      restoreActions: coordinator.restoreActions ?? null,
+      authenticate: createTokenAuthenticator(token => verifyToken(token, { secret: state.restoreSecret() })) }) : null;
   const app = createApp({ database, authRouter, getState: state.getState, upgradeRouter });
   try {
     server = await new Promise((resolve, reject) => {

@@ -147,8 +147,8 @@ upgrade maintenance mode instead of normal operation:
   backup, apply the update) with their saved status, the last problem, and
   what happens when the hold clears. The backup actions (Cancel backup, Retry,
   Delete oldest upgrade backup, and confirming a backup taken by other means)
-  and the apply actions (Cancel applying the update, Retry the update) are
-  offered when they apply; otherwise they are shown unavailable with an
+  the apply actions (Cancel applying the update, Retry the update) and the
+  restore of the backup taken before the update are offered when they apply; otherwise they are shown unavailable with an
   explanation. The page refreshes every 10 seconds. If the database has no
   administrator yet, the page says that sign-in is unavailable until the update
   is applied.
@@ -283,6 +283,50 @@ and result. It is never kept, never counts toward the two kept upgrade backups a
 is never accepted as the backup for an update. It does not start while a restore or
 schema maintenance holds the database, and neither can start while it runs.
 
+### Restoring the backup taken before an update
+
+The backup Classifarr keeps before an update that changes existing data can be
+restored from the web interface, for example when the update has to be undone.
+Restoring replaces everything in the database with the backup: every change made
+after the backup was taken, including work done since the update was applied, is
+lost and cannot be undone.
+
+- **From the System page:** while a kept backup belongs to an update applied in the
+  last 14 days, administrators see a **Restore the pre-update backup**
+  card. It shows when each backup was taken, its size, the update it preceded, what
+  is lost and which Classifarr release matches the restored database. Selecting
+  **Restore this backup** asks the administrator to type the backup's short id (8
+  characters, shown on the card); that saves a restore request. **Restart Classifarr
+  to restore** then asks once more and restarts Classifarr. Nothing is restored while
+  Classifarr runs normally.
+- **In upgrade maintenance mode:** a saved request holds every start with the reason
+  that an administrator asked for a restore, and the restore runs on its own. The
+  upgrade page also offers **Restore this backup** directly, with the same typed short
+  id, for the backup taken before the update that is waiting and for backups of
+  updates already applied.
+- **What happens:** Classifarr checks the backup again (its description, size,
+  checksum and table list), then replaces the database in one transaction. The page
+  shows the progress and the time limit (10 minutes or more, by database size, at
+  most 2 hours). Until the restore starts replacing the database, **Cancel restore**
+  stops it; afterwards **Stop and roll back** stops it and leaves the database as it
+  was. A restore that fails, times out or is interrupted is rolled back the same way;
+  the page names the cause and the restore can be started again. While it runs,
+  sign-in waits until it finishes.
+- **Afterwards:** the database is back to how it was before the update. The update
+  is saved as cancelled, so the running version does not apply it again until an
+  administrator selects Retry the update. To keep the restored database, start the
+  Classifarr release the page names; it starts normally. The restore records (who
+  asked, which backup, and how it ended) are saved again after the restore; if that
+  fails, the page offers **Save the restore records again**.
+
+Classifarr restores only with a database account that may replace the whole
+database (a superuser, as in the bundled database and the default image), and only
+when the database holds nothing outside Classifarr's own area. Otherwise the card
+and the page name the cause and offer no restore. Installations whose database
+updates are applied by a separate maintenance process, with a separate restricted
+runtime account, cannot restore from the web interface yet; their backups are still
+taken and kept in the `schema-upgrade-backups` folder, and the database
+administrator can restore one with the PostgreSQL tools.
 ## Library import diagnostics
 
 Command Center identifies the exact compatibility migration, its recorded state,

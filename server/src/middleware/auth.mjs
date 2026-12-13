@@ -71,6 +71,18 @@ export function extractToken(req) {
 }
 
 export async function authenticateToken(req, res, next) {
+  return authenticateWith(verifyToken, req, res, next);
+}
+
+/**
+ * The same check with another verifier, e.g. upgrade maintenance's, which uses a signing
+ * secret it read earlier while a backup restore holds the database's tables.
+ */
+export function createTokenAuthenticator(verify) {
+  return (req, res, next) => authenticateWith(verify, req, res, next);
+}
+
+async function authenticateWith(verify, req, res, next) {
   try {
     const token = extractToken(req);
 
@@ -78,7 +90,7 @@ export async function authenticateToken(req, res, next) {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const user = await verifyToken(token);
+    const user = await verify(token);
 
     if (user?.token_use === LOCAL_AI_POLICY_SWEEP_TOKEN_USE) {
       if (user.aud !== LOCAL_AI_POLICY_SWEEP_TOKEN_AUDIENCE) {

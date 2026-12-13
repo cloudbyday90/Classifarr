@@ -35,3 +35,6 @@ check_*.js
 
 test-output.txt
 server/test-output.txt
+
+# Written by CI before the image build (scripts/generate-release-migration-map.mjs)
+/database/release-migrations.json

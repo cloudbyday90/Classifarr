@@ -12,6 +12,7 @@ import { computeLedgerDigest } from './preContractDump/manifest.mjs';
 import { readPreContractDumpWork } from './preContractDump/workRow.mjs';
 import { contractGateReasons, readPreContractEvidenceFromDisk } from './contractGate.mjs';
 import { readContractGate } from './contractGateRecord.mjs';
+import { readOpenRestoreRequest } from './preContractRestore/workRow.mjs';
 
 /**
  * A pending program file's gates, through the same effective-requires reading the runner and
@@ -51,6 +52,9 @@ function pendingReconcileDomains(runner, pending) {
  * its saved gate record (cancelled, waiting for Retry, a failed precondition whose reconcile
  * work is not verified again yet, or the wait before an automatic retry). `dump` describes
  * the backup target for the coordinator and `gate` the saved record, or null.
+ *
+ * An administrator's open request to restore a pre-update backup (waiting, running or failed)
+ * holds with `restore_requested`; `restore` is that request, or null.
  */
 export async function assessUpgradeHold({ database, environment = {}, runnerFactory = createMigrationRunner,
   readServerVersion = readDatabaseServerVersion, registry = UUID_RECONCILE_REGISTRY,
@@ -86,6 +90,10 @@ export async function assessUpgradeHold({ database, environment = {}, runnerFact
       if (states.includes('paused')) reasons.push('reconcile_paused');
       if (states.includes('incomplete')) reasons.push('reconcile_incomplete');
     }
+    // An administrator's open request to restore a pre-update backup holds like the runner does.
+    const restore = applied ? await readOpenRestoreRequest(client) : null;
+    lease.assertHealthy();
+    if (restore) reasons.push('restore_requested');
     const gates = applied && heldBefore ? pendingGates(runner, heldBefore) : null;
     let dumpRow = null;
     let gateRecord = null;
@@ -113,7 +121,7 @@ export async function assessUpgradeHold({ database, environment = {}, runnerFact
       reasons.push(...contractGateReasons({ requires: gates.requires, registry, work, record: gateRecord, dbNow,
         dump: gates.dump ? { evidenceStatus: evidence.status, row } : null }));
     }
-    return Object.freeze({ reasons: Object.freeze([...new Set(reasons)]), heldBefore, postgres, dump, gate: gateRecord });
+    return Object.freeze({ reasons: Object.freeze([...new Set(reasons)]), heldBefore, postgres, dump, gate: gateRecord, restore });
   } finally {
     // Closing also rolls back a failed check; never return session state to the pool.
     lease.release(true);

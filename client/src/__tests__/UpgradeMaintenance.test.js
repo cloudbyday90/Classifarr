@@ -6,7 +6,7 @@ import { UPGRADE_REASON_COPY } from '@/utils/upgradeMaintenancePresentation'
 
 const { api, router } = vi.hoisted(() => ({
   api: { getUpgradeModeSummary: vi.fn(), getUpgradeStatus: vi.fn(), resumeUpgradeSession: vi.fn(), setUpgradeWorkPaused: vi.fn(),
-    runUpgradeBackupAction: vi.fn(), runUpgradeApplyAction: vi.fn() },
+    runUpgradeBackupAction: vi.fn(), runUpgradeApplyAction: vi.fn(), runUpgradeRestoreAction: vi.fn() },
   router: { replace: vi.fn() },
 }))
 vi.mock('@/api/upgradeApi', () => api)
@@ -50,6 +50,7 @@ describe('upgrade maintenance view', () => {
     api.setUpgradeWorkPaused.mockReset()
     api.runUpgradeBackupAction.mockReset()
     api.runUpgradeApplyAction.mockReset()
+    api.runUpgradeRestoreAction.mockReset()
     router.replace.mockReset().mockResolvedValue(undefined)
   })
   afterEach(() => {
@@ -402,6 +403,61 @@ describe('upgrade maintenance view', () => {
       await render()
       expect(wrapper.find('#upgrade-apply-heading').exists()).toBe(false)
       expect(wrapper.findAll('button').map(button => button.text())).toEqual(['Cancel backup', 'Retry'])
+    })
+  })
+
+  describe('restoring the backup taken before the update', () => {
+    const DUMP_ID = 'pcd-20261213T100000Z-0a1b2c3d'
+    const HELD = '20990101_000200_pilot_contract.sql'
+    const restoreAction = (id, available) => ({ id, available, unavailableReason: available ? null : 'restore_not_available' })
+    const withRestore = (restore, available = []) => {
+      const actions = ['start_restore', 'cancel_restore', 'retry_restore_records'].map(id => restoreAction(id, available.includes(id)))
+      return heldStatus({ reasons: [{ id: 'restore_requested' }], heldBefore: HELD, restore: { available: true, unavailableReason: null,
+        shortIdLength: 8, candidates: [{ dumpId: DUMP_ID, shortId: '0a1b2c3d', createdAt: '2026-12-13T10:00:00.000Z', bytes: 2048,
+          heldBefore: HELD, revision: 2, target: { mapAvailable: true, releases: ['v0.49.6-beta'], release: 'v0.49.6-beta', heldBefore: HELD } }],
+        request: { workKey: DUMP_ID, revision: 2, status: 'pending', requestedBy: 'admin' }, running: null, result: null,
+        actions, ...restore }, actions: [...heldStatus().actions, ...actions] })
+    }
+
+    it('starts the restore from its own section after the typed short id; restore actions are not listed again', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withRestore({}, ['start_restore', 'cancel_restore']))
+      api.runUpgradeRestoreAction.mockResolvedValue({ accepted: true, changed: true })
+      await render()
+      expect(wrapper.get('#upgrade-restore-heading').text()).toBe('Restore the backup taken before this update')
+      expect(wrapper.findAll('#upgrade-actions-heading ~ div button').map(button => button.text())).toEqual(['Cancel backup', 'Retry'])
+      await wrapper.get('[data-test="restore-open"]').trigger('click')
+      await wrapper.get('[data-test="restore-confirmation"]').setValue('0a1b2c3d')
+      await wrapper.get('[data-test="restore-confirm"]').trigger('submit')
+      await flushPromises()
+      expect(api.runUpgradeRestoreAction).toHaveBeenCalledExactlyOnceWith('start_restore',
+        { workKey: DUMP_ID, revision: 2, confirmation: '0a1b2c3d' })
+      expect(wrapper.get('[data-test="restore-message"]').text()).not.toBe('')
+      expect(api.getUpgradeStatus).toHaveBeenCalledTimes(2)
+    })
+
+    it('a refused restore action shows fixed copy without server detail', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withRestore({}, ['start_restore']))
+      api.runUpgradeRestoreAction.mockRejectedValue(httpError(400, { code: 'UPGRADE_RESTORE_CONFIRMATION_REQUIRED', error: 'server-detail-sentinel' }))
+      await render()
+      await wrapper.get('[data-test="restore-open"]').trigger('click')
+      await wrapper.get('[data-test="restore-confirmation"]').setValue('0a1b2c3d')
+      await wrapper.get('[data-test="restore-confirm"]').trigger('submit')
+      await flushPromises()
+      expect(wrapper.get('[data-test="restore-message"]').text()).toBe('Type the backup\'s short id exactly as shown.')
+      expect(wrapper.text()).not.toContain('server-detail-sentinel')
+    })
+
+    it('while a restore runs, sign-in waits and the page keeps checking', async () => {
+      api.getUpgradeStatus.mockRejectedValueOnce(httpError(401)).mockResolvedValue(withRestore({
+        running: { workKey: DUMP_ID, phase: 'restore', elapsedMs: 1000, timeLimitMs: 600_000 } }, ['cancel_restore']))
+      api.resumeUpgradeSession.mockRejectedValueOnce(httpError(503, { code: 'UPGRADE_RESTORE_RUNNING' })).mockResolvedValue({ data: {} })
+      await render()
+      expect(pageStatus().text()).toBe('A database backup is being restored. Sign-in returns when it finishes; this page keeps checking.')
+      expect(wrapper.find('[data-test="restore-running"]').exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(api.resumeUpgradeSession).toHaveBeenCalledTimes(1)
+      expect(api.getUpgradeStatus).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('[data-test="restore-running"]').text()).toContain('Replacing the database with the backup in one step')
     })
   })
 
