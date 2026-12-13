@@ -8,16 +8,17 @@ import { normalizeCatalogDump } from '../schemaReleaseReplay.mjs';
 import { connectTolerant, poolDbClient } from './rehearsalContainer.mjs';
 import { REHEARSAL_MIGRATIONS_DIR, createRehearsalEvidenceReader, filteredMigrationFileSystem, memoryMigrationFileSystem,
   migrateToCompletion, readPackagedMigration, reconcileToCompletion } from './migrationStep.mjs';
-import { BOUNDARY_LOCK_KEY, GATED_AFTER, GATED_CONTRACT, GATED_CONTRACT_STATEMENTS, GATED_REGISTRY,
-  contractWithBoundaryWait, gatedFixtureFiles } from './gatedFixtures.mjs';
+import { BOUNDARY_LOCK_KEY, GATED_CONTRACT, GATED_CONTRACT_STATEMENTS, GATED_REBUILD, GATED_REBUILD_STATEMENTS, GATED_REGISTRY,
+  contractWithBoundaryWait, gatedFixtureFiles, rebuildWithBoundaryWait } from './gatedFixtures.mjs';
 
 /**
  * Interrupted migrations. (a) Every pending file is started and its session terminated at a
  * seeded random point (before its SQL, while its SQL runs, before its ledger row, or before
  * its commit); the ledger and catalog must be unchanged, the rerun must apply it, and the
- * final ledger and catalog must equal the uninterrupted run's. (b) The test-only gated file is
- * terminated at every statement boundary: a wait on an advisory lock is placed at the
- * boundary, and the session is terminated once it is seen waiting there.
+ * final ledger and catalog must equal the uninterrupted run's. (b) The test-only gated files (a
+ * contract and a rebuild) are each terminated at every statement boundary: a wait on an
+ * advisory lock is placed at the boundary, and the session is terminated once it is seen
+ * waiting there.
  */
 
 export const KILL_POINTS = Object.freeze(['before_sql', 'during_sql', 'before_ledger', 'before_commit']);
@@ -215,23 +216,26 @@ async function prepareLedgerOnly(handle, name) {
   return pool;
 }
 
+const filesBefore = (files, target) => Object.fromEntries(Object.entries(files).filter(([name]) => name < target));
+
 /**
- * (b) The test-only gated file, terminated at every statement boundary. Returns one entry per
- * boundary and whether each converged to the uninterrupted reference.
+ * (b) The test-only gated files, the contract and the rebuild, each terminated at every statement
+ * boundary. Returns one entry per boundary and whether each converged to the uninterrupted reference.
  */
 export async function runGatedBoundaryInterruptions({ handle, prefix }) {
   const files = gatedFixtureFiles();
-  const beforeContract = Object.fromEntries(Object.entries(files).filter(([name]) => name !== GATED_CONTRACT && name !== GATED_AFTER));
   const ready = `${prefix}_gated_ready`;
+  const readyRebuild = `${prefix}_gated_ready_rebuild`;
   const reference = `${prefix}_gated_reference`;
   const findings = [];
   const boundaries = [];
+  const rebuildBoundaries = [];
   const created = [];
   try {
     created.push(ready);
     let pool = await prepareLedgerOnly(handle, ready);
     try {
-      await migrateToCompletion({ dbClient: poolDbClient(pool), pool, fileSystem: memoryMigrationFileSystem(beforeContract),
+      await migrateToCompletion({ dbClient: poolDbClient(pool), pool, fileSystem: memoryMigrationFileSystem(filesBefore(files, GATED_CONTRACT)),
         registry: GATED_REGISTRY, readEvidence: async () => ({ status: 'none' }) });
       await reconcileToCompletion({ pool, registry: GATED_REGISTRY });
     } finally {
@@ -256,15 +260,37 @@ export async function runGatedBoundaryInterruptions({ handle, prefix }) {
       await pool.end();
     }
     if (!expected.ledger.includes(GATED_CONTRACT)) throw new Error('The uninterrupted gated reference did not apply its contract file');
+    if (!expected.ledger.includes(GATED_REBUILD)) throw new Error('The uninterrupted gated reference did not apply its rebuild file');
 
+    const contract = { file: GATED_CONTRACT, label: 'contract', variant: contractWithBoundaryWait };
     for (let boundary = 0; boundary <= GATED_CONTRACT_STATEMENTS.length; boundary += 1) {
       const name = `${prefix}_gated_b${boundary}`;
       created.push(name);
       await handle.createDatabase(name, { template: ready });
-      boundaries.push(await interruptAtBoundary({ handle, name, boundary, files, readEvidence, expected, findings }));
+      boundaries.push(await interruptAtBoundary({ handle, name, boundary, files, target: contract, readEvidence, expected, findings }));
       await handle.dropDatabase(name);
     }
-    return { contract: GATED_CONTRACT, statements: GATED_CONTRACT_STATEMENTS.length, boundaries, findings };
+
+    // The rebuild runs after the contract: its starting point has every earlier file applied.
+    created.push(readyRebuild);
+    await handle.createDatabase(readyRebuild, { template: ready });
+    pool = handle.pool(readyRebuild);
+    try {
+      await migrateToCompletion({ dbClient: poolDbClient(pool), pool, fileSystem: memoryMigrationFileSystem(filesBefore(files, GATED_REBUILD)),
+        registry: GATED_REGISTRY, readEvidence });
+    } finally {
+      await pool.end();
+    }
+    const rebuild = { file: GATED_REBUILD, label: 'rebuild', variant: rebuildWithBoundaryWait };
+    for (let boundary = 0; boundary <= GATED_REBUILD_STATEMENTS.length; boundary += 1) {
+      const name = `${prefix}_gated_r${boundary}`;
+      created.push(name);
+      await handle.createDatabase(name, { template: readyRebuild });
+      rebuildBoundaries.push(await interruptAtBoundary({ handle, name, boundary, files, target: rebuild, readEvidence, expected, findings }));
+      await handle.dropDatabase(name);
+    }
+    return { contract: GATED_CONTRACT, statements: GATED_CONTRACT_STATEMENTS.length, boundaries,
+      rebuild: { file: GATED_REBUILD, statements: GATED_REBUILD_STATEMENTS.length, boundaries: rebuildBoundaries }, findings };
   } finally {
     for (const name of created.reverse()) {
       try {
@@ -276,15 +302,15 @@ export async function runGatedBoundaryInterruptions({ handle, prefix }) {
   }
 }
 
-async function interruptAtBoundary({ handle, name, boundary, files, readEvidence, expected, findings }) {
+async function interruptAtBoundary({ handle, name, boundary, files, target, readEvidence, expected, findings }) {
   const pool = handle.pool(name, { max: 6 });
   const holder = await connectTolerant(pool);
-  const label = `boundary ${boundary}`;
+  const label = `${target.label} boundary ${boundary}`;
   try {
     const ledgerBefore = await readLedger(pool);
     const catalogBefore = await handle.dumpCatalog(name);
     await holder.query('SELECT pg_advisory_lock($1)', [BOUNDARY_LOCK_KEY]);
-    const variant = { ...files, [GATED_CONTRACT]: contractWithBoundaryWait(boundary) };
+    const variant = { ...files, [target.file]: target.variant(boundary) };
     let done = false;
     const run = createMigrationRunner({ dbClient: poolDbClient(pool), fileSystem: memoryMigrationFileSystem(variant),
       returnHeldOutcome: true, contractGate: createContractGate({ registry: GATED_REGISTRY, readEvidence, backoffMs: [0, 0] }) })
@@ -297,7 +323,7 @@ async function interruptAtBoundary({ handle, name, boundary, files, readEvidence
     const ledgerUnchanged = sameList(await readLedger(pool), ledgerBefore);
     const catalogDiff = catalogDifference(await handle.dumpCatalog(name), catalogBefore);
     const gate = (await pool.query(`SELECT status, reason_id, resume_after->>'failure' AS failure FROM schema_upgrade_work
-      WHERE work_kind = 'contract_gate' AND work_key = $1`, [GATED_CONTRACT])).rows[0] ?? null;
+      WHERE work_kind = 'contract_gate' AND work_key = $1`, [target.file])).rows[0] ?? null;
     await migrateToCompletion({ dbClient: poolDbClient(pool), pool, fileSystem: memoryMigrationFileSystem(files),
       registry: GATED_REGISTRY, readEvidence });
     const ledgerConverged = sameList(await readLedger(pool), expected.ledger);

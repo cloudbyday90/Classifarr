@@ -22,7 +22,7 @@ import { REHEARSAL_MIGRATIONS_DIR, createRehearsalEvidenceReader, filteredMigrat
 import { createReceipt } from './receipt.mjs';
 import { DUMP_DIRECTORY, poolDbClient, startRehearsalContainer } from './rehearsalContainer.mjs';
 import { seedSyntheticInstallation, supplementEmptySurfaces } from './syntheticFixtures.mjs';
-import { captureVerificationSnapshot, compareSnapshots, summarizeSnapshot } from './verifier.mjs';
+import { captureVerificationSnapshot, compareSnapshots, rebuiltTables, summarizeSnapshot } from './verifier.mjs';
 
 /**
  * The whole rehearsal, start to finish, inside one disposable container:
@@ -333,9 +333,13 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
     const changedByMigration = compareEvidenceHashes(before.hashes, after.hashes);
     check('evidence_unchanged_by_migration', changedByMigration.length ? 'failed' : 'passed',
       changedByMigration.length ? `Changed: ${changedByMigration.join(', ')}` : `${Object.keys(after.hashes).length} evidence columns hash the same`);
-    const migrationFindings = compareSnapshots(before.snapshot, after.snapshot);
+    // A rebuild file empties the tables the manifest marks for it; they are checked as empty with a UUIDv7 key instead.
+    const rebuildTables = manifest.keys.filter(key => key.strategy === 'rebuild').map(key => key.table);
+    const rebuilt = rebuiltTables(before.snapshot, after.snapshot, rebuildTables);
+    const migrationFindings = compareSnapshots(before.snapshot, after.snapshot, { rebuildTables });
     check('references_after_migration', migrationFindings.length ? 'failed' : 'passed',
-      migrationFindings.length ? migrationFindings.slice(0, 20).join('; ') : 'References resolve, counts are equal, and legacy lookups find their rows');
+      migrationFindings.length ? migrationFindings.slice(0, 20).join('; ') : 'References resolve, counts are equal, and legacy lookups find their rows'
+        + (rebuilt.length ? `; rebuilt and emptied with a UUIDv7 key: ${rebuilt.join(', ')}` : ''));
     const expected = { ledger: ledgerAfter, catalog: await handle.dumpCatalog(SOURCE_DB) };
     receipt.sizes.migratedDatabaseBytes = await handle.databaseBytes(SOURCE_DB);
     await closePool(pool);
@@ -404,7 +408,8 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
       receipt.interruption.gated = gated;
       check('interruption_gated_boundaries', gated.findings.length ? 'failed' : 'passed', gated.findings.length
         ? gated.findings.slice(0, 20).join('; ')
-        : `Terminated at all ${gated.boundaries.length} statement boundaries; every attempt held and converged`);
+        : `Terminated at all ${gated.boundaries.length} contract and ${gated.rebuild.boundaries.length} rebuild statement boundaries; `
+          + 'every attempt held and converged');
     }
     await handle.dropDatabase(RESTORED_DB);
     receipt.outcome = receipt.checks.some(entry => entry.status === 'failed') ? 'failed' : 'passed';

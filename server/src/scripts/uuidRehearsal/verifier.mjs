@@ -13,6 +13,7 @@ import { SHIFTED_JSON_ENCODINGS, SHIFTED_JSON_ROLES } from './amplifierPlan.mjs'
  * a constrained reference with any orphan, a loose reference or JSON path with more
  * unresolved values than before, a row count that changed, a sampled legacy key that no
  * longer finds its row, or a `uid` / `legacy_id` lookup that disagrees with the legacy key.
+ * A table a `rebuild` file converted is expected to be empty with a `uuidv7()` key instead.
  */
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
@@ -84,9 +85,27 @@ function jsonPathSql({ table, column, path, encoding, targets }) {
     WHERE ${INTEGRAL[encoding]}`;
 }
 
+const INTEGER_KEY_TYPES = new Set(['smallint', 'integer', 'bigint']);
+
+/** Type and default of each manifest key column present: `{ table: { type, default } }`. */
+async function readKeyShapes(client, manifest, shape) {
+  const keyShapes = {};
+  for (const key of manifest.keys) {
+    if (!has(shape, key.table, [key.column])) continue;
+    const { rows } = await client.query(`SELECT format_type(a.atttypid, a.atttypmod) AS type, pg_get_expr(d.adbin, d.adrelid) AS default_expression
+      FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+      WHERE n.nspname = 'public' AND c.relname = $1 AND a.attname = $2 AND NOT a.attisdropped`, [key.table, key.column]);
+    keyShapes[key.table] = { type: rows[0]?.type ?? null, default: rows[0]?.default_expression ?? null };
+  }
+  return keyShapes;
+}
+
 /** One verification snapshot. `client` is a dedicated connection. */
 export async function captureVerificationSnapshot(client, manifest, { sampleKeys = null } = {}) {
   const shape = await readShape(client);
+  const keyShapes = await readKeyShapes(client, manifest, shape);
   const counts = {};
   for (const table of [...shape.keys()].sort()) {
     counts[table] = (await client.query(`SELECT count(*)::text AS count FROM public.${q(table)}`)).rows[0].count;
@@ -113,8 +132,10 @@ export async function captureVerificationSnapshot(client, manifest, { sampleKeys
     }
   }
   const keys = {};
+  // A key that is no longer an integer (a rebuilt or contracted table) has no legacy key to sample or look up here.
+  const integerKey = key => has(shape, key.table, [key.column]) && INTEGER_KEY_TYPES.has(keyShapes[key.table]?.type);
   for (const key of manifest.keys) {
-    if (!has(shape, key.table, [key.column])) continue;
+    if (!integerKey(key)) continue;
     if (sampleKeys) {
       keys[key.table] = sampleKeys[key.table] ?? [];
       continue;
@@ -126,7 +147,7 @@ export async function captureVerificationSnapshot(client, manifest, { sampleKeys
   }
   const lookups = {};
   for (const key of manifest.keys) {
-    if (!has(shape, key.table, [key.column])) continue;
+    if (!integerKey(key)) continue;
     const found = [];
     for (const value of keys[key.table] ?? []) {
       const legacy = Number((await client.query(`SELECT count(*) AS count FROM public.${q(key.table)} WHERE ${q(key.column)} = $1::bigint`, [value])).rows[0].count);
@@ -144,17 +165,46 @@ export async function captureVerificationSnapshot(client, manifest, { sampleKeys
     }
     lookups[key.table] = found;
   }
-  return { counts, references, jsonPaths, keys, lookups };
+  return { counts, references, jsonPaths, keys, lookups, keyShapes };
+}
+
+const UUIDV7_DEFAULT = 'uuidv7()';
+
+/**
+ * Tables a rebuild file converted between `before` and `after`: marked for rebuild in the
+ * manifest (`rebuildTables`), with an integer key before and a uuid key after.
+ */
+export function rebuiltTables(before, after, rebuildTables = []) {
+  return [...rebuildTables].filter(table => INTEGER_KEY_TYPES.has(before.keyShapes?.[table]?.type)
+    && after.keyShapes?.[table]?.type === 'uuid').sort();
 }
 
 /**
  * Findings when `after` is checked against `before` (`[]` means the check passes). Row
- * counts are compared for tables present in both, except upgrade bookkeeping.
+ * counts are compared for tables present in both, except upgrade bookkeeping. A table a
+ * rebuild file converted (see `rebuiltTables`) must instead be empty with a `uuidv7()` key
+ * default: a rebuild empties it on purpose, its old keys are never looked up, and its own
+ * JSON paths hold nothing afterwards. Marked tables carry no immutable evidence and nothing
+ * points at them (the manifest validator refuses the marker otherwise), so evidence digests
+ * and references elsewhere are unaffected.
  */
-export function compareSnapshots(before, after) {
+export function compareSnapshots(before, after, { rebuildTables = [] } = {}) {
   const findings = [];
+  const rebuilt = new Set(rebuiltTables(before, after, rebuildTables));
+  for (const table of rebuilt) {
+    if (after.counts[table] !== '0') findings.push(`rebuilt table ${table} holds ${after.counts[table]} row(s); a rebuild empties it`);
+    if (after.keyShapes[table].default !== UUIDV7_DEFAULT) {
+      findings.push(`rebuilt table ${table} key default is ${after.keyShapes[table].default ?? 'missing'}, not ${UUIDV7_DEFAULT}`);
+    }
+  }
+  for (const [table, shape] of Object.entries(before.keyShapes ?? {})) {
+    const next = after.keyShapes?.[table];
+    if (rebuilt.has(table) || !INTEGER_KEY_TYPES.has(shape.type) || !next || next.type === shape.type) continue;
+    // Fail closed: a converted key outside a rebuild would skip its legacy lookups here.
+    findings.push(`key of ${table} changed from ${shape.type} to ${next.type} outside a rebuild; legacy lookups after a contract are not verified yet`);
+  }
   for (const [table, count] of Object.entries(before.counts)) {
-    if (COUNT_EXEMPT_TABLES.includes(table)) continue;
+    if (COUNT_EXEMPT_TABLES.includes(table) || rebuilt.has(table)) continue;
     if (!(table in after.counts)) findings.push(`table ${table} is missing`);
     else if (after.counts[table] !== count) findings.push(`row count of ${table} changed from ${count} to ${after.counts[table]}`);
   }
@@ -169,6 +219,10 @@ export function compareSnapshots(before, after) {
   for (const [id, entry] of Object.entries(after.jsonPaths)) {
     const previous = before.jsonPaths[id];
     if (entry.status !== 'checked' || previous?.status !== 'checked') continue;
+    if (rebuilt.has(id.slice(0, id.indexOf('.')))) {
+      if (entry.total !== '0') findings.push(`JSON path ${id} of a rebuilt table holds ${entry.total} value(s)`);
+      continue;
+    }
     if (entry.total !== previous.total) findings.push(`JSON path ${id} holds ${entry.total} value(s), not ${previous.total}`);
     if (BigInt(entry.unresolved) > BigInt(previous.unresolved)) findings.push(`JSON path ${id} has ${entry.unresolved} unresolved value(s), up from ${previous.unresolved}`);
   }

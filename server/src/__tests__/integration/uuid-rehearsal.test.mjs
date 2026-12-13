@@ -52,6 +52,10 @@ test('the synthetic rehearsal at two copies passes every check, keeps a valid re
   expect(receipt.interruption.pendingFiles.files.every(file => file.terminated && file.ledgerUnchanged && file.recovered)).toBe(true);
   expect(receipt.interruption.gated.boundaries).toHaveLength(receipt.interruption.gated.statements + 1);
   expect(receipt.interruption.gated.boundaries.every(entry => entry.held.includes('contract_attempt_failed') && entry.catalogConverged)).toBe(true);
+  // The rebuild class runs through the same gate: every boundary holds as a failed attempt and converges.
+  expect(receipt.interruption.gated.rebuild.boundaries).toHaveLength(receipt.interruption.gated.rebuild.statements + 1);
+  expect(receipt.interruption.gated.rebuild.boundaries.every(entry => entry.held.includes('contract_attempt_failed')
+    && entry.gateFailure === 'connection_lost' && entry.ledgerUnchanged && entry.catalogUnchanged && entry.catalogConverged)).toBe(true);
   expect(receipt.disk.admitted).toBe(true);
 
   expect(containerId).toMatch(/^[a-f0-9]{12,64}$/);

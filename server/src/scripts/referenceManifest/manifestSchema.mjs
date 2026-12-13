@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 
 import { parseJsonPath } from './jsonPaths.mjs';
+import { REBUILD_STRATEGY, rebuildRuleIssues } from './manifestRebuildRules.mjs';
 import { surfaceRuleIssues } from './manifestSurfaceRules.mjs';
 
 /**
@@ -94,6 +95,8 @@ const keySchema = z.object({
     phase,
     state,
     reason: reason.optional(),
+    // Absent means migrate (expand, reconcile, contract). See manifestRebuildRules.mjs.
+    strategy: z.literal(REBUILD_STRATEGY).optional(),
 }).strict();
 
 const referenceSchema = z.object({
@@ -311,7 +314,9 @@ export function validateReferenceManifest(manifest) {
     const issues = [];
     for (const key of value.keys) {
         if ((key.state === 'retained') !== (key.reason !== undefined)) issues.push(`${key.table}.${key.column}: reason is required for, and only for, state retained`);
-        if ((key.exposure === 'D') !== (key.legacy === 'drop')) issues.push(`${key.table}.${key.column}: class D keys drop the legacy value and every other class retains it`);
+        if ((key.exposure === 'D' || key.strategy === REBUILD_STRATEGY) !== (key.legacy === 'drop')) {
+            issues.push(`${key.table}.${key.column}: class D and rebuilt keys drop the legacy value and every other key retains it`);
+        }
     }
     for (const reference of value.references) issues.push(...referenceRuleIssues(reference));
     for (const table of duplicates(value.keys.map(key => key.table))) issues.push(`keys: table ${table} is listed more than once`);
@@ -352,6 +357,7 @@ export function validateReferenceManifest(manifest) {
         issues.push(`${table}: listed under more than one key shape`);
     }
     issues.push(...surfaceRuleIssues(value));
+    issues.push(...rebuildRuleIssues(value));
     return issues;
 }
 

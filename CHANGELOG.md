@@ -11,6 +11,17 @@ Archived changelogs: [November 2026 v0.49.5 Development](docs/changelog/CHANGELO
 
 ### Added
 
+- **Rebuild migrations for disposable tables** — A database update can now
+  rebuild a table whose data is disposable or comes back on its own, and that
+  nothing kept points at: it empties the table and gives it a UUIDv7 key in
+  one step, instead of copying every row to a new key. Such an update gets the
+  same protection as one that changes existing data: a verified backup first,
+  held in upgrade maintenance instead of stopping the container, with retry
+  and cancel. The reference manifest marks which tables may be rebuilt and
+  refuses the mark on any table something points at; no table is marked yet.
+  The migration check now refuses a rebuild that touches an unmarked table,
+  and refuses emptying or dropping a table (`TRUNCATE`, `DROP TABLE`, or
+  `DELETE` without `WHERE`) in any other new migration.
 - **Upgrade readiness** — The System page shows administrators an Upgrade
   readiness card. Five minutes after start and then every six hours,
   Classifarr checks with cheap, read-only checks that a future update could

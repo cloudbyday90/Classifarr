@@ -10,6 +10,8 @@ import {
   lintProgramMigration,
   parsePostgresDurationMs,
   readReleaseBoundary,
+  rebuildTablesFromManifest,
+  splitSqlStatements,
   stripSqlComments,
 } from '../migration-rules.mjs';
 import {
@@ -213,6 +215,96 @@ test('durations use PostgreSQL units and default to milliseconds', () => {
   assert.equal(parsePostgresDurationMs('abc'), null);
 });
 
+const MARKED = new Map([['rag_logs', { column: 'id', sequence: 'rag_logs_id_seq' }],
+  ['web_search_provider_usage', { column: 'id', sequence: 'web_search_provider_usage_id_seq' }]]);
+const rebuild = sql => file('class=rebuild domain=pilot_logs', sql);
+const lintRebuild = contents => lintProgramMigration(contents, { rebuildTables: MARKED });
+const failsRebuild = (contents, pattern) => {
+  const problems = lintRebuild(contents);
+  assert.ok(problems.some(problem => pattern.test(problem)), `expected ${pattern} in ${JSON.stringify(problems)}`);
+};
+const REBUILD_RAG_LOGS = `TRUNCATE rag_logs;
+ALTER TABLE rag_logs ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE rag_logs ALTER COLUMN id TYPE uuid USING NULL::uuid;
+ALTER TABLE rag_logs ALTER COLUMN id SET DEFAULT uuidv7();
+ALTER TABLE rag_logs ADD CONSTRAINT rag_logs_id_v7 CHECK (uuid_extract_version(id) = 7);
+DROP SEQUENCE rag_logs_id_seq;`;
+
+test('a rebuild file empties and re-keys only tables the manifest marks', () => {
+  assert.deepEqual(lintRebuild(rebuild(REBUILD_RAG_LOGS)), []);
+  assert.deepEqual(lintRebuild(rebuild(`SET LOCAL lock_timeout = '2s';
+TRUNCATE TABLE ONLY public.rag_logs, "web_search_provider_usage" RESTART IDENTITY;
+ALTER TABLE IF EXISTS ONLY public.rag_logs ALTER COLUMN id DROP DEFAULT, ALTER COLUMN id TYPE uuid USING NULL::uuid;
+CREATE INDEX IF NOT EXISTS rag_logs_created_idx ON public.rag_logs (created_at);
+COMMENT ON TABLE rag_logs IS 'Rebuilt: DELETE FROM and TRUNCATE in this text are data';
+COMMENT ON COLUMN public.rag_logs.id IS 'UUIDv7';
+ALTER SEQUENCE web_search_provider_usage_id_seq OWNED BY NONE;
+DROP SEQUENCE IF EXISTS rag_logs_id_seq, web_search_provider_usage_id_seq;`)), []);
+  // Without the manifest's marks, nothing may be rebuilt.
+  assert.match(lint(rebuild(REBUILD_RAG_LOGS)).join('\n'), /rag_logs is not marked "strategy": "rebuild"/);
+});
+
+test('a rebuild file may touch no unmarked table, and must empty each table before altering it', () => {
+  failsRebuild(rebuild('TRUNCATE rag_logs, error_log;'), /error_log is not marked "strategy": "rebuild" in the reference manifest/);
+  failsRebuild(rebuild(`${REBUILD_RAG_LOGS}\nALTER TABLE app_log ADD COLUMN note text;`), /app_log is not marked/);
+  failsRebuild(rebuild(`TRUNCATE rag_logs;\nCREATE INDEX app_log_note_idx ON app_log (note);`), /app_log is not marked/);
+  failsRebuild(rebuild(`TRUNCATE rag_logs;\nCOMMENT ON COLUMN app_log.note IS 'x';`), /app_log is not marked/);
+  failsRebuild(rebuild('TRUNCATE other_schema.rag_logs;'), /other_schema\.rag_logs is not marked/);
+  failsRebuild(rebuild('ALTER TABLE rag_logs ALTER COLUMN id DROP DEFAULT;\nTRUNCATE rag_logs;'),
+    /rag_logs must be emptied by TRUNCATE before a rebuild file alters it/);
+  failsRebuild(rebuild('TRUNCATE rag_logs;\nDROP SEQUENCE error_log_id_seq;'), /sequence error_log_id_seq is not the key sequence of a table marked/);
+  failsRebuild(rebuild('TRUNCATE rag_logs CASCADE;'), /CASCADE is not allowed in a rebuild file/);
+  failsRebuild(rebuild('TRUNCATE rag_logs;\nDROP SEQUENCE rag_logs_id_seq CASCADE;'), /CASCADE is not allowed/);
+  failsRebuild(rebuild('ALTER SEQUENCE rag_logs_id_seq RESTART;'), /must empty at least one marked table/);
+});
+
+test('a rebuild file runs only plain statements of the fixed list', () => {
+  for (const statement of ['DELETE FROM rag_logs', 'UPDATE rag_logs SET id = NULL', 'INSERT INTO rag_logs (message) VALUES (1)',
+    'DROP TABLE rag_logs', "DO $$ BEGIN EXECUTE 'TRUNCATE error_log'; END $$", 'SELECT 1', 'DROP INDEX rag_logs_created_idx',
+    'CREATE TABLE rag_logs_new (id uuid)']) {
+    failsRebuild(rebuild(`TRUNCATE rag_logs;\n${statement};`), /a rebuild file may run only TRUNCATE, ALTER TABLE, CREATE INDEX, COMMENT ON/);
+  }
+  failsRebuild(rebuild('BEGIN;\nTRUNCATE rag_logs;\nCOMMIT;'), /transaction control/);
+  failsRebuild(rebuild("SET LOCAL transaction_timeout = '10s';\nTRUNCATE rag_logs;"), /transaction_timeout must not be set/);
+  failsRebuild(file('class=rebuild domain=pilot_logs requires=reconcile:pilot_logs', 'TRUNCATE rag_logs;'), /requires_reconcile_not_allowed/);
+});
+
+test('outside a rebuild file, program files may not empty or drop a table', () => {
+  for (const make of [additive, expand, contract, tighten]) {
+    const prefix = make === contract ? `${PRECONDITION}\n` : '';
+    fails(make(`${prefix}TRUNCATE rag_logs;`), /TRUNCATE empties a table; only a rebuild file may do that/);
+    fails(make(`${prefix}TRUNCATE TABLE ONLY public.rag_logs RESTART IDENTITY;`), /TRUNCATE empties a table/);
+    fails(make(`${prefix}DROP TABLE IF EXISTS rag_logs;`), /DROP TABLE destroys a table/);
+    fails(make(`${prefix}DELETE FROM rag_logs;`), /DELETE without a WHERE clause empties a table/);
+    fails(make(`${prefix}DELETE FROM ONLY rag_logs USING error_log;`), /DELETE without a WHERE clause/);
+  }
+  // Inside DO blocks and function bodies, statements and the strings EXECUTE runs are code.
+  fails(additive("DO $$ BEGIN TRUNCATE rag_logs; END $$;"), /TRUNCATE empties a table/);
+  fails(additive("DO $body$ BEGIN IF true THEN DELETE FROM rag_logs; END IF; END $body$;"), /DELETE without a WHERE clause/);
+  fails(additive("DO $$ BEGIN EXECUTE 'TRUNCATE ' || quote_ident('rag_logs'); END $$;"), /TRUNCATE empties a table/);
+  fails(additive("DO $$ BEGIN EXECUTE format('DROP TABLE %I', 'rag_logs'); END $$;"), /DROP TABLE destroys a table/);
+  fails(additive('CREATE FUNCTION wipe() RETURNS void LANGUAGE sql AS $$ DELETE FROM rag_logs $$;'), /DELETE without a WHERE clause/);
+  fails(additive('WITH gone AS (DELETE FROM rag_logs RETURNING id) SELECT count(*) FROM gone WHERE id > 0;'), /DELETE without a WHERE clause/);
+});
+
+test('the destructive rule ignores comments, string literals, trigger events, privileges and bounded deletes', () => {
+  assert.deepEqual(lint(additive(`-- TRUNCATE rag_logs; DROP TABLE rag_logs; DELETE FROM rag_logs;
+/* TRUNCATE rag_logs; DELETE FROM rag_logs; */
+COMMENT ON TABLE rag_logs IS 'Old rows were removed with DELETE FROM rag_logs; DROP TABLE is never used';
+DELETE FROM rag_logs WHERE created_at < now() - interval '30 days';
+DELETE FROM ONLY rag_logs r USING error_log e WHERE e.id = r.error_log_id;
+WITH old AS (SELECT id FROM rag_logs WHERE id < 10) DELETE FROM rag_logs WHERE id IN (SELECT id FROM old);
+DELETE FROM rag_logs WHERE CURRENT OF rag_cursor;
+CREATE TRIGGER rag_logs_audit BEFORE TRUNCATE ON rag_logs FOR EACH STATEMENT EXECUTE FUNCTION touch();
+CREATE TRIGGER rag_logs_delete AFTER INSERT OR DELETE ON rag_logs FOR EACH ROW EXECUTE FUNCTION touch();
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON rag_logs TO cf_runtime;
+REVOKE TRUNCATE ON rag_logs FROM cf_runtime;
+ALTER TABLE rag_logs ADD CONSTRAINT rag_logs_error_fkey FOREIGN KEY (error_log_id) REFERENCES error_log (id) ON DELETE CASCADE;
+ALTER TABLE rag_logs DROP COLUMN legacy_note;
+CREATE TEMP TABLE scratch (id bigint) ON COMMIT DROP;
+DO $$ BEGIN DELETE FROM rag_logs WHERE id = 1; END $$;`)), []);
+});
+
 test('the generated migration template passes the program rules', () => {
   const source = readFileSync(new URL('../create-migration.mjs', import.meta.url), 'utf8');
   const template = /const template = `([\s\S]*?)`;/.exec(source)[1]
@@ -270,4 +362,24 @@ test('among new files, one that needs pre-contract work must sort before every o
     '20990101_000050_pilot_expand.sql': expand('SELECT 1;'),
     '20990101_000060_pilot_tighten.sql': file('class=tighten domain=pilot_logs requires=dump', 'SELECT 1;'),
   }, []), { gated: '20990101_000060_pilot_tighten.sql', before: '20990101_000050_pilot_expand.sql' });
+  // A rebuild file always needs its backup, so it sorts with the gated files.
+  assert.equal(findReleaseOrderViolation({ ...files, '20990101_000150_rag_logs_rebuild.sql': rebuild(REBUILD_RAG_LOGS) }, released), null);
+  assert.deepEqual(findReleaseOrderViolation({ ...files, '20990101_000250_rag_logs_rebuild.sql': rebuild(REBUILD_RAG_LOGS) }, released),
+    { gated: '20990101_000250_rag_logs_rebuild.sql', before: '20990101_000200_pilot_after.sql' });
+});
+
+test('the migration check reads the rebuild marks from the reference manifest', () => {
+  assert.deepEqual(rebuildTablesFromManifest({ keys: [
+    { table: 'rag_logs', column: 'id', sequence: 'rag_logs_id_seq', strategy: 'rebuild' },
+    { table: 'error_log', column: 'id', sequence: 'error_log_id_seq' },
+  ] }), new Map([['rag_logs', { column: 'id', sequence: 'rag_logs_id_seq' }]]));
+  assert.deepEqual(rebuildTablesFromManifest(null), new Map());
+  // No packaged table is marked yet: each table's eligibility is confirmed when its phase starts.
+  const manifest = JSON.parse(readFileSync(new URL('../../database/schema/reference-manifest.json', import.meta.url), 'utf8'));
+  assert.deepEqual(rebuildTablesFromManifest(manifest), new Map());
+});
+
+test('statements split at top-level semicolons only', () => {
+  assert.deepEqual(splitSqlStatements("SELECT ';'; DO $$ BEGIN PERFORM 1; END $$;\n\n SELECT \"a;b\";"),
+    ["SELECT ';'", 'DO $$ BEGIN PERFORM 1; END $$', 'SELECT "a;b"']);
 });

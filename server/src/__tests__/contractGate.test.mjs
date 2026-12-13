@@ -44,6 +44,14 @@ describe('effective requirements', () => {
       .toEqual(['reconcile:pilot', 'dump']);
   });
 
+  test('a rebuild file always requires a backup and never a reconcile domain', () => {
+    expect(effectiveMigrationRequires(header('class=rebuild domain=pilot'))).toEqual(['dump']);
+    expect(effectiveMigrationRequires(header('class=rebuild domain=pilot requires=dump'))).toEqual(['dump']);
+    expect(gatesFor('class=rebuild domain=pilot')).toEqual({ header: expect.objectContaining({ migrationClass: 'rebuild', gated: true }),
+      requires: ['dump'], reconcileDomains: [], dump: true });
+    expect(gatesFor('class=rebuild domain=pilot requires=reconcile:pilot')).toBeNull();
+  });
+
   test('a tighten file requires exactly what it lists; ungated classes require nothing', () => {
     expect(effectiveMigrationRequires(header('class=tighten domain=pilot'))).toEqual([]);
     expect(effectiveMigrationRequires(header('class=tighten domain=pilot requires=dump'))).toEqual(['dump']);
@@ -249,6 +257,14 @@ describe('contractGateReasons', () => {
   test('a tighten file is held only by what it lists', () => {
     expect(contractGateReasons({ requires: tighten.requires, registry: REGISTRY, work: [], dump: valid, dbNow: NOW })).toEqual([]);
     expect(contractGateReasons({ requires: [], registry: REGISTRY, dbNow: NOW })).toEqual([]);
+  });
+
+  test('a rebuild file is held for its backup and the saved record, never for reconcile work', () => {
+    const rebuild = gatesFor('class=rebuild domain=pilot');
+    const rebuildReasons = options => contractGateReasons({ requires: rebuild.requires, registry: REGISTRY, dbNow: NOW, ...options });
+    expect(rebuildReasons({ work: [], dump: valid })).toEqual([]);
+    expect(rebuildReasons({ work: [], dump: { evidenceStatus: 'none', row: null } })).toEqual(['dump_required']);
+    expect(rebuildReasons({ work: [], dump: valid, record: record({ status: 'cancelled' }) })).toEqual(['operator_confirmation_required']);
   });
 
   test('a domain with nothing enrolled never counts as reconciled', () => {
