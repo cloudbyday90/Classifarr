@@ -73,6 +73,27 @@ export function runUpgradeApplyAction(action, { workKey, revision }) {
   return apiClient.post(path, { workKind: 'contract_gate', workKey, revision }, POLL_OPTIONS).then(unwrapResponseData)
 }
 
+const RESTORE_ACTION_PATHS = Object.freeze({
+  start_restore: '/upgrade/restore/start',
+  cancel_restore: '/upgrade/restore/cancel',
+  retry_restore_records: '/upgrade/restore/retry-records',
+})
+
+/**
+ * Administrator access session only: restore a kept pre-update backup (with the typed short id),
+ * cancel or stop and roll back a restore, or check and save a finished restore's records again.
+ * The body names the backup and the revision of its saved request (0 when there is none); an
+ * older revision answers 409.
+ * @param {'start_restore' | 'cancel_restore' | 'retry_restore_records'} action
+ * @param {{ workKey: string, revision: number, confirmation?: string }} restore
+ */
+export function runUpgradeRestoreAction(action, { workKey, revision, confirmation }) {
+  const path = RESTORE_ACTION_PATHS[action]
+  if (!path) throw new Error('upgrade_restore_action_invalid')
+  const body = { workKind: 'pre_contract_restore', workKey, revision }
+  if (action === 'start_restore') body.confirmation = confirmation
+  return apiClient.post(path, body, POLL_OPTIONS).then(unwrapResponseData)
+}
 /** One attempt to renew an expired access session from the sign-in cookie. */
 export function resumeUpgradeSession() {
   return apiClient.post('/auth/refresh', {}, POLL_OPTIONS)

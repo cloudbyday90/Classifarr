@@ -3,7 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/core', () => ({ getDataRequest: get, apiClient: { post }, unwrapResponseData: response => response?.data }))
 import {
-  getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, runUpgradeApplyAction, runUpgradeBackupAction, setUpgradeWorkPaused,
+  getUpgradeModeSummary, getUpgradeStatus, resumeUpgradeSession, runUpgradeApplyAction, runUpgradeBackupAction, runUpgradeRestoreAction,
+  setUpgradeWorkPaused,
 } from '@/api/upgradeApi'
 
 const OPTIONS = { skipAutomaticRetry: true, timeout: 10_000 }
@@ -62,4 +63,16 @@ it('sends each apply action with only the update and the revision shown', async 
   await runUpgradeApplyAction('retry_apply', update)
   expect(post).toHaveBeenLastCalledWith('/upgrade/apply/retry', body, OPTIONS)
   expect(() => runUpgradeApplyAction('cancel', update)).toThrow('upgrade_apply_action_invalid')
+})
+it('sends each restore action with only the backup, the revision shown and, to start, the typed short id', async () => {
+  post.mockResolvedValue({ data: { accepted: true, changed: true } })
+  const restore = { workKey: 'pcd-20261213T100000Z-0a1b2c3d', revision: 3, confirmation: '0a1b2c3d', status: 'failed' }
+  const body = { workKind: 'pre_contract_restore', workKey: restore.workKey, revision: 3 }
+  expect(await runUpgradeRestoreAction('start_restore', restore)).toEqual({ accepted: true, changed: true })
+  expect(post).toHaveBeenLastCalledWith('/upgrade/restore/start', { ...body, confirmation: '0a1b2c3d' }, OPTIONS)
+  await runUpgradeRestoreAction('cancel_restore', restore)
+  expect(post).toHaveBeenLastCalledWith('/upgrade/restore/cancel', body, OPTIONS)
+  await runUpgradeRestoreAction('retry_restore_records', restore)
+  expect(post).toHaveBeenLastCalledWith('/upgrade/restore/retry-records', body, OPTIONS)
+  expect(() => runUpgradeRestoreAction('restart_to_restore', restore)).toThrow('upgrade_restore_action_invalid')
 })

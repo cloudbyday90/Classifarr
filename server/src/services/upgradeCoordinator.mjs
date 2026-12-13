@@ -6,6 +6,7 @@ import { createUpgradeReconcileDriver } from './uuidReconcile/worker.mjs';
 import { summarizeReconcileStep } from './uuidReconcile/status.mjs';
 import { createPreContractDumpDriver } from './preContractDump/driver.mjs';
 import { DUMP_HOLD_REASONS } from './preContractDump/reasons.mjs';
+import { createPreContractRestoreDriver } from './preContractRestore/driver.mjs';
 import { cancelContractGate, contractGateActionAvailability, presentApplyStatus, retryContractGate,
   summarizeApplyStep } from './contractGateRecord.mjs';
 
@@ -56,14 +57,24 @@ const onlyBackupHolds = reasons => reasons.length > 0 && reasons.every(reason =>
  * the runner's gate, never here. An administrator may Cancel it while it waits to be applied
  * (it then stays held until Retry) and Retry it once it was cancelled or failed; both name
  * the record's revision. Writes: only those two changes to the gate record.
+ *
+ * With `restore` (the pre-update backup restore driver), the page offers restoring a kept
+ * backup, and a restore requested in normal mode runs as soon as this process starts. Before
+ * it writes, the restore suspends the checks: no new one is scheduled, a running backup is
+ * interrupted and the check in flight (with its reconciler tick) is joined; every other action
+ * is refused while it runs. Checks continue afterwards; the update stays held until the restore
+ * request is settled (`restore_requested`) and, after a restore, until an administrator retries
+ * the update the backup preceded (its gate record is cancelled).
  */
 export function createUpgradeCoordinator({ database, state, requestRerun, rerun, schemaEnvironment = {},
   assessment = null, assess = assessUpgradeHold, intervalMs = UPGRADE_ASSESSMENT_INTERVAL_MS, reconcile = null,
-  dump = null, gateStore = { cancel: cancelContractGate, retry: retryContractGate }, now = () => new Date(),
+  dump = null, restore = null, gateStore = { cancel: cancelContractGate, retry: retryContractGate }, now = () => new Date(),
   timers = { setTimeout, clearTimeout } }) {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 1) throw new Error('upgrade_assessment_interval_invalid');
   let stopped = false;
   let ready = false;
+  // While a backup restore runs, or its records wait: no checks, no backup, no reconciler tick.
+  let suspended = false;
   let timer = null;
   let inFlight = null;
   let again = false;
@@ -74,7 +85,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
   const check = { lastCheckedAt: assessment ? now().toISOString() : null, nextCheckAt: null, lastFailedAt: null, failure: null };
 
   const schedule = () => {
-    if (stopped || ready) return;
+    if (stopped || ready || suspended) return;
     check.nextCheckAt = new Date(now().getTime() + intervalMs).toISOString();
     timer = timers.setTimeout(() => { timer = null; checkNow(); }, intervalMs);
     timer?.unref?.();
@@ -116,6 +127,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     heldBefore = result.heldBefore ?? null;
     gate = result.gate ?? null;
     if (dump) await dump.refresh(result.dump ?? null);
+    if (restore) await restore.refresh(result);
     return result;
   };
 
@@ -130,6 +142,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
   };
 
   const runCheck = async () => {
+    if (restore?.blocking()) return;
     if (reconcile) {
       await runReconcile();
       if (stopped) return;
@@ -142,7 +155,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
       if (changed) result = await assessOnce();
       if (!result) return;
     }
-    if (result.reasons.length === 0) {
+    if (result.reasons.length === 0 && !restore?.blocking()) {
       ready = true;
       check.nextCheckAt = null;
       requestRerun('cleared');
@@ -150,7 +163,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
   };
 
   function checkNow() {
-    if (stopped || ready) return Promise.resolve();
+    if (stopped || ready || suspended) return Promise.resolve();
     if (inFlight) return inFlight;
     if (timer) { timers.clearTimeout(timer); timer = null; }
     inFlight = runCheck().finally(() => {
@@ -166,6 +179,28 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     checkNow().catch(error => logger.warn('Upgrade maintenance check after an administrator action failed', { error: error?.message }));
   };
 
+  /**
+   * Before a restore writes: no new check is scheduled, a running backup is interrupted (saved
+   * as pending without counting an attempt) and the check in flight, with its reconciler tick
+   * or backup, is joined. Nothing else writes while the restore runs.
+   */
+  const suspendForRestore = async () => {
+    suspended = true;
+    if (timer) { timers.clearTimeout(timer); timer = null; }
+    check.nextCheckAt = null;
+    again = false;
+    await dump?.interrupt?.();
+    if (inFlight) await inFlight.catch(() => {}); // swallow-error: the check logs its own failure.
+  };
+
+  /** After a restore (or its records): checks continue, starting now. */
+  const resumeAfterRestore = () => {
+    suspended = false;
+    if (!stopped && !ready) checkSoon();
+  };
+
+  const restoring = () => Boolean(restore?.isRunning());
+
   /** The backup's or its verification's last problem first, then the apply step's. */
   const stepLastError = steps => {
     const failed = steps.find(step => (step.id === 'backup' || step.id === 'verify') && step.lastError)
@@ -174,7 +209,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
   };
 
   const applyActions = () => {
-    const available = !ready && !stopped ? contractGateActionAvailability(gate) : { cancel: false, retry: false };
+    const available = !ready && !stopped && !restoring() ? contractGateActionAvailability(gate) : { cancel: false, retry: false };
     return [
       { id: 'cancel_apply', available: available.cancel, unavailableReason: available.cancel ? null : 'apply_not_waiting' },
       { id: 'retry_apply', available: available.retry, unavailableReason: available.retry ? null : 'apply_nothing_to_retry' },
@@ -184,7 +219,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
   const backupActions = () => {
     const available = new Map((dump?.actions() ?? []).map(action => [action.id, action]));
     return Object.entries(UNAVAILABLE_ACTIONS).map(([id, reason]) => {
-      const action = !ready && !stopped ? available.get(id) : null;
+      const action = !ready && !stopped && !restoring() ? available.get(id) : null;
       return action?.available ? { id, available: true, unavailableReason: null }
         : { id, available: false, unavailableReason: action?.unavailableReason ?? reason };
     });
@@ -198,8 +233,10 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
       if (id === 'apply') return summarizeApplyStep(gate);
       return backupSteps.find(step => step.id === id) ?? pendingStep(id);
     });
-    const pausable = work.some(row => row.actions.pause);
-    const resumable = work.some(row => row.actions.resume);
+    const pausable = !restoring() && work.some(row => row.actions.pause);
+    const resumable = !restoring() && work.some(row => row.actions.resume);
+    const restoreActions = (restore?.actions() ?? []).map(action => (!ready && !stopped ? { ...action }
+      : { id: action.id, available: false, unavailableReason: 'upgrade_ready' }));
     return {
       mode: 'upgrade',
       state: ready ? 'ready' : 'held',
@@ -211,11 +248,13 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
       work: work.map(row => ({ ...row, actions: { ...row.actions } })),
       backup: dump?.status() ?? null,
       apply: presentApplyStatus(gate),
+      restore: restore?.status() ?? null,
       actions: [
         ...backupActions(),
         ...applyActions(),
         { id: 'pause', available: pausable, unavailableReason: pausable ? null : 'nothing_to_pause' },
         { id: 'resume', available: resumable, unavailableReason: resumable ? null : 'nothing_paused' },
+        ...restoreActions,
       ],
       rerun,
       check: { intervalMs, ...check },
@@ -228,7 +267,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
    * refreshes the saved status and starts a check, which joins one already in flight.
    */
   const setPaused = async (action, paused) => {
-    if (!reconcile || stopped || ready) return { outcome: 'unavailable', work: null };
+    if (!reconcile || stopped || ready || restoring()) return { outcome: 'unavailable', work: null };
     const outcome = await reconcile.setPaused(action, paused);
     if (outcome.outcome === 'changed') {
       await refreshWork();
@@ -243,7 +282,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
    * change starts a check (after the one in flight), so a retried backup starts at once.
    */
   const backupAction = name => async (action, user) => {
-    if (!dump || stopped || ready) return { outcome: 'unavailable', work: null };
+    if (!dump || stopped || ready || restoring()) return { outcome: 'unavailable', work: null };
     const result = await dump[name](action, user);
     if (result.outcome === 'changed') checkSoon();
     return result;
@@ -255,7 +294,7 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
    * administrator (container log) and starts a check, so a retried update continues at once.
    */
   const applyAction = name => async (action, user) => {
-    if (stopped || ready) return { outcome: 'unavailable', work: null };
+    if (stopped || ready || restoring()) return { outcome: 'unavailable', work: null };
     if (!gate || action.workKey !== gate.workKey) return { outcome: 'not_found', work: null };
     const result = await gateStore[name](database, action);
     if (result.work) gate = result.work;
@@ -268,16 +307,34 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
     return result;
   };
 
+  /**
+   * One restore action (`start`, `cancel`, `retryRecords`) on the backup and request revision
+   * the administrator saw. Refused once the update is ready or the coordinator stopped. The
+   * restore suspends the checks itself while it runs (see suspendForRestore).
+   */
+  const restoreAction = name => async (action, user) => {
+    if (!restore || stopped || ready) return { outcome: 'unavailable', work: null };
+    return restore[name](action, user);
+  };
+
   return {
     start() {
       // The start assessment's backup target, so the page shows the backup before the first check.
       if (dump && assessment?.dump) dump.refresh(assessment.dump);
       schedule();
+      // A restore requested in normal mode (or one left by a stopped process) is finished first.
+      if (restore) {
+        restore.refresh(assessment).then(() => restore.recover()).then(() => restore.runPending())
+          .catch(error => logger.warn('Upgrade maintenance could not start the requested backup restore', { error: error?.message }));
+      }
     },
+    suspendForRestore,
+    resumeAfterRestore,
     stop() {
       stopped = true;
       reconcile?.stop();
       dump?.stop();
+      restore?.stop();
       if (timer) { timers.clearTimeout(timer); timer = null; }
       check.nextCheckAt = null;
     },
@@ -295,6 +352,11 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
       cancel: applyAction('cancel'),
       retry: applyAction('retry'),
     }),
+    restoreActions: restore ? Object.freeze({
+      start: restoreAction('start'),
+      cancel: restoreAction('cancel'),
+      retryRecords: restoreAction('retryRecords'),
+    }) : null,
   };
 }
 
@@ -303,9 +365,13 @@ export function createUpgradeCoordinator({ database, state, requestRerun, rerun,
  * assessment. The reconciler and the pre-contract backup run inside each check.
  */
 export function startUpgradeCoordinator(context) {
-  const coordinator = createUpgradeCoordinator({
+  let coordinator = null;
+  const restore = createPreContractRestoreDriver({ database: context.database, schemaEnvironment: context.schemaEnvironment ?? {},
+    prepare: () => coordinator.suspendForRestore(), resume: () => coordinator.resumeAfterRestore(),
+    onWriteStart: () => context.onRestoreWriteStart?.(), onWriteEnd: () => context.onRestoreWriteEnd?.() });
+  coordinator = createUpgradeCoordinator({
     reconcile: createUpgradeReconcileDriver({ database: context.database }),
-    dump: createPreContractDumpDriver({ database: context.database }), ...context });
+    dump: createPreContractDumpDriver({ database: context.database }), restore, ...context });
   coordinator.start();
   return coordinator;
 }

@@ -93,3 +93,9 @@ and a numeric container user are not available.
   database identity cannot read the 0700 directory either.
 - **Readiness card:** `checkPreContractDumpReadiness` runs every cheap check without
   taking a backup.
+- **Update (pre-update backup restore):** the layout now provisions an app-owned
+  `/app/data/schema-upgrade-backups` (0700, application identity) and the selected
+  configuration sets `SCHEMA_UPGRADE_BACKUP_DIR` to it, so the selected deployment
+  takes and keeps its backups. Restoring one from the web interface stays refused there
+  (`schema_maintenance_external`, and `role_cannot_replace_database` for `cf_runtime`);
+  see the [restore outcome](uuidv7-pre-contract-restore-outcome.md).

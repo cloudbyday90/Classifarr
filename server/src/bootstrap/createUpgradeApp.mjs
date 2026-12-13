@@ -17,10 +17,14 @@ const signInUnavailable = (_req, res) => res.status(503).json({
   error: 'Sign-in is unavailable until the database update is applied.',
   code: 'UPGRADE_SIGN_IN_UNAVAILABLE',
 });
+const restoreRunning = (_req, res) => res.status(503).json({
+  error: 'A database backup is being restored. Sign-in returns when it finishes; this page keeps showing its progress.',
+  code: 'UPGRADE_RESTORE_RUNNING',
+});
 
 /**
  * Upgrade maintenance HTTP surface. No ordinary API router or worker-bearing bootstrap
- * imports in this module. `getState()` returns `{ reasons, signInAvailable }`.
+ * imports in this module. `getState()` returns `{ reasons, signInAvailable, restoring }`.
  * `upgradeRouter` (optional) serves `/api/upgrade` and authenticates its own requests.
  */
 export function createUpgradeApp({ database, authRouter, getState, upgradeRouter = null,
@@ -43,6 +47,8 @@ export function createUpgradeApp({ database, authRouter, getState, upgradeRouter
   }));
   app.use('/api/auth', (req, res, next) => {
     if (!AUTH_ROUTES.has(`${req.method} ${req.path}`)) return unavailable(req, res);
+    // The sign-in routes read and write the tables a running restore replaces.
+    if (getState().restoring) return restoreRunning(req, res);
     return getState().signInAvailable ? next() : signInUnavailable(req, res);
   }, authRouter);
   if (upgradeRouter) app.use('/api/upgrade', upgradeRouter);

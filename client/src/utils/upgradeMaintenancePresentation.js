@@ -21,6 +21,7 @@ export const UPGRADE_REASON_COPY = Object.freeze({
   contract_precondition_failed: 'A final check found records that still need preparation. Classifarr prepares them before trying again.',
   contract_attempt_failed: 'The upgrade step did not complete and was rolled back, so the database is unchanged. The saved migration report has details.',
   operator_confirmation_required: 'An administrator must confirm before this upgrade continues.',
+  restore_requested: 'An administrator asked to restore the database backup taken before an update. Classifarr restores it here; normal features stay off until the restore finishes or is cancelled.',
 })
 
 const UNKNOWN_REASON = 'Classifarr is waiting for a condition this page does not recognize. Reload the page to load the current version.'

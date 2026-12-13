@@ -448,6 +448,14 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
     actions,
     status,
     isRunning: () => Boolean(job),
+    /**
+     * Aborts a running backup before a restore, without stopping the driver: it is saved as
+     * pending without counting an attempt, and the next check after the restore decides again.
+     */
+    interrupt() {
+      if (job) { job.cancelledBy = 'stop'; job.controller.abort(); }
+      return job?.settled ?? Promise.resolve();
+    },
     /** Aborts a running backup; it is saved as pending without counting an attempt. */
     stop() {
       stopped = true;

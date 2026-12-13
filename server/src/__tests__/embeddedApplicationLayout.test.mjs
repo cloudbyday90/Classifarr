@@ -4,7 +4,8 @@ import { constants } from 'node:fs';
 import { provisionEmbeddedApplicationLayout } from '../bootstrap/embeddedApplicationLayout.mjs';
 
 function fixture() {
-  const paths = ['/app/data', '/app/data/config', '/app/data/secrets', '/app/data/logs', '/app/data/backups'];
+  const paths = ['/app/data', '/app/data/config', '/app/data/secrets', '/app/data/logs', '/app/data/backups',
+    '/app/data/schema-upgrade-backups'];
   const records = new Map(paths.map((path, index) => {
     const stat = { uid: index ? 1000 : 0, gid: index ? 1000 : 0, mode: 0o755, dev: 1, isDirectory: () => true };
     return [path, { stat, file: { stat: jest.fn(async () => stat), close: jest.fn(), sync: jest.fn(),
@@ -19,9 +20,9 @@ function fixture() {
   return { paths, records, io, directory, users, protect: jest.fn(), accounts: async () => ({ users }) };
 }
 
-test('all four directories inspected before descriptor writes; contents untouched', async () => {
+test('all five directories inspected before descriptor writes; contents untouched', async () => {
   const f = fixture();
-  expect(await provisionEmbeddedApplicationLayout(f)).toEqual({ uid: 1000, gid: 1000, directories: 4 });
+  expect(await provisionEmbeddedApplicationLayout(f)).toEqual({ uid: 1000, gid: 1000, directories: 5 });
   expect(f.protect).toHaveBeenCalledWith('/app/data');
   expect(f.io.mkdir).not.toHaveBeenCalled(); expect(f.io.opendir).not.toHaveBeenCalled();
   expect(f.io.open.mock.calls).toEqual(f.paths.map(path => [path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW]));
@@ -96,7 +97,7 @@ test('cancel after mkdir leaves an empty root-owned child that a restart can res
   f.io.mkdir.mockImplementation(async () => { f.records.set(path, entry); controller.abort(); });
   await expect(provisionEmbeddedApplicationLayout({ ...f, signal: controller.signal })).rejects.toThrow('cancelled');
   expect(entry.file.chown).not.toHaveBeenCalled();
-  await expect(provisionEmbeddedApplicationLayout(f)).resolves.toEqual({ uid: 1000, gid: 1000, directories: 4 });
+  await expect(provisionEmbeddedApplicationLayout(f)).resolves.toEqual({ uid: 1000, gid: 1000, directories: 5 });
 });
 
 test('stalled filesystem operation exceeds deadline and bounded join; never admits success', async () => {
@@ -113,4 +114,24 @@ test('stalled filesystem operation exceeds deadline and bounded join; never admi
     expect(f.records.get('/app/data/secrets').file.chmod).not.toHaveBeenCalled();
     for (const { file } of f.records.values()) expect(file.close).toHaveBeenCalledTimes(1);
   } finally { jest.useRealTimers(); }
+});
+
+test('the pre-update backup folder is an app-owned 0700 child like the others, created when absent', async () => {
+  const f = fixture(), path = '/app/data/schema-upgrade-backups', entry = f.records.get(path);
+  entry.stat.uid = 0; entry.stat.gid = 0; entry.stat.mode = 0o700;
+  f.records.delete(path);
+  f.io.mkdir.mockImplementation(async () => { f.records.set(path, entry); });
+  await expect(provisionEmbeddedApplicationLayout(f)).resolves.toEqual({ uid: 1000, gid: 1000, directories: 5 });
+  expect(f.io.mkdir).toHaveBeenCalledWith(path, { mode: 0o700 });
+  expect(entry.file.chmod).toHaveBeenCalledWith(0o700);
+  expect(entry.file.chown).toHaveBeenCalledWith(1000, 1000);
+  expect(entry.stat).toMatchObject({ uid: 1000, gid: 1000, mode: 0o700 });
+});
+
+test('an existing app-owned pre-update backup folder is kept with its backups untouched', async () => {
+  const f = fixture(), entry = f.records.get('/app/data/schema-upgrade-backups');
+  entry.stat.mode = 0o700;
+  await provisionEmbeddedApplicationLayout(f);
+  expect(f.io.opendir).not.toHaveBeenCalled();
+  expect(entry.file.chown).not.toHaveBeenCalled();
 });

@@ -20,6 +20,7 @@ import { createMigrationDiagnostics } from '../services/migrationDiagnostics.mjs
 import { assertKnownMigrations } from '../services/databaseSchemaReadiness.mjs';
 import { POSTGRES_VERSION_UNSUPPORTED, formatServerVersion, readDatabaseServerVersion } from '../services/databaseServerVersion.mjs';
 import { classifyContractFailure, ContractGateChangedError, createContractGate } from '../services/contractGate.mjs';
+import { readOpenRestoreRequest } from '../services/preContractRestore/workRow.mjs';
 
 const logger = createLogger('Migrations');
 
@@ -95,6 +96,7 @@ class MigrationRunner {
         readServerVersion = readDatabaseServerVersion,
         returnHeldOutcome = false,
         contractGate = createContractGate(),
+        readRestoreRequest = readOpenRestoreRequest,
     } = {}) {
         this.db = dbClient;
         this.env = env;
@@ -111,6 +113,8 @@ class MigrationRunner {
         this.returnHeldOutcome = returnHeldOutcome;
         // Gated files (class contract or tighten) are applied only through the contract gate.
         this.contractGate = contractGate;
+        // An administrator's open request to restore a pre-update backup holds every start.
+        this.readRestoreRequest = readRestoreRequest;
 
         // Resolve paths intelligently for both Local development and Docker environments
         // Local:  server/src/config/migrations.mjs -> ../../../database/migrations
@@ -306,6 +310,21 @@ class MigrationRunner {
     }
 
     /**
+     * An administrator asked to restore the backup taken before `request.heldBefore` and the
+     * request is still open (waiting, running or failed): nothing is applied, and upgrade
+     * maintenance runs the restore before any normal start.
+     */
+    holdForRestoreRequest({ request, total, notApplied }) {
+        const outcome = Object.freeze({ status: 'held', heldBefore: request.heldBefore ?? null,
+            reasons: Object.freeze(['restore_requested']), applied: 0, total });
+        logger.warn('[Migrations] A restore of the backup taken before an update was requested; upgrade maintenance ' +
+            'runs it before Classifarr starts normally. ' + notApplied + ' pending migration(s) were not applied.',
+        { dumpId: request.workKey, heldBefore: request.heldBefore ?? null, status: request.status });
+        if (this.returnHeldOutcome) return outcome;
+        throw Object.assign(new Error('restore_requested'), { outcome });
+    }
+
+    /**
      * A gated file runs only when the contract gate admits it, right before its own
      * transaction. A failed attempt rolled back, so it is a hold, not a failure:
      * SQLSTATE CF001 from the file's precondition block holds with
@@ -398,6 +417,10 @@ class MigrationRunner {
             const allFiles = this.getMigrationFiles();
             this.assertLedgerKnown(applied, allFiles);
             const pending = allFiles.filter(f => !applied.includes(f));
+            const restoreRequest = await this.readRestoreRequest(this.db);
+            if (restoreRequest) {
+                return this.holdForRestoreRequest({ request: restoreRequest, total: applied.length, notApplied: pending.length });
+            }
 
             if (pending.length === 0) {
                 logger.info('[Migrations] Database is up to date (' + applied.length + ' migrations applied)');

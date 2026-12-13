@@ -61,7 +61,7 @@ export async function verifyApplicationLayout() {
     import { readFile, writeFile, unlink } from 'node:fs/promises';
     assert.equal(await readFile('/app/data/config/layout-fixture.json','utf8'), '{"preserved":true}');
     assert.equal(await readFile('/app/data/secrets/layout-fixture-key','utf8'), 'synthetic-not-a-real-key');
-    for (const name of ['config','secrets','logs','backups']) {
+    for (const name of ['config','secrets','logs','backups','schema-upgrade-backups']) {
       const path = '/app/data/' + name + '/layout-write-probe';
       await writeFile(path,'ok',{flag:'wx'}); await unlink(path);
     }

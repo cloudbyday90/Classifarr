@@ -136,3 +136,25 @@ the repository's Testcontainers PostgreSQL 18.
   the other unit's in-progress files. This unit's six entries pass with
   unchanged analysis digests.
 - The drill's held scenario was not run (no image build).
+
+## Later: pre-update backup and restore
+
+Added with the [pre-update backup restore](uuidv7-pre-contract-restore-outcome.md) on
+December 13, 2026:
+
+- The application layout provisions `/app/data/schema-upgrade-backups` (0700, owned by
+  the application identity) beside `config`, `secrets`, `logs` and `backups`, and the
+  selected configuration's reviewed `SCHEMA_UPGRADE_BACKUP_DIR` points there. Upgrade
+  maintenance therefore takes, verifies and keeps pre-update backups in the selected
+  deployment, as in the compatible image.
+- **Known limit:** the selected deployment cannot restore such a backup from the web
+  interface. The System card and the upgrade page show the fixed reason
+  `schema_maintenance_external` (normal mode) or `role_cannot_replace_database`
+  (`cf_runtime` is not a superuser, and the restore recreates schema `public` with its
+  extensions). A request saved in normal mode would also never reach upgrade
+  maintenance, because the separate maintenance child does not read it.
+- **Follow-up:** a restore child under the database owner identity, inside the
+  selection lease, that reads the 0700 folder through a handed-over descriptor and runs
+  the same verified, one-transaction replay; the normal runtime's request then needs a
+  route into that child. Until then the database administrator restores the kept
+  backup with the PostgreSQL tools.

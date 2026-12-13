@@ -23,6 +23,8 @@
 
     <UpgradeReadinessCard />
 
+    <UpgradeRestoreCard />
+
     <!-- Health Checks -->
     <Card>
       <template #header>
@@ -502,6 +504,7 @@ import ImageIndexProgressCard from '@/components/system/ImageIndexProgressCard.v
 import PgvectorStartupPanel from '@/components/system/PgvectorStartupPanel.vue'
 import UpgradePreparationCard from '@/components/system/UpgradePreparationCard.vue'
 import UpgradeReadinessCard from '@/components/system/UpgradeReadinessCard.vue'
+import UpgradeRestoreCard from '@/components/system/UpgradeRestoreCard.vue'
 import SystemHealthSummary from '@/components/system/SystemHealthSummary.vue'
 import HealthFreshnessNote from '@/components/system/HealthFreshnessNote.vue'
 import { applyHealthObservation } from '@/utils/healthObservationFreshness'

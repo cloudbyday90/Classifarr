@@ -21,6 +21,7 @@ export const UPGRADE_HOLD_REASONS = Object.freeze([
   'contract_precondition_failed',
   'contract_attempt_failed',
   'operator_confirmation_required',
+  'restore_requested',
 ]);
 
 /** Fixed operator copy per reason. No commands, versions, paths or row values. */
@@ -40,6 +41,7 @@ export const UPGRADE_HOLD_REASON_COPY = Object.freeze({
   contract_precondition_failed: 'A final check found records that still need preparation. Classifarr prepares them before trying again.',
   contract_attempt_failed: 'The upgrade step did not complete and was rolled back, so the database is unchanged. The saved migration report has details.',
   operator_confirmation_required: 'An administrator must confirm before this upgrade continues.',
+  restore_requested: 'An administrator asked to restore the database backup taken before an update. Classifarr restores it here; normal features stay off until the restore finishes or is cancelled.',
 });
 
 /** Schema maintenance child: the upgrade is held. Distinct from 75 (busy) and 78 (restore verification). */
@@ -47,6 +49,17 @@ export const SCHEMA_MAINTENANCE_HELD_EXIT = 77;
 
 /** Upgrade maintenance process: every held reason is cleared; run schema maintenance again. */
 export const UPGRADE_READY_EXIT = 79;
+
+/**
+ * Normal runtime: an administrator saved a pre-update backup restore request and confirmed the
+ * restart. The process ends with this code after a graceful shutdown. Supervised, the
+ * supervisor treats it as any application exit (the container exits non-zero and its restart
+ * policy starts it again); unsupervised, whatever started the process starts it again. On the
+ * next start schema maintenance sees the open request and holds with `restore_requested`
+ * (exit 77 or the in-process hold), so upgrade maintenance runs the restore before normal
+ * bootstrap. Not used by any other process; distinct from 75-79 and the image index worker's 67-83.
+ */
+export const UPGRADE_RESTORE_RESTART_EXIT = 84;
 
 export function isUpgradeHoldReason(value) {
   return typeof value === 'string' && UPGRADE_HOLD_REASONS.includes(value);

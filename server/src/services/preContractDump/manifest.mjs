@@ -158,13 +158,16 @@ export async function readPreContractEvidence({ storage, identity, attestation =
   let readable = true;
   try { entries = await storage.list(); } catch { readable = false; }
   const dumps = [];
+  // A dump being restored (or whose restore records were not saved yet) is never contract evidence.
+  const restoring = new Set(entries.filter(entry => entry.kind === 'restore_marker').map(entry => entry.id));
   for (const entry of entries) {
     if (entry.kind === 'manifest') {
       const manifest = parseDumpManifest(await storage.readJson(entry.name));
       if (!manifest || manifest.dumpId !== entry.id) continue;
       let file = null;
       try { file = await storage.stat(`${entry.id}.dump`); } catch { file = null; }
-      const validity = isDumpValidForContract({ manifest, file, identity, now, freshnessMs });
+      const validity = restoring.has(entry.id) ? invalid('restore_in_progress')
+        : isDumpValidForContract({ manifest, file, identity, now, freshnessMs });
       dumps.push(Object.freeze({ dumpId: manifest.dumpId, createdAt: manifest.createdAt, heldBefore: manifest.heldBefore,
         ledgerDigest: manifest.ledgerDigest, bytes: manifest.bytes, validity }));
       candidates.push({ kind: 'dump', id: manifest.dumpId, createdAt: manifest.createdAt, validity });

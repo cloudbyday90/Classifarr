@@ -15,9 +15,11 @@ export function resolvePreContractDumpRoot(environment = process.env) {
 }
 
 const ID = /^(pcd|pca)-(\d{8}T\d{6}Z)-([a-f0-9]{8})$/;
+// `.restore.json` marks a dump whose restore is in progress (see preContractRestore/records.mjs).
 const SUFFIXES = Object.freeze({
   '.dump': 'dump', '.dump.partial': 'dump_partial',
   '.manifest.json': 'manifest', '.manifest.json.partial': 'manifest_partial',
+  '.restore.json': 'restore_marker', '.restore.json.partial': 'restore_marker_partial',
 });
 const MAX_JSON_BYTES = 16 * 1024;
 

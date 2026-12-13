@@ -57,6 +57,28 @@
   cancelled and then deletes it; it is never kept as an upgrade backup. See
   [Upgrade readiness](docs/migrations.md#upgrade-readiness).
 
+### Restore the backup taken before an update
+
+- Administrators can restore the database backup Classifarr keeps before an
+  update that changes existing data, from the web interface, for example to undo
+  that update. The System page shows a **Restore the pre-update backup** card
+  for backups of updates applied in the last 14 days, and the upgrade
+  maintenance page offers the same restore. Each shows when the backup
+  was taken, its size, what is lost (everything saved after it) and which
+  Classifarr release matches the restored database. The administrator types the
+  backup's 8-character short id to confirm; from the System page Classifarr then
+  restarts, after a second confirmation, and restores in upgrade maintenance mode.
+  The backup is checked again first and the database is replaced in one
+  transaction, so a failure, timeout or **Stop and roll back** leaves it
+  unchanged. Afterwards the update stays cancelled until an administrator selects
+  Retry the update. Restoring needs a database account allowed to replace the
+  whole database, as in the default image. Installations whose database updates
+  are applied by a separate maintenance process cannot restore from the web
+  interface yet; their backups are still taken and kept in the
+  `schema-upgrade-backups` folder. This release contains no update that takes
+  such a backup yet. See
+  [Restoring the backup taken before an update](docs/migrations.md#restoring-the-backup-taken-before-an-update).
+
 ## v0.49.5-beta
 
 **Review the current decision, recover retries without repeating routing, and

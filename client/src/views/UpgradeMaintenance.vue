@@ -183,6 +183,36 @@
       </section>
 
       <section
+        v-if="status.restore"
+        aria-labelledby="upgrade-restore-heading"
+        class="bg-gray-800 border border-gray-700 rounded-lg p-6"
+      >
+        <h2
+          id="upgrade-restore-heading"
+          class="text-lg font-medium mb-2"
+        >
+          Restore the backup taken before this update
+        </h2>
+        <p class="text-gray-400 text-sm mb-4">
+          Replaces the whole database with a kept backup in one step. If anything goes wrong, the step is rolled back and the database stays as it is.
+        </p>
+        <UpgradeRestorePanel
+          :restore="status.restore"
+          :busy="acting"
+          @action="actOnRestore"
+        />
+        <p
+          role="status"
+          aria-atomic="true"
+          class="mt-3 text-sm"
+          :class="restoreMessage.error ? 'text-red-300' : 'text-gray-300'"
+          data-test="restore-message"
+        >
+          {{ restoreMessage.text }}
+        </p>
+      </section>
+
+      <section
         v-if="actionLines.length"
         aria-labelledby="upgrade-actions-heading"
         class="bg-gray-800 border border-gray-700 rounded-lg p-6"
@@ -244,10 +274,12 @@ import {
   resumeUpgradeSession,
   runUpgradeApplyAction,
   runUpgradeBackupAction,
+  runUpgradeRestoreAction,
   setUpgradeWorkPaused,
 } from '@/api/upgradeApi'
 import UpgradeApplyPanel from '@/components/system/UpgradeApplyPanel.vue'
 import UpgradeBackupPanel from '@/components/system/UpgradeBackupPanel.vue'
+import UpgradeRestorePanel from '@/components/system/UpgradeRestorePanel.vue'
 import UpgradeWorkList from '@/components/system/UpgradeWorkList.vue'
 import {
   describeUpgradeBackupActionError,
@@ -261,17 +293,24 @@ import {
   describeUpgradeRerun,
   describeUpgradeStep,
 } from '@/utils/upgradeMaintenancePresentation'
+import {
+  describeRestoreActionError,
+  describeRestoreActionResult,
+  UPGRADE_RESTORE_ACTION_IDS,
+} from '@/utils/upgradeRestorePresentation'
 import { describeUpgradeWorkActionError } from '@/utils/upgradeWorkPresentation'
 
 // Pause and resume act on one work row each; the work list carries them.
 const ROW_ACTIONS = new Set(['pause', 'resume'])
 const APPLY_ACTIONS = new Set(['cancel_apply', 'retry_apply'])
+// The restore section operates and explains its own actions.
+const RESTORE_ACTIONS = new Set(UPGRADE_RESTORE_ACTION_IDS)
 
 const POLL_MS = 10_000
 const MAX_POLL_MS = 60_000
 
 const router = useRouter()
-/** checking | admin | signed_out | not_admin | sign_in_unavailable */
+/** checking | admin | signed_out | not_admin | sign_in_unavailable | restoring */
 const access = ref('checking')
 const publicReasons = ref([])
 const status = ref(null)
@@ -299,6 +338,7 @@ const statusMessage = computed(() => {
       : 'The update is held. This page refreshes on its own.'
     case 'signed_out': return 'Sign in as an administrator to see upgrade progress.'
     case 'not_admin': return 'Your account cannot view upgrade progress. Sign in with an administrator account to see it.'
+    case 'restoring': return 'A database backup is being restored. Sign-in returns when it finishes; this page keeps checking.'
     case 'sign_in_unavailable': return 'Sign-in is not available until the update is applied, because this database does not have an administrator account yet. This page refreshes on its own.'
     default: return statusError.value ? 'Upgrade progress could not be loaded. This page keeps trying.' : 'Checking upgrade progress…'
   }
@@ -314,7 +354,7 @@ const stepLines = computed(() => (Array.isArray(status.value?.steps) ? status.va
 // Available backup and apply actions are operated in their sections; the rest explain why not.
 // Apply actions mean nothing when the held update has no apply step, so they are left out then.
 function listedUnderActions(action) {
-  if (ROW_ACTIONS.has(action?.id)) return false
+  if (ROW_ACTIONS.has(action?.id) || RESTORE_ACTIONS.has(action?.id)) return false
   if (APPLY_ACTIONS.has(action?.id)) return Boolean(status.value?.apply) && action.available !== true
   return !(status.value?.backup && action?.available === true)
 }
@@ -326,6 +366,7 @@ const acting = ref(false)
 const workMessage = ref({ text: '', error: false })
 const backupMessage = ref({ text: '', error: false })
 const applyMessage = ref({ text: '', error: false })
+const restoreMessage = ref({ text: '', error: false })
 const progressText = computed(() => {
   const { stepsComplete, stepsTotal } = status.value?.progress ?? {}
   return Number.isSafeInteger(stepsComplete) && Number.isSafeInteger(stepsTotal) ? `${stepsComplete} of ${stepsTotal} steps done.` : ''
@@ -350,6 +391,8 @@ function formatTime(value) {
   return date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString() : ''
 }
 
+const isRestoreRunning = error => error?.response?.status === 503 && error.response.data?.code === 'UPGRADE_RESTORE_RUNNING'
+
 async function loadStatus(signal) {
   try {
     const next = await getUpgradeStatus({ signal })
@@ -366,7 +409,13 @@ async function loadStatus(signal) {
       try {
         await resumeUpgradeSession()
         return loadStatus(signal)
-      } catch {
+      } catch (resumeError) {
+        // While a backup is restored, sign-in waits; the session is renewed once it finishes.
+        if (isRestoreRunning(resumeError)) {
+          resumeTried = false
+          access.value = 'restoring'
+          return true
+        }
         access.value = 'signed_out'
         return true
       }
@@ -430,6 +479,21 @@ async function actOnApply({ action, ...target }) {
   await refresh()
 }
 
+async function actOnRestore({ action, ...target }) {
+  if (acting.value || disposed) return
+  acting.value = true
+  try {
+    const result = await runUpgradeRestoreAction(action, target)
+    if (disposed) return
+    restoreMessage.value = { text: describeRestoreActionResult(action, result), error: false }
+  } catch (error) {
+    if (!disposed) restoreMessage.value = { text: describeRestoreActionError(error), error: true }
+  } finally {
+    if (!disposed) acting.value = false
+  }
+  await refresh()
+}
+
 async function refresh() {
   if (disposed || leaving.value) return
   clearTimer()
@@ -453,7 +517,7 @@ async function refresh() {
     healthy = false
   }
   // Signed out, without admin rights or without sign-in, the public summary is all there is.
-  if (healthy && ['checking', 'admin'].includes(access.value)) healthy = await loadStatus(signal)
+  if (healthy && ['checking', 'admin', 'restoring'].includes(access.value)) healthy = await loadStatus(signal)
   if (!disposed && !signal.aborted) schedule(healthy)
 }
 

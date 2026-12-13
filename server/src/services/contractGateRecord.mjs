@@ -262,6 +262,23 @@ export function cancelContractGate(database, { workKey, revision }) {
       SELECT ${COLUMNS} FROM changed w`, [workKey]) });
 }
 
+/**
+ * After a pre-update backup was restored, inside the restore's records transaction: the gate
+ * record of the update the backup preceded is cancelled (`operator_confirmation_required`), so
+ * an image that packages it does not apply it again until an administrator selects Retry. The
+ * restored table holds the record as it was when the backup was taken, or none.
+ */
+export async function cancelContractGateAfterRestore(client, { workKey, domain }) {
+  return presentFirst(await client.query(`WITH changed AS (
+      INSERT INTO public.schema_upgrade_work (work_kind, work_key, domain, status, reason_id, revision, resume_after)
+      VALUES ('contract_gate', $1, $2, 'cancelled', 'operator_confirmation_required', 1, '{}'::jsonb)
+      ON CONFLICT (work_kind, work_key) DO UPDATE SET status = 'cancelled', reason_id = 'operator_confirmation_required',
+        attempts = 0, resume_after = '{}'::jsonb, revision = public.schema_upgrade_work.revision + 1, updated_at = now(),
+        started_at = NULL, verified_at = NULL, completed_at = NULL
+      RETURNING *)
+    SELECT ${COLUMNS} FROM changed w`, [workKey, domain]));
+}
+
 /** Retry: a failed or cancelled update is applied again as soon as nothing else holds it, with a fresh attempt budget. */
 export function retryContractGate(database, { workKey, revision }) {
   return changeContractGate(database, { workKey, revision,

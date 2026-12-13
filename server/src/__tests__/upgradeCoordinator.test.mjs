@@ -143,6 +143,7 @@ test('status: reasons with the server version, placeholder steps, unavailable ac
     work: [],
     backup: null,
     apply: null,
+    restore: null,
     actions: [
       { id: 'cancel', available: false, unavailableReason: 'nothing_running' },
       { id: 'retry', available: false, unavailableReason: 'nothing_to_retry' },
