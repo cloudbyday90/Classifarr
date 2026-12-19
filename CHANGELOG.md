@@ -11,8 +11,9 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 
 ### Security
 
-- **Server version parsing** — Update semver to `7.8.6` for jsonwebtoken and
-  the server's top-level copy to address GHSA-rfgr-cjwv-66j6.
+- **Version parsing** — Update every semver copy in both workspaces to address
+  GHSA-rfgr-cjwv-66j6: `7.8.6` for jsonwebtoken and the development tooling,
+  and `6.3.2` for the server's remaining 6.x tooling copy.
 - **Client build tooling** — Update the exact Vite pin to `8.3.7` to address
   GHSA-p4f5-76q4-ffq7. Verify the production build, production policy route
   assets and client tests.
