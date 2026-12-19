@@ -132,7 +132,7 @@ describe('policyAuthorizedOutcomePersistenceCommand', () => {
     const admission = policyDiscordPendingAnswerIntakeService.build({
       classification: {
         id: 42,
-        status: 'pending',
+        status: 'awaiting_decision',
       },
       destination: {
         libraryId: 8,

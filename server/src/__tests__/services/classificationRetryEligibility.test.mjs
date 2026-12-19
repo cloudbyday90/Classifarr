@@ -3,8 +3,12 @@ import {
   getClassificationRetryEligibility,
   getEndedRetryTaskRecovery,
   getExhaustedRetryRecovery,
+  getLegacyPendingRecovery,
   getRetryRecovery,
   hasEndedRetryTaskMarker,
+  hasPendingStatusRepair,
+  LEGACY_PENDING_UNRESOLVED_REASON_CODE,
+  PENDING_STATUS_REPAIR_VERSION,
   RETRY_TASK_ENDED_REASON_CODE,
   STALE_DECISION_RERUN_TASK_SOURCE,
 } from '../../services/classificationRetryEligibility.mjs';
@@ -155,6 +159,82 @@ describe('classification retry eligibility', () => {
       expect(hasEndedRetryTaskMarker(reopened({ state: 'unknown' }, {}, exhaustedAndReopened))).toBe(true);
       expect(hasEndedRetryTaskMarker(reopened({ task_id: '902' }))).toBe(false);
       expect(hasEndedRetryTaskMarker({ metadata: null })).toBe(false);
+    });
+  });
+
+  describe('unresolved legacy waiting rows', () => {
+    const repair = (patch = {}) => ({ version: PENDING_STATUS_REPAIR_VERSION, rule: 'outcome_unknown',
+      repaired_at: '2026-12-19T00:00:00.000Z', previous_pending_reason: 'x', successor_classification_id: null,
+      task_id: null, task_status: null, ...patch });
+    const legacy = (repairPatch = {}, row = {}, metadata = {}) => ({
+      status: 'failed', method: 'ai_analysis', library_id: null, retry_after: null, retry_count: 0, max_retries: 3,
+      ...row, metadata: { pending_status_repair: repair(repairPatch), ...metadata },
+    });
+
+    test('offers a manual-only recovery with a fixed reason code', () => {
+      expect(PENDING_STATUS_REPAIR_VERSION).toBe('classification.pending_status_repair.v1');
+      expect(LEGACY_PENDING_UNRESOLVED_REASON_CODE).toBe('legacy_pending_unresolved');
+      expect(getLegacyPendingRecovery(legacy())).toEqual({ eligible: true, reasonCode: 'legacy_pending_unresolved' });
+      expect(getRetryRecovery(legacy())).toEqual({ eligible: true, reasonCode: 'legacy_pending_unresolved' });
+      expect(getClassificationRetryEligibility(legacy(), 'manual_retry')).toEqual({ eligible: true, reasonCode: null });
+      for (const source of ['retry_queue', 'historic_route_safety_refresh', STALE_DECISION_RERUN_TASK_SOURCE]) {
+        expect(getClassificationRetryEligibility(legacy(), source).eligible).toBe(false);
+      }
+    });
+
+    test.each([
+      ['wrong version', legacy({ version: 'classification.pending_status_repair.v2' })],
+      ['superseded rule', legacy({ rule: 'superseded' })],
+      ['live task rule', legacy({ rule: 'task_live' })],
+      ['not failed', legacy({}, { status: 'reclassified' })],
+      ['after a History retry', legacy({}, {}, { classification_details: { outcome_link: {
+        type: 'retried', replacement_task_id: 5, updated_at: '2026-12-20T00:00:00.000Z' } } })],
+      ['array note', { status: 'failed', metadata: { pending_status_repair: [] } }],
+      ['array metadata', { status: 'failed', metadata: [] }],
+      ['null row', null],
+    ])('returns null for %s', (_label, row) => {
+      expect(getLegacyPendingRecovery(row)).toBeNull();
+    });
+
+    test('a retried link inherited by the repair keeps the manual Retry', () => {
+      for (const updatedAt of [undefined, 'not a time', '2026-06-01T00:00:00.000Z', '2026-12-19T00:00:00.000Z']) {
+        const row = legacy({}, {}, { classification_details: { outcome_link: {
+          type: 'retried', replacement_task_id: 5, updated_at: updatedAt } } });
+        expect(getRetryRecovery(row)).toEqual({ eligible: true, reasonCode: 'legacy_pending_unresolved' });
+      }
+    });
+
+    test('an ended task whose inherited link names a replacement still offers a Retry', () => {
+      const endedWithReplacement = reopened({}, {}, { metadata: undefined });
+      endedWithReplacement.metadata.classification_details.outcome_link.replacement_classification_id = 77;
+      endedWithReplacement.metadata.classification_details.outcome_link.updated_at = '2026-12-19T00:00:00.000Z';
+      endedWithReplacement.metadata.pending_status_repair = repair({ rule: 'task_ended' });
+      expect(getEndedRetryTaskRecovery(endedWithReplacement)).toBeNull();
+      expect(getRetryRecovery(endedWithReplacement)).toEqual({ eligible: true, reasonCode: 'legacy_pending_unresolved' });
+    });
+
+    test('ended task > legacy row > exhausted AI failure', () => {
+      const exhaustedLegacy = legacy({}, { method: 'queued_for_retry', retry_count: 3, max_retries: 3 });
+      expect(getExhaustedRetryRecovery(exhaustedLegacy)).not.toBeNull();
+      expect(getRetryRecovery(exhaustedLegacy)).toEqual({ eligible: true, reasonCode: 'legacy_pending_unresolved' });
+      const endedLegacy = reopened({}, {}, { metadata: undefined });
+      endedLegacy.metadata.pending_status_repair = repair({ rule: 'task_ended' });
+      expect(getRetryRecovery(endedLegacy)).toEqual({ eligible: true, reasonCode: 'retry_task_ended' });
+    });
+
+    test('automatic recovery never admits a repaired row, even in the exhausted shape', () => {
+      const exhaustedRepaired = {
+        ...exhausted, retry_recovery_attempts: 0, retry_failure_code: 'ai_timeout',
+        retry_exhausted_at: new Date(Date.now() - 3600000), metadata: {},
+      };
+      expect(getClassificationRetryEligibility(exhaustedRepaired, 'provider_recovery'))
+        .toEqual({ eligible: true, reasonCode: null });
+      const repaired = { ...exhaustedRepaired, metadata: { pending_status_repair: repair({ rule: 'superseded' }) } };
+      expect(hasPendingStatusRepair(repaired)).toBe(true);
+      expect(getClassificationRetryEligibility(repaired, 'provider_recovery'))
+        .toEqual({ eligible: false, reasonCode: 'automatic_recovery_ineligible' });
+      expect(hasPendingStatusRepair({ metadata: [] })).toBe(false);
+      expect(hasPendingStatusRepair({ metadata: null })).toBe(false);
     });
   });
 });

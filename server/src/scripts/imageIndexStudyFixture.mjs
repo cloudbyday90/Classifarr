@@ -10,7 +10,7 @@ export async function seedImageIndexStudy(db, previous, target, sample) {
   for (let offset = previous; offset < target; offset += 100) {
     await db.query(`WITH inserted AS (
       INSERT INTO classification_history(media_type,title,status,method)
-      SELECT 'movie','Synthetic image study ' || n,'pending','existing_media'
+      SELECT 'movie','Synthetic image study ' || n,'failed','existing_media'
       FROM generate_series($1::integer,$2::integer) n RETURNING id
     ) INSERT INTO classification_embeddings(classification_id,embedding_dims,provider,model,
       image_embedding,image_embedding_dims,image_provider,image_model,image_embedding_hash,image_embedding_size)

@@ -18,7 +18,7 @@ const empty = () => ({ same_library_events: 0, different_library_events: 0, no_c
 async function insert(envelope, library = original, instant = '2026-09-07T11:00:00Z', method = 'manual_classification') {
     const metadata = { classification_details: { candidate_capture: envelope, ranked_candidates: [{ library_id: destination }] } };
     return (await client.query(`INSERT INTO classification_history(title,media_type,status,method,library_id,metadata,recorded_at)
-        VALUES('PRIVATE comparison','movie','pending',$1,$2,$3,$4) RETURNING id`, [method, library, JSON.stringify(metadata), instant])).rows[0].id;
+        VALUES('PRIVATE comparison','movie','awaiting_decision',$1,$2,$3,$4) RETURNING id`, [method, library, JSON.stringify(metadata), instant])).rows[0].id;
 }
 async function read(zone = 'UTC') {
     await client.query("SELECT set_config('TimeZone',$1,true)", [zone]);

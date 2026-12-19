@@ -47,8 +47,6 @@ const tasksFor = async id => (await query(
   'SELECT * FROM task_queue WHERE source_classification_id = $1 ORDER BY id', [id])).rows;
 const allClassificationTasks = async () => (await query(
   "SELECT * FROM task_queue WHERE task_type = 'classification' ORDER BY id")).rows;
-const pendingCount = async () => Number((await query(
-  "SELECT count(*) FROM classification_history WHERE status = 'pending'")).rows[0].count);
 const admittedLog = () => logger.info.mock.calls.filter(([message]) =>
   message === 'Stale awaiting_decision cleanup: tasks admitted').map(([, fields]) => fields);
 
@@ -58,8 +56,7 @@ test('fresh setup has no work', async () => {
   expect(admittedLog()).toEqual([]);
 });
 
-test('movie and TV handoff writes no pending row and links the retry task', async () => {
-  const before = await pendingCount();
+test('movie and TV handoff links the retry task', async () => {
   const movie = await seed({ retryCount: 2, maxRetries: 4, recoveryAttempts: 1 });
   const tv = await seed({ type: 'tv' });
   await service.cleanupStaleAwaitingDecisions();
@@ -84,7 +81,6 @@ test('movie and TV handoff writes no pending row and links the retry task', asyn
   const [movieTask] = await tasksFor(movie);
   expect(movieTask.payload).toMatchObject({ retry_count: 2, max_retries: 4 });
   expect(movieTask.classification_recovery_attempts).toBe(1);
-  expect(await pendingCount()).toBe(before);
 
   await service.cleanupStaleAwaitingDecisions();
   expect(await allClassificationTasks()).toHaveLength(2);
@@ -93,7 +89,7 @@ test('movie and TV handoff writes no pending row and links the retry task', asyn
 test('ineligible identity, recent history, other statuses, odd metadata and receipts are untouched', async () => {
   const ids = [
     await seed({ tmdb: null }), await seed({ tmdb: 0 }), await seed({ title: '  ' }),
-    await seed({ days: 1 }), await seed({ status: 'pending' }), await seed({ status: 'pending_retry' }),
+    await seed({ days: 1 }), await seed({ status: 'pending_retry' }),
     await seed({ metadata: [] }), await seed({ metadata: { stale_cleanup: null } }),
     await seed({ metadata: 'text' }),
   ];
@@ -195,8 +191,8 @@ test('a live task for the same item is never duplicated', async () => {
 describe('once per item', () => {
   test.each([
     ['a current receipt', { status: 'reclassified', metadata: { stale_cleanup: { queue_task_id: '4', admitted_at: 'x' } } }],
-    ['a legacy "(>7 days)" reason', { status: 'pending', pendingReason: 'Re-queued after stale awaiting_decision (>7 days)' }],
-    ['a legacy "; task N" reason', { status: 'pending', pendingReason: 'Re-queued after stale awaiting_decision; task 12' }],
+    ['a legacy "(>7 days)" reason', { status: 'reclassified', pendingReason: 'Re-queued after stale awaiting_decision (>7 days)' }],
+    ['a legacy "; task N" reason', { status: 'reclassified', pendingReason: 'Re-queued after stale awaiting_decision; task 12' }],
   ])('%s on another row for the item blocks a new stale row', async (_label, prior) => {
     await seed({ tmdb: 8101, days: 30, ...prior });
     const id = await seed({ tmdb: 8101 });
@@ -227,7 +223,6 @@ describe('once per item', () => {
   });
 
   test('full chain: re-run, success writes a newer decision, the newer decision is not re-asked', async () => {
-    const before = await pendingCount();
     const source = await seed({ tmdb: 8401 });
     await service.cleanupStaleAwaitingDecisions();
     const [task] = await tasksFor(source);
@@ -250,7 +245,6 @@ describe('once per item', () => {
 
     const rows = (await query('SELECT id, status FROM classification_history WHERE tmdb_id = 8401 ORDER BY id')).rows;
     expect(rows).toEqual([{ id: source, status: 'reclassified' }, { id: newer, status: 'awaiting_decision' }]);
-    expect(await pendingCount()).toBe(before);
 
     // A week later the newer decision is still open: it stays in Needs Attention.
     await query("UPDATE classification_history SET created_at = NOW() - INTERVAL '8 days' WHERE id = $1", [newer]);

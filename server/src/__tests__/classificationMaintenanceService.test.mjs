@@ -14,14 +14,62 @@ const repository = (candidates = []) => ({
   recordReceipt: jest.fn().mockResolvedValue(),
 });
 
-test('empty selection is quiet and starts no retry', async () => {
+const summary = (outcomeId, selected, queued = 0, skipped = 0, failed = 0) => ({ outcomeId, selected, queued, skipped, failed });
+
+test('empty selection is quiet, starts no retry and saves a no-candidates result', async () => {
   const logger = createMockLogger();
   const handoffRepository = repository();
   const retryService = { retrySingle: jest.fn() };
-  await new ClassificationMaintenanceService({ logger, handoffRepository, retryService }).cleanupStaleAwaitingDecisions();
+  const recordProgress = jest.fn().mockResolvedValue();
+  await new ClassificationMaintenanceService({ logger, handoffRepository, retryService, recordProgress })
+    .cleanupStaleAwaitingDecisions();
   expect(handoffRepository.findCandidates).toHaveBeenCalledTimes(1);
   expect(retryService.retrySingle).not.toHaveBeenCalled();
   expect(logger.info).not.toHaveBeenCalled();
+  expect(recordProgress).toHaveBeenCalledTimes(1);
+  expect(recordProgress).toHaveBeenCalledWith(summary('no_candidates', 0));
+});
+
+test.each([
+  [[{ queued: true }, { skipped: true }], summary('completed', 2, 1, 1, 0)],
+  [[{ queued: true }, { failed: true }], summary('partial_failure', 2, 1, 0, 1)],
+  [[{ failed: true }, { failed: true }], summary('failed', 2, 0, 0, 2)],
+])('saves the run outcome for results %j', async (results, expected) => {
+  const retryService = { retrySingle: jest.fn() };
+  for (const result of results) retryService.retrySingle.mockResolvedValueOnce(result);
+  const recordProgress = jest.fn().mockResolvedValue();
+  await new ClassificationMaintenanceService({ logger: createMockLogger(), handoffRepository: repository([1, 2]),
+    retryService, recordProgress }).cleanupStaleAwaitingDecisions();
+  expect(recordProgress).toHaveBeenCalledWith(expected);
+});
+
+test('a hand-off that throws saves a failed result with the counts reached', async () => {
+  const retryService = { retrySingle: jest.fn().mockResolvedValueOnce({ queued: true })
+    .mockRejectedValueOnce(new Error('connection reset')) };
+  const recordProgress = jest.fn().mockResolvedValue();
+  await new ClassificationMaintenanceService({ logger: createMockLogger(), handoffRepository: repository([1, 2, 3]),
+    retryService, recordProgress }).cleanupStaleAwaitingDecisions();
+  expect(retryService.retrySingle).toHaveBeenCalledTimes(2);
+  expect(recordProgress).toHaveBeenCalledWith(summary('failed', 3, 1));
+});
+
+test('a result that cannot be saved is logged with a fixed reason and the run still resolves', async () => {
+  const logger = createMockLogger();
+  const recordProgress = jest.fn().mockRejectedValue(new Error('relation does not exist: secret'));
+  await expect(new ClassificationMaintenanceService({ logger, handoffRepository: repository(),
+    retryService: { retrySingle: jest.fn() }, recordProgress }).cleanupStaleAwaitingDecisions()).resolves.toBeUndefined();
+  expect(logger.warn).toHaveBeenCalledWith('Automatic re-run result could not be saved', {
+    reasonId: 'stale_decision_rerun_progress_write_failed',
+  });
+  expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret');
+});
+
+test('the default recorder writes through the service database', async () => {
+  const db = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+  await new ClassificationMaintenanceService({ db, logger: createMockLogger(), handoffRepository: repository(),
+    retryService: { retrySingle: jest.fn() } }).cleanupStaleAwaitingDecisions();
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO stale_decision_rerun_progress'),
+    ['no_candidates', 0, 0, 0, 0]);
 });
 
 test('each candidate is handed off once through the shared retry transaction', async () => {
@@ -32,7 +80,10 @@ test('each candidate is handed off once through the shared retry transaction', a
     .mockResolvedValueOnce({ skipped: true, reasonCode: 'duplicate_pending_task' })
     .mockResolvedValueOnce({ failed: true, reasonCode: 'retry_failed' })
     .mockResolvedValueOnce({ queued: true }) };
-  await new ClassificationMaintenanceService({ logger, handoffRepository, retryService }).cleanupStaleAwaitingDecisions();
+  const recordProgress = jest.fn().mockResolvedValue();
+  await new ClassificationMaintenanceService({ logger, handoffRepository, retryService, recordProgress })
+    .cleanupStaleAwaitingDecisions();
+  expect(recordProgress).toHaveBeenCalledWith(summary('partial_failure', 4, 2, 1, 1));
 
   expect(retryService.retrySingle.mock.calls.map(([args]) => args.classificationId)).toEqual([11, 12, 13, 14]);
   const [args] = retryService.retrySingle.mock.calls[0];
@@ -64,8 +115,10 @@ test('selection errors remain visible without leaking SQL or titles; no immediat
   const handoffRepository = repository();
   handoffRepository.findCandidates.mockRejectedValue(new Error('private title / secret SQL'));
   const retryService = { retrySingle: jest.fn() };
-  await expect(new ClassificationMaintenanceService({ logger, handoffRepository, retryService })
+  const recordProgress = jest.fn().mockResolvedValue();
+  await expect(new ClassificationMaintenanceService({ logger, handoffRepository, retryService, recordProgress })
     .cleanupStaleAwaitingDecisions()).resolves.toBeUndefined();
+  expect(recordProgress).toHaveBeenCalledWith(summary('failed', 0));
   expect(handoffRepository.findCandidates).toHaveBeenCalledTimes(1);
   expect(retryService.retrySingle).not.toHaveBeenCalled();
   expect(logger.error).toHaveBeenCalledWith('Stale awaiting_decision cleanup failed', {

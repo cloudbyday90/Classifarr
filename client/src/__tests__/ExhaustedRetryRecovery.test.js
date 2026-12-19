@@ -47,6 +47,26 @@ describe('exhausted retry recovery', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('Classification retry queued.')
   })
 
+  it('explains a record an earlier version left waiting and retries it', async () => {
+    const row = { ...classification, retry_recovery: { eligible: true, reasonCode: 'legacy_pending_unresolved' } }
+    retryClassifications.mockResolvedValue({ data: { results: [{ classificationId: 71, queued: true }] } })
+    const wrapper = render(row)
+    expect(wrapper.text()).toContain('Earlier classification did not finish')
+    expect(wrapper.text()).toContain('An earlier version of Classifarr left this record waiting without saving a result.')
+    expect(wrapper.text()).not.toContain('Automatic retries stopped')
+    expect(wrapper.text()).not.toContain('legacy_pending_unresolved')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(retryClassifications).toHaveBeenCalledExactlyOnceWith([71])
+    expect(wrapper.get('[role="status"]').text()).toContain('Classification retry queued.')
+  })
+
+  it('hides the legacy waiting recovery once the record is no longer failed', () => {
+    const row = { ...classification, status: 'reclassified',
+      retry_recovery: { eligible: true, reasonCode: 'legacy_pending_unresolved' } }
+    expect(render(row).find('button').exists()).toBe(false)
+  })
+
   it('keeps the exhausted retry copy for exhausted rows', () => {
     const wrapper = render()
     expect(wrapper.text()).toContain('Automatic retries stopped')

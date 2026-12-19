@@ -106,6 +106,8 @@ const { requireReadWrite } = await import('../middleware/apiKeyAuth.mjs');
 const { STALE_AWAITING_DECISION_DAYS } = await import('../constants/classificationFlow.mjs');
 const { classificationEvidenceService } = await import('../services/classificationEvidenceService.mjs');
 const { normalizePolicyRuntimeQuestion } = await import('../services/policyRuntimeQuestionNormalizer.mjs');
+const { needsAttentionStatusSql } = await import('../services/clarificationPendingQueries.mjs');
+const { registerPendingRoutes } = await import('../routes/classificationRoutePending.mjs');
 
 const db = mockDb;
 const classificationService = mockClassificationService;
@@ -825,6 +827,51 @@ describe('Classification Routes - Pending Resolution', () => {
         learning: { eligible: false, tier: 'blocked' },
       });
     });
+
+    describe('automatic re-run status', () => {
+      const lastRun = {
+        last_run_at: '2026-12-19T03:00:00.000Z', outcome_id: 'completed', selected: 2, queued: 2, skipped: 0, failed: 0,
+      };
+      function pendingApp(readStaleRerunProgress, logger = { warn: jest.fn() }) {
+        const pendingRouter = express.Router();
+        registerPendingRoutes(pendingRouter, {
+          db, clarificationService, classificationService, logger, readStaleRerunProgress,
+        });
+        const pendingApp = express();
+        pendingApp.use(pendingRouter);
+        pendingApp.use(errorHandler);
+        return { pendingApp, logger };
+      }
+
+      test('includes the saved result with the threshold', async () => {
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([]);
+        const reader = jest.fn().mockResolvedValue(lastRun);
+        const { pendingApp: target } = pendingApp(reader);
+        const { body } = await request(target).get('/pending').expect(200);
+        expect(body).toEqual({
+          count: 0, items: [], automatic_rerun: { threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: lastRun },
+        });
+        expect(reader).toHaveBeenCalledWith(db);
+      });
+
+      test('reports a run that was never recorded as a null last run', async () => {
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([]);
+        const { pendingApp: target } = pendingApp(jest.fn().mockResolvedValue(null));
+        const { body } = await request(target).get('/pending').expect(200);
+        expect(body.automatic_rerun).toEqual({ threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: null });
+      });
+
+      test('a failed read returns null and never fails the list', async () => {
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([{ id: 7, status: 'awaiting_decision' }]);
+        const { pendingApp: target, logger } = pendingApp(jest.fn().mockRejectedValue(new Error('relation missing')));
+        const { body } = await request(target).get('/pending').expect(200);
+        expect(body).toMatchObject({ count: 1, automatic_rerun: null });
+        expect(logger.warn).toHaveBeenCalledWith('Automatic re-run status unavailable', {
+          reasonId: 'stale_decision_rerun_progress_read_failed',
+        });
+        expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('relation missing');
+      });
+    });
   });
 
   describe('POST /retry', () => {
@@ -978,7 +1025,7 @@ describe('Classification Routes - Pending Resolution', () => {
   });
 
   describe('GET /api/classification/pending/count', () => {
-    test('excludes rows older than 7 days from the count', async () => {
+    test('counts exactly the Needs Attention list predicate, with no age window', async () => {
       db.query.mockResolvedValueOnce({ rows: [{ count: '3' }] });
 
       const response = await request(app)
@@ -987,9 +1034,11 @@ describe('Classification Routes - Pending Resolution', () => {
       expect(response.status).toBe(200);
       expect(response.body.count).toBe(3);
 
-      const [sql] = db.query.mock.calls[0];
-      expect(sql).toMatch(/NOW\(\).*-.*INTERVAL/i);
-      expect(sql).toMatch(/awaiting_decision/);
+      const [sql, params] = db.query.mock.calls[0];
+      expect(sql).toContain(needsAttentionStatusSql('ch'));
+      expect(needsAttentionStatusSql('ch')).toBe("ch.status IN ('awaiting_decision', 'pending_retry')");
+      expect(sql).not.toMatch(/INTERVAL|NOW\(\)/i);
+      expect(params).toBeUndefined();
     });
 
     test('returns 500 on database error', async () => {

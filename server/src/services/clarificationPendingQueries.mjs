@@ -82,6 +82,9 @@ export async function auditSeedIntegrity(state, { source = 'runtime' } = {}) {
     return summary;
 }
 
+/** The one Needs Attention predicate, shared by the list and its count. Alias is a caller literal. */
+export const needsAttentionStatusSql = alias => `${alias}.status IN ('awaiting_decision', 'pending_retry')`;
+
 async function loadPendingClassifications() {
     let result;
     try {
@@ -92,7 +95,7 @@ async function loadPendingClassifications() {
                l.arr_type
              FROM classification_history ch
              LEFT JOIN libraries l ON l.id = ch.library_id
-             WHERE ch.status IN ('awaiting_decision', 'pending_retry')
+             WHERE ${needsAttentionStatusSql('ch')}
              ORDER BY
                CASE ch.status WHEN 'awaiting_decision' THEN 0 ELSE 1 END,
                ch.created_at DESC`

@@ -19,7 +19,6 @@ import {
     buildNewDiscoveryPrompt,
     buildConfirmationPrompt,
     buildStandardPrompt,
-    buildBatchSummary,
     buildTuningSuggestionPrompt
 } from './promptBuilderTypes.mjs';
 import {
@@ -52,7 +51,6 @@ export {
     buildNewDiscoveryPrompt,
     buildConfirmationPrompt,
     buildStandardPrompt,
-    buildBatchSummary,
     buildTuningSuggestionPrompt,
     buildReasonOptions,
     buildPatternOptions,
@@ -198,7 +196,6 @@ export class PromptBuilder {
     buildNewDiscoveryPrompt(...args) { return buildNewDiscoveryPrompt(...args); }
     buildConfirmationPrompt(...args) { return buildConfirmationPrompt(...args); }
     buildStandardPrompt(...args) { return buildStandardPrompt(...args); }
-    buildBatchSummary(...args) { return buildBatchSummary(...args); }
     buildTuningSuggestionPrompt(...args) { return buildTuningSuggestionPrompt(...args); }
     buildReasonOptions(...args) { return buildReasonOptions(...args); }
     buildPatternOptions(...args) { return buildPatternOptions(...args); }

@@ -9,6 +9,14 @@ import { MARK_SUPERSEDED_PENDING_NOTIFICATIONS_READ_SQL } from './pendingDecisio
 
 export const CLASSIFICATION_PENDING_DECISION_IDENTITY_VERSION =
   'classification.pending_decision_identity.v1';
+/** Fixed reason on a decision replaced by a newer one for the same item (also written by repair migrations). */
+export const PENDING_DECISION_SUPERSEDED_REASON = 'Superseded by a newer decision for the same media item';
+const SUPERSEDE_PENDING_DECISIONS_SQL = `UPDATE classification_history
+           SET status = 'reclassified',
+               clarification_status = 'superseded',
+               pending_reason = '${PENDING_DECISION_SUPERSEDED_REASON}',
+               policy_question = NULL
+           WHERE id = ANY($1::bigint[])`;
 
 const ACTIVE_PENDING_STATUSES = Object.freeze([
   'awaiting_decision',
@@ -193,15 +201,7 @@ export class ClassificationPendingDecisionLifecycleService {
       await beforeWrite?.();
 
       if (supersededClassificationIds.length > 0) {
-        await executor.query(
-          `UPDATE classification_history
-           SET status = 'reclassified',
-               clarification_status = 'superseded',
-               pending_reason = 'Superseded by a newer decision for the same media item',
-               policy_question = NULL
-           WHERE id = ANY($1::bigint[])`,
-          [supersededClassificationIds],
-        );
+        await executor.query(SUPERSEDE_PENDING_DECISIONS_SQL, [supersededClassificationIds]);
         await executor.query(
           MARK_SUPERSEDED_PENDING_NOTIFICATIONS_READ_SQL,
           [supersededClassificationIds],

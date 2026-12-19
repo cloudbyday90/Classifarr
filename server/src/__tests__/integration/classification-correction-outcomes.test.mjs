@@ -52,7 +52,7 @@ test.each(['movie', 'tv'])('new %s outcomes survive mutable history, event clean
   const row = await history(type), event = await write(row);
   expect(event.id).toBeGreaterThan(0);
   expect(await outcomes()).toEqual([expect.objectContaining({ tmdb_id: 920001, identity_key: `${type}:920001` })]);
-  await client.query("UPDATE classification_history SET tmdb_id=920002,status='pending' WHERE id=$1", [row.id]);
+  await client.query("UPDATE classification_history SET tmdb_id=920002,status='failed' WHERE id=$1", [row.id]);
   await client.query('DELETE FROM classification_corrections WHERE classification_id=$1', [row.id]);
   await client.query('DELETE FROM classification_history WHERE id=$1', [row.id]);
   expect(await outcomes()).toEqual([expect.objectContaining({ tmdb_id: 920001, identity_key: `${type}:920001` })]);

@@ -15,6 +15,8 @@ export const MANUAL_RETRY_TASK_SOURCE = 'manual_retry';
 export const SCHEDULER_RETRY_TASK_SOURCE = 'retry_queue';
 export const STALE_DECISION_RERUN_TASK_SOURCE = 'stale_decision_rerun';
 export const RETRY_TASK_ENDED_REASON_CODE = 'retry_task_ended';
+export const LEGACY_PENDING_UNRESOLVED_REASON_CODE = 'legacy_pending_unresolved';
+export const PENDING_STATUS_REPAIR_VERSION = 'classification.pending_status_repair.v1';
 
 const RETRY_TASK_OUTCOME_STATES = new Set(['failed', 'cancelled', 'dismissed']);
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : null;
@@ -55,13 +57,36 @@ export function hasEndedRetryTaskMarker(row) {
   return taskId !== null && canonicalDatabaseBigintId(link?.replacement_task_id) === taskId;
 }
 
+/** Rows repaired from the retired waiting status are for an operator, never automatic recovery. */
+export function hasPendingStatusRepair(row) {
+  const metadata = plainObject(row?.metadata);
+  return metadata !== null && Object.hasOwn(metadata, 'pending_status_repair');
+}
+
+const LEGACY_PENDING_RECOVERY_RULES = new Set(['outcome_unknown', 'task_ended']);
+
+// A failed row an earlier version left waiting, when no ended-task recovery describes it (an
+// ended task whose inherited link already names a replacement). Manual only. A retried link
+// written after the repair belongs to a History Retry; its terminal propagation describes the row.
+export function getLegacyPendingRecovery(row) {
+  const metadata = plainObject(row?.metadata);
+  const repair = plainObject(metadata?.pending_status_repair);
+  const link = plainObject(plainObject(metadata?.classification_details)?.outcome_link);
+  if (row?.status !== 'failed' || repair?.version !== PENDING_STATUS_REPAIR_VERSION ||
+      !LEGACY_PENDING_RECOVERY_RULES.has(repair.rule)) return null;
+  const retriedAfterRepair = link?.type === 'retried' &&
+    Date.parse(link.updated_at) > Date.parse(repair.repaired_at);
+  return retriedAfterRepair ? null : { eligible: true, reasonCode: LEGACY_PENDING_UNRESOLVED_REASON_CODE };
+}
+
 /** Operator-facing recovery projection; a reopened row is described by its ended task. */
-export const getRetryRecovery = row => getEndedRetryTaskRecovery(row) ?? getExhaustedRetryRecovery(row);
+export const getRetryRecovery = row =>
+  getEndedRetryTaskRecovery(row) ?? getLegacyPendingRecovery(row) ?? getExhaustedRetryRecovery(row);
 
 export function getClassificationRetryEligibility(row, taskSource = MANUAL_RETRY_TASK_SOURCE) {
   if (taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE) {
     const eligible = getExhaustedRetryRecovery(row) !== null && !hasEndedRetryTaskMarker(row) &&
-      isAutomaticRecoveryDue(row);
+      !hasPendingStatusRepair(row) && isAutomaticRecoveryDue(row);
     return { eligible, reasonCode: eligible ? null : 'automatic_recovery_ineligible' };
   }
   if (taskSource === SCHEDULER_RETRY_TASK_SOURCE) {

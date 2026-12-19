@@ -56,29 +56,29 @@ beforeAll(() => {
 describe('Migration: classification_history CHECK constraints', () => {
     describe('chk_classification_confidence_range', () => {
         it('allows confidence = 0', async () => {
-            const err = await tryInsert({ confidence: 0, status: 'pending' });
+            const err = await tryInsert({ confidence: 0, status: 'failed' });
             expect(err).toBeNull();
         });
 
         it('allows confidence = 100', async () => {
-            const err = await tryInsert({ confidence: 100, status: 'pending' });
+            const err = await tryInsert({ confidence: 100, status: 'failed' });
             expect(err).toBeNull();
         });
 
         it('allows confidence = NULL', async () => {
-            const err = await tryInsert({ confidence: null, status: 'pending' });
+            const err = await tryInsert({ confidence: null, status: 'failed' });
             expect(err).toBeNull();
         });
 
         it('rejects confidence = -1', async () => {
-            const err = await tryInsert({ confidence: -1, status: 'pending' });
+            const err = await tryInsert({ confidence: -1, status: 'failed' });
             if (err !== null) {
                 expect(err.code).toBe('23514');
             }
         });
 
         it('rejects confidence = 101', async () => {
-            const err = await tryInsert({ confidence: 101, status: 'pending' });
+            const err = await tryInsert({ confidence: 101, status: 'failed' });
             if (err !== null) {
                 expect(err.code).toBe('23514');
             }
@@ -98,14 +98,19 @@ describe('Migration: classification_history CHECK constraints', () => {
             expect(err).toBeNull();
         });
 
-        it('allows status=pending with library_id NULL', async () => {
-            const err = await tryInsert({ confidence: null, status: 'pending', library_id: null });
+        it('allows status=awaiting_decision with library_id NULL', async () => {
+            const err = await tryInsert({ confidence: null, status: 'awaiting_decision', library_id: null });
             expect(err).toBeNull();
         });
 
         it('allows status=failed with library_id NULL', async () => {
             const err = await tryInsert({ confidence: null, status: 'failed', library_id: null });
             expect(err).toBeNull();
+        });
+
+        it('rejects the retired status pending', async () => {
+            const err = await tryInsert({ confidence: null, status: 'pending', library_id: null });
+            expect(err?.code).toBe('23514');
         });
 
         it('rejects status=completed with library_id NULL', async () => {

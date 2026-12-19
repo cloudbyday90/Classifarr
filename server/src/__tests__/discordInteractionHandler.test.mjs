@@ -88,7 +88,7 @@ const classificationBinding = { discordMessageId: savedMessageId, notificationKi
 const MOCK_CLASSIFICATION = {
     id: 100,
     library_id: 10,
-    status: 'pending',
+    status: 'awaiting_decision',
     item_metadata: null,
     tmdb_id: 'tt1234567',
     media_type: 'movie',
@@ -228,7 +228,7 @@ describe('handleInteraction', () => {
         expect(interaction.update.mock.calls[0][0].embeds[0].data.footer.text).toContain(deliveryMarker);
     });
     test('routes an offered "correct" button through the History lock', async () => {
-        db.query.mockResolvedValueOnce({ rows: [{ ...MOCK_CLASSIFICATION, status: 'pending' }] })
+        db.query.mockResolvedValueOnce({ rows: [{ ...MOCK_CLASSIFICATION, status: 'awaiting_decision' }] })
             .mockResolvedValue({ rows: [], rowCount: 1 });
 
         const interaction = makeInteraction({

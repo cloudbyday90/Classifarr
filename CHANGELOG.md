@@ -17,8 +17,28 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
   `8.7.6` and js-yaml to `5.6.0`. Verify that the application and restore
   security headers are unchanged in every header configuration.
 - **Server tooling** — Update `@types/node` to `24.19.5` and Knip to `6.55.0`.
+- **History status** — History shows a Status column. The record detail shows
+  the status, its reason and links to the retry task or the newer record. The
+  detail heading reads "Final Outcome" only for a final result.
+- **Needs Attention** — The count matches the list, with no seven-day limit.
+  The panel shows the last automatic re-run of waiting decisions: when it ran
+  and how many decisions it re-ran, skipped or could not re-run.
+
+### Removed
+
+- **Prompt queue endpoints** — `GET /api/prompts/pending`,
+  `GET /api/prompts/batch` and `POST /api/prompts/:id/respond` return `410`
+  with directions to the Command Center. `GET /api/prompts/:id` is unchanged.
 
 ### Fixed
+
+- **Records stuck waiting** — On upgrade, every History row that earlier
+  versions left waiting is repaired, and the waiting status is retired. A row
+  with a newer record for the same item is marked as replaced by it. A row
+  whose task is still running links to that task. A row whose task ended, or
+  whose outcome is unknown, becomes failed with a manual Retry Classification
+  action. Rows are never deleted, each repair is noted on the row, and their
+  unread notifications are marked read.
 
 - **Stale decisions** — The daily re-run of unanswered decisions no longer
   leaves a History row in `pending`. It uses the classification retry path: the

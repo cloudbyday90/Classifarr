@@ -17,6 +17,9 @@ import { ValidationError } from '../utils/appError.mjs';
 import { normalizeDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import { recordNativePendingRouteOutcome } from '../services/policyNativePendingRouteOutcomePersistence.mjs';
 import { POLICY_CONTEXT_UNAVAILABLE } from '../services/pendingQuestionFreshness.mjs';
+import { needsAttentionStatusSql } from '../services/clarificationPendingQueries.mjs';
+import { readStaleDecisionRerunProgress } from '../services/staleDecisionRerunProgress.mjs';
+import { STALE_AWAITING_DECISION_DAYS as DEFAULT_STALE_DAYS } from '../constants/classificationFlow.mjs';
 import {
   buildPolicyRuntimeQuestionAnswerContract,
   parsePolicyRuntimeQuestionAnswer,
@@ -33,7 +36,10 @@ function resolveActor(req) {
   return candidates.find(candidate => typeof candidate === 'string' && candidate.trim()) || 'authenticated_operator';
 }
 
-export function registerPendingRoutes(router, { db, clarificationService, classificationService, STALE_AWAITING_DECISION_DAYS, logger }) {
+export function registerPendingRoutes(router, {
+  db, clarificationService, classificationService, STALE_AWAITING_DECISION_DAYS = DEFAULT_STALE_DAYS, logger,
+  readStaleRerunProgress = readStaleDecisionRerunProgress,
+}) {
   router.get('/pending', asyncHandler(async (_req, res) => {
     const pending = await clarificationService.getPendingClassifications();
     const items = pending.map((item) => {
@@ -53,19 +59,25 @@ export function registerPendingRoutes(router, { db, clarificationService, classi
       };
     });
 
+    // The saved result of the daily automatic re-run; a failed read never fails the list.
+    let automaticRerun = null;
+    try {
+      automaticRerun = { threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: await readStaleRerunProgress(db) };
+    } catch {
+      logger?.warn('Automatic re-run status unavailable', { reasonId: 'stale_decision_rerun_progress_read_failed' });
+    }
+
     res.json({
       count: items.length,
       items,
+      automatic_rerun: automaticRerun,
     });
   }));
 
+  // Counts exactly what the Needs Attention list shows.
   router.get('/pending/count', asyncHandler(async (_req, res) => {
     const result = await db.query(
-      `SELECT COUNT(*) as count 
-       FROM classification_history 
-       WHERE status = 'awaiting_decision'
-         AND created_at >= NOW() - ($1 || ' days')::INTERVAL`,
-      [STALE_AWAITING_DECISION_DAYS]
+      `SELECT COUNT(*) AS count FROM classification_history ch WHERE ${needsAttentionStatusSql('ch')}`
     );
     res.json({ count: parseInt(result.rows[0].count) });
   }));

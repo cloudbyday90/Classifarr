@@ -22,7 +22,7 @@ test('real large-cohort admission preserves data, attempt budget and DDL while m
   await query("INSERT INTO media_server_items(library_id,external_id,title,media_type) VALUES ($1,'item','Synthetic','movie')", [library.id]);
   await query(`WITH inserted AS (
     INSERT INTO classification_history(media_type,title,status,method)
-    SELECT 'movie','Capacity fixture '||n,'pending','existing_media' FROM generate_series(1,10001) n RETURNING id
+    SELECT 'movie','Capacity fixture '||n,'failed','existing_media' FROM generate_series(1,10001) n RETURNING id
   ) INSERT INTO classification_embeddings(classification_id,embedding,embedding_dims,provider,model,image_embedding)
     SELECT id,array_fill(0.1::real,ARRAY[768])::vector,768,'synthetic','capacity',array_fill(0.1::real,ARRAY[2000])::vector FROM inserted`);
   const { taskId } = await reconcileImageIndexes({ database: database() });

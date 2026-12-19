@@ -16,7 +16,7 @@ const capture = method => buildClassificationCandidateCapture({ method, library:
 async function insert(envelope, instant = '2026-09-07T11:00:00Z', recordedMethod = 'policy_auto') {
     const metadata = envelope === undefined ? {} : { classification_details: { candidate_capture: envelope } };
     return (await client.query(`INSERT INTO classification_history(title,media_type,status,method,library_id,metadata,recorded_at)
-        VALUES('PRIVATE original types','movie','pending',$1,$2,$3,$4) RETURNING id`,
+        VALUES('PRIVATE original types','movie','awaiting_decision',$1,$2,$3,$4) RETURNING id`,
     [recordedMethod, library, JSON.stringify(metadata), instant])).rows[0].id;
 }
 async function read(zone = 'UTC') {

@@ -12,7 +12,7 @@ export const EVIDENCE_COVERAGE_GROUP_LIMIT = 200;
 export const EVIDENCE_COVERAGE_SQL = `WITH history_evidence AS MATERIALIZED (
     SELECT id, library_id, method, created_at, recorded_at, CASE
         WHEN status IN ('completed', 'corrected', 'verified', 'routed') THEN 'completed'
-        WHEN status IN ('pending', 'awaiting_decision') THEN 'pending'
+        WHEN status = 'awaiting_decision' THEN 'pending'
         WHEN status = 'pending_retry' THEN 'retry'
         ELSE 'other' END AS evidence_lifecycle,
         ${EVIDENCE_CANDIDATE_STATUS_SQL} AS evidence_candidate_status,

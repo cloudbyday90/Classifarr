@@ -26,7 +26,15 @@ export function classify(data) {
 export function getHistory(params) {
   // Each history row may include a safe move_recovery summary, separate from confidence.
   // Rows include server-derived retry_recovery (null unless exhaustion recovery is eligible).
+  // Rows include status_summary: { state_id, final, retry_task_id, replacement_classification_id }.
   return getDataRequest('/classification/history', { params })
+}
+
+export function getClassificationHistoryItem(classificationId) {
+  // One History row with the same status_summary and retry_recovery projection as the list.
+  const id = canonicalClassificationHistoryId(classificationId)
+  if (!id) return Promise.reject(new TypeError('Invalid classification id'))
+  return getDataRequest(`/classification/history/${id}`)
 }
 
 export function submitCorrection(data) {
@@ -62,6 +70,7 @@ export function getPendingClassifications() {
   // Nested cards retain their actual v1/v2 version; presentation utilities validate their semantics.
   // A question contract's History ID can be a safe number or an exact decimal string.
   // Primary read failures reject. An empty items array represents a successful read.
+  // automatic_rerun is the saved result of the daily automatic re-run, or null when unavailable.
   return getDataRequest('/classification/pending')
 }
 
@@ -115,6 +124,7 @@ export function retryClassifications(classificationIds, options = {}) {
 const classificationOperationsApi = {
   classify,
   getHistory,
+  getClassificationHistoryItem,
   submitCorrection,
   getStats,
   getClassificationProfile,

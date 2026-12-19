@@ -16,17 +16,11 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { respondToPrompt } from '../services/promptResponseService.mjs';
 import { projectPromptClassification } from '../services/promptClassificationProjection.mjs';
 import { normalizeDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
-import { parseIntParam } from './evidenceRouteHelpers.mjs';
+import { sendError } from '../utils/responseHelpers.mjs';
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
-
-const MAX_LIMIT = 100;
-const DEFAULT_LIMIT = 10;
-const DEFAULT_BATCH_LIMIT = 50;
-const DEFAULT_OFFSET = 0;
 
 function requirePromptHistoryId(value) {
   const id = normalizeDatabaseBigintId(value);
@@ -34,103 +28,23 @@ function requirePromptHistoryId(value) {
   return id;
 }
 
-export function createPromptsRouter({ express, db, promptBuilder, feedbackAnalysis, requireAdmin }) {
+// The prompt queue read a History status that no longer exists. Retired endpoints answer at
+// their existing URLs with a fixed code; no redirect, no lookup and no request validation.
+function retiredPromptQueue(_req, res) {
+  res.set('Cache-Control', 'no-store');
+  return sendError(res, 'This prompt queue endpoint is retired. Open the Classifarr Command Center to review items that need a decision.', 410, {
+    code: 'prompt_queue_retired',
+  });
+}
+
+export function createPromptsRouter({ express, db, promptBuilder, requireAdmin }) {
   const router = express.Router();
 
-  router.get('/batch', asyncHandler(async (req, res) => {
-    const limit = parseIntParam(req.query.limit, DEFAULT_BATCH_LIMIT, 1, MAX_LIMIT);
+  // Registered before '/:id' so these paths never reach the History read.
+  router.get('/batch', retiredPromptQueue);
+  router.get('/pending', retiredPromptQueue);
 
-    const result = await db.query(
-      `
-          SELECT 
-              ch.id,
-              ch.tmdb_id,
-              ch.media_type,
-              ch.title,
-              ch.year,
-              ch.metadata,
-              ch.confidence,
-              ch.created_at AT TIME ZONE 'UTC' AS created_at
-          FROM classification_history ch
-          WHERE ch.status = 'pending'
-          ORDER BY ch.created_at DESC
-          LIMIT $1
-        `,
-      [limit]
-    );
-
-    const items = result.rows.map((item) => {
-      const { metadata, evaluation: evaluationResult } = projectPromptClassification(item);
-
-      return {
-        id: item.id,
-        title: item.title,
-        year: item.year,
-        media_type: item.media_type,
-        metadata,
-        evaluation: evaluationResult,
-      };
-    });
-
-    const batchSummary = promptBuilder.buildBatchSummary(items);
-
-    return res.json({
-      success: true,
-      data: batchSummary,
-    });
-  }));
-
-  router.get('/pending', asyncHandler(async (req, res) => {
-    const limit = parseIntParam(req.query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
-    const offset = parseIntParam(req.query.offset, DEFAULT_OFFSET, 0);
-
-    const result = await db.query(
-      `
-          SELECT 
-              ch.id,
-              ch.tmdb_id,
-              ch.media_type,
-              ch.title,
-              ch.year,
-              ch.metadata,
-              ch.confidence,
-              ch.pending_reason,
-              ch.created_at AT TIME ZONE 'UTC' AS created_at,
-              ch.method AS classification_method
-          FROM classification_history ch
-          WHERE ch.status = 'pending'
-          ORDER BY ch.created_at DESC
-          LIMIT $1 OFFSET $2
-        `,
-      [limit, offset]
-    );
-
-    const items = result.rows;
-
-    const countResult = await db.query(
-      `
-          SELECT COUNT(*) as total
-          FROM classification_history
-          WHERE status = 'pending'
-        `
-    );
-
-    const total = Number.parseInt(countResult.rows[0].total, 10);
-
-    return res.json({
-      success: true,
-      data: {
-        items,
-        pagination: {
-          total,
-          limit,
-          offset,
-          hasMore: offset + items.length < total,
-        },
-      },
-    });
-  }));
-
+  // A read-only explanation of any History row; kept as a historical read.
   router.get('/:id', asyncHandler(async (req, res) => {
     const id = requirePromptHistoryId(req.params.id);
 
@@ -181,11 +95,12 @@ export function createPromptsRouter({ express, db, promptBuilder, feedbackAnalys
     });
   }));
 
-  router.post('/:id/respond', requireAdmin, asyncHandler(async (req, res) => {
-    const id = requirePromptHistoryId(req.params.id);
-    const data = await respondToPrompt({ db, feedbackAnalysis, id, body: req.body });
-    return res.json({ success: true, data });
-  }));
+  router.post('/:id/respond', requireAdmin, (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    return sendError(res, 'This prompt response endpoint is retired. Open the Classifarr Command Center to review the item.', 410, {
+      code: 'prompt_response_retired',
+    });
+  });
 
   return router;
 }

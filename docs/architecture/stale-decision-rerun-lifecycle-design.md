@@ -20,7 +20,10 @@ and retry it. A typed `task_queue.source_classification_id` column links each
 such task to its source row.
 
 The status `pending`, any repair of existing `pending` rows, History status
-presentation and Discord message retirement are not changed here.
+presentation and Discord message retirement are not changed here. The
+[pending History retirement design](pending-history-retirement-design.md)
+covers the repair of existing `pending` rows, the History status summary and
+the retirement of the `pending` status.
 
 ## Contract
 
@@ -178,7 +181,8 @@ those messages is separate work.
   propagate when they end. Already-failed ones are the same kind of stuck row
   as the existing `pending` rows.
 - Repairing the existing stuck `pending` rows must keep their once-per-item
-  markers.
+  markers. The [pending History retirement design](pending-history-retirement-design.md)
+  does this repair and records a `stale_cleanup` marker for each item.
 - A row that the retry transaction refuses every time, such as a lineage
   refusal, is selected again on each run. If at least 100 such rows exist, they
   can take every slot in the batch.

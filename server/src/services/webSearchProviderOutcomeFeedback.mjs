@@ -21,7 +21,7 @@ export const WEB_SEARCH_PROVIDER_OUTCOME_FEEDBACK_SIGNALS = Object.freeze({
 const DEFAULT_PURPOSE = 'classification';
 const POSITIVE_STATUSES = new Set(['completed', 'routed', 'verified', 'reclassified']);
 const NEGATIVE_STATUSES = new Set(['corrected', 'failed']);
-const PENDING_STATUSES = new Set(['awaiting_decision', 'pending', 'pending_retry', 'processing']);
+const PENDING_STATUSES = new Set(['awaiting_decision', 'pending_retry', 'processing']);
 const POSITIVE_LINKED_OUTCOMES = new Set(['verified', 'resolved']);
 const NEGATIVE_LINKED_OUTCOMES = new Set(['corrected']);
 
@@ -132,7 +132,7 @@ export class WebSearchProviderOutcomeFeedbackService {
               WHEN lower(COALESCE(latest_outcome_type, '')) IN ('verified', 'resolved') THEN 'positive'
               WHEN lower(COALESCE(classification_status, '')) IN ('corrected', 'failed') THEN 'negative'
               WHEN lower(COALESCE(classification_status, '')) IN ('completed', 'routed', 'verified', 'reclassified') THEN 'positive'
-              WHEN lower(COALESCE(classification_status, '')) IN ('awaiting_decision', 'pending', 'pending_retry', 'processing') THEN 'pending'
+              WHEN lower(COALESCE(classification_status, '')) IN ('awaiting_decision', 'pending_retry', 'processing') THEN 'pending'
               ELSE 'neutral'
             END AS feedback_signal
           FROM latest_provider_classifications

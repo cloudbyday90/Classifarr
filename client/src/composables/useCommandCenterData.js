@@ -149,6 +149,11 @@ export function useCommandCenterData({ router }) {
     return Array.isArray(pendingClassificationData.value?.items) ? 'ready' : 'loading'
   })
   const pendingDecisionCount = computed(() => pendingReadState.value === 'ready' ? needsAttentionItems.value.length : null)
+  // Saved result of the daily automatic re-run; null when the server could not read it.
+  const automaticRerunStatus = computed(() => {
+    const value = pendingClassificationData.value?.automatic_rerun
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  })
   const aiGenerationStatus = computed(() => aiGenerationStatusData.value || { isActive: false })
   const aiBudget = computed(() => aiUsageData.value?.budget || { limit: null, used: 0, percentUsed: 0 })
   const enrichmentTotal = computed(() => Number(enrichmentStats.value.totalItems || 0))
@@ -382,6 +387,7 @@ export function useCommandCenterData({ router }) {
     liveFeedItems,
     liveStats,
     needsAttentionItems,
+    automaticRerunStatus,
     pendingDecisionCount,
     pendingReadState,
     aiGenerationStatus,

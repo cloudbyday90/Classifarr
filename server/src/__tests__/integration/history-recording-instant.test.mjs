@@ -10,7 +10,7 @@ let client;
 beforeEach(async () => { client = await getPool().connect(); await client.query('BEGIN'); });
 afterEach(async () => { await client.query('ROLLBACK'); client.release(); });
 const insert = `INSERT INTO classification_history(title,media_type,method,status)
-    VALUES('PRIVATE recording instant','movie','ai_analysis','pending') RETURNING id,recorded_at`;
+    VALUES('PRIVATE recording instant','movie','ai_analysis','failed') RETURNING id,recorded_at`;
 
 test('populated upgrade leaves legacy dates unchanged and unknown without rewriting the table', async () => {
     // Only this disposable suite database is changed; rollback restores the migrated schema.
@@ -40,8 +40,8 @@ test('default is the INSERT statement start, after a transaction has already beg
 
 test('offsets distinguish a repeated DST hour and represent the same instants in every session zone', async () => {
     await client.query(`INSERT INTO classification_history(title,media_type,method,status,recorded_at)
-        VALUES('PRIVATE first','movie','ai_analysis','pending','2026-11-01T01:30:00-04:00'),
-              ('PRIVATE second','movie','ai_analysis','pending','2026-11-01T01:30:00-05:00')`);
+        VALUES('PRIVATE first','movie','ai_analysis','failed','2026-11-01T01:30:00-04:00'),
+              ('PRIVATE second','movie','ai_analysis','failed','2026-11-01T01:30:00-05:00')`);
     for (const zone of ['UTC', 'America/New_York', 'Pacific/Auckland']) {
         await client.query("SELECT set_config('TimeZone',$1,true)", [zone]);
         const rows = (await client.query('SELECT recorded_at FROM classification_history ORDER BY recorded_at')).rows;
@@ -51,7 +51,7 @@ test('offsets distinguish a repeated DST hour and represent the same instants in
 
 test.each([null, '2026-09-07T12:00:00Z'])('resolution and same-value updates preserve instant %s', async instant => {
     const id = (await client.query(`INSERT INTO classification_history(title,media_type,method,status,recorded_at)
-        VALUES('PRIVATE preserved','movie','ai_analysis','pending',$1) RETURNING id`, [instant])).rows[0].id;
+        VALUES('PRIVATE preserved','movie','ai_analysis','failed',$1) RETURNING id`, [instant])).rows[0].id;
     await client.query("UPDATE classification_history SET status='pending_retry',method='manual_classification',recorded_at=recorded_at WHERE id=$1", [id]);
     const row = (await client.query('SELECT recorded_at,status,method FROM classification_history WHERE id=$1', [id])).rows[0];
     expect(row).toMatchObject({ status: 'pending_retry', method: 'manual_classification' });
@@ -67,7 +67,7 @@ test.each([null, '2026-09-07T12:00:00Z'])('resolution and same-value updates pre
 
 test.each(['infinity', '-infinity'])('rejects non-finite inserted instant %s', async instant => {
     await expect(client.query(`INSERT INTO classification_history(title,media_type,method,status,recorded_at)
-        VALUES('PRIVATE invalid','movie','ai_analysis','pending',$1)`, [instant]))
+        VALUES('PRIVATE invalid','movie','ai_analysis','failed',$1)`, [instant]))
         .rejects.toMatchObject({ code: '23514', constraint: 'classification_history_recorded_at_finite' });
 });
 

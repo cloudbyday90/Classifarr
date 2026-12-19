@@ -181,6 +181,9 @@
                 Method
               </th>
               <th class="pb-3">
+                Status
+              </th>
+              <th class="pb-3">
                 Confidence
               </th>
               <th class="pb-3">
@@ -244,6 +247,14 @@
               >
                 <Badge :variant="getMethodVariant(item.method)">
                   {{ item.method }}
+                </Badge>
+              </td>
+              <td
+                class="py-3"
+                @click="openDetail(item)"
+              >
+                <Badge :variant="historyStatusVariant(historyRecordStateId(item))">
+                  {{ historyStatusLabel(historyRecordStateId(item)) }}
                 </Badge>
               </td>
               <td
@@ -331,6 +342,17 @@
             </div>
           </div>
 
+          <HistoryStatusSummary
+            :classification="selectedItem"
+            @open-record="openHistoryRecord"
+          />
+          <p
+            v-if="recordLoadMessage"
+            role="status"
+            class="text-sm text-amber-200"
+          >
+            {{ recordLoadMessage }}
+          </p>
           <ExhaustedRetryRecovery
             :key="selectedItem.id"
             :classification="selectedItem"
@@ -338,10 +360,10 @@
           />
           <MoveRecoveryStatus :recovery="selectedItem.move_recovery" />
 
-          <!-- Final Outcome -->
+          <!-- Outcome summary -->
           <div class="bg-background rounded-lg p-4 border border-gray-700">
             <h4 class="font-semibold mb-3 text-emerald-400">
-              {{ selectedItem.status === 'failed' ? 'Classification Details' : 'Final Outcome' }}
+              {{ selectedItem.status_summary?.final === true ? 'Final Outcome' : 'Classification Details' }}
             </h4>
             <div class="flex items-center justify-between mb-3">
               <span class="text-gray-400">Classified To:</span>
@@ -413,13 +435,25 @@
                     </Badge>
                     <Badge
                       v-if="event.is_final"
-                      variant="success"
+                      :variant="isFinalHistoryStatus(event.status) ? 'success' : 'default'"
                     >
-                      Final outcome
+                      {{ isFinalHistoryStatus(event.status) ? 'Final outcome' : 'Current record' }}
                     </Badge>
+                    <span class="text-gray-400">{{ historyEventStatusLabel(event.status) }}</span>
                     <span class="text-gray-300">{{ event.library_name || 'No library selected' }}</span>
                   </div>
-                  <span class="text-gray-500">{{ formatDate(event.created_at) }}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-gray-500">{{ formatDate(event.created_at) }}</span>
+                    <Button
+                      v-if="String(event.id) !== String(selectedItem.id)"
+                      variant="ghost"
+                      size="sm"
+                      :aria-label="`Open record #${event.id}`"
+                      @click="openHistoryRecord(event.id)"
+                    >
+                      Open
+                    </Button>
+                  </div>
                 </div>
                 <p
                   v-if="event.reason"
@@ -467,7 +501,7 @@
                 <span class="ml-2 text-gray-200">{{ signalSnapshotDateLabel }}</span>
               </div>
               <div class="bg-gray-800/50 rounded-md p-2">
-                <span class="text-gray-400">Final Outcome:</span>
+                <span class="text-gray-400">{{ selectedItem.status_summary?.final === true ? 'Final Outcome:' : 'Record status:' }}</span>
                 <span class="ml-2 text-gray-200">{{ finalOutcomeCompactLabel }}</span>
               </div>
             </div>
@@ -1108,6 +1142,14 @@ import Button from '@/components/common/Button.vue'
 import BatchReclassifyModal from '@/components/BatchReclassifyModal.vue'
 import LibraryProfilePanel from '@/components/history/LibraryProfilePanel.vue'
 import ExhaustedRetryRecovery from '@/components/history/ExhaustedRetryRecovery.vue'
+import HistoryStatusSummary from '@/components/history/HistoryStatusSummary.vue'
+import {
+  historyEventStatusLabel,
+  historyRecordStateId,
+  historyStatusLabel,
+  historyStatusVariant,
+  isFinalHistoryStatus,
+} from '@/utils/historyStatusPresentation'
 import MoveRecoveryStatus from '@/components/history/MoveRecoveryStatus.vue'
 import ManualRoutingCheck from '@/components/history/ManualRoutingCheck.vue'
 import HistoryFeedbackReview from '@/components/history/HistoryFeedbackReview.vue'
@@ -1129,6 +1171,7 @@ const correctedLibraryId = ref('')
 const submitting = ref(false)
 const showLibraryProfile = ref(false)
 const showAdvancedFilters = ref(false)
+const recordLoadMessage = ref('')
 
 const classificationEvents = computed(() => {
   return Array.isArray(selectedItem.value?.history_events)
@@ -1632,9 +1675,35 @@ onMounted(async () => {
   await loadPage(1)
 })
 
+// Only the latest record request may replace the dialog contents.
+let recordLoadSequence = 0
+
 const openDetail = (item) => {
+  recordLoadSequence++
   selectedItem.value = item
   showLibraryProfile.value = false
+  recordLoadMessage.value = ''
+}
+
+// Loads another History row (an earlier event or a replacement) into the same dialog.
+const openHistoryRecord = async (id) => {
+  const sequence = ++recordLoadSequence
+  recordLoadMessage.value = ''
+  try {
+    const record = await api.getClassificationHistoryItem(id)
+    if (sequence !== recordLoadSequence || !selectedItem.value) return
+    if (!record || typeof record !== 'object') throw new TypeError('Invalid History record')
+    // The detail endpoint has no lifecycle; keep the list row's lifecycle while moving inside it.
+    const events = selectedItem.value.history_events
+    const inLifecycle = Array.isArray(events) && events.some(event => String(event?.id) === String(record.id))
+    selectedItem.value = !Array.isArray(record.history_events) && inLifecycle
+      ? { ...record, history_events: events }
+      : record
+    showLibraryProfile.value = false
+  } catch {
+    if (sequence !== recordLoadSequence || !selectedItem.value) return
+    recordLoadMessage.value = 'That record could not be loaded. Close this dialog and try again.'
+  }
 }
 
 const loadPage = async (page) => {

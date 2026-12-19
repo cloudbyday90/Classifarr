@@ -35,6 +35,9 @@ describe('webSearchProviderOutcomeFeedback', () => {
       .toBe(WEB_SEARCH_PROVIDER_OUTCOME_FEEDBACK_SIGNALS.PENDING);
     expect(classifyWebSearchProviderOutcomeFeedback({ classificationStatus: 'something_new' }))
       .toBe(WEB_SEARCH_PROVIDER_OUTCOME_FEEDBACK_SIGNALS.NEUTRAL);
+    // The retired History status is no longer a pending signal.
+    expect(classifyWebSearchProviderOutcomeFeedback({ classificationStatus: 'pending' }))
+      .toBe(WEB_SEARCH_PROVIDER_OUTCOME_FEEDBACK_SIGNALS.NEUTRAL);
   });
 
   test('loads sanitized provider outcome summaries from route decisions', async () => {

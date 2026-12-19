@@ -34,7 +34,7 @@ describe('policyDiscordPendingAnswerIntake', () => {
   const validInput = {
     classification: {
       id: 42,
-      status: 'pending',
+      status: 'awaiting_decision',
       policy_question: null,
     },
     destination: {
@@ -203,12 +203,12 @@ describe('policyDiscordPendingAnswerIntake', () => {
     });
   });
 
-  it('does not admit an intake from a non-pending classification state', () => {
+  it.each(['routed', 'pending'])('does not admit an intake from the %s classification state', (status) => {
     const result = buildPolicyDiscordPendingAnswerIntake({
       ...validInput,
       classification: {
         ...validInput.classification,
-        status: 'routed',
+        status,
       },
     });
 

@@ -50,7 +50,7 @@ async function seedPopulations() {
     await history();
     const candidateHistory = await history({ method: 'policy_auto', metadata: { classification_details: {
         ranked_candidates: [{ library_id: original, score: 70 }] } } });
-    await history({ method: null, library: null, status: 'pending' });
+    await history({ method: null, library: null, status: 'awaiting_decision' });
     const importedHistory = await history();
     await receipt(candidateHistory, await feedback());
     await feedback({ library: original, policy: originalPolicy, candidate: null, correction: null });
@@ -192,7 +192,7 @@ test('empty history and feedback remain known zero with null coverage', async ()
 test('partitions every retained state within each library/method without assuming completion or accuracy', async () => {
     const buckets = {
         completed_events: ['completed', 'corrected', 'verified', 'routed'],
-        pending_events: ['pending', 'awaiting_decision'],
+        pending_events: ['awaiting_decision'],
         retry_events: ['pending_retry'],
         other_events: [null, 'failed', 'reclassified'],
     };
@@ -206,7 +206,7 @@ test('partitions every retained state within each library/method without assumin
     const before = (await db.query('SELECT id,status FROM classification_history ORDER BY id')).rows;
     const result = await readEvidenceCoverage(database);
     expect(result.status).toBe('available');
-    expect(result.history.totals).toMatchObject({ events: 10, completed_events: 4, pending_events: 2, retry_events: 1, other_events: 3 });
+    expect(result.history.totals).toMatchObject({ events: 9, completed_events: 4, pending_events: 1, retry_events: 1, other_events: 3 });
     for (const [field, statuses] of Object.entries(buckets)) {
         const row = result.history.groups.find(group => group.method === (methods[field] ?? 'unknown_method'));
         expect(row.events).toBe(statuses.length);
@@ -314,7 +314,7 @@ test('missing coverage schema does not suppress existing overview metrics or inv
 
 test('attribution is capped independently when original methods and sources expand a recorded group', async () => {
     await db.query(`INSERT INTO classification_history(tmdb_id,media_type,title,method,library_id,status,metadata)
-        SELECT 603,'movie','PRIVATE coverage fixture',recorded_method,$1,'pending',
+        SELECT 603,'movie','PRIVATE coverage fixture',recorded_method,$1,'awaiting_decision',
             jsonb_build_object('classification_details',jsonb_build_object('candidate_capture',jsonb_build_object(
                 'version','classification.candidate_capture.v1','stage','pre_routing','status','recorded',
                 'method',original_method,'source',candidate_source,'library_id',$1::integer)))

@@ -23,6 +23,8 @@ test('bounds candidate selection and excludes routed, legacy and consumed jobs i
   expect(sql).toContain('library_id IS NULL');
   expect(sql).toContain('retry_recovery_attempts = 0');
   expect(sql.replace(/\s+/g, ' ')).toContain("AND NOT COALESCE(history.metadata #>> '{retry_task_outcome,task_id}' = history.metadata #>> '{classification_details,outcome_link,replacement_task_id}', false)");
+  // Rows repaired from the retired waiting status are for an operator only.
+  expect(sql.replace(/\s+/g, ' ')).toContain("AND NOT COALESCE(jsonb_typeof(history.metadata) = 'object' AND history.metadata ? 'pending_status_repair', false)");
   expect(args[1]).toBe(900000);
   expect(args[2]).toBe(5);
 });

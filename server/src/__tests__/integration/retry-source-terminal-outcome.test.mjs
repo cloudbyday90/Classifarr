@@ -311,15 +311,6 @@ describe('metadata recovery', () => {
     expect(await task(taskId)).toMatchObject({ status: 'pending', error_message: null });
   }
 
-  test('a legacy stale task revives and its pending source is untouched', async () => {
-    const id = await seedSource({ tmdb: 64001, status: 'pending', key: null, days: 9,
-      pendingReason: 'Re-queued after stale awaiting_decision; task 1', metadata: { stale_cleanup: { queue_task_id: '1' } } });
-    const taskId = await recoverable(id, { title: 'Legacy', source: 'stale_cleanup', source_classification_id: String(id) });
-    const before = await history(id);
-    await recover(taskId);
-    expect(await history(id)).toEqual(before);
-  });
-
   test('a recoverable task linked to a reopened source restores it', async () => {
     const id = await seedSource({ tmdb: 64001, status: 'failed', key: null, days: 9 });
     const taskId = await recoverable(id);

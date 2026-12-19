@@ -43,7 +43,7 @@ function pendingHttp(routeToArr) {
 
 test('reports primary read failure and statement timeout separately from a confirmed empty list', async () => {
   const http = pendingHttp(jest.fn());
-  await http.get('/pending').expect(200, { count: 0, items: [] });
+  await http.get('/pending').expect(200, { count: 0, items: [], automatic_rerun: { threshold_days: 7, last_run: null } });
   const read = jest.spyOn(database, 'query');
   try {
     read.mockRejectedValueOnce(new Error('private read failure detail'));
@@ -58,7 +58,7 @@ test('reports primary read failure and statement timeout separately from a confi
   } finally {
     read.mockRestore();
   }
-  await http.get('/pending').expect(200, { count: 0, items: [] });
+  await http.get('/pending').expect(200, { count: 0, items: [], automatic_rerun: { threshold_days: 7, last_run: null } });
 });
 
 test('blocks only rows sharing an unavailable freshness context and recovers on the next read', async () => {

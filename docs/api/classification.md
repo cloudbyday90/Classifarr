@@ -113,6 +113,33 @@ with `pending_reviews_unavailable`, or `DATABASE_STATEMENT_TIMEOUT` with
 `Retry-After` for a statement timeout. A successful empty list returns `200`
 with `count: 0` and `items: []`.
 
+The list response also includes `automatic_rerun`. It reports the daily
+re-run of decisions that have waited longer than `threshold_days`:
+
+```json
+{
+  "automatic_rerun": {
+    "threshold_days": 7,
+    "last_run": {
+      "last_run_at": "2026-12-19T03:00:00.000Z",
+      "outcome_id": "completed",
+      "selected": 4,
+      "queued": 3,
+      "skipped": 1,
+      "failed": 0
+    }
+  }
+}
+```
+
+`last_run` is `null` before the first run. `outcome_id` is one of
+`completed`, `no_candidates`, `partial_failure` or `failed`. If the saved
+result cannot be read, `automatic_rerun` is `null` and the list still loads.
+
+`GET /api/classification/pending/count` returns the number of items in the
+list above. It counts decisions waiting for an answer and scheduled retries,
+with no age limit.
+
 `POST /api/classification/pending/:id/resolve` accepts a canonical positive
 decimal History ID up to `9223372036854775807`. Send the current contract's
 version and fingerprint, the action ID, and the required destination ID.
@@ -133,20 +160,20 @@ Classifarr Command Center. API clients can fetch the current pending-answer
 contract and use the pending resolution endpoint above with its own payload.
 Historical responses stay recorded.
 
-### Legacy prompt responses
+### Retired prompt endpoints
 
-`GET /api/prompts/:id` and `POST /api/prompts/:id/respond` accept canonical
-positive decimal History IDs up to `9223372036854775807`. Keep larger IDs
-as strings in JavaScript. The detail response's `data.id` and the write
-response's `data.classificationId` are numbers through `9007199254740991`
-and strings above that boundary.
+`GET /api/prompts/pending` and `GET /api/prompts/batch` return `410 Gone`
+with `code: "prompt_queue_retired"`. `POST /api/prompts/:id/respond` still
+requires an administrator session, then returns `410 Gone` with
+`code: "prompt_response_retired"`. These responses send
+`Cache-Control: no-store`. Use the pending list and pending resolution
+endpoints above instead.
 
-Prompt reads require authentication. The response POST requires an
-administrator session and returns `403` to other authenticated users. It
-retains the pending-only pattern and feedback transaction. A completed prompt
-returns `409 PROMPT_NOT_PENDING` on resubmission. Review the current prompt
-before deciding what to do next. The Command Center's pending-decision API
-uses its separate answer contract described above.
+`GET /api/prompts/:id` remains available for reading a recorded prompt. It
+requires authentication and accepts canonical positive decimal History IDs
+up to `9223372036854775807`. Keep larger IDs as strings in JavaScript. The
+response's `data.id` is a number through `9007199254740991` and a string above
+that boundary.
 
 ---
 
@@ -164,6 +191,25 @@ The `replacement_classification_id` and `replacement_task_id` fields in
 `metadata.classification_details.outcome_link` and `history_events[].outcome`
 use exact decimal strings for valid legacy numeric IDs above the safe range.
 These values represent the stored references.
+
+Each item also includes `status_summary`, a fixed projection of the record's
+current state:
+
+| Field | Description |
+|-------|-------------|
+| `state_id` | One of `completed`, `routed`, `verified`, `corrected`, `needs_decision`, `retry_scheduled`, `rerun_requested`, `replaced`, `reclassified`, `failed` or `unknown` |
+| `final` | `true` only for `completed`, `routed`, `verified` and `corrected` |
+| `retry_task_id` | The related task for `rerun_requested`, or for a `failed` record whose retry task ended; otherwise `null` |
+| `replacement_classification_id` | The newer History record for `replaced`, when known; otherwise `null` |
+
+Both IDs use the same number-or-string convention as `id`. The summary never
+contains free text; clients choose their own labels.
+
+`retry_recovery` is `null` unless an operator can retry a failed record. Then
+it is `{ "eligible": true, "reasonCode": ... }`, where `reasonCode` is
+`retry_task_ended`, `retry_exhausted` or `legacy_pending_unresolved`. The last code marks a record that an earlier
+version left waiting without a saved result. Only an operator can retry it;
+automatic recovery skips it.
 
 **Query Parameters:**
 
@@ -244,7 +290,8 @@ Malformed or out-of-range IDs return `400`. A missing classification returns
 In the detail JSON, safe History IDs are numbers and larger History IDs are
 exact decimal strings.
 The detail metadata uses the same replacement reference representation as
-the list.
+the list. The detail also includes the list's `status_summary` and
+`retry_recovery` fields.
 
 **Success Response (200):**
 ```json

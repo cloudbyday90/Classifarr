@@ -43,3 +43,10 @@ bundled callers, qualify exact item admission, and review whether the legacy
 pattern and feedback writes still have a supported owner. Its existing
 transaction, receipt, and policy checks warrant an independent compatibility
 decision. The Command Center's pending-answer route uses a different contract.
+
+Follow-up, 2026-12-19: the audit found no bundled or documented caller.
+`POST /api/prompts/:id/respond` now returns `410` with
+`prompt_response_retired`, and `GET /api/prompts/pending` and
+`GET /api/prompts/batch` return `410` with `prompt_queue_retired`.
+`GET /api/prompts/:id` remains. See the
+[pending History retirement design](pending-history-retirement-design.md).

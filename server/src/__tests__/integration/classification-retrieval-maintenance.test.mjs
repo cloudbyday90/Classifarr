@@ -10,7 +10,7 @@ test('synthetic history assignment works against the real schema in bounded batc
   const dimensions = Number(column.type.match(/\((\d+)\)/)[1]);
   const result = await pool.query(`WITH inserted AS (
     INSERT INTO classification_history(media_type,title,status,method)
-    SELECT 'movie','Synthetic '||n,'pending','existing_media' FROM generate_series(1,100) n RETURNING id
+    SELECT 'movie','Synthetic '||n,'failed','existing_media' FROM generate_series(1,100) n RETURNING id
   ) INSERT INTO classification_embeddings(classification_id,embedding_dims,provider,model,embedding)
     SELECT id,$1,'synthetic','synthetic-text',$2::vector FROM inserted RETURNING id`, [dimensions, JSON.stringify(Array(dimensions).fill(1))]);
   const ids = result.rows.map(row => row.id);
@@ -32,7 +32,7 @@ test('real semantic SQL retains status, image reranking, missing-image fallback 
         embedding vector(3), image_embedding vector(3), is_stale boolean) ON COMMIT DROP;
       INSERT INTO libraries VALUES (1,'Synthetic');
       INSERT INTO classification_history(id,title,media_type,library_id,status) VALUES
-        (1,'text first','movie',1,'completed'), (2,'image first','movie',1,'pending'),
+        (1,'text first','movie',1,'completed'), (2,'image first','movie',1,'awaiting_decision'),
         (3,'no image','tv',1,'completed'), (4,'stale','movie',1,'completed'), (5,'unassigned','movie',NULL,'completed');
       INSERT INTO classification_embeddings VALUES
         (1,1,'[1,0,0]','[0,1,0]',false), (2,2,'[0.9,0.1,0]','[1,0,0]',false),
@@ -46,7 +46,7 @@ test('real semantic SQL retains status, image reranking, missing-image fallback 
     };
     const before = await run();
     expect(before.map(row => row.classificationId)).toEqual([2, 3, 1]);
-    expect(before[0]).toMatchObject({ status: 'pending', imageSimilarity: 1, similarity: 1 });
+    expect(before[0]).toMatchObject({ status: 'awaiting_decision', imageSimilarity: 1, similarity: 1 });
     expect(before[1]).toMatchObject({ status: 'completed', imageSimilarity: null });
     await client.query('CREATE INDEX ON classification_embeddings USING hnsw(image_embedding vector_cosine_ops)');
     expect(await run()).toEqual(before);

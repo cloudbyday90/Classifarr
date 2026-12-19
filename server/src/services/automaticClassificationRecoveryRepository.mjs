@@ -39,6 +39,8 @@ export class AutomaticClassificationRecoveryRepository {
          -- A row reopened because its current retry task ended is for an operator, never automatic.
          AND NOT COALESCE(history.metadata #>> '{retry_task_outcome,task_id}'
            = history.metadata #>> '{classification_details,outcome_link,replacement_task_id}', false)
+         -- Rows repaired from the retired waiting status are for an operator, never automatic.
+         AND NOT COALESCE(jsonb_typeof(history.metadata) = 'object' AND history.metadata ? 'pending_status_repair', false)
          AND NOT EXISTS (SELECT 1 FROM classification_history AS newer
            WHERE (newer.recorded_at, newer.id) > (history.recorded_at, history.id)
              AND (newer.pending_identity_key = history.pending_identity_key OR

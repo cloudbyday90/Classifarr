@@ -10,11 +10,7 @@ import { recreateFeedbackReceiptAt } from '../helpers/feedbackReceiptClockFixtur
 
 jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDatabaseModuleMock());
 const { router } = await import('../../routes/feedback.mjs');
-const { router: prompts } = await import('../../routes/prompts.mjs');
 const app = createMountedTestApp({ basePath: '/feedback', router });
-const promptApp = createMountedTestApp({ basePath: '/prompts', router: prompts,
-    middleware: [(req, _res, next) => { req.user = { role: 'admin' }; next(); }],
-});
 let db, libraryId, originalId, policyId, otherPolicyId, classificationId;
 
 beforeEach(async () => {
@@ -37,8 +33,6 @@ afterEach(async () => {
 
 const submit = (body = {}) => request(app).post('/feedback').send({ classification_id: classificationId,
     selected_library_id: libraryId, selected_policy_id: policyId, ...body });
-const prompt = () => request(promptApp).post(`/prompts/${classificationId}/respond`).send({ selectedLibraryId: libraryId,
-    selectedPolicyId: policyId, patternActions: [] });
 async function captureDecision({ status = 'completed', destination = libraryId } = {}) {
     const capture = buildClassificationDestinationDecision({ metadata: { media_type: 'movie', tmdb_id: 603 },
         method: 'policy_auto', status, libraryId: status === 'completed' ? destination : null });
@@ -84,13 +78,6 @@ test('missing original capture is retained as unknown and future receipts stay o
     expect((await readDestinationOutcomes(db)).retainedRows).toBe(0);
 });
 
-test('prompt resolution preserves original review status and does not invent automatic success', async () => {
-    await captureDecision({ status: 'awaiting_decision' });
-    await db.query("UPDATE classification_history SET status='pending' WHERE id=$1", [classificationId]);
-    expect((await prompt()).status).toBe(200);
-    expect(await readDestinationOutcomes(db)).toMatchObject({ overall: { awaitingDecision: 1, completedDecisions: 0 } });
-    expect((await state()).history[0].status).toBe('completed');
-});
 async function state() {
     return {
         feedback: (await db.query('SELECT * FROM policy_feedback_log ORDER BY id')).rows,
@@ -178,7 +165,7 @@ test.each([null, true, 'bad'])('missing or malformed original candidate %j remai
     expect((await state()).stats[0].accuracy_rate).toBeNull();
 });
 
-test.each(['pending', 'awaiting_decision', 'failed', 'pending_retry', 'reclassified'])('source state %s cannot bypass its workflow', async status => {
+test.each(['awaiting_decision', 'failed', 'pending_retry', 'reclassified'])('source state %s cannot bypass its workflow', async status => {
     await db.query('UPDATE classification_history SET status=$1 WHERE id=$2', [status, classificationId]);
     expect((await submit()).status).toBe(409);
     expect((await state()).feedback).toEqual([]);
@@ -223,21 +210,6 @@ test('feedback deletion keeps a tombstone and cannot recreate the vote', async (
     expect(await state()).toEqual(saved);
 });
 
-test('prompt responses bind the same event and block standalone or reopened prompt duplication', async () => {
-    await db.query("UPDATE classification_history SET status='pending' WHERE id=$1", [classificationId]);
-    expect((await prompt()).status).toBe(200);
-    const saved = await state();
-    expect(saved.receipts[0].intake).toBe('prompt');
-    expect(saved.receipts[0].outcome_snapshot).toMatchObject({ version: 'classification.feedback_outcome.v2',
-        classificationId: String(classificationId), action: 'selection', intake: 'prompt',
-        reference: { kind: 'server_shortlist_at_commit', libraryId: originalId }, referenceRelation: 'differs' });
-    expect((await submit()).status).toBe(409);
-    expect(await state()).toEqual(saved);
-    await db.query("UPDATE classification_history SET status='pending' WHERE id=$1", [classificationId]);
-    expect((await prompt()).status).toBe(409);
-    expect((await state()).feedback).toHaveLength(1);
-});
-
 test('selection reference is frozen independently of later history and mutable feedback flags', async () => {
     await captureDecision({ destination: libraryId });
     expect((await submit()).status).toBe(201);
@@ -273,26 +245,6 @@ test('commit-time reference capture does not assert that the reference library w
     expect((await state()).receipts[0].outcome_snapshot).toMatchObject({ action: 'selection',
         reference: { kind: 'server_shortlist_at_commit', libraryId: originalId } });
     expect((await state()).stats[0].accuracy_rate).toBeNull();
-});
-
-test('receipt failure rolls back prompt effects and permits a clean retry', async () => {
-    await db.query("UPDATE classification_history SET status='pending' WHERE id=$1", [classificationId]);
-    const before = await state();
-    await db.query('ALTER TABLE policy_feedback_sources ADD CONSTRAINT source_prompt_reject CHECK(FALSE) NOT VALID');
-    try {
-        expect((await prompt()).status).toBe(500);
-        expect(await state()).toEqual(before);
-    } finally { await db.query('ALTER TABLE policy_feedback_sources DROP CONSTRAINT source_prompt_reject'); }
-    expect((await prompt()).status).toBe(200);
-});
-
-test('a pending prompt raced with standalone intake creates at most its one receipt', async () => {
-    await db.query("UPDATE classification_history SET status='pending' WHERE id=$1", [classificationId]);
-    const [fromPrompt, standalone] = await Promise.all([prompt(), submit()]);
-    expect(fromPrompt.status).toBe(200);
-    expect(standalone.status).toBe(409);
-    expect((await state()).feedback).toHaveLength(1);
-    expect((await state()).receipts).toHaveLength(1);
 });
 
 test('distinct source events for the same media retain distinct observations', async () => {

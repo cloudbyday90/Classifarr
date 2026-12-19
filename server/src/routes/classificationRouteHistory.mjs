@@ -12,6 +12,7 @@ import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
 import { getRetryRecovery } from '../services/classificationRetryEligibility.mjs';
+import { projectHistoryStatusSummary } from '../services/historyStatusSummary.mjs';
 import { historyMoveRecoverySql } from '../services/reclassificationMoveReadModel.mjs';
 import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import {
@@ -28,7 +29,8 @@ function parseHistoryReadId(value) {
   return id;
 }
 
-const historyIdentitySql = (alias) => `
+// Exported for the schema contract: the canonical outcome index must match these expressions.
+export const historyIdentitySql = (alias) => `
   CASE
     WHEN ${alias}.tmdb_id IS NOT NULL
       THEN 'tmdb:' || ${alias}.media_type || ':' || ${alias}.tmdb_id::text
@@ -37,18 +39,18 @@ const historyIdentitySql = (alias) => `
   END
 `;
 
-const historyOutcomePrioritySql = (alias) => `
+export const historyOutcomePrioritySql = (alias) => `
   CASE
     WHEN ${alias}.method != 'source_library'
       AND ${alias}.status IN ('completed', 'corrected', 'verified', 'routed') THEN 0
     WHEN ${alias}.method != 'source_library'
-      AND ${alias}.status IN ('awaiting_decision', 'pending', 'pending_retry') THEN 1
+      AND ${alias}.status IN ('awaiting_decision', 'pending_retry') THEN 1
     WHEN ${alias}.method != 'source_library' THEN 2
     ELSE 3
   END
 `;
 
-const canonicalHistoryCte = `
+export const canonicalHistoryCte = `
   WITH canonical_ids AS (
     SELECT DISTINCT ON (${historyIdentitySql('source_row')})
       source_row.id,
@@ -230,7 +232,9 @@ export function registerHistoryRoutes(router, { db }) {
           resolved_library_name: _resolvedLibraryName,
           ...rest
         } = row;
-        return { ...projectHistoryReplacementReference(rest), retry_recovery: getRetryRecovery(row) };
+        // Project first so oversized legacy IDs are already exact strings.
+        const projected = projectHistoryReplacementReference(rest);
+        return { ...projected, retry_recovery: getRetryRecovery(row), status_summary: projectHistoryStatusSummary(projected) };
       }),
       pagination: {
         page: normalizedPage,
@@ -277,9 +281,11 @@ export function registerHistoryRoutes(router, { db }) {
       [id]
     );
 
+    const projected = projectHistoryReplacementReference(result.rows[0]);
     res.json({
-      ...projectHistoryReplacementReference(result.rows[0]),
+      ...projected,
       retry_recovery: getRetryRecovery(result.rows[0]),
+      status_summary: projectHistoryStatusSummary(projected),
       corrections: corrections.rows,
     });
   }));

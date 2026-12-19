@@ -49,7 +49,10 @@ Adopt option 3.
 - `DISTINCT ON` selects the current final outcome using the deterministic
   identity, outcome priority, `created_at DESC`, and `id DESC` ordering.
 - `idx_classification_history_canonical_outcome` mirrors that ordering so
-  PostgreSQL can use a B-tree access path as history grows.
+  PostgreSQL can use a B-tree access path as history grows. The outcome
+  priority ranks `awaiting_decision` and `pending_retry` after final outcomes.
+  Migration `20261219_150000` rebuilt the index when the `pending` status was
+  retired, so the index and the History query still use the same expression.
 - A page-identity CTE drives one lifecycle aggregation instead of a lateral
   scan per returned outcome.
 - Pagination orders by `created_at DESC, id DESC`; the id tie-breaker prevents

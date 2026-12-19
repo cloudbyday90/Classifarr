@@ -54,6 +54,14 @@ duplicate-task check. Automatic recovery is unchanged and still accepts only the
 `retry_exhausted` shape. See the
 [stale decision re-run lifecycle](stale-decision-rerun-lifecycle-design.md).
 
+Added 2026-12-19: a former `pending` row that the startup repair could not link
+to a newer record or a task becomes `failed` with a `pending_status_repair` note.
+It gets a third shape, `reasonCode: 'legacy_pending_unresolved'`. The order is
+`retry_task_ended`, then `legacy_pending_unresolved`, then `retry_exhausted`.
+Only `manual_retry` accepts it. Automatic recovery skips every row with a
+`pending_status_repair` note, including in its due-row query. See the
+[pending History retirement design](pending-history-retirement-design.md).
+
 ## Research and tradeoffs — reviewed 2026-09-20
 
 Sources were discovered with online search and opened before use.

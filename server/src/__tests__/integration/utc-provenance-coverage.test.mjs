@@ -12,7 +12,7 @@ const valid = () => buildClassificationCandidateCapture({ method: 'policy_auto',
 async function history(instant, capture) {
     const metadata = capture === undefined ? {} : { classification_details: { candidate_capture: capture } };
     return (await client.query(`INSERT INTO classification_history(title,media_type,method,status,metadata,created_at,recorded_at)
-        VALUES('PRIVATE UTC fixture','movie','policy_auto','pending',$1,'1999-01-01 12:00:00',$2) RETURNING id`,
+        VALUES('PRIVATE UTC fixture','movie','policy_auto','awaiting_decision',$1,'1999-01-01 12:00:00',$2) RETURNING id`,
     [JSON.stringify(metadata), instant])).rows[0].id;
 }
 async function readAt(instant, zone = 'UTC') {

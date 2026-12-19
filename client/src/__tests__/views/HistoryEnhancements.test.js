@@ -11,6 +11,7 @@ import History from '@/views/History.vue'
 const { apiMock, librariesStoreMock, showLockdownNotificationMock } = vi.hoisted(() => ({
   apiMock: {
     getHistory: vi.fn(),
+    getClassificationHistoryItem: vi.fn(),
     submitCorrection: vi.fn(),
     checkManualRouting: vi.fn(),
   },
@@ -55,6 +56,8 @@ const baseHistoryRows = [
     library_id: 1,
     library_name: 'TV Shows',
     method: 'policy_engine',
+    status: 'routed',
+    status_summary: { state_id: 'routed', final: true, retry_task_id: null, replacement_classification_id: null },
     confidence: 92,
     created_at: '2026-02-13T10:00:00.000Z',
     history_event_count: 3,
@@ -249,6 +252,8 @@ const baseHistoryRows = [
     library_id: 2,
     library_name: '4K Movies',
     method: 'manual_classification',
+    status: 'completed',
+    status_summary: { state_id: 'completed', final: true, retry_task_id: null, replacement_classification_id: null },
     confidence: 100,
     created_at: '2026-06-06T20:16:05.000Z',
     history_event_count: 2,
@@ -296,10 +301,11 @@ const mountHistory = async () => {
       stubs: {
         Card: { template: '<div><slot /></div>' },
         Badge: { template: '<span><slot /></span>' },
-        Button: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        Button: { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
         BatchReclassifyModal: { template: '<div />' },
         LibraryProfilePanel: { template: '<div />' },
         SignalRow: { template: '<div />' },
+        RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
       },
     },
   })
@@ -546,5 +552,119 @@ describe('History enhancements behavior', () => {
     expect(wrapper.text()).toContain('Final outcome')
     expect(wrapper.text()).toContain('Source Library')
     expect(wrapper.text()).toContain('Already in library: TV Shows')
+  })
+})
+
+describe('History record status', () => {
+  const page = data => ({ data, pagination: { page: 1, limit: 50, total: data.length, totalPages: 1 } })
+  const repairedRow = {
+    ...baseHistoryRows[1],
+    id: 404,
+    title: 'Left Waiting',
+    status: 'failed',
+    pending_reason: 'This record was left waiting by an earlier version and never saved a result.',
+    status_summary: { state_id: 'failed', final: false, retry_task_id: null, replacement_classification_id: null },
+    retry_recovery: { eligible: true, reasonCode: 'legacy_pending_unresolved' },
+    history_event_count: 2,
+    history_events: [
+      { id: 401, method: 'ai_analysis', status: 'completed', library_name: '4K Movies', reason: 'Earlier result',
+        created_at: '2026-02-12T10:00:00.000Z', is_final: false },
+      { id: 404, method: 'ai_analysis', status: 'failed', library_name: null, reason: 'Never saved',
+        created_at: '2026-02-13T10:00:00.000Z', is_final: true },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    librariesStoreMock.fetchLibraries.mockResolvedValue()
+  })
+
+  it('shows a plain status label in the list and never a raw status string', async () => {
+    apiMock.getHistory.mockResolvedValue(page([
+      baseHistoryRows[0],
+      repairedRow,
+      { ...baseHistoryRows[1], id: 505, status: 'reclassified',
+        status_summary: { state_id: 'replaced', final: false, retry_task_id: null, replacement_classification_id: 506 } },
+      { ...baseHistoryRows[1], id: 606, status: 'awaiting_decision' },
+    ]))
+    const wrapper = await mountHistory()
+    expect(wrapper.findAll('thead th').map(th => th.text())).toContain('Status')
+    const cells = wrapper.findAll('tbody tr').map(row => row.findAll('td')[5].text())
+    expect(cells).toEqual(['Added to library', 'Did not finish', 'Replaced by newer record', 'Needs decision'])
+    expect(wrapper.find('tbody').text()).not.toMatch(/awaiting_decision|reclassified|\bfailed\b/)
+    wrapper.unmount()
+  })
+
+  it('uses the final heading only for a final record and labels the current lifecycle event', async () => {
+    apiMock.getHistory.mockResolvedValue(page([repairedRow]))
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('Classification Details')
+    expect(text).not.toContain('Final Outcome')
+    expect(text).not.toContain('Final outcome')
+    expect(text).toContain('Current record')
+    expect(text).toContain('Did not finish')
+    expect(text).toContain('This record was left waiting by an earlier version and never saved a result.')
+    expect(text).toContain('Earlier classification did not finish')
+    wrapper.unmount()
+  })
+
+  it('links a re-run task to the Command Center processing panel', async () => {
+    apiMock.getHistory.mockResolvedValue(page([{ ...repairedRow, status: 'reclassified', pending_reason: null,
+      retry_recovery: null,
+      status_summary: { state_id: 'rerun_requested', final: false, retry_task_id: '9007199254740993',
+        replacement_classification_id: null } }]))
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Re-run requested')
+    expect(wrapper.text()).toContain('Task #9007199254740993')
+    expect(JSON.parse(wrapper.get('a[data-to]').attributes('data-to'))).toEqual({ path: '/', hash: '#processing' })
+    wrapper.unmount()
+  })
+
+  it('opens an earlier lifecycle record and a replacement record in the same dialog', async () => {
+    apiMock.getHistory.mockResolvedValue(page([repairedRow]))
+    const earlier = { ...baseHistoryRows[1], id: 401, title: 'Left Waiting', status: 'reclassified',
+      pending_reason: 'Superseded by a newer decision for the same media item',
+      status_summary: { state_id: 'replaced', final: false, retry_task_id: null, replacement_classification_id: 404 } }
+    apiMock.getClassificationHistoryItem.mockResolvedValueOnce(earlier).mockResolvedValueOnce(repairedRow)
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    const open = wrapper.findAll('button').find(node => node.text() === 'Open')
+    expect(open).toBeDefined()
+    await open.trigger('click')
+    await flushPromises()
+    expect(apiMock.getClassificationHistoryItem).toHaveBeenCalledWith(401)
+    expect(wrapper.text()).toContain('Replaced by newer record')
+    expect(wrapper.text()).toContain('Superseded by a newer decision for the same media item')
+    // The detail response has no lifecycle; the list row's lifecycle stays, with a way back.
+    expect(wrapper.text()).toContain('Classification Lifecycle')
+    expect(wrapper.find('button[aria-label="Open record #404"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Open record #401"]').exists()).toBe(false)
+    const replacement = wrapper.findAll('button').find(node => node.text() === 'Open record #404')
+    expect(replacement).toBeDefined()
+    await replacement.trigger('click')
+    await flushPromises()
+    expect(apiMock.getClassificationHistoryItem).toHaveBeenLastCalledWith(404)
+    expect(wrapper.text()).toContain('Did not finish')
+    wrapper.unmount()
+  })
+
+  it('reports a record that could not be loaded without closing the dialog', async () => {
+    apiMock.getHistory.mockResolvedValue(page([repairedRow]))
+    apiMock.getClassificationHistoryItem.mockRejectedValueOnce(new Error('PRIVATE_SENTINEL'))
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(node => node.text() === 'Open').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('That record could not be loaded. Close this dialog and try again.')
+    expect(wrapper.text()).toContain('Left Waiting')
+    expect(wrapper.text()).not.toContain('PRIVATE_SENTINEL')
+    wrapper.unmount()
   })
 })

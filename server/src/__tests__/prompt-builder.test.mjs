@@ -279,48 +279,6 @@ describe('PromptBuilder Integration Tests', () => {
         });
     });
     
-    describe('buildBatchSummary', () => {
-        test('should group items by prompt type', () => {
-            const items = [
-                {
-                    id: 1,
-                    title: 'High Conf Item',
-                    evaluation: { confidence: 85, ranked: [] }
-                },
-                {
-                    id: 2,
-                    title: 'Low Conf Item',
-                    evaluation: { confidence: 60, ranked: [] }
-                },
-                {
-                    id: 3,
-                    title: 'Close Race Item',
-                    evaluation: {
-                        confidence: 75,
-                        ranked: [
-                            { library_id: 1, score: 75 },
-                            { library_id: 2, score: 72 }
-                        ]
-                    }
-                },
-                {
-                    id: 4,
-                    title: 'New Discovery Item',
-                    evaluation: { confidence: 70, newStudio: 'TestStudio', ranked: [] }
-                }
-            ];
-            
-            const summary = promptBuilder.buildBatchSummary(items);
-            
-            expect(summary.type).toBe('batch_summary');
-            expect(summary.totalItems).toBe(4);
-            expect(summary.summary.highConfidence).toBe(1);
-            expect(summary.summary.lowConfidence).toBe(1);
-            expect(summary.summary.closeRace).toBe(1);
-            expect(summary.summary.newDiscovery).toBe(1);
-        });
-    });
-    
     describe('formatForDiscord', () => {
         test('should format low confidence prompt for Discord', () => {
             const prompt = {

@@ -34,6 +34,7 @@ import {
   submitCorrection,
   getStats,
   getClassificationProfile,
+  getClassificationHistoryItem,
   getClassificationProgress,
   getSecondPassEvaluation,
   getLiveFeed,
@@ -79,6 +80,21 @@ describe('classificationOperations', () => {
     },
   )
 
+  it.each([42, '42', '9007199254740993', '9223372036854775807'])(
+    'getClassificationHistoryItem reads the exact History ID %p', async classificationId => {
+      const row = { id: classificationId, status_summary: { state_id: 'failed' } }
+      mockGetDataRequest.mockResolvedValueOnce(row)
+      await expect(getClassificationHistoryItem(classificationId)).resolves.toEqual(row)
+      expect(mockGetDataRequest).toHaveBeenCalledWith(`/classification/history/${classificationId}`)
+    },
+  )
+
+  it.each(['c5', '../42', ' 42', '042', '9223372036854775808', Number.MAX_SAFE_INTEGER + 1, null])(
+    'getClassificationHistoryItem refuses invalid History ID %p before making a request', async classificationId => {
+      await expect(getClassificationHistoryItem(classificationId)).rejects.toThrow(TypeError)
+      expect(mockGetDataRequest).not.toHaveBeenCalled()
+    },
+  )
   it('getStats calls getDataRequest with /classification/stats', async () => {
     const stats = { total: 100, correct: 85 }
     mockGetDataRequest.mockResolvedValueOnce(stats)

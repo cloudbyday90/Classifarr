@@ -14,6 +14,15 @@
         classification to start a new task; normal routing checks still apply.
       </p>
     </template>
+    <template v-else-if="legacyUnresolved">
+      <h4 class="font-semibold">
+        Earlier classification did not finish
+      </h4>
+      <p class="text-sm text-gray-300">
+        An earlier version of Classifarr left this record waiting without saving a result.
+        Retry classification to start a new task; normal routing checks still apply.
+      </p>
+    </template>
     <template v-else>
       <h4 class="font-semibold">
         Automatic retries stopped
@@ -57,7 +66,7 @@ const message = ref('')
 let active = true
 onBeforeUnmount(() => { active = false })
 
-const RECOVERY_REASON_CODES = new Set(['retry_exhausted', 'retry_task_ended'])
+const RECOVERY_REASON_CODES = new Set(['retry_exhausted', 'retry_task_ended', 'legacy_pending_unresolved'])
 const ENDED_DESCRIPTIONS = Object.freeze({
   failed: 'stopped before saving a result',
   cancelled: 'was cancelled',
@@ -69,6 +78,8 @@ const eligible = computed(() => props.classification.status === 'failed' &&
   props.classification.retry_recovery?.eligible === true &&
   RECOVERY_REASON_CODES.has(props.classification.retry_recovery?.reasonCode))
 const taskEnded = computed(() => props.classification.retry_recovery?.reasonCode === 'retry_task_ended')
+const legacyUnresolved = computed(() =>
+  props.classification.retry_recovery?.reasonCode === 'legacy_pending_unresolved')
 const endedDescription = computed(() => {
   const state = props.classification.metadata?.retry_task_outcome?.state
   return typeof state === 'string' && Object.hasOwn(ENDED_DESCRIPTIONS, state)

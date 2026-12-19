@@ -186,41 +186,6 @@ export function buildStandardPrompt(item, evaluation) {
     };
 }
 
-export function buildBatchSummary(items) {
-    const grouped = {
-        highConfidence: [],
-        lowConfidence: [],
-        closeRace: [],
-        newDiscovery: []
-    };
-
-    for (const item of items) {
-        const promptType = determinePromptType(item.evaluation);
-
-        if (promptType === 'close_race') {
-            grouped.closeRace.push(item);
-        } else if (promptType === 'new_discovery') {
-            grouped.newDiscovery.push(item);
-        } else if (item.evaluation.confidence < 70) {
-            grouped.lowConfidence.push(item);
-        } else {
-            grouped.highConfidence.push(item);
-        }
-    }
-
-    return {
-        type: 'batch_summary',
-        totalItems: items.length,
-        grouped,
-        summary: {
-            highConfidence: grouped.highConfidence.length,
-            lowConfidence: grouped.lowConfidence.length,
-            closeRace: grouped.closeRace.length,
-            newDiscovery: grouped.newDiscovery.length
-        }
-    };
-}
-
 export function buildTuningSuggestionPrompt(suggestion) {
     return {
         type: 'tuning_suggestion',

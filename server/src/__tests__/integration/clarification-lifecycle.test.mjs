@@ -291,7 +291,7 @@ describe('Clarification Lifecycle Integration Tests', () => {
         it('returns policy question when classification has one', async () => {
             const result = await db.query(`
                 INSERT INTO classification_history (title, media_type, method, status, tmdb_id)
-                VALUES ('Test Movie', 'movie', 'exact_match', 'pending', 99999)
+                VALUES ('Test Movie', 'movie', 'exact_match', 'awaiting_decision', 99999)
                 RETURNING id
             `);
             const classificationId = result.rows[0].id;
@@ -322,7 +322,7 @@ describe('Clarification Lifecycle Integration Tests', () => {
             const question = await seedQuestion();
             const { rows: [classification] } = await db.query(`
                 INSERT INTO classification_history (title, media_type, method, status, confidence, tmdb_id, clarification_status)
-                VALUES ('Clarification retirement fixture', 'movie', 'exact_match', 'pending', 57, 99998, 'responded')
+                VALUES ('Clarification retirement fixture', 'movie', 'exact_match', 'awaiting_decision', 57, 99998, 'responded')
                 RETURNING *
             `);
             await db.query(`INSERT INTO clarification_responses

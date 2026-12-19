@@ -123,6 +123,7 @@ describe('api/index.js barrel export validation', () => {
     it('exposes classificationOperations functions', () => {
       expectFunction('classify')
       expectFunction('getHistory')
+      expectFunction('getClassificationHistoryItem')
       expectFunction('submitCorrection')
       expectFunction('getStats')
       expectFunction('getClassificationProfile')
@@ -137,6 +138,12 @@ describe('api/index.js barrel export validation', () => {
       expectFunction('resolvePendingClassification')
       expectFunction('rememberResolvedExactItem')
       expectFunction('retryClassifications')
+    })
+
+    it('no longer exposes the retired prompt queue wrappers', () => {
+      for (const name of ['getPendingPrompts', 'getPromptBatch', 'getPrompt', 'respondToPrompt']) {
+        expect(api[name], `api.${name} should be retired`).toBeUndefined()
+      }
     })
 
     it('exposes reclassificationBatches functions', () => {

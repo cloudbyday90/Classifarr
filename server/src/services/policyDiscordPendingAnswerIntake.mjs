@@ -65,7 +65,7 @@ const POLICY_DISCORD_PENDING_ANSWER_INTAKE_AUDIT_RISK_IDS = Object.freeze({
   SIDE_EFFECT_REPORTED: 'discord_pending_answer_intake_side_effect_reported',
 });
 
-const PENDING_STATUS_IDS = new Set(['pending', 'awaiting_decision']);
+const PENDING_STATUS_IDS = new Set(['awaiting_decision']);
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
