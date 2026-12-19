@@ -1,5 +1,5 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-19T20:07:45.682Z
+-- Generated: 2026-12-19T21:45:45.406Z
 -- Latest Migration: 20261219_150100_stale_decision_rerun_progress.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
@@ -2991,7 +2991,7 @@ CREATE TABLE public.classification_history (
     CONSTRAINT classification_history_method_check CHECK (((method)::text = ANY (ARRAY[('existing_media'::character varying)::text, ('manual_correction'::character varying)::text, ('manual_classification'::character varying)::text, ('exact_match'::character varying)::text, ('learned_pattern'::character varying)::text, ('source_library'::character varying)::text, ('policy_auto'::character varying)::text, ('policy_prompt'::character varying)::text, ('policy_recheck'::character varying)::text, ('ai_verified'::character varying)::text, ('ai_analysis'::character varying)::text, ('ai_rerun'::character varying)::text, ('signal_calculation'::character varying)::text, ('fallback'::character varying)::text, ('queued_for_retry'::character varying)::text, ('custom_rule'::character varying)::text, ('rule_match'::character varying)::text, ('ai_fallback'::character varying)::text, ('holiday_detection'::character varying)::text, ('library_rule'::character varying)::text, ('rag_improved'::character varying)::text, ('authoritative_source_library'::character varying)::text, ('policy_engine'::character varying)::text, ('policy_candidate_adjudication'::character varying)::text]))),
     CONSTRAINT classification_history_recorded_at_finite CHECK (((recorded_at IS NULL) OR isfinite(recorded_at))),
     CONSTRAINT classification_history_retry_recovery_attempts_check CHECK (((retry_recovery_attempts >= 0) AND (retry_recovery_attempts <= 1))),
-    CONSTRAINT classification_history_status_check CHECK (((status)::text = ANY ((ARRAY['completed'::character varying, 'failed'::character varying, 'corrected'::character varying, 'awaiting_decision'::character varying, 'pending_retry'::character varying, 'verified'::character varying, 'reclassified'::character varying, 'routed'::character varying])::text[])))
+    CONSTRAINT classification_history_status_check CHECK (((status)::text = ANY (ARRAY[('completed'::character varying)::text, ('failed'::character varying)::text, ('corrected'::character varying)::text, ('awaiting_decision'::character varying)::text, ('pending_retry'::character varying)::text, ('verified'::character varying)::text, ('reclassified'::character varying)::text, ('routed'::character varying)::text])))
 )
 WITH (fillfactor='80', autovacuum_vacuum_scale_factor='0.05', autovacuum_analyze_scale_factor='0.05');
 
@@ -9135,7 +9135,7 @@ CREATE TABLE public.stale_decision_rerun_progress (
     failed_count integer NOT NULL,
     CONSTRAINT stale_decision_rerun_progress_check CHECK ((((queued_count + skipped_count) + failed_count) <= selected_count)),
     CONSTRAINT stale_decision_rerun_progress_failed_count_check CHECK ((failed_count >= 0)),
-    CONSTRAINT stale_decision_rerun_progress_outcome_id_check CHECK (((outcome_id)::text = ANY ((ARRAY['completed'::character varying, 'no_candidates'::character varying, 'partial_failure'::character varying, 'failed'::character varying])::text[]))),
+    CONSTRAINT stale_decision_rerun_progress_outcome_id_check CHECK (((outcome_id)::text = ANY (ARRAY[('completed'::character varying)::text, ('no_candidates'::character varying)::text, ('partial_failure'::character varying)::text, ('failed'::character varying)::text]))),
     CONSTRAINT stale_decision_rerun_progress_queued_count_check CHECK ((queued_count >= 0)),
     CONSTRAINT stale_decision_rerun_progress_selected_count_check CHECK ((selected_count >= 0)),
     CONSTRAINT stale_decision_rerun_progress_singleton_id_check CHECK ((singleton_id = 1)),
@@ -13204,8 +13204,8 @@ CASE
     ELSE ((((('title:'::text || (media_type)::text) || ':'::text) || lower(TRIM(BOTH FROM title))) || ':'::text) || COALESCE((year)::text, ''::text))
 END), (
 CASE
-    WHEN (((method)::text <> 'source_library'::text) AND ((status)::text = ANY ((ARRAY['completed'::character varying, 'corrected'::character varying, 'verified'::character varying, 'routed'::character varying])::text[]))) THEN 0
-    WHEN (((method)::text <> 'source_library'::text) AND ((status)::text = ANY ((ARRAY['awaiting_decision'::character varying, 'pending_retry'::character varying])::text[]))) THEN 1
+    WHEN (((method)::text <> 'source_library'::text) AND ((status)::text = ANY (ARRAY[('completed'::character varying)::text, ('corrected'::character varying)::text, ('verified'::character varying)::text, ('routed'::character varying)::text]))) THEN 0
+    WHEN (((method)::text <> 'source_library'::text) AND ((status)::text = ANY (ARRAY[('awaiting_decision'::character varying)::text, ('pending_retry'::character varying)::text]))) THEN 1
     WHEN ((method)::text <> 'source_library'::text) THEN 2
     ELSE 3
 END), created_at DESC, id DESC);
