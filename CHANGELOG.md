@@ -9,6 +9,11 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Changed
+
+- **Code scanning** — Update all four CodeQL Action pins to `4.39.7` and
+  advance the exact revision asserted by the workflow tests.
+
 ### Security
 
 - **Version parsing** — Update every semver copy in both workspaces to address
