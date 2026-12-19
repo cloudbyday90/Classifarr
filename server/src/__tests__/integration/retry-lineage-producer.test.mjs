@@ -232,7 +232,22 @@ test.each([
     .toEqual({ error_message: 'task_retry_lineage_refused', attempts: 1, retry_lineage_refusal_category: category });
   expect(after.requests).toEqual(before.requests);
   expect(after.webhooks).toEqual(before.webhooks);
-  expect(after.history).toEqual(before.history);
+  // No replacement History row. A source that still hands off to this task is reopened for an operator.
+  const source = rows => rows.find(row => row.id === 41);
+  const unchangedSourceFields = ({ metadata, metadata_text: _text, status: _status, ...rest }) => {
+    const { retry_task_outcome: _outcome, ...kept } = metadata;
+    return { ...rest, metadata: kept };
+  };
+  expect(after.history.filter(row => row.id !== 41)).toEqual(before.history.filter(row => row.id !== 41));
+  expect(unchangedSourceFields(source(after.history))).toEqual(unchangedSourceFields(source(before.history)));
+  if (category === 'source_relationship') {
+    expect(source(after.history)).toEqual(source(before.history));
+  } else {
+    expect(source(after.history).status).toBe('failed');
+    expect(source(after.history).metadata.retry_task_outcome).toMatchObject({
+      state: 'failed', code: 'task_retry_lineage_refused', task_id: String(task.id),
+    });
+  }
   expect(await historyCount()).toBe(1);
   expect(route).not.toHaveBeenCalled();
   expect(await mutations.retryTask(task.id)).toMatchObject({ success: false, code: 'invalid_state' });

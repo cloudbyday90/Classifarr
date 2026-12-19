@@ -12,7 +12,7 @@ export const RETRY_LINEAGE_REFUSAL_CATEGORIES = Object.freeze({
 });
 
 export const RETRY_LINEAGE_SOURCES = Object.freeze([
-  'manual_retry', 'retry_queue', 'provider_recovery', 'historic_route_safety_refresh',
+  'manual_retry', 'retry_queue', 'provider_recovery', 'historic_route_safety_refresh', 'stale_decision_rerun',
 ]);
 const RETRY_SOURCES = new Set(RETRY_LINEAGE_SOURCES);
 const REFUSAL_CATEGORIES = new Set(Object.values(RETRY_LINEAGE_REFUSAL_CATEGORIES));

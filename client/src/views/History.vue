@@ -1473,7 +1473,8 @@ const formatOutcomeSource = (source) => {
     policy_question: 'Policy Question',
     api_correction: 'API Correction',
     manual_retry: 'Manual Retry',
-    retry_queue: 'Scheduler Retry'
+    retry_queue: 'Scheduler Retry',
+    stale_decision_rerun: 'Stale Decision Re-run'
   }
   return labels[source] || source || 'Unknown'
 }

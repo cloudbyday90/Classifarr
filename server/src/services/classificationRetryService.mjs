@@ -20,6 +20,7 @@ import {
   getClassificationRetryEligibility,
   MANUAL_RETRY_TASK_SOURCE,
   SCHEDULER_RETRY_TASK_SOURCE,
+  STALE_DECISION_RERUN_TASK_SOURCE,
 } from './classificationRetryEligibility.mjs';
 
 const logger = createLogger('ClassificationRetryService');
@@ -30,6 +31,10 @@ const DEFAULT_RETRY_TASK_SOURCE = MANUAL_RETRY_TASK_SOURCE;
 const DEFAULT_RETRY_FOLLOWUP_SOURCE = 'manual_retry_followup';
 const DEFAULT_INELIGIBLE_RETRY_REASON_CODE = 'retry_eligibility_not_met';
 const RETRY_REASON_CODE_PATTERN = /^[a-z0-9_]{1,120}$/;
+// Background admissions with a caller-owned check take the identity lock before the row lock.
+const IDENTITY_LOCKED_RETRY_SOURCES = new Set([
+  AUTOMATIC_RECOVERY_TASK_SOURCE, SCHEDULER_RETRY_TASK_SOURCE, STALE_DECISION_RERUN_TASK_SOURCE,
+]);
 
 function normalizeEligibilityResult(value) {
   if (value?.eligible === true) {
@@ -200,8 +205,13 @@ export class ClassificationRetryService {
 
     try {
       const txResult = await this.db.withTransaction(async (client) => {
+      if (taskSource === STALE_DECISION_RERUN_TASK_SOURCE) {
+        // Bounded background admission: a busy row waits at most 1 s and retries on the next run.
+        await client.query("SET LOCAL statement_timeout = '10s'");
+        await client.query("SET LOCAL lock_timeout = '1s'");
+      }
       const providerCheckedRetry = typeof retryEligibilityCheck === 'function' &&
-        (taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE || taskSource === SCHEDULER_RETRY_TASK_SOURCE);
+        IDENTITY_LOCKED_RETRY_SOURCES.has(taskSource);
       let lockedIdentity = null;
       if (providerCheckedRetry) {
         const identityResult = await client.query(
@@ -263,6 +273,9 @@ export class ClassificationRetryService {
       if (taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE && typeof retryEligibilityCheck !== 'function') {
         return { ...baseResult, skipped: true, reasonCode: 'recovery_readiness_required' };
       }
+      if (taskSource === STALE_DECISION_RERUN_TASK_SOURCE && typeof retryEligibilityCheck !== 'function') {
+        return { ...baseResult, skipped: true, reasonCode: 'stale_rerun_check_required' };
+      }
       const metadata = safeParseJsonObject(row.metadata, {});
       if (typeof retryEligibilityCheck === 'function') {
         const eligibility = normalizeEligibilityResult(await retryEligibilityCheck({
@@ -308,8 +321,9 @@ export class ClassificationRetryService {
       };
 
       const retryPayload = buildRetryPayload(row, retryMetadata, mediaItemId, {
-        // Ordinary scheduled retries keep their budget; explicit and bounded recovery start a cycle.
-        resetRetryBudget: taskSource !== SCHEDULER_RETRY_TASK_SOURCE,
+        // Scheduled retries and stale re-runs keep their budget; explicit and bounded recovery start a cycle.
+        resetRetryBudget: taskSource !== SCHEDULER_RETRY_TASK_SOURCE &&
+          taskSource !== STALE_DECISION_RERUN_TASK_SOURCE,
       });
       if (taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE) {
         retryPayload.max_retries = Math.min(retryPayload.max_retries, AUTOMATIC_RECOVERY_MAX_RETRIES);
@@ -321,12 +335,14 @@ export class ClassificationRetryService {
       const enrichmentCleanup = await this.cleanupEnrichmentState(client, mediaItemId);
 
       const queueResult = await client.query(
-        `INSERT INTO task_queue (task_type, payload, priority, source, max_attempts, classification_recovery_attempts)
-         VALUES ($1, $2::jsonb, $3, $4, $5, $6)
+        `INSERT INTO task_queue (task_type, payload, priority, source, max_attempts, classification_recovery_attempts,
+                                 source_classification_id)
+         VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7)
          RETURNING id`,
         ['classification', JSON.stringify(retryPayload), 2, taskSource, 5,
           taskSource === MANUAL_RETRY_TASK_SOURCE ? 0
-            : taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE ? 1 : (row.retry_recovery_attempts ?? 0)]
+            : taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE ? 1 : (row.retry_recovery_attempts ?? 0),
+          classificationId]
       );
       const taskId = queueResult.rows[0]?.id || null;
       if (lineageProof) await saveRetryLineageProof(client, {
@@ -347,6 +363,8 @@ export class ClassificationRetryService {
         `UPDATE classification_history
          SET status = 'reclassified',
              pending_reason = NULL,
+             -- A new handoff supersedes any earlier ended-task marker.
+             metadata = CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'retry_task_outcome' ELSE metadata END,
              retry_recovery_attempts = GREATEST(retry_recovery_attempts, $2)
          WHERE id = $1`,
         [classificationId, taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE ? 1 : 0]

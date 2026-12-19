@@ -11,7 +11,7 @@
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
-import { getExhaustedRetryRecovery } from '../services/classificationRetryEligibility.mjs';
+import { getRetryRecovery } from '../services/classificationRetryEligibility.mjs';
 import { historyMoveRecoverySql } from '../services/reclassificationMoveReadModel.mjs';
 import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import {
@@ -230,7 +230,7 @@ export function registerHistoryRoutes(router, { db }) {
           resolved_library_name: _resolvedLibraryName,
           ...rest
         } = row;
-        return { ...projectHistoryReplacementReference(rest), retry_recovery: getExhaustedRetryRecovery(row) };
+        return { ...projectHistoryReplacementReference(rest), retry_recovery: getRetryRecovery(row) };
       }),
       pagination: {
         page: normalizedPage,
@@ -279,7 +279,7 @@ export function registerHistoryRoutes(router, { db }) {
 
     res.json({
       ...projectHistoryReplacementReference(result.rows[0]),
-      retry_recovery: getExhaustedRetryRecovery(result.rows[0]),
+      retry_recovery: getRetryRecovery(result.rows[0]),
       corrections: corrections.rows,
     });
   }));

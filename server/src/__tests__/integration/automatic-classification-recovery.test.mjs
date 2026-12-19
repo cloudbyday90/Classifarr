@@ -12,6 +12,9 @@ const { ClassificationPersistenceService } = await import('../../services/classi
 const { deadLetterExhaustedRetries } = await import('../../services/schedulerOperationalTasks.mjs');
 const { buildPendingRetryResult } = await import('../../services/classificationAiFailureUtils.mjs');
 const { queueService } = await import('../../services/queueService.mjs');
+const { QueueTaskAcknowledgementService } = await import('../../services/queueTaskAcknowledgementService.mjs');
+const { getExhaustedRetryRecovery, getRetryRecovery } = await import('../../services/classificationRetryEligibility.mjs');
+const { randomUUID } = await import('node:crypto');
 
 let pool, repository, readiness, retryService, service, logger;
 beforeAll(() => { pool = getPool(); });
@@ -242,4 +245,64 @@ test('missing queue provenance fails closed instead of silently renewing the bud
   const id = await persistence.logClassification({ tmdb_id: 994001, media_type: 'tv', title: 'Missing task' },
     buildPendingRetryResult({ transientError: { code: 'ETIMEDOUT' } }), null, { queueTask: { id: 999999 } });
   expect((await pool.query('SELECT retry_recovery_attempts FROM classification_history WHERE id = $1', [id])).rows[0].retry_recovery_attempts).toBe(1);
+});
+
+describe('exhausted rows reopened by an ended manual retry', () => {
+  const readHistory = async id => (await pool.query('SELECT * FROM classification_history WHERE id = $1', [id])).rows[0];
+  const manualRetry = async id => {
+    const result = await retryService.retrySingle({ classificationId: id, actor: 'admin', taskSource: 'manual_retry' });
+    expect(result).toMatchObject({ queued: true });
+    return result.taskId;
+  };
+  const endTask = {
+    cancel: async taskId => expect(await queueService.cancelTask(taskId)).toMatchObject({ success: true }),
+    fail: async taskId => {
+      const token = randomUUID();
+      await pool.query(`UPDATE task_queue SET status = 'processing', claim_token = $2, started_at = NOW(),
+        visible_at = NOW() + interval '5 minutes' WHERE id = $1`, [taskId, token]);
+      const ack = new QueueTaskAcknowledgementService({ db, logger, receiptService: { recordTerminal: jest.fn() } });
+      expect(await ack.fail(taskId, 'task_metadata_not_found', token)).toBe(true);
+    },
+  };
+
+  test.each(['cancel', 'fail'])('a %s reopens the row for an operator only', async ending => {
+    const id = await seed();
+    const taskId = await manualRetry(id);
+    expect(await readHistory(id)).toMatchObject({ status: 'reclassified', retry_recovery_attempts: 0 });
+    await endTask[ending](taskId);
+
+    const reopened = await readHistory(id);
+    expect(reopened).toMatchObject({ status: 'failed', method: 'queued_for_retry', library_id: null,
+      retry_recovery_attempts: 0, retry_failure_code: 'ai_timeout' });
+    expect(reopened.metadata.retry_task_outcome).toMatchObject({ task_id: String(taskId) });
+    expect(getExhaustedRetryRecovery(reopened)).not.toBeNull();
+    expect(getRetryRecovery(reopened)).toEqual({ eligible: true, reasonCode: 'retry_task_ended' });
+    expect((await repository.findDue()).map(row => row.id)).not.toContain(id);
+    expect(await service.run()).toEqual({ state: 'idle', queued: 0 });
+    expect(readiness.probe).not.toHaveBeenCalled();
+    expect((await retryService.retrySingle({ classificationId: id, actor: 'scheduler', taskSource: 'provider_recovery',
+      retryEligibilityCheck: async () => ({ eligible: true }) }))).toMatchObject({ skipped: true,
+      reasonCode: 'automatic_recovery_ineligible' });
+
+    const again = await manualRetry(id);
+    const handedOff = await readHistory(id);
+    expect(handedOff.status).toBe('reclassified');
+    expect(handedOff.metadata).not.toHaveProperty('retry_task_outcome');
+    expect(handedOff.metadata.classification_details.outcome_link.replacement_task_id).toBe(again);
+  });
+
+  test('after a later handoff removes the marker, a genuinely exhausted row is automatic again', async () => {
+    const id = await seed();
+    await endTask.cancel(await manualRetry(id));
+    const second = await manualRetry(id);
+    expect((await readHistory(id)).metadata).not.toHaveProperty('retry_task_outcome');
+    await pool.query("UPDATE task_queue SET status = 'completed' WHERE id = $1", [second]);
+    // The same row is dead-lettered again without its current task ending through the queue.
+    await pool.query(`UPDATE classification_history SET status = 'failed', retry_exhausted_at = NOW() - interval '1 hour'
+      WHERE id = $1`, [id]);
+    expect((await repository.findDue()).map(row => row.id)).toContain(id);
+    expect(getRetryRecovery(await readHistory(id))).toEqual({ eligible: true, reasonCode: 'retry_exhausted' });
+    expect(await service.run()).toEqual({ state: 'ready', queued: 1 });
+    expect(await readHistory(id)).toMatchObject({ status: 'reclassified', retry_recovery_attempts: 1 });
+  });
 });

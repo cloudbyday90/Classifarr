@@ -534,9 +534,12 @@ describe('ClassificationRetryService', () => {
     ['failed', 3, 'historic_route_safety_refresh', 'queued_for_retry', 'status_ineligible'],
     ['pending_retry', 3, 'retry_queue', 'queued_for_retry', 'retry_budget_exhausted'],
     ['awaiting_decision', 2, 'retry_queue', 'queued_for_retry', 'status_ineligible'],
+    ['pending_retry', 0, 'stale_decision_rerun', 'ai_analysis', 'status_ineligible'],
+    ['failed', 3, 'stale_decision_rerun', 'queued_for_retry', 'status_ineligible'],
+    ['reclassified', 0, 'stale_decision_rerun', 'ai_analysis', 'status_ineligible'],
   ])('blocks unsafe/stale retry %s/%s/%s before cleanup', async (status, retry_count, taskSource, method, reasonCode) => {
     client.query.mockImplementation(async sql => {
-      if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [] };
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql.startsWith('SET LOCAL')) return { rows: [] };
       if (sql.includes('FROM classification_history')) return { rows: [{
         id: 800, status, retry_count, max_retries: 3, method, library_id: null, retry_after: null,
       }] };
@@ -551,7 +554,123 @@ describe('ClassificationRetryService', () => {
     expect(mockRecordOutcome).not.toHaveBeenCalled();
     expect(followupService.enqueueMetadataEnrichmentTask).not.toHaveBeenCalled();
     expect(client.query.mock.calls.filter(([sql]) => sql !== 'BEGIN' && sql !== 'COMMIT'))
-      .toHaveLength(taskSource === 'retry_queue' ? 2 : 1);
+      .toHaveLength({ retry_queue: 2, stale_decision_rerun: 4 }[taskSource] ?? 1);
+  });
+
+  describe('stale decision re-run source', () => {
+    const staleRow = {
+      id: 512, tmdb_id: 9512, media_type: 'tv', title: 'Stale Item', year: 2025,
+      status: 'awaiting_decision', retry_count: 2, max_retries: 4, retry_recovery_attempts: 1,
+      method: 'ai_analysis', library_id: null, retry_after: null,
+      pending_identity_key: 'tmdb:tv:9512', metadata: { overview: 'stale' },
+    };
+    function prepareStale(row = staleRow) {
+      client.query.mockImplementation(async sql => {
+        if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK' || sql.startsWith('SET LOCAL')) return { rows: [] };
+        if (sql.startsWith('SELECT pending_identity_key')) return { rows: [{ pending_identity_key: row.pending_identity_key }] };
+        if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+        if (sql.includes('FROM classification_history')) return { rows: [row] };
+        if (sql.includes('INSERT INTO task_queue')) return { rows: [{ id: 9950 }] };
+        if (sql.includes("status = 'reclassified'")) return { rowCount: 1, rows: [] };
+        throw new Error(`Unexpected query: ${sql}`);
+      });
+      jest.spyOn(service, 'hasPendingClassificationTask').mockResolvedValue(null);
+      jest.spyOn(service, 'resolveMediaItemId').mockResolvedValue(null);
+      jest.spyOn(service, 'cleanupClassificationArtifacts').mockResolvedValue();
+      jest.spyOn(service, 'cleanupEnrichmentState').mockResolvedValue({ enrichmentQueueRowsRemoved: 0 });
+      followupService.enqueueMetadataEnrichmentTask.mockResolvedValue({ metadataEnrichmentQueued: false });
+    }
+    const sqlCalls = () => client.query.mock.calls.map(([sql]) => sql);
+
+    test('bounds the transaction, locks identity, keeps the budget and records the receipt before the status change', async () => {
+      prepareStale();
+      const order = [];
+      const retryEligibilityCheck = jest.fn(async ({ client: tx, classification }) => {
+        order.push('check');
+        expect(tx).toBe(client); expect(classification.id).toBe(512);
+        return { eligible: true };
+      });
+      const retryReceiptRecorder = jest.fn(async () => { order.push('receipt'); });
+      const result = await service.retrySingle({
+        classificationId: 512, actor: 'scheduler', correlationId: 'stale-run',
+        taskSource: 'stale_decision_rerun', retryEligibilityCheck, retryReceiptRecorder,
+      });
+      expect(result).toMatchObject({ queued: true, taskId: 9950 });
+      const calls = sqlCalls().filter(sql => sql !== 'BEGIN' && sql !== 'COMMIT');
+      expect(calls.slice(0, 2)).toEqual(["SET LOCAL statement_timeout = '10s'", "SET LOCAL lock_timeout = '1s'"]);
+      expect(calls[2]).toMatch(/^SELECT pending_identity_key/);
+      expect(client.query).toHaveBeenCalledWith('SELECT pg_advisory_xact_lock(hashtext($1))', ['tmdb:tv:9512']);
+      const insert = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO task_queue'));
+      expect(insert[0]).toContain('source_classification_id');
+      const [, [taskType, payloadJson, priority, source, maxAttempts, recoveryAttempts, sourceId]] = insert;
+      expect({ taskType, priority, source, maxAttempts, recoveryAttempts, sourceId }).toEqual({
+        taskType: 'classification', priority: 2, source: 'stale_decision_rerun', maxAttempts: 5,
+        recoveryAttempts: 1, sourceId: 512,
+      });
+      expect(JSON.parse(payloadJson)).toMatchObject({ retry_count: 2, max_retries: 4 });
+      expect(retryReceiptRecorder).toHaveBeenCalledWith(expect.objectContaining({ client, classificationId: 512, retryTaskId: 9950 }));
+      const insertIndex = sqlCalls().findIndex(sql => sql.includes('INSERT INTO task_queue'));
+      const statusIndex = sqlCalls().findIndex(sql => sql.includes("status = 'reclassified'"));
+      expect(statusIndex).toBeGreaterThan(insertIndex);
+      expect(order).toEqual(['check', 'receipt']);
+      expect(mockRecordOutcome).toHaveBeenCalledWith(512, expect.objectContaining({
+        type: 'retried', source: 'stale_decision_rerun', replacement_task_id: 9950,
+      }), { client });
+    });
+
+    test('requires the caller-owned once-per-item check', async () => {
+      prepareStale();
+      const result = await service.retrySingle({ classificationId: 512, taskSource: 'stale_decision_rerun' });
+      expect(result).toMatchObject({ skipped: true, reasonCode: 'stale_rerun_check_required' });
+      expect(sqlCalls().some(sql => sql.includes('INSERT INTO task_queue'))).toBe(false);
+      expect(mockRecordOutcome).not.toHaveBeenCalled();
+    });
+
+    test('a refused check leaves the row untouched', async () => {
+      prepareStale();
+      const result = await service.retrySingle({
+        classificationId: 512, taskSource: 'stale_decision_rerun',
+        retryEligibilityCheck: async () => ({ eligible: false, reasonCode: 'stale_rerun_ineligible' }),
+      });
+      expect(result).toMatchObject({ skipped: true, reasonCode: 'stale_rerun_ineligible' });
+      expect(sqlCalls().some(sql => sql.includes('INSERT INTO task_queue') || sql.includes("status = 'reclassified'"))).toBe(false);
+    });
+
+    test('a row whose identity changed before its lock is skipped', async () => {
+      prepareStale({ ...staleRow, pending_identity_key: 'tmdb:tv:1' });
+      client.query.mockImplementation(async sql => {
+        if (sql === 'BEGIN' || sql === 'COMMIT' || sql.startsWith('SET LOCAL') || sql.includes('pg_advisory')) return { rows: [] };
+        if (sql.startsWith('SELECT pending_identity_key')) return { rows: [{ pending_identity_key: 'tmdb:tv:9512' }] };
+        if (sql.includes('FROM classification_history')) return { rows: [{ ...staleRow, pending_identity_key: 'tmdb:tv:1' }] };
+        throw new Error(`Unexpected query: ${sql}`);
+      });
+      const result = await service.retrySingle({
+        classificationId: 512, taskSource: 'stale_decision_rerun', retryEligibilityCheck: async () => ({ eligible: true }),
+      });
+      expect(result).toMatchObject({ skipped: true, reasonCode: 'recovery_identity_changed' });
+    });
+  });
+
+  test('every retry task insert carries its source History row id', async () => {
+    client.query.mockImplementation(async sql => {
+      if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [] };
+      if (sql.includes('FROM classification_history')) return { rows: [{
+        id: '9007199254740993', tmdb_id: 4, media_type: 'movie', title: 'Big id', status: 'awaiting_decision', metadata: {},
+      }] };
+      if (sql.includes('INSERT INTO task_queue')) return { rows: [{ id: 9960 }] };
+      if (sql.includes("status = 'reclassified'")) return { rowCount: 1, rows: [] };
+      throw new Error(`Unexpected query: ${sql}`);
+    });
+    jest.spyOn(service, 'hasPendingClassificationTask').mockResolvedValue(null);
+    jest.spyOn(service, 'resolveMediaItemId').mockResolvedValue(null);
+    jest.spyOn(service, 'cleanupClassificationArtifacts').mockResolvedValue();
+    jest.spyOn(service, 'cleanupEnrichmentState').mockResolvedValue({});
+    followupService.enqueueMetadataEnrichmentTask.mockResolvedValue({});
+    expect(await service.retrySingle({ classificationId: '9007199254740993', actor: 'admin' })).toMatchObject({ queued: true });
+    const insert = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO task_queue'));
+    expect(insert[1]).toHaveLength(7);
+    expect(insert[1][6]).toBe('9007199254740993');
+    expect(insert[1].slice(2, 6)).toEqual([2, 'manual_retry', 5, 0]);
   });
 
   test('retrySingle preserves retry_count for scheduler-sourced (auto) retries', async () => {

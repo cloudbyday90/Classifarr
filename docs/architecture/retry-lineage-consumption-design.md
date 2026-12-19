@@ -95,6 +95,15 @@ because enqueue already retires the source as reclassified. Continue ordinary
 classification for unrelated task sources without granting lineage authority
 to their metadata. Keep genuine SQL failures and stale claims distinct.
 
+Amended 2026-12-19 by the
+[stale decision re-run lifecycle](stale-decision-rerun-lifecycle-design.md): a
+terminal lineage refusal of a task created from a History row now reopens that
+row as `failed` in the same statement, while the row still names the refused
+task as its replacement. Recovery reuses the manual-retry authority: a
+server-side recheck under the row lock and a fresh lineage capture from what the
+source still owns. Owners are unchanged, and no replacement History row or
+outcome is written. The refused task itself stays terminal.
+
 On reclaim, look up the committed replacement under the live claim before
 checking current owners. Later valid transfers do not undo that commit. If
 routing admission exists, observe its existing routed or unconfirmed result

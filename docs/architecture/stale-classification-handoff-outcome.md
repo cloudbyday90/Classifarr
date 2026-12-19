@@ -2,6 +2,10 @@
 
 ## Implemented — 2026-10-10
 
+Superseded 2026-12-19: stale rows no longer become `pending`; see the
+[stale decision re-run lifecycle](stale-decision-rerun-lifecycle-design.md).
+Eligibility, bounds and the receipt remain.
+
 The daily stale-decision scheduler now uses a bounded transactional repository.
 Queue admission and the history transition either both commit or neither does.
 New tasks retain the originating history reference; history keeps the task ID

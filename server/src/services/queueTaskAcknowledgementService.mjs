@@ -2,8 +2,34 @@
 import { normalizeQueueTaskFailureReasonId, QUEUE_TASK_LOG_REASON_IDS } from './queueTaskFailureReason.mjs';
 import { classificationMetadataFailureLogFields } from './classificationMetadataFailure.mjs';
 import { observedRetryLineageRefusalCategory, RETRY_LINEAGE_REFUSED } from './classificationRetryLineageContract.mjs';
+import { FAILED_TASK_ENDED_CODE_SQL, REOPEN_ENDED_RETRY_SOURCES_CTE } from './classificationRetrySourceOutcomeSql.mjs';
 
 const RETRY_DELAYS = [30, 60, 120, 300, 600];
+// A terminal failure reopens the History row this task was created from, in the same statement.
+// RETURNING yields the new status and error_message; a scheduled retry has no ended_state.
+const FAIL_CLAIM_SQL = `WITH lineage_claim AS MATERIALIZED (
+    SELECT visible_at FROM task_queue
+    WHERE $2 = 'task_retry_lineage_refused' AND id = $1 AND status = 'processing' AND claim_token = $3::uuid
+    FOR UPDATE
+  ),
+  ended AS (
+    UPDATE task_queue
+    SET status = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN 'failed' ELSE 'pending' END,
+        error_message = $2, attempts = attempts + 1, claim_token = NULL, visible_at = NULL,
+        retry_lineage_refusal_category = CASE WHEN task_type = 'classification' THEN $5::text END,
+        completed_at = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN NOW() ELSE NULL END,
+        started_at = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN started_at ELSE NULL END,
+        next_retry_at = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN next_retry_at
+          ELSE NOW() + ($4::integer[])[LEAST(attempts + 1, 5)] * INTERVAL '1 second' END
+    WHERE id = $1 AND status = 'processing' AND claim_token = $3::uuid
+      AND ($2 <> 'task_retry_lineage_refused' OR EXISTS (
+        SELECT 1 FROM lineage_claim WHERE clock_timestamp() < visible_at
+      ))
+    RETURNING id, task_type, attempts, max_attempts, status, source_classification_id, created_at,
+      CASE WHEN status = 'failed' THEN 'failed' END AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
+  ),
+  ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+  SELECT task_type, attempts, max_attempts, status FROM ended`;
 const CLAIM_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const isQueueClaimToken = value => typeof value === 'string' && CLAIM_TOKEN.test(value);
 
@@ -53,24 +79,7 @@ export class QueueTaskAcknowledgementService {
     const category = reason === RETRY_LINEAGE_REFUSED ? observedRetryLineageRefusalCategory(observedFailure) : null;
     try {
       // Attempt budget is authoritative in the row, not in an old worker's copy.
-      const update = await this.db.query(`WITH lineage_claim AS MATERIALIZED (
-          SELECT visible_at FROM task_queue
-          WHERE $2 = 'task_retry_lineage_refused' AND id = $1 AND status = 'processing' AND claim_token = $3::uuid
-          FOR UPDATE
-        )
-        UPDATE task_queue
-        SET status = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN 'failed' ELSE 'pending' END,
-            error_message = $2, attempts = attempts + 1, claim_token = NULL, visible_at = NULL,
-            retry_lineage_refusal_category = CASE WHEN task_type = 'classification' THEN $5::text END,
-            completed_at = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN NOW() ELSE NULL END,
-            started_at = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN started_at ELSE NULL END,
-            next_retry_at = CASE WHEN $2 IN ('task_metadata_not_found', 'task_retry_lineage_refused') OR attempts + 1 >= max_attempts THEN next_retry_at
-              ELSE NOW() + ($4::integer[])[LEAST(attempts + 1, 5)] * INTERVAL '1 second' END
-        WHERE id = $1 AND status = 'processing' AND claim_token = $3::uuid
-          AND ($2 <> 'task_retry_lineage_refused' OR EXISTS (
-            SELECT 1 FROM lineage_claim WHERE clock_timestamp() < visible_at
-          ))
-        RETURNING task_type, attempts, max_attempts, status`, [taskId, reason, claimToken, RETRY_DELAYS, category]);
+      const update = await this.db.query(FAIL_CLAIM_SQL, [taskId, reason, claimToken, RETRY_DELAYS, category]);
       const row = update.rows?.[0];
       if (!row) return this.rejected(taskId);
       const terminal = row.status === 'failed';

@@ -12,6 +12,67 @@ import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
 import { parsePayload } from '../utils/queueHelpers.mjs';
 import { requireQueueTaskId } from './queueTaskId.mjs';
+import {
+    FAILED_TASK_ENDED_CODE_SQL,
+    REOPEN_ENDED_RETRY_SOURCES_CTE,
+    RESTORE_REVIVED_RETRY_SOURCES_CTE,
+} from './classificationRetrySourceOutcomeSql.mjs';
+
+// Ending a task created from a History row reopens that row in the same statement; reviving the
+// task restores the handoff. Each statement keeps the original guards and its result rows.
+const REVIVABLE_FAILED_TASK = `status = 'failed'
+           AND error_message IS DISTINCT FROM 'task_retry_lineage_refused'
+           AND NOT EXISTS (SELECT 1 FROM queue_identity_repair_receipts repair WHERE repair.task_id=task_queue.id)`;
+const RETRY_TASK_SQL = `WITH revived AS (
+         UPDATE task_queue
+         SET status = 'pending', attempts = 0, error_message = NULL, next_retry_at = NOW()
+         WHERE id = $1 AND ${REVIVABLE_FAILED_TASK}
+         RETURNING id, task_type, payload, source_classification_id
+       ),
+       ${RESTORE_REVIVED_RETRY_SOURCES_CTE}
+       SELECT id, task_type, payload FROM revived`;
+const RETRY_ALL_FAILED_TASKS_SQL = `WITH revived AS (
+         UPDATE task_queue
+         SET status = 'pending', attempts = 0, error_message = NULL, next_retry_at = NOW()
+         WHERE ${REVIVABLE_FAILED_TASK}
+         RETURNING id, task_type, payload, source_classification_id
+       ),
+       ${RESTORE_REVIVED_RETRY_SOURCES_CTE}
+       SELECT id, task_type, payload FROM revived`;
+const DISMISS_FAILED_TASK_SQL = `WITH ended AS (
+         DELETE FROM task_queue
+         WHERE id = $1 AND status = 'failed'
+         RETURNING id, task_type, payload, source_classification_id, created_at,
+           'dismissed'::text AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
+       ),
+       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       SELECT id, task_type, payload FROM ended`;
+const CLEAR_FAILED_TASKS_SQL = `WITH ended AS (
+         DELETE FROM task_queue
+         WHERE status = 'failed'
+         RETURNING id, task_type, payload, source_classification_id, created_at,
+           'dismissed'::text AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
+       ),
+       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       SELECT task_type, payload FROM ended`;
+const CANCEL_TASK_SQL = `WITH ended AS (
+         UPDATE task_queue
+         SET status = 'cancelled', completed_at = NOW()
+         WHERE id = $1 AND status = 'pending'
+         RETURNING id, task_type, payload, source_classification_id, created_at,
+           'cancelled'::text AS ended_state, 'task_cancelled'::text AS ended_code
+       ),
+       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       SELECT id, task_type, payload FROM ended`;
+const CANCEL_ALL_PENDING_TASKS_SQL = `WITH ended AS (
+         UPDATE task_queue
+         SET status = 'cancelled', completed_at = NOW()
+         WHERE status = 'pending'
+         RETURNING id, task_type, payload, source_classification_id, created_at,
+           'cancelled'::text AS ended_state, 'task_cancelled'::text AS ended_code
+       ),
+       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       SELECT id, task_type, payload FROM ended`;
 
 export class QueueMutationService {
     constructor(deps = {}) {
@@ -43,12 +104,7 @@ export class QueueMutationService {
             }
 
             const result = await this.db.query(
-                `UPDATE task_queue
-         SET status = 'pending', attempts = 0, error_message = NULL, next_retry_at = NOW()
-         WHERE id = $1 AND status = 'failed'
-           AND error_message IS DISTINCT FROM 'task_retry_lineage_refused'
-           AND NOT EXISTS (SELECT 1 FROM queue_identity_repair_receipts repair WHERE repair.task_id=task_queue.id)
-         RETURNING id, task_type, payload`,
+                RETRY_TASK_SQL,
                 [taskId]
             );
             if (result.rowCount === 0) {
@@ -82,9 +138,7 @@ export class QueueMutationService {
             }
 
             const result = await this.db.query(
-                `DELETE FROM task_queue
-         WHERE id = $1 AND status = 'failed'
-         RETURNING id, task_type, payload`,
+                DISMISS_FAILED_TASK_SQL,
                 [taskId]
             );
             if (result.rowCount === 0) {
@@ -118,10 +172,7 @@ export class QueueMutationService {
             }
 
             const result = await this.db.query(
-                `UPDATE task_queue
-         SET status = 'cancelled', completed_at = NOW()
-         WHERE id = $1 AND status = 'pending'
-         RETURNING id, task_type, payload`,
+                CANCEL_TASK_SQL,
                 [taskId]
             );
             if (result.rowCount === 0) {
@@ -162,8 +213,7 @@ export class QueueMutationService {
     async clearFailedTasks() {
         try {
             const result = await this.db.query(
-                `DELETE FROM task_queue WHERE status = 'failed'
-                 RETURNING task_type, payload`
+                CLEAR_FAILED_TASKS_SQL
             );
             this.logger.info('Cleared failed tasks', { count: result.rowCount });
 
@@ -193,12 +243,7 @@ export class QueueMutationService {
     async retryAllFailedTasks() {
         try {
             const result = await this.db.query(
-                `UPDATE task_queue
-         SET status = 'pending', attempts = 0, error_message = NULL, next_retry_at = NOW()
-         WHERE status = 'failed'
-           AND error_message IS DISTINCT FROM 'task_retry_lineage_refused'
-           AND NOT EXISTS (SELECT 1 FROM queue_identity_repair_receipts repair WHERE repair.task_id=task_queue.id)
-         RETURNING id, task_type, payload`
+                RETRY_ALL_FAILED_TASKS_SQL
             );
             this.logger.info('Retrying all failed tasks', { count: result.rowCount });
 
@@ -228,10 +273,7 @@ export class QueueMutationService {
     async cancelAllPendingTasks() {
         try {
             const result = await this.db.query(
-                `UPDATE task_queue
-         SET status = 'cancelled', completed_at = NOW()
-         WHERE status = 'pending'
-         RETURNING id, task_type, payload`
+                CANCEL_ALL_PENDING_TASKS_SQL
             );
             this.logger.info('Cancelled all pending tasks', { count: result.rowCount });
 

@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-11-21T14:52:45.085Z
--- Latest Migration: 20261122_200000_widen_reclassification_history_links.sql
+-- Generated: 2026-12-19T18:08:40.923Z
+-- Latest Migration: 20261219_120000_task_queue_source_classification_link.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -9149,9 +9149,11 @@ CREATE TABLE public.task_queue (
     claim_token uuid,
     routing_classification_id bigint,
     retry_lineage_refusal_category text,
+    source_classification_id bigint,
     CONSTRAINT task_queue_classification_recovery_attempts_check CHECK (((classification_recovery_attempts >= 0) AND (classification_recovery_attempts <= 1))),
     CONSTRAINT task_queue_retry_lineage_refusal_category_check CHECK ((retry_lineage_refusal_category = ANY (ARRAY['proof_unavailable'::text, 'source_relationship'::text, 'item_identity'::text, 'media_request_links'::text, 'webhook_links'::text]))),
     CONSTRAINT task_queue_routing_classification_id_check CHECK ((routing_classification_id > 0)),
+    CONSTRAINT task_queue_source_classification_id_check CHECK ((source_classification_id > 0)),
     CONSTRAINT task_queue_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('processing'::character varying)::text, ('completed'::character varying)::text, ('failed'::character varying)::text, ('cancelled'::character varying)::text])))
 )
 WITH (fillfactor='75', autovacuum_vacuum_scale_factor='0.01', autovacuum_vacuum_threshold='50', autovacuum_analyze_scale_factor='0.05', autovacuum_vacuum_cost_delay='2', autovacuum_vacuum_insert_scale_factor='0.02', autovacuum_vacuum_insert_threshold='500');
@@ -9190,6 +9192,13 @@ COMMENT ON COLUMN public.task_queue.stage_history IS 'JSON array of completed cl
 --
 
 COMMENT ON COLUMN public.task_queue.routing_classification_id IS 'Durable automatic-routing write barrier for this command. Never reset on retry. No history FK: history retention must not remove replay protection.';
+
+
+--
+-- Name: COLUMN task_queue.source_classification_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.task_queue.source_classification_id IS 'History row this classification task was created from. Set by retry and stale decision re-run handoffs. No history FK: history and queue retention are independent.';
 
 
 --
@@ -14902,6 +14911,13 @@ CREATE INDEX idx_task_queue_processing_stale ON public.task_queue USING btree (s
 
 
 --
+-- Name: idx_task_queue_source_classification; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_task_queue_source_classification ON public.task_queue USING btree (source_classification_id) WHERE (source_classification_id IS NOT NULL);
+
+
+--
 -- Name: idx_task_queue_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -19181,6 +19197,7 @@ FROM unnest(ARRAY[
     '20261121_190000_add_retry_lineage_refusal_category.sql',
     '20261122_180000_widen_classification_intake_receipt_link.sql',
     '20261122_190000_widen_manual_routing_check_classification_id.sql',
-    '20261122_200000_widen_reclassification_history_links.sql'
+    '20261122_200000_widen_reclassification_history_links.sql',
+    '20261219_120000_task_queue_source_classification_link.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

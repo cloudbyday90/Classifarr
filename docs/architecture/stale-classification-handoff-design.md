@@ -2,6 +2,10 @@
 
 ## Decision — 2026-10-10
 
+Superseded 2026-12-19: stale rows no longer become `pending`; see the
+[stale decision re-run lifecycle](stale-decision-rerun-lifecycle-design.md).
+Eligibility, bounds and the receipt remain.
+
 Fix the scheduler's proven handoff defect before offering identity repair from a
 failed maintenance task. Previously it reset every old `awaiting_decision` row to
 `pending`, then separately inserted tasks. An insert failure left a pending

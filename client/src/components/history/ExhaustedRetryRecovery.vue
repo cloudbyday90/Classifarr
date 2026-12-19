@@ -5,14 +5,25 @@
     class="rounded-lg border border-gray-600 bg-background p-4 space-y-3"
     aria-label="Classification retry recovery"
   >
-    <h4 class="font-semibold">
-      Automatic retries stopped
-    </h4>
-    <p class="text-sm text-gray-300">
-      Repeated AI failures used up this item's automatic retries. Check that your AI
-      provider and model are available, then retry classification. This starts a new
-      limited set of attempts; normal routing checks still apply.
-    </p>
+    <template v-if="taskEnded">
+      <h4 class="font-semibold">
+        Classification task ended without a result
+      </h4>
+      <p class="text-sm text-gray-300">
+        The classification task started for this item {{ endedDescription }}. Retry
+        classification to start a new task; normal routing checks still apply.
+      </p>
+    </template>
+    <template v-else>
+      <h4 class="font-semibold">
+        Automatic retries stopped
+      </h4>
+      <p class="text-sm text-gray-300">
+        Repeated AI failures used up this item's automatic retries. Check that your AI
+        provider and model are available, then retry classification. This starts a new
+        limited set of attempts; normal routing checks still apply.
+      </p>
+    </template>
     <Button
       :disabled="settled"
       :loading="busy"
@@ -46,10 +57,24 @@ const message = ref('')
 let active = true
 onBeforeUnmount(() => { active = false })
 
+const RECOVERY_REASON_CODES = new Set(['retry_exhausted', 'retry_task_ended'])
+const ENDED_DESCRIPTIONS = Object.freeze({
+  failed: 'stopped before saving a result',
+  cancelled: 'was cancelled',
+  dismissed: 'was dismissed from the queue',
+})
+
 // History keys this component by record ID. The POST rechecks current server state.
 const eligible = computed(() => props.classification.status === 'failed' &&
   props.classification.retry_recovery?.eligible === true &&
-  props.classification.retry_recovery?.reasonCode === 'retry_exhausted')
+  RECOVERY_REASON_CODES.has(props.classification.retry_recovery?.reasonCode))
+const taskEnded = computed(() => props.classification.retry_recovery?.reasonCode === 'retry_task_ended')
+const endedDescription = computed(() => {
+  const state = props.classification.metadata?.retry_task_outcome?.state
+  return typeof state === 'string' && Object.hasOwn(ENDED_DESCRIPTIONS, state)
+    ? ENDED_DESCRIPTIONS[state]
+    : ENDED_DESCRIPTIONS.failed
+})
 
 async function retry() {
   if (!eligible.value || busy.value || settled.value) return

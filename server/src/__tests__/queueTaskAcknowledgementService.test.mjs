@@ -49,6 +49,20 @@ test.each(['pending', 'failed'])('accepted %s failure uses returned authoritativ
   expect(db.query.mock.calls[0][1]).toEqual([1, 'task_processing_failed', token, [30, 60, 120, 300, 600], null]);
 });
 
+test('a terminal failure reopens the linked History source in the same statement', async () => {
+  db.query.mockResolvedValue({ rows: [{ task_type: 'classification', status: 'failed', attempts: 5, max_attempts: 5 }] });
+  expect(await service.fail(1, 'task_metadata_not_found', token)).toBe(true);
+  expect(db.query).toHaveBeenCalledTimes(1);
+  const [sql] = db.query.mock.calls[0];
+  expect(sql).toMatch(/ended AS \(\s*UPDATE task_queue/);
+  expect(sql).toContain("CASE WHEN status = 'failed' THEN 'failed' END AS ended_state");
+  expect(sql).toContain("CASE WHEN error_message ~ '^task_[a-z0-9_]{1,100}$' THEN error_message ELSE 'task_processing_failed' END AS ended_code");
+  expect(sql).toContain('reopened_retry_sources AS (');
+  expect(sql).toMatch(/SELECT task_type, attempts, max_attempts, status FROM ended\s*$/);
+  expect(sql).toContain("WHERE id = $1 AND status = 'processing' AND claim_token = $3::uuid");
+  expect(sql).not.toContain('${');
+});
+
 test.each([
   ['task_retry_lineage_refused', new RetryLineageRefusal('media_request_links'), 'media_request_links'],
   ['task_retry_lineage_refused', { category: 'media_request_links' }, null],

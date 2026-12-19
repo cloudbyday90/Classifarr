@@ -441,6 +441,24 @@ describe('History enhancements behavior', () => {
     expect(wrapper.text()).toContain('office 18% (+5)')
   })
 
+  it('labels a stale decision re-run outcome source', async () => {
+    apiMock.getHistory.mockResolvedValueOnce({
+      data: [{
+        ...baseHistoryRows[1],
+        metadata: { classification_details: { outcome_link: {
+          type: 'retried', source: 'stale_decision_rerun', replacement_task_id: 77,
+        } } },
+      }],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+    })
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Stale Decision Re-run')
+    expect(wrapper.text()).not.toContain('stale_decision_rerun')
+    wrapper.unmount()
+  })
+
   it('keeps the rendered node for each adjacent large timeline ID when the events reorder', async () => {
     const [first, second] = baseHistoryRows[0].history_events
     const row = reactive({

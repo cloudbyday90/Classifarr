@@ -22,6 +22,7 @@ test('bounds candidate selection and excludes routed, legacy and consumed jobs i
   expect(sql).toContain("status = 'failed'");
   expect(sql).toContain('library_id IS NULL');
   expect(sql).toContain('retry_recovery_attempts = 0');
+  expect(sql.replace(/\s+/g, ' ')).toContain("AND NOT COALESCE(history.metadata #>> '{retry_task_outcome,task_id}' = history.metadata #>> '{classification_details,outcome_link,replacement_task_id}', false)");
   expect(args[1]).toBe(900000);
   expect(args[2]).toBe(5);
 });

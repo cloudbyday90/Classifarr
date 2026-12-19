@@ -1332,7 +1332,7 @@ describe('QueueService', () => {
 
             expect(result).toEqual({ success: true, count: 3 });
             expect(db.query).toHaveBeenCalledWith(
-                expect.stringMatching(/DELETE FROM task_queue WHERE status = 'failed'/),
+                expect.stringMatching(/DELETE FROM task_queue\s+WHERE status = 'failed'[\s\S]*reopened_retry_sources/),
             );
         });
 

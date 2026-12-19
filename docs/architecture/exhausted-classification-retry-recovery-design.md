@@ -46,6 +46,14 @@ per-item results rather than treating HTTP 200 as queue success, prevents duplic
 clicks, and announces progress/outcome without requiring another acknowledgement.
 The POST endpoint remains the authority; stale History data cannot grant a retry.
 
+Added 2026-12-19: a History row reopened as `failed` because the task created
+from it failed, was cancelled or was dismissed gets a second, additive shape,
+`retry_recovery = {eligible: true, reasonCode: 'retry_task_ended'}`. Only
+`manual_retry` accepts it, with the same locked recheck, fresh budget and
+duplicate-task check. Automatic recovery is unchanged and still accepts only the
+`retry_exhausted` shape. See the
+[stale decision re-run lifecycle](stale-decision-rerun-lifecycle-design.md).
+
 ## Research and tradeoffs — reviewed 2026-09-20
 
 Sources were discovered with online search and opened before use.

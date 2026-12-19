@@ -16,9 +16,41 @@ describe('exhausted retry recovery', () => {
     { ...classification, retry_recovery: null },
     { ...classification, retry_recovery: { eligible: true, reasonCode: 'unknown' } },
     { ...classification, retry_recovery: { eligible: 'true', reasonCode: 'retry_exhausted' } },
+    { ...classification, retry_recovery: { eligible: false, reasonCode: 'retry_task_ended' } },
+    { ...classification, status: 'reclassified', retry_recovery: { eligible: true, reasonCode: 'retry_task_ended' } },
   ])('does not infer eligibility from incomplete or stale state', row => {
     expect(render(row).find('button').exists()).toBe(false)
     expect(retryClassifications).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['failed', 'stopped before saving a result'],
+    ['cancelled', 'was cancelled'],
+    ['dismissed', 'was dismissed from the queue'],
+    [undefined, 'stopped before saving a result'],
+    ['unexpected', 'stopped before saving a result'],
+  ])('explains a %s retry task that ended without a result', async (state, text) => {
+    const row = {
+      ...classification,
+      retry_recovery: { eligible: true, reasonCode: 'retry_task_ended' },
+      metadata: { retry_task_outcome: { state, code: 'task_metadata_not_found', task_id: '9' } },
+    }
+    retryClassifications.mockResolvedValue({ data: { results: [{ classificationId: 71, queued: true }] } })
+    const wrapper = render(row)
+    expect(wrapper.text()).toContain('Classification task ended without a result')
+    expect(wrapper.text()).toContain(`The classification task started for this item ${text}.`)
+    expect(wrapper.text()).not.toContain('Automatic retries stopped')
+    expect(wrapper.text()).not.toContain('unexpected')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(retryClassifications).toHaveBeenCalledExactlyOnceWith([71])
+    expect(wrapper.get('[role="status"]').text()).toContain('Classification retry queued.')
+  })
+
+  it('keeps the exhausted retry copy for exhausted rows', () => {
+    const wrapper = render()
+    expect(wrapper.text()).toContain('Automatic retries stopped')
+    expect(wrapper.text()).not.toContain('ended without a result')
   })
 
   it('announces pending/success and prevents duplicate submissions', async () => {

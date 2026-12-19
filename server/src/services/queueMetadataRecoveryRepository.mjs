@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { REQUEST_IDENTITY_WHITESPACE_SQL as WHITESPACE } from './requestIdentitySqlWhitespace.mjs';
 import { randomUUID } from 'node:crypto';
+import { RESTORE_REVIVED_RETRY_SOURCES_CTE } from './classificationRetrySourceOutcomeSql.mjs';
 
 // Fixed SQL shared by enrollment, claim and completion; never supplied by callers.
 const ELIGIBLE = `t.task_type='classification' AND t.status='failed'
@@ -30,6 +31,15 @@ const ELIGIBLE = `t.task_type='classification' AND t.status='failed'
   AND NOT EXISTS (SELECT 1 FROM classification_history h
     WHERE h.tmdb_id::text=t.payload->>'tmdb_id' AND h.media_type=t.payload->>'media_type'
       AND h.created_at >= t.created_at)`;
+// A revived task created from a History row restores that row's handoff in the same statement.
+// Retry payloads carry `media` and are not eligible today; this keeps the rule uniform.
+const REVIVE_SQL = `WITH revived AS (
+    UPDATE task_queue t SET status='pending',
+      error_message=NULL, next_retry_at=clock_timestamp(), completed_at=NULL, started_at=NULL
+    WHERE t.id=$1 AND ${ELIGIBLE} RETURNING t.id, t.task_type, t.source_classification_id
+  ),
+  ${RESTORE_REVIVED_RETRY_SOURCES_CTE}
+  SELECT id FROM revived`;
 
 export function createQueueMetadataRecoveryRepository(db) {
   return {
@@ -76,10 +86,7 @@ export function createQueueMetadataRecoveryRepository(db) {
           await tx.query('LOCK TABLE tmdb_config IN SHARE MODE');
           if (!await validateConfiguration(tx)) outcome = 'configuration_changed';
           else {
-            // sql-interpolation: ELIGIBLE is fixed module-owned SQL; task ID is bound.
-            const update = await tx.query(`UPDATE task_queue t SET status='pending',
-              error_message=NULL, next_retry_at=clock_timestamp(), completed_at=NULL, started_at=NULL
-              WHERE t.id=$1 AND ${ELIGIBLE} RETURNING t.id`, [claim.id]);
+            const update = await tx.query(REVIVE_SQL, [claim.id]);
             recovered = update.rowCount === 1;
             if (recovered) await tx.query(`UPDATE classification_intake_receipts
               SET status_id='retry_scheduled', finished_at=NULL, updated_at=clock_timestamp()

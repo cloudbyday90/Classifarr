@@ -18,6 +18,20 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
   security headers are unchanged in every header configuration.
 - **Server tooling** — Update `@types/node` to `24.19.5` and Knip to `6.55.0`.
 
+### Fixed
+
+- **Stale decisions** — The daily re-run of unanswered decisions no longer
+  leaves a History row in `pending`. It uses the classification retry path: the
+  original row becomes reclassified with a link to its new task, a duplicate
+  live task is not created, and its in-app notification is removed. Each item
+  is re-run automatically at most once, including items re-run by earlier
+  versions.
+- **Retry tasks that end without a result** — When a classification task
+  started from a History row fails for good, is cancelled or is dismissed, the
+  row is reopened as failed with a Retry Classification action. Retrying the
+  task from the queue restores the original link. A new task column records
+  which History row each retry task came from.
+
 ### Security
 
 - **Version parsing** — Update every semver copy in both workspaces to address

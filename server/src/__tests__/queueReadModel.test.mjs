@@ -246,7 +246,7 @@ describe('QueueReadModel', () => {
         expect(rows).toEqual([row]);
         expect(db.query).toHaveBeenCalledWith(
             expect.stringContaining("WHERE t.status = 'failed'"),
-            [7, 'task_retry_lineage_refused', ['manual_retry', 'retry_queue', 'provider_recovery', 'historic_route_safety_refresh']]
+            [7, 'task_retry_lineage_refused', ['manual_retry', 'retry_queue', 'provider_recovery', 'historic_route_safety_refresh', 'stale_decision_rerun']]
         );
         const sql = db.query.mock.calls[0][0];
         expect(sql).toContain('LEFT JOIN queue_metadata_recovery r ON r.task_id=t.id');
