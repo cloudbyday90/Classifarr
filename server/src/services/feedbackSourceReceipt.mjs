@@ -23,12 +23,6 @@ export async function readFeedbackSourceReplay(client, classificationId, fingerp
     return { feedbackId: receipt.feedback_id, replayed: true };
 }
 
-export async function assertFeedbackSourceUnused(client, classificationId) {
-    if ((await client.query('SELECT 1 FROM policy_feedback_sources WHERE classification_id=$1', [classificationId])).rows.length) {
-        throw sourceConflict();
-    }
-}
-
 // Caller holds the source history lock; the receipt and feedback share its transaction.
 export async function recordFeedbackSource(client, { classificationId, feedbackId, intake, fingerprint,
     classification = null, selectedLibraryId = null, reviewEvidence = null }) {
