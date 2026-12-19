@@ -13,6 +13,10 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 
 - **Code scanning** — Update all four CodeQL Action pins to `4.39.7` and
   advance the exact revision asserted by the workflow tests.
+- **Server dependencies** — Update helmet to `9.0.0`, express-rate-limit to
+  `8.7.6` and js-yaml to `5.6.0`. Verify that the application and restore
+  security headers are unchanged in every header configuration.
+- **Server tooling** — Update `@types/node` to `24.19.5` and Knip to `6.55.0`.
 
 ### Security
 
