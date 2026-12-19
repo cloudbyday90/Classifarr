@@ -9,6 +9,14 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Security
+
+- **Server version parsing** — Update semver to `7.8.6` for jsonwebtoken and
+  the server's top-level copy to address GHSA-rfgr-cjwv-66j6.
+- **Client build tooling** — Update the exact Vite pin to `8.3.7` to address
+  GHSA-p4f5-76q4-ffq7. Verify the production build, production policy route
+  assets and client tests.
+
 ## [v0.49.6-beta] - 2026-12-13
 
 Development entries were consolidated on 2026-12-13. The
