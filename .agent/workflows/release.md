@@ -4,7 +4,7 @@ description: Prepare, verify, and explicitly authorize a Classifarr release
 
 # Classifarr release runbook
 
-Reviewed 2026-10-05. Commands run from the repository root unless noted.
+Reviewed 2026-12-20. Commands run from the repository root unless noted.
 The checked-in workflow and validators are authoritative; this document does not
 authorize publication, live deployment, or a version bump.
 
@@ -22,7 +22,38 @@ git tag --sort=-v:refname
 
 Use the saved GitHub CLI login. Do not print or copy tokens into commands, logs,
 Markdown, or artifacts. A local tag list alone cannot establish release state.
-Do not reuse a published version or silently carry unrelated changes.
+Do not reuse a published version or silently carry unrelated changes. In
+PowerShell a stale `GITHUB_TOKEN` can override the keyring login; clear it for
+each command: `$env:GITHUB_TOKEN = $null; gh ...`.
+
+### Close out the previous release and open pull requests
+
+Before freezing a new candidate, confirm the previous release has its outcome
+document and a published-release verifier result (section 5). If either is
+missing, finish it or record the gap in the new release's evidence.
+
+Review open pull requests, including Dependabot. Implement accepted changes as
+signed commits on `main`; do not merge pull-request branches. Close or comment
+on each pull request so the record shows its result.
+
+### Keep the release documents together
+
+Each release keeps three documents in `docs/architecture/`, following the
+v0.49.6-beta set:
+
+- `release-X.Y.Z-beta-design.md`: version, scope, maintainer choices (including
+  the publication choices in section 3) and the verification plan.
+- `release-X.Y.Z-beta-changelog-review.md`: archive fidelity and per-system
+  coverage from the changelog consolidation below.
+- `release-X.Y.Z-beta-outcome.md`: exact SHAs, image IDs, commands, results,
+  checklist outcomes and remaining gaps.
+
+### Know which results are preliminary
+
+Local Node and npm may differ from the pins in `.nvmrc` and
+`package.json#packageManager`. Record the versions used. Local results are then
+preliminary, and the exact-SHA CI run on the pushed commit is authoritative.
+Record the gap in the outcome document.
 
 Use Node from `.nvmrc` and npm from `package.json#packageManager`. Install from
 the three committed lockfiles with `npm ci`, `npm --prefix server ci`, and
@@ -61,6 +92,11 @@ npm run lint:docs
 npm run policy:product-language-audit
 git diff --check
 ```
+
+Release notes, the changelog, runtime files, client copy and operator docs must
+not use internal work labels such as "Phase 2", "P0-3" or "round 3".
+`docs/architecture` is exempt. The product-language audit catches most of them;
+reread the release notes as well.
 
 Finish and commit this documentation review before the frozen candidate rehearsal.
 Record its outcome and any omissions with the release evidence. Consolidation
@@ -126,6 +162,7 @@ Run the current checks; a prior successful run is not evidence for new changes:
 ```bash
 npm run lint
 npm run test:ci
+npm --prefix server run lint:knip
 npm audit
 npm --prefix server audit
 npm --prefix client audit
@@ -136,6 +173,13 @@ checks and the coverage ratchet. Both coverage reports must be fresh. Targeted
 tests alone do not replace the full release suite. Inspect advisory findings;
 do not blindly apply `npm audit fix --force`, suppress a scanner, or lower a
 coverage threshold to make a release green.
+
+`test:ci` does not run Knip, but CI does: run it so an unused export does not
+first fail on the pushed commit. Run server Jest suites through
+`server/scripts/run-jest.mjs`, as `CLAUDE.md` describes. On Windows, the
+`node24SecurityRuntime` case "DNS rejects embedded NUL input" fails locally
+and passes on Linux CI. Record it rather than treating it as waived. Rerun a
+suspected load flake alone and record the result.
 
 ### One-release npm exception and mandatory follow-up
 
@@ -152,12 +196,15 @@ passing ([decision and evidence](../../docs/architecture/release-0.49.4-beta-out
 This supersedes the previous hold for that exact release; it is not remediation
 and grants no deployment authority. Keep all other release checks unchanged.
 
-**Every release after v0.49.4-beta is blocked until this finding is remediated.**
-Verify actual installed parser resolution and all relevant local/CI/Docker copies,
-not merely a CLI version, workspace override or audit summary. Adopt an upstream
-patched npm release when available; any other strategy requires separate review.
-Record the exact fix, fresh toolchain/image evidence and closure before publishing
-any later release. Do not carry this exception forward automatically.
+The finding was closed for v0.49.5-beta: the pinned npm 12.2.2 resolves
+bundled `ip-address` 10.7.5 in the local and Linux builder copies, and the
+production image has no global package-manager paths
+([release outcome](../../docs/architecture/release-0.49.5-beta-outcome.md),
+[toolchain outcome](../../docs/architecture/npm-12-2-2-security-outcome.md)).
+For every later release, check the actual installed parser resolution again in
+the local, CI and Docker copies, not merely a CLI version, workspace override or
+audit summary. A new finding needs its own explicit maintainer decision. An
+exception never carries forward to another release.
 
 For schema changes, build a uniquely tagged **local verification image**, then
 use `IMAGE_NAME` with `db:dump-schema:container`, review and commit the resulting
@@ -165,10 +212,37 @@ use `IMAGE_NAME` with `db:dump-schema:container`, review and commit the resultin
 the release snapshot from a long-running live database. On PowerShell set
 `$env:IMAGE_NAME`; on Bash prefix the command with `IMAGE_NAME=<local-image>`.
 
+- Never run plain `db:dump-schema` or `db:check-schema`: they first dump or
+  verify the live Compose database. Use only the `:container` variants.
+- Always set `IMAGE_NAME` to a disposable tag such as
+  `classifarr:schema-snapshot-local`. The default is `classifarr:test`, which
+  may be an existing image. In PowerShell, also clear `DUMP_CONTAINER`
+  (`Remove-Item Env:DUMP_CONTAINER`).
+- The snapshot must be in its fresh-install form. PostgreSQL 18 re-reads some
+  definitions differently, such as a varchar `IN (...)` list. So after the dump,
+  repeat `db:check-schema:container` until a run leaves the file unchanged.
+  Compare the SHA-256 of `database/schema/current.sql` before and after each
+  run. Do not rely on the exit code or the "check passed" message: both can
+  report success while the file is being rewritten.
+- Update the `database/schema/current.sql` digest in
+  `server/src/scripts/inventoryWriterCompatibility/ownershipReview.json`, then
+  run `npm run inventory:ownership:check`.
+- Remove the disposable image afterwards.
+
 Run `docker:smoke:pgss` against that verification image. Require fresh startup,
 extension-file recovery, the supported PostgreSQL upgrade path and cleanup.
 Never attach live appdata to these tests. Container verification and host schema
 checks are distinct; use the same image identity throughout an image claim.
+
+Keep Docker work inside Classifarr's own disposable resources:
+
+- Do not use, rebuild or replace the maintainer's running local `classifarr`
+  container. Do not wipe its `./data` appdata or retire its images.
+- Leave other projects' containers, images and volumes alone, and do not prune
+  the shared build cache. Housekeeping follows the
+  [artifact maintenance skill](../../.agents/skills/classifarr-artifact-maintenance/SKILL.md).
+- Build images in the main session, not in delegated subagents.
+- Ask before compacting the Docker VM disk.
 
 For installation and routing evidence, use the existing isolated runners:
 
@@ -204,7 +278,13 @@ image IDs, commands, outcomes and remaining gaps in a separate outcome document.
 ## 3. Review main and publication controls
 
 Commit reviewed changes on `main`, push only that branch, and check the runs for
-the exact pushed SHA. Use `gh run list --commit <sha>` and
+the exact pushed SHA. Commits are SSH-signed through 1Password, so the
+maintainer must be present. Never bypass signing (`--no-gpg-sign`,
+`-c commit.gpgsign=false`). If signing fails with "failed to fill whole buffer",
+stop and ask the maintainer to unlock 1Password before retrying. Release tags
+are annotated with `git tag -a`; as of v0.49.6-beta they are not signed. Write
+commit messages to a file and use `git commit -F <file>`; PowerShell
+here-strings piped to `-F -` are unreliable. Use `gh run list --commit <sha>` and
 `gh run watch <run-id> --exit-status`. Require applicable CI, OSV, CodeQL,
 secret-scanning and image-scanning checks to pass; identify any intentionally
 skipped job rather than treating it as passed.
@@ -227,17 +307,36 @@ and dispatch from a `v*` release tag containing the tag-only guard, never from
 `main`. Do not run cleanup as a release verification test. The guard does not
 retroactively alter historical tagged workflows or replace secret-access controls.
 
-For v0.49.5-beta, the maintainer chose GitHub's full-release designation to set
-the Latest badge while retaining the beta identifier. The separately approved
-GitHub release-page retention followed the
-[release design](../../docs/architecture/release-0.49.5-beta-design.md)
-after successful publication verification.
+### Ask for the publication choices before tagging
 
-The workflow scopes the Latest designation and the automatic Docker Hub
-retention skip to one exact tag at a time. For v0.49.6-beta the maintainer
-chose both again: the tagged workflow publishes it as Latest and keeps every
-existing Docker Hub version tag. See the
-[release design](../../docs/architecture/release-0.49.6-beta-design.md).
+Ask the maintainer two choices for every release, and record the answers in the
+release design:
+
+1. **GitHub Latest badge.** By default a `-beta` tag publishes as a prerelease
+   without the Latest badge. The maintainer chose full-release status, keeping
+   the beta identifier, for
+   [v0.49.5-beta](../../docs/architecture/release-0.49.5-beta-design.md) and
+   [v0.49.6-beta](../../docs/architecture/release-0.49.6-beta-design.md).
+2. **Automatic Docker Hub retention.** By default `cleanup-old-releases` keeps
+   the newest five version tags and deletes older ones after promotion. Read
+   the live tag list and tell the maintainer exactly which tags it would
+   delete. It was skipped for v0.49.6-beta.
+
+Both exceptions are scoped to one exact tag, and the current scope is
+`v0.49.6-beta`. A new tag gets the defaults unless the scope is moved. To repeat
+a choice, retarget the exact tag in all of the following, in one reviewed
+`main` commit before tagging, and let CI pass on that SHA:
+
+- `.github/workflows/ci.yml`: the release step's `RELEASE_TAG` check, and the
+  `cleanup-old-releases` `if:`.
+- `server/src/scripts/checkReleaseCandidatePublicationWorkflow.mjs` and its
+  test, `server/src/__tests__/scripts/checkReleaseCandidatePublicationWorkflow.test.mjs`.
+- `server/src/scripts/checkRuntimeInstallationWorkflow.mjs`.
+
+Search the repository for the previous tag to catch any new copy. Deleting
+GitHub release pages after publication is a separate, explicitly approved
+cleanup. Archive them first, as in the
+[v0.49.5-beta outcome](../../docs/architecture/release-0.49.5-beta-outcome.md).
 
 ## 4. Publish only the approved tag
 
@@ -336,6 +435,11 @@ the exact deployed release tag and follow the
 [installation acceptance procedure](../../docs/architecture/release-acceptance-assembly.md).
 This is operator evidence, not an automatic inspection of every NAS or permission
 to retire compatibility code.
+
+The maintainer's production instance on Unraid is read-only for release work.
+Read-only diagnostics such as `psql` with `default_transaction_read_only=on`
+are allowed. Restarting, updating, changing settings (including `ALTER SYSTEM`)
+or changing data each need the maintainer's explicit approval for that action.
 
 If a local no-cache rebuild is explicitly requested, first inspect the active
 Compose project, overrides, mounts, backups and working-tree provenance. Use the
