@@ -50,6 +50,20 @@ describe('HistoryStatusSummary', () => {
   })
 
   it.each([
+    ['rerun_no_result', 'Re-run found nothing to record',
+      'The re-run finished without saving a new record for this item.'],
+    ['rerun_not_linked', 'Re-run finished; result not linked',
+      'The re-run ended, but its result could not be matched to a record.'],
+  ])('shows a settled re-run (%s) with the server reason and no task link', (stateId, label, reason) => {
+    const wrapper = render({ id: 1, status: 'reclassified', pending_reason: reason, status_summary: summary(stateId) })
+    expect(wrapper.text()).toContain(label)
+    expect(wrapper.text()).toContain(reason)
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/rerun_|reclassified/)
+  })
+
+  it.each([
     ['9007199254740993', '9007199254740993'],
     [42, 42],
     ['42', 42],

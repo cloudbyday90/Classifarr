@@ -17,6 +17,8 @@ export const STALE_DECISION_RERUN_TASK_SOURCE = 'stale_decision_rerun';
 export const RETRY_TASK_ENDED_REASON_CODE = 'retry_task_ended';
 export const LEGACY_PENDING_UNRESOLVED_REASON_CODE = 'legacy_pending_unresolved';
 export const PENDING_STATUS_REPAIR_VERSION = 'classification.pending_status_repair.v1';
+/** Audit note on a re-run's source row: how its finished task was settled. */
+export const RETRY_TASK_RESOLUTION_VERSION = 'classification.retry_task_resolution.v1';
 
 const RETRY_TASK_OUTCOME_STATES = new Set(['failed', 'cancelled', 'dismissed']);
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : null;

@@ -101,4 +101,20 @@ describe('Command Center evaluation SWR wiring', () => {
       expect(result.automaticRerunStatus.value).toBeNull()
     }
   })
+  it('exposes the saved re-run result check status from the pending snapshot', () => {
+    swr.calls.length = 0
+    const result = useCommandCenterData({ router: { push: vi.fn() } })
+    const pending = swr.calls.find(call => call.key === 'command-center:pending-classifications')
+    expect(result.rerunResultCheckStatus.value).toBeNull()
+    const status = { last_run: { last_run_at: '2026-12-19T03:15:00.000Z', outcome_id: 'completed', selected: 2,
+      linked: 1, no_record: 0, not_linked: 1, reopened: 0, deferred: 0 } }
+    pending.state.data.value = { items: [], rerun_result_check: status }
+    expect(result.rerunResultCheckStatus.value).toEqual(status)
+    pending.state.data.value = { items: [], rerun_result_check: { last_run: null } }
+    expect(result.rerunResultCheckStatus.value).toEqual({ last_run: null })
+    for (const malformed of [undefined, null, 'completed', 7, [status]]) {
+      pending.state.data.value = { items: [], rerun_result_check: malformed }
+      expect(result.rerunResultCheckStatus.value).toBeNull()
+    }
+  })
 })

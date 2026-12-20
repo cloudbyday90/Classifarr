@@ -2,10 +2,33 @@
 import { normalizeQueueTaskFailureReasonId, QUEUE_TASK_LOG_REASON_IDS } from './queueTaskFailureReason.mjs';
 import { classificationMetadataFailureLogFields } from './classificationMetadataFailure.mjs';
 import { observedRetryLineageRefusalCategory, RETRY_LINEAGE_REFUSED } from './classificationRetryLineageContract.mjs';
-import { FAILED_TASK_ENDED_CODE_SQL, REOPEN_ENDED_RETRY_SOURCES_CTE } from './classificationRetrySourceOutcomeSql.mjs';
+import { FAILED_TASK_ENDED_CODE_SQL, retryEndCtes } from './classificationRetrySourceOutcomeSql.mjs';
 
 const RETRY_DELAYS = [30, 60, 120, 300, 600];
-// A terminal failure reopens the History row this task was created from, in the same statement.
+// Completing a task created from a History row links that row to the record the task saved, in the
+// same statement. Never waits on the History row; a busy or unmatched row is settled by the daily check.
+const COMPLETE_CLAIM_SQL = `WITH completed AS (
+    UPDATE task_queue
+    SET status = 'completed', completed_at = NOW(), visible_at = NULL,
+        claim_token = NULL, payload = payload || $2
+    WHERE id = $1 AND status = 'processing' AND claim_token = $3::uuid
+    RETURNING id, task_type, attempts, created_at, source_classification_id, routing_classification_id,
+      payload -> 'result' AS task_result
+  ),
+  retry_task_ends AS (
+    SELECT id AS task_id, task_type::text AS task_type, 'completed'::text AS task_state,
+      NULL::text AS reopen_state, NULL::text AS ended_code, created_at AS task_created_at,
+      source_classification_id, routing_classification_id, task_result,
+      'complete'::text AS resolution_mode, 'task_completion'::text AS resolved_by
+    FROM completed
+    WHERE task_type = 'classification' AND source_classification_id IS NOT NULL
+  ),
+  ${retryEndCtes({ lookup: 'typed', skipLocked: true })}
+  SELECT completed.task_type, completed.attempts,
+    (SELECT min(applied.outcome) FROM retry_end_applied applied) AS retry_source_outcome
+  FROM completed`;
+// A terminal failure settles the History row this task was created from, in the same statement:
+// linked when the task's own evidence names the record it saved, otherwise reopened as before.
 // RETURNING yields the new status and error_message; a scheduled retry has no ended_state.
 const FAIL_CLAIM_SQL = `WITH lineage_claim AS MATERIALIZED (
     SELECT visible_at FROM task_queue
@@ -25,10 +48,18 @@ const FAIL_CLAIM_SQL = `WITH lineage_claim AS MATERIALIZED (
       AND ($2 <> 'task_retry_lineage_refused' OR EXISTS (
         SELECT 1 FROM lineage_claim WHERE clock_timestamp() < visible_at
       ))
-    RETURNING id, task_type, attempts, max_attempts, status, source_classification_id, created_at,
-      CASE WHEN status = 'failed' THEN 'failed' END AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
+    RETURNING id, task_type, attempts, max_attempts, status, source_classification_id, routing_classification_id,
+      created_at, CASE WHEN status = 'failed' THEN 'failed' END AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
   ),
-  ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+  retry_task_ends AS (
+    SELECT id AS task_id, task_type::text AS task_type, 'failed'::text AS task_state,
+      'failed'::text AS reopen_state, ended_code, created_at AS task_created_at,
+      source_classification_id, routing_classification_id, NULL::jsonb AS task_result,
+      'end'::text AS resolution_mode, 'task_end'::text AS resolved_by
+    FROM ended
+    WHERE ended_state = 'failed' AND source_classification_id IS NOT NULL
+  ),
+  ${retryEndCtes({ lookup: 'typed', skipLocked: false })}
   SELECT task_type, attempts, max_attempts, status FROM ended`;
 const CLAIM_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const isQueueClaimToken = value => typeof value === 'string' && CLAIM_TOKEN.test(value);
@@ -62,7 +93,17 @@ export class QueueTaskAcknowledgementService {
   async complete(taskId, result, claimToken) {
     if (!isQueueClaimToken(claimToken)) return this.rejected(taskId);
     try {
-      const row = await completeQueueClaim((...args) => this.db.query(...args), taskId, result, claimToken);
+      let row;
+      try {
+        const update = await this.db.query(COMPLETE_CLAIM_SQL, [taskId, JSON.stringify({ result }), claimToken]);
+        row = update.rows?.[0] ?? null;
+      } catch {
+        // The combined statement changed nothing. Complete the task alone; the daily check settles its source.
+        this.logger.warn('Task completion deferred its source record update', {
+          taskId, reasonCode: 'retry_source_link_deferred',
+        });
+        row = await completeQueueClaim((...args) => this.db.query(...args), taskId, result, claimToken);
+      }
       if (!row) return this.rejected(taskId);
       if (row.task_type === 'classification') await this.receiptService.recordTerminal(taskId, 'completed', row.attempts);
       this.logger.info('Task completed', { taskId });

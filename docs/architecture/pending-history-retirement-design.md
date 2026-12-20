@@ -257,6 +257,9 @@ follows:
   - `replaced`, when a successor is recorded in the outcome link, the
     supersede lifecycle or the repair note, or when `clarification_status` is
     `superseded`;
+  - `rerun_no_result` or `rerun_not_linked`, when the outcome link is
+    `retried` and a current re-run result note says so (added by the
+    [retry completion linking design](retry-completion-linking-design.md));
   - `rerun_requested`, when the outcome link is `retried`;
   - `reclassified` otherwise.
 - **`failed` rows** map to `failed`. They carry `retry_task_id` when the ended
@@ -274,6 +277,8 @@ follows:
 | `needs_decision` | Needs decision |
 | `retry_scheduled` | Retry scheduled |
 | `rerun_requested` | Re-run requested |
+| `rerun_no_result` | Re-run found nothing to record |
+| `rerun_not_linked` | Re-run finished; result not linked |
 | `replaced` | Replaced by newer record |
 | `reclassified` | Reclassified |
 | `failed` | Did not finish |

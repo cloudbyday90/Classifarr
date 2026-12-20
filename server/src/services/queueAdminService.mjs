@@ -31,6 +31,11 @@ export class QueueAdminService {
             extract: value => this.ragGraphExtractor.extract(value),
         }));
         if (!selection.success) return selection;
+        if (selection.retrySourceOutcome === 'deferred') {
+            this.logger?.warn?.('Manual classification deferred its source record update', {
+                taskId, reasonCode: 'retry_source_link_deferred',
+            });
+        }
 
         let observed;
         try {

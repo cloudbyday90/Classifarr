@@ -19,6 +19,7 @@ import { recordNativePendingRouteOutcome } from '../services/policyNativePending
 import { POLICY_CONTEXT_UNAVAILABLE } from '../services/pendingQuestionFreshness.mjs';
 import { needsAttentionStatusSql } from '../services/clarificationPendingQueries.mjs';
 import { readStaleDecisionRerunProgress } from '../services/staleDecisionRerunProgress.mjs';
+import { readRetryResultCheckProgress } from '../services/retryResultCheckProgress.mjs';
 import { STALE_AWAITING_DECISION_DAYS as DEFAULT_STALE_DAYS } from '../constants/classificationFlow.mjs';
 import {
   buildPolicyRuntimeQuestionAnswerContract,
@@ -39,6 +40,7 @@ function resolveActor(req) {
 export function registerPendingRoutes(router, {
   db, clarificationService, classificationService, STALE_AWAITING_DECISION_DAYS = DEFAULT_STALE_DAYS, logger,
   readStaleRerunProgress = readStaleDecisionRerunProgress,
+  readRetryResultCheck = readRetryResultCheckProgress,
 }) {
   router.get('/pending', asyncHandler(async (_req, res) => {
     const pending = await clarificationService.getPendingClassifications();
@@ -67,10 +69,19 @@ export function registerPendingRoutes(router, {
       logger?.warn('Automatic re-run status unavailable', { reasonId: 'stale_decision_rerun_progress_read_failed' });
     }
 
+    // The saved result of the daily re-run result check; a failed read never fails the list.
+    let rerunResultCheck = null;
+    try {
+      rerunResultCheck = { last_run: await readRetryResultCheck(db) };
+    } catch {
+      logger?.warn('Re-run result check status unavailable', { reasonId: 'retry_result_check_progress_read_failed' });
+    }
+
     res.json({
       count: items.length,
       items,
       automatic_rerun: automaticRerun,
+      rerun_result_check: rerunResultCheck,
     });
   }));
 

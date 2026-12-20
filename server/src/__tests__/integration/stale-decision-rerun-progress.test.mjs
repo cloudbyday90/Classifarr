@@ -83,7 +83,8 @@ test('GET /pending includes the saved result and survives a missing row', async 
 
   const empty = await request(app).get('/api/classification/pending').expect(200);
   expect(empty.body).toEqual({ count: 0, items: [],
-    automatic_rerun: { threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: null } });
+    automatic_rerun: { threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: null },
+    rerun_result_check: { last_run: null } });
 
   await service([5], [{ queued: true }]).cleanupStaleAwaitingDecisions();
   const recorded = await request(app).get('/api/classification/pending').expect(200);

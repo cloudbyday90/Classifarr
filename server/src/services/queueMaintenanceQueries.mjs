@@ -9,6 +9,7 @@
  */
 
 import { setTimeout as delay } from 'node:timers/promises';
+import { FAILED_TASK_ENDED_CODE_SQL, retryEndCtes } from './classificationRetrySourceOutcomeSql.mjs';
 
 const TERMINAL_QUEUE_STATUSES = Object.freeze(['cancelled', 'completed', 'failed']);
 const TASK_QUEUE_RETENTION_SETTING_KEYS = Object.freeze({
@@ -28,6 +29,46 @@ const DEFAULT_TASK_QUEUE_RETENTION_DAYS = Object.freeze({
 });
 const CAP_TRIM_LOOKBACK_HOURS = 24;
 const BATCH = 5000;
+
+const REMOVED_COLUMNS = `RETURNING id, task_type, status, created_at, source_classification_id, routing_classification_id,
+          payload -> 'result' AS task_result, ${FAILED_TASK_ENDED_CODE_SQL} AS failed_code`;
+// Settle the source of every removed re-run in the same statement, while its evidence still exists.
+const SETTLE_REMOVED = `retry_task_ends AS (
+        SELECT id AS task_id, task_type::text AS task_type, status::text AS task_state,
+          CASE WHEN status IN ('failed', 'cancelled') THEN status::text END AS reopen_state,
+          CASE status WHEN 'cancelled' THEN 'task_cancelled' WHEN 'failed' THEN failed_code END AS ended_code,
+          created_at AS task_created_at, source_classification_id, routing_classification_id,
+          CASE WHEN status = 'completed' THEN task_result END AS task_result,
+          'settle'::text AS resolution_mode, 'queue_removal'::text AS resolved_by
+        FROM removed WHERE task_type = 'classification'
+      ),
+      ${retryEndCtes({ lookup: 'anchored', skipLocked: false })}
+      SELECT (SELECT count(*) FROM removed) AS deleted_count`;
+// `AND status = $1` keeps a task revived after the selection out of the removal batch.
+export const DELETE_STALE_ROWS_SQL = `WITH removed AS (
+        DELETE FROM task_queue
+        WHERE id IN (
+            SELECT id FROM task_queue
+            WHERE status = $1
+              AND created_at < NOW() - make_interval(days => $2)
+            ORDER BY created_at ASC
+            LIMIT $3
+        ) AND status = $1
+        ${REMOVED_COLUMNS}
+      ),
+      ${SETTLE_REMOVED}`;
+export const TRIM_COUNT_CAP_SQL = `WITH removed AS (
+        DELETE FROM task_queue
+        WHERE id IN (
+            SELECT id FROM task_queue
+            WHERE status = $1
+            ORDER BY created_at ASC
+            LIMIT $2
+        ) AND status = $1
+        ${REMOVED_COLUMNS}
+      ),
+      ${SETTLE_REMOVED}`;
+const deletedCount = result => Number(result.rows?.[0]?.deleted_count ?? 0);
 
 function parseNonNegativeInt(value) {
     const parsed = Number.parseInt(value, 10);
@@ -164,18 +205,8 @@ export async function deleteStaleRowsByStatus(db, retentionPolicy, { pauseBetwee
 
         let batchDeleted;
         do {
-            const result = await db.query(
-                `DELETE FROM task_queue
-                 WHERE id IN (
-                     SELECT id FROM task_queue
-                     WHERE status = $1
-                       AND created_at < NOW() - make_interval(days => $2)
-                     ORDER BY created_at ASC
-                     LIMIT $3
-                 )`,
-                [status, retentionDays, BATCH]
-            );
-            batchDeleted = result.rowCount;
+            const result = await db.query(DELETE_STALE_ROWS_SQL, [status, retentionDays, BATCH]);
+            batchDeleted = deletedCount(result);
             totalDeleted += batchDeleted;
             deletedByStatus[status] += batchDeleted;
 
@@ -199,17 +230,8 @@ export async function trimCountCapByStatus(db, excessRows, { pauseBetweenBatches
     for (const status of TERMINAL_QUEUE_STATUSES) {
         while (remainingExcess > 0) {
             const batchSize = Math.min(BATCH, remainingExcess);
-            const result = await db.query(
-                `DELETE FROM task_queue
-                 WHERE id IN (
-                     SELECT id FROM task_queue
-                     WHERE status = $1
-                     ORDER BY created_at ASC
-                     LIMIT $2
-                 )`,
-                [status, batchSize]
-            );
-            const batchDeleted = result.rowCount;
+            const result = await db.query(TRIM_COUNT_CAP_SQL, [status, batchSize]);
+            const batchDeleted = deletedCount(result);
             if (batchDeleted <= 0) {
                 break;
             }

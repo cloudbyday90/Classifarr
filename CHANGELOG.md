@@ -39,7 +39,16 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
   whose outcome is unknown, becomes failed with a manual Retry Classification
   action. Rows are never deleted, each repair is noted on the row, and their
   unread notifications are marked read.
-
+- **Retried records that never showed their result** — When a classification
+  task started from a History row finishes, the row now links to the record
+  the task saved and shows "Replaced by newer record". A task that finishes
+  without saving a record shows "Re-run found nothing to record". A task that
+  saved a record and then failed links to that record. Before tasks are removed
+  from the queue, including by the automatic cleanup, their History rows are
+  updated. A daily check updates any row left over, including rows from earlier
+  versions, using only exact evidence; a row with no evidence left shows
+  "Re-run finished; result not linked". The Command Center shows the check's
+  last result.
 - **Stale decisions** — The daily re-run of unanswered decisions no longer
   leaves a History row in `pending`. It uses the classification retry path: the
   original row becomes reclassified with a link to its new task, a duplicate

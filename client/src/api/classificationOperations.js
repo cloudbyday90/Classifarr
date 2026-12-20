@@ -71,6 +71,7 @@ export function getPendingClassifications() {
   // A question contract's History ID can be a safe number or an exact decimal string.
   // Primary read failures reject. An empty items array represents a successful read.
   // automatic_rerun is the saved result of the daily automatic re-run, or null when unavailable.
+  // rerun_result_check is the saved result of the daily re-run result check, or null when unavailable.
   return getDataRequest('/classification/pending')
 }
 

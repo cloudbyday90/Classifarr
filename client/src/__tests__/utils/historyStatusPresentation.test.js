@@ -18,6 +18,8 @@ describe('History status presentation', () => {
     ['needs_decision', 'Needs decision', 'warning'],
     ['retry_scheduled', 'Retry scheduled', 'warning'],
     ['rerun_requested', 'Re-run requested', 'info'],
+    ['rerun_no_result', 'Re-run found nothing to record', 'info'],
+    ['rerun_not_linked', 'Re-run finished; result not linked', 'info'],
     ['replaced', 'Replaced by newer record', 'info'],
     ['reclassified', 'Reclassified', 'default'],
     ['failed', 'Did not finish', 'error'],
@@ -28,7 +30,10 @@ describe('History status presentation', () => {
   })
 
   it('covers every state the server can send', () => {
-    expect(Object.keys(HISTORY_STATUS_LABELS)).toHaveLength(11)
+    expect(Object.keys(HISTORY_STATUS_LABELS).sort()).toEqual([
+      'completed', 'corrected', 'failed', 'needs_decision', 'reclassified', 'replaced', 'rerun_no_result',
+      'rerun_not_linked', 'rerun_requested', 'retry_scheduled', 'routed', 'unknown', 'verified',
+    ])
     expect(Object.isFrozen(HISTORY_STATUS_LABELS)).toBe(true)
   })
 

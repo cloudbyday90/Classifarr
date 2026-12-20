@@ -49,7 +49,7 @@ test.each(['pending', 'failed'])('accepted %s failure uses returned authoritativ
   expect(db.query.mock.calls[0][1]).toEqual([1, 'task_processing_failed', token, [30, 60, 120, 300, 600], null]);
 });
 
-test('a terminal failure reopens the linked History source in the same statement', async () => {
+test('a terminal failure settles the linked History source in the same statement', async () => {
   db.query.mockResolvedValue({ rows: [{ task_type: 'classification', status: 'failed', attempts: 5, max_attempts: 5 }] });
   expect(await service.fail(1, 'task_metadata_not_found', token)).toBe(true);
   expect(db.query).toHaveBeenCalledTimes(1);
@@ -57,10 +57,49 @@ test('a terminal failure reopens the linked History source in the same statement
   expect(sql).toMatch(/ended AS \(\s*UPDATE task_queue/);
   expect(sql).toContain("CASE WHEN status = 'failed' THEN 'failed' END AS ended_state");
   expect(sql).toContain("CASE WHEN error_message ~ '^task_[a-z0-9_]{1,100}$' THEN error_message ELSE 'task_processing_failed' END AS ended_code");
-  expect(sql).toContain('reopened_retry_sources AS (');
+  expect(sql).toContain("'end'::text AS resolution_mode, 'task_end'::text AS resolved_by");
+  expect(sql).toContain('JOIN classification_history history ON history.id = e.source_classification_id');
+  expect(sql).toContain('retry_end_reopened AS (');
+  expect(sql).not.toContain('SKIP LOCKED');
   expect(sql).toMatch(/SELECT task_type, attempts, max_attempts, status FROM ended\s*$/);
   expect(sql).toContain("WHERE id = $1 AND status = 'processing' AND claim_token = $3::uuid");
   expect(sql).not.toContain('${');
+});
+
+test('completion links the History source in the same statement without waiting on it', async () => {
+  db.query.mockResolvedValue({ rows: [{ task_type: 'classification', attempts: 1, retry_source_outcome: 'linked' }] });
+  expect(await service.complete(1, { success: true, classification_id: 9 }, token)).toBe(true);
+  expect(db.query).toHaveBeenCalledTimes(1);
+  const [sql, params] = db.query.mock.calls[0];
+  expect(params).toEqual([1, '{"result":{"success":true,"classification_id":9}}', token]);
+  expect(sql).toMatch(/^WITH completed AS \(\s*UPDATE task_queue/);
+  expect(sql).toContain("WHERE task_type = 'classification' AND source_classification_id IS NOT NULL");
+  expect(sql).toContain("'complete'::text AS resolution_mode, 'task_completion'::text AS resolved_by");
+  expect(sql).toContain('FOR NO KEY UPDATE OF history SKIP LOCKED');
+  expect(sql).not.toContain('${');
+  expect(logger.warn).not.toHaveBeenCalled();
+  expect(receiptService.recordTerminal).toHaveBeenCalledWith(1, 'completed', 1);
+});
+
+test('a failing combined completion falls back to the plain completion with a fixed reason', async () => {
+  db.query.mockRejectedValueOnce(new Error('secret lock detail'))
+    .mockResolvedValueOnce({ rows: [{ task_type: 'classification', attempts: 2 }] });
+  expect(await service.complete(1, { success: true }, token)).toBe(true);
+  expect(db.query).toHaveBeenCalledTimes(2);
+  expect(db.query.mock.calls[0][0]).toContain('retry_end_sources');
+  expect(db.query.mock.calls[1][0]).not.toContain('retry_end_sources');
+  expect(db.query.mock.calls[1][1]).toEqual([1, '{"result":{"success":true}}', token]);
+  expect(logger.warn).toHaveBeenCalledWith('Task completion deferred its source record update', {
+    taskId: 1, reasonCode: 'retry_source_link_deferred',
+  });
+  expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret');
+  expect(receiptService.recordTerminal).toHaveBeenCalledTimes(1);
+  expect(logger.info).toHaveBeenCalledWith('Task completed', { taskId: 1 });
+
+  db.query.mockRejectedValue(new Error('secret database connection'));
+  expect(await service.complete(1, { success: true }, token)).toBe(false);
+  expect(logger.error).toHaveBeenCalledWith('Failed to complete task', { taskId: 1, reasonCode: expect.any(String) });
+  expect(receiptService.recordTerminal).toHaveBeenCalledTimes(1);
 });
 
 test.each([

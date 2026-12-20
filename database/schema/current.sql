@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-19T21:45:45.406Z
--- Latest Migration: 20261219_150100_stale_decision_rerun_progress.sql
+-- Generated: 2026-12-20T01:53:24.311Z
+-- Latest Migration: 20261219_180000_retry_result_check.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -8808,6 +8808,39 @@ ALTER SEQUENCE public.refresh_tokens_id_seq OWNED BY public.refresh_tokens.id;
 
 
 --
+-- Name: retry_result_check_progress; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.retry_result_check_progress (
+    singleton_id smallint DEFAULT 1 NOT NULL,
+    last_run_at timestamp with time zone NOT NULL,
+    outcome_id character varying(24) NOT NULL,
+    selected_count integer NOT NULL,
+    linked_count integer NOT NULL,
+    no_record_count integer NOT NULL,
+    not_linked_count integer NOT NULL,
+    reopened_count integer NOT NULL,
+    deferred_count integer NOT NULL,
+    CONSTRAINT retry_result_check_progress_check CHECK ((((((linked_count + no_record_count) + not_linked_count) + reopened_count) + deferred_count) <= selected_count)),
+    CONSTRAINT retry_result_check_progress_deferred_count_check CHECK ((deferred_count >= 0)),
+    CONSTRAINT retry_result_check_progress_linked_count_check CHECK ((linked_count >= 0)),
+    CONSTRAINT retry_result_check_progress_no_record_count_check CHECK ((no_record_count >= 0)),
+    CONSTRAINT retry_result_check_progress_not_linked_count_check CHECK ((not_linked_count >= 0)),
+    CONSTRAINT retry_result_check_progress_outcome_id_check CHECK (((outcome_id)::text = ANY ((ARRAY['completed'::character varying, 'no_candidates'::character varying, 'more_remaining'::character varying, 'partial_failure'::character varying, 'failed'::character varying])::text[]))),
+    CONSTRAINT retry_result_check_progress_reopened_count_check CHECK ((reopened_count >= 0)),
+    CONSTRAINT retry_result_check_progress_selected_count_check CHECK ((selected_count >= 0)),
+    CONSTRAINT retry_result_check_progress_singleton_id_check CHECK ((singleton_id = 1))
+);
+
+
+--
+-- Name: TABLE retry_result_check_progress; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.retry_result_check_progress IS 'Single row: last daily check of finished re-runs. Fixed outcome and counts; no media, provider or error payloads.';
+
+
+--
 -- Name: scheduled_tasks; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -12595,6 +12628,14 @@ ALTER TABLE ONLY public.refresh_tokens
 
 
 --
+-- Name: retry_result_check_progress retry_result_check_progress_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.retry_result_check_progress
+    ADD CONSTRAINT retry_result_check_progress_pkey PRIMARY KEY (singleton_id);
+
+
+--
 -- Name: scheduled_tasks scheduled_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13254,6 +13295,20 @@ CREATE INDEX idx_classification_history_director_name ON public.classification_h
 
 
 --
+-- Name: idx_classification_history_ended_retry_task; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_classification_history_ended_retry_task ON public.classification_history USING btree (((metadata #>> '{retry_task_outcome,task_id}'::text[]))) WHERE (((status)::text = 'failed'::text) AND (metadata ? 'retry_task_outcome'::text));
+
+
+--
+-- Name: INDEX idx_classification_history_ended_retry_task; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON INDEX public.idx_classification_history_ended_retry_task IS 'Rows reopened for an ended re-run, by task: lets a revived task without the typed task link restore its source row.';
+
+
+--
 -- Name: idx_classification_history_genre_names; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13314,6 +13369,20 @@ CREATE INDEX idx_classification_history_rag_trace_mode ON public.classification_
 --
 
 CREATE INDEX idx_classification_history_rag_trace_outcome ON public.classification_history USING btree ((((((metadata -> 'classification_details'::text) -> 'rag_loop_trace'::text) -> 'decision'::text) ->> 'outcome'::text)));
+
+
+--
+-- Name: idx_classification_history_retry_handoff_task; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_classification_history_retry_handoff_task ON public.classification_history USING btree (((metadata #>> '{classification_details,outcome_link,replacement_task_id}'::text[]))) WHERE (((status)::text = 'reclassified'::text) AND ((metadata #>> '{classification_details,outcome_link,type}'::text[]) = 'retried'::text) AND (COALESCE((metadata #> '{classification_details,outcome_link,replacement_classification_id}'::text[]), 'null'::jsonb) = 'null'::jsonb));
+
+
+--
+-- Name: INDEX idx_classification_history_retry_handoff_task; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON INDEX public.idx_classification_history_retry_handoff_task IS 'Open re-run hand-offs by task: lets task removal and the daily check find a source row without the typed task link.';
 
 
 --
@@ -19230,6 +19299,7 @@ FROM unnest(ARRAY[
     '20261122_200000_widen_reclassification_history_links.sql',
     '20261219_120000_task_queue_source_classification_link.sql',
     '20261219_150000_retire_pending_history_status.sql',
-    '20261219_150100_stale_decision_rerun_progress.sql'
+    '20261219_150100_stale_decision_rerun_progress.sql',
+    '20261219_180000_retry_result_check.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

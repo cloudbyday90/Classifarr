@@ -363,8 +363,9 @@ export class ClassificationRetryService {
         `UPDATE classification_history
          SET status = 'reclassified',
              pending_reason = NULL,
-             -- A new handoff supersedes any earlier ended-task marker.
-             metadata = CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'retry_task_outcome' ELSE metadata END,
+             -- A new handoff supersedes any earlier ended-task marker and resolution note.
+             metadata = CASE WHEN jsonb_typeof(metadata) = 'object'
+               THEN metadata - 'retry_task_outcome' - 'retry_task_resolution' ELSE metadata END,
              retry_recovery_attempts = GREATEST(retry_recovery_attempts, $2)
          WHERE id = $1`,
         [classificationId, taskSource === AUTOMATIC_RECOVERY_TASK_SOURCE ? 1 : 0]

@@ -174,12 +174,15 @@ those messages is separate work.
 
 - A task that completes without writing History (for example the
   `unsupported_media_type` skip) leaves the source `reclassified`. Retry
-  payloads from stale candidates always have a movie/TV type and a TMDb ID. The
-  fix for this case is a reconciliation query that joins on
-  `source_classification_id`.
+  payloads from stale candidates always have a movie/TV type and a TMDb ID.
+  Since 2026-12-19 the
+  [retry completion linking design](retry-completion-linking-design.md)
+  settles this case: completion records "Re-run found nothing to record".
 - Retry tasks created before the upgrade have no link. Pending ones will not
   propagate when they end. Already-failed ones are the same kind of stuck row
-  as the existing `pending` rows.
+  as the existing `pending` rows. Since 2026-12-19 the removal statements and
+  the daily re-run result check find those sources by their outcome link and
+  settle them (see the retry completion linking design).
 - Repairing the existing stuck `pending` rows must keep their once-per-item
   markers. The [pending History retirement design](pending-history-retirement-design.md)
   does this repair and records a `stale_cleanup` marker for each item.

@@ -108,6 +108,7 @@ const { classificationEvidenceService } = await import('../services/classificati
 const { normalizePolicyRuntimeQuestion } = await import('../services/policyRuntimeQuestionNormalizer.mjs');
 const { needsAttentionStatusSql } = await import('../services/clarificationPendingQueries.mjs');
 const { registerPendingRoutes } = await import('../routes/classificationRoutePending.mjs');
+const { readRetryResultCheckProgress } = await import('../services/retryResultCheckProgress.mjs');
 
 const db = mockDb;
 const classificationService = mockClassificationService;
@@ -832,10 +833,11 @@ describe('Classification Routes - Pending Resolution', () => {
       const lastRun = {
         last_run_at: '2026-12-19T03:00:00.000Z', outcome_id: 'completed', selected: 2, queued: 2, skipped: 0, failed: 0,
       };
-      function pendingApp(readStaleRerunProgress, logger = { warn: jest.fn() }) {
+      function pendingApp(readStaleRerunProgress, logger = { warn: jest.fn() },
+        readRetryResultCheck = jest.fn().mockResolvedValue(null)) {
         const pendingRouter = express.Router();
         registerPendingRoutes(pendingRouter, {
-          db, clarificationService, classificationService, logger, readStaleRerunProgress,
+          db, clarificationService, classificationService, logger, readStaleRerunProgress, readRetryResultCheck,
         });
         const pendingApp = express();
         pendingApp.use(pendingRouter);
@@ -850,8 +852,49 @@ describe('Classification Routes - Pending Resolution', () => {
         const { body } = await request(target).get('/pending').expect(200);
         expect(body).toEqual({
           count: 0, items: [], automatic_rerun: { threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: lastRun },
+          rerun_result_check: { last_run: null },
         });
         expect(reader).toHaveBeenCalledWith(db);
+      });
+
+      test('includes the saved re-run result check, and a failed read never fails the list', async () => {
+        const checkRun = { last_run_at: '2026-12-19T03:15:00.000Z', outcome_id: 'completed', selected: 59,
+          linked: 6, no_record: 0, not_linked: 53, reopened: 0, deferred: 0 };
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([]);
+        const checkReader = jest.fn().mockResolvedValue(checkRun);
+        const recorded = pendingApp(jest.fn().mockResolvedValue(null), undefined, checkReader);
+        const { body } = await request(recorded.pendingApp).get('/pending').expect(200);
+        expect(body.rerun_result_check).toEqual({ last_run: checkRun });
+        expect(checkReader).toHaveBeenCalledWith(db);
+
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([{ id: 7, status: 'awaiting_decision' }]);
+        const failing = pendingApp(jest.fn().mockResolvedValue(null), { warn: jest.fn() },
+          jest.fn().mockRejectedValue(new Error('relation missing')));
+        const failed = await request(failing.pendingApp).get('/pending').expect(200);
+        expect(failed.body).toMatchObject({ count: 1, rerun_result_check: null,
+          automatic_rerun: { threshold_days: STALE_AWAITING_DECISION_DAYS, last_run: null } });
+        expect(failing.logger.warn).toHaveBeenCalledWith('Re-run result check status unavailable', {
+          reasonId: 'retry_result_check_progress_read_failed',
+        });
+        expect(JSON.stringify(failing.logger.warn.mock.calls)).not.toContain('relation missing');
+      });
+
+      test('tells a check that never ran from a saved row that cannot be shown', async () => {
+        const read = rows => () => readRetryResultCheckProgress({ query: jest.fn().mockResolvedValue({ rows }) });
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([]);
+        const never = pendingApp(jest.fn().mockResolvedValue(null), undefined, read([]));
+        expect((await request(never.pendingApp).get('/pending').expect(200)).body.rerun_result_check)
+          .toEqual({ last_run: null });
+
+        clarificationService.getPendingClassifications.mockResolvedValueOnce([]);
+        const malformed = pendingApp(jest.fn().mockResolvedValue(null), { warn: jest.fn() }, read([{
+          last_run_at: new Date('2026-12-19T03:15:00.000Z'), outcome_id: 'completed', selected_count: 1,
+          linked_count: 1, no_record_count: 0, not_linked_count: 0, reopened_count: 0, deferred_count: 1,
+        }]));
+        expect((await request(malformed.pendingApp).get('/pending').expect(200)).body.rerun_result_check).toBeNull();
+        expect(malformed.logger.warn).toHaveBeenCalledWith('Re-run result check status unavailable', {
+          reasonId: 'retry_result_check_progress_read_failed',
+        });
       });
 
       test('reports a run that was never recorded as a null last run', async () => {

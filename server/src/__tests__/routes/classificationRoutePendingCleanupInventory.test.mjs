@@ -108,8 +108,8 @@ describe('classificationRoutePendingCleanupInventory', () => {
     const response = await request(app).get('/api/classification/pending');
 
     expect(response.status).toBe(200);
-    // The stub database has no saved re-run result; the list still answers.
-    expect(response.body).toEqual({ count: 0, items: [], automatic_rerun: null });
+    // The stub database has no saved re-run results; the list still answers.
+    expect(response.body).toEqual({ count: 0, items: [], automatic_rerun: null, rerun_result_check: null });
     expect(inventoryService.run).not.toHaveBeenCalled();
     expect(applyService.run).not.toHaveBeenCalled();
   });

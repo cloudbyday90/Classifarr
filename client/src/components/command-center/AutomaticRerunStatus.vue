@@ -38,19 +38,23 @@ const summary = computed(() => {
   const days = status.threshold_days
   if (!Number.isSafeInteger(days) || days <= 0) return ''
   if (status.last_run === null || status.last_run === undefined) {
-    return `Decisions waiting longer than ${days} days are re-run automatically once. No run has been recorded yet.`
+    return `Decisions waiting longer than ${days} ${days === 1 ? 'day' : 'days'} are re-run automatically once. ` +
+      'No run has been recorded yet.'
   }
   const run = validRun(status.last_run)
   if (!run) return ''
+  const skippedAgain = run.skipped === 1 ? ' The skipped decision is checked again on the next run.'
+    : run.skipped > 1 ? ' Skipped decisions are checked again on the next run.' : ''
   switch (run.outcome_id) {
     case 'completed':
-      return `Last automatic re-run ${run.time}: ${run.queued} re-run, ${run.skipped} skipped.` +
-        (run.skipped > 0 ? ' Skipped decisions are checked again on the next run.' : '')
+      return `Last automatic re-run ${run.time}: ${run.queued} re-run, ${run.skipped} skipped.${skippedAgain}`
     case 'no_candidates':
       return `Last automatic re-run check ${run.time}: no decisions were ready for an automatic re-run.`
     case 'partial_failure':
       return `Last automatic re-run ${run.time}: ${run.queued} re-run, ${run.skipped} skipped, ` +
-        `${run.failed} could not be re-run. They stay here and are checked again on the next run.`
+        `${run.failed} could not be re-run. ` +
+        (run.failed === 1 ? 'It stays here and is checked again on the next run.'
+          : 'They stay here and are checked again on the next run.')
     default:
       return `The last automatic re-run check at ${run.time} could not finish. It runs again at the next scheduled time.`
   }

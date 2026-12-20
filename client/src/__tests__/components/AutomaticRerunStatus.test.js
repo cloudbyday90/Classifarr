@@ -18,15 +18,24 @@ describe('AutomaticRerunStatus', () => {
     expect(text).toContain(ONCE)
   })
 
+  it('uses the singular for a one-day threshold', () => {
+    expect(render({ threshold_days: 1, last_run: null }).text())
+      .toContain('Decisions waiting longer than 1 day are re-run automatically once. No run has been recorded yet.')
+  })
+
   it.each([
     [{ outcome_id: 'completed', selected: 3, queued: 3 },
       `Last automatic re-run ${TIME}: 3 re-run, 0 skipped.`],
     [{ outcome_id: 'completed', selected: 3, queued: 2, skipped: 1 },
-      `Last automatic re-run ${TIME}: 2 re-run, 1 skipped. Skipped decisions are checked again on the next run.`],
+      `Last automatic re-run ${TIME}: 2 re-run, 1 skipped. The skipped decision is checked again on the next run.`],
+    [{ outcome_id: 'completed', selected: 4, queued: 2, skipped: 2 },
+      `Last automatic re-run ${TIME}: 2 re-run, 2 skipped. Skipped decisions are checked again on the next run.`],
     [{ outcome_id: 'no_candidates' },
       `Last automatic re-run check ${TIME}: no decisions were ready for an automatic re-run.`],
     [{ outcome_id: 'partial_failure', selected: 4, queued: 2, skipped: 1, failed: 1 },
-      `Last automatic re-run ${TIME}: 2 re-run, 1 skipped, 1 could not be re-run. They stay here and are checked again on the next run.`],
+      `Last automatic re-run ${TIME}: 2 re-run, 1 skipped, 1 could not be re-run. It stays here and is checked again on the next run.`],
+    [{ outcome_id: 'partial_failure', selected: 5, queued: 2, skipped: 1, failed: 2 },
+      `Last automatic re-run ${TIME}: 2 re-run, 1 skipped, 2 could not be re-run. They stay here and are checked again on the next run.`],
     [{ outcome_id: 'failed' },
       `The last automatic re-run check at ${TIME} could not finish. It runs again at the next scheduled time.`],
   ])('describes outcome %o', (extra, sentence) => {

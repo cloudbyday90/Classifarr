@@ -274,6 +274,31 @@ describe('repair rules', () => {
     expect(await row(pendingSource)).toMatchObject({ status: 'failed', pending_reason: CANCELLED_REASON });
   });
 
+  test('a row repaired for a live task is linked when that task completes', async () => {
+    const tmdb = 82901;
+    const id = await seed({ tmdb });
+    const taskId = await seedTask({ status: 'pending', sourceId: id });
+    const token = await claim(taskId);
+    await linkTask(id, taskId);
+    await runMigration();
+    const repaired = await row(id);
+    expect(repaired.metadata.classification_details.outcome_link.replacement_task_id).toBe(String(taskId));
+    expect(repaired.metadata.pending_status_repair).toMatchObject({ rule: 'task_live', task_id: String(taskId) });
+
+    const replacement = await seed({ status: 'routed', tmdb, reason: null, created: 0 });
+    expect(await ack.complete(taskId, { success: true, classification_id: replacement }, token)).toBe(true);
+    const linked = await row(id);
+    expect(linked).toMatchObject({ status: 'reclassified', pending_reason: null });
+    expect(linked.metadata.classification_details.outcome_link).toMatchObject({
+      replacement_task_id: String(taskId), replacement_classification_id: replacement,
+    });
+    expect(linked.metadata.retry_task_resolution).toMatchObject({ task_id: String(taskId), outcome: 'linked',
+      evidence: 'task_result', resolved_by: 'task_completion', replacement_classification_id: replacement });
+    expect(linked.metadata.pending_status_repair).toEqual(repaired.metadata.pending_status_repair);
+    expect(projectHistoryStatusSummary(linked)).toMatchObject({ state_id: 'replaced',
+      replacement_classification_id: replacement });
+  });
+
   test('completed linked task without a newer row needs an operator', async () => {
     const id = await seed();
     const taskId = await seedTask({ status: 'completed', sourceId: id });

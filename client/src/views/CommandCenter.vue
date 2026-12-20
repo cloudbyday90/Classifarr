@@ -234,6 +234,7 @@
                 @retry-all="retryAllNeedsAttention"
               />
               <AutomaticRerunStatus :status="automaticRerunStatus" />
+              <RerunResultCheckStatus :status="rerunResultCheckStatus" />
             </div>
           </section>
         </div>
@@ -323,6 +324,7 @@ import LibraryRecoveryBanner from '@/components/command-center/LibraryRecoveryBa
 import BatchActivityPanel from '@/components/command-center/BatchActivityPanel.vue'
 import NeedsAttentionPanel from '@/components/command-center/NeedsAttentionPanel.vue'
 import AutomaticRerunStatus from '@/components/command-center/AutomaticRerunStatus.vue'
+import RerunResultCheckStatus from '@/components/command-center/RerunResultCheckStatus.vue'
 import PurposeHealthSummary from '@/components/command-center/PurposeHealthSummary.vue'
 import ProcessingPanel from '@/components/command-center/ProcessingPanel.vue'
 import ProcessingDetailsSheet from '@/components/command-center/ProcessingDetailsSheet.vue'
@@ -409,6 +411,7 @@ const {
   lastUpdatedText,
   needsAttentionItems,
   automaticRerunStatus,
+  rerunResultCheckStatus,
   pendingDecisionCount,
   pendingReadState,
   aiGenerationTelemetryLine,

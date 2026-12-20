@@ -187,9 +187,9 @@ describe('QueueMaintenanceService', () => {
                 cancelled: { stale: 500, total: 500 },
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 500 })
-                .mockResolvedValueOnce({ rowCount: 1500 })
-                .mockResolvedValueOnce({ rowCount: 2000 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 500 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 1500 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 2000 }] });
             mockTerminalCounts();
             mockCleanupHistoryInsert();
             db.query.mockResolvedValueOnce({});
@@ -238,9 +238,9 @@ describe('QueueMaintenanceService', () => {
                 lastTrimAt: '2026-05-14T06:00:00.000Z',
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 60000 })
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 40000 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 60000 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 40000 }] });
             mockTerminalCounts({
                 completed: { stale: 0, total: 60000 },
                 failed: { stale: 0, total: 140000 },
@@ -368,8 +368,8 @@ describe('QueueMaintenanceService', () => {
                 cancelled: { stale: 0, total: 0 },
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 1500 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 1500 }] });
             mockTerminalCounts({
                 completed: { stale: 0, total: 0 },
                 failed: { stale: 1200, total: 1200 },
@@ -455,6 +455,43 @@ describe('QueueMaintenanceService', () => {
         });
     });
 
+    describe('re-run result check', () => {
+        test('runs inside scheduled maintenance before receipts or tasks are deleted, never in the startup drain', async () => {
+            const retryResultCheck = { run: jest.fn().mockResolvedValue({ outcomeId: 'no_candidates' }) };
+            const reconcileAndPrune = jest.fn(async ({ beforePrune } = {}) => {
+                if (beforePrune) {
+                    expect(db.query).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM task_queue'), expect.anything());
+                    await beforePrune();
+                }
+                return { reconciled: 0, linked: 0, recovered: 0, pruned: 0 };
+            });
+            const checked = new QueueMaintenanceService({
+                db, logger, withSessionAdvisoryLock, taskQueueMaintenanceLockKey: 2012, retryResultCheck,
+                intakeReceiptService: { reconcileAndPrune },
+                inspectQueueVacuum: jest.fn().mockResolvedValue({ status: 'autovacuum_enabled' }),
+            });
+            jest.spyOn(checked, 'pruneCorrectionOutcomes').mockResolvedValue(undefined);
+            mockRetentionSettings({ completed: '7', failed: '30', cancelled: '3' });
+            mockTerminalCounts();
+            db.query
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] });
+            mockTerminalCounts();
+
+            await checked.runScheduledTaskQueueCleanup();
+            expect(reconcileAndPrune).toHaveBeenCalledWith({ beforePrune: expect.any(Function) });
+            expect(retryResultCheck.run).toHaveBeenCalledTimes(1);
+            expect(reconcileAndPrune.mock.invocationCallOrder[0]).toBeLessThan(db.query.mock.invocationCallOrder[0]);
+
+            mockRetentionSettings({ completed: '7', failed: '30', cancelled: '3' });
+            mockTerminalCounts();
+            await checked.backgroundDrainIfBloated();
+            expect(reconcileAndPrune).toHaveBeenLastCalledWith();
+            expect(retryResultCheck.run).toHaveBeenCalledTimes(1);
+        });
+    });
+
     describe('runScheduledTaskQueueCleanup', () => {
         test('no-ops when no rows qualify for cleanup', async () => {
             mockRetentionSettings({
@@ -468,9 +505,9 @@ describe('QueueMaintenanceService', () => {
                 cancelled: { stale: 0, total: 20 },
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 0 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] });
             mockTerminalCounts({
                 completed: { stale: 0, total: 500 },
                 failed: { stale: 0, total: 100 },
@@ -507,9 +544,9 @@ describe('QueueMaintenanceService', () => {
                 cancelled: { stale: 0, total: 60000 },
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 0 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] });
             mockTerminalCounts({
                 completed: { stale: 0, total: 100000 },
                 failed: { stale: 0, total: 140000 },
@@ -521,9 +558,9 @@ describe('QueueMaintenanceService', () => {
                 lastTrimAt: '2026-05-13T03:15:00.000Z',
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 60000 })
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 40000 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 60000 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 40000 }] });
             mockTerminalCounts({
                 completed: { stale: 0, total: 60000 },
                 failed: { stale: 0, total: 140000 },
@@ -579,9 +616,9 @@ describe('QueueMaintenanceService', () => {
                 });
                 mockTerminalCounts();
                 db.query
-                    .mockResolvedValueOnce({ rowCount: 0 })
-                    .mockResolvedValueOnce({ rowCount: 0 })
-                    .mockResolvedValueOnce({ rowCount: 0 });
+                    .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                    .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                    .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] });
                 mockTerminalCounts();
 
                 await service.runScheduledTaskQueueCleanup();
@@ -614,9 +651,9 @@ describe('QueueMaintenanceService', () => {
                 cancelled: { stale: 0, total: 0 },
             });
             db.query
-                .mockResolvedValueOnce({ rowCount: 0 })
-                .mockResolvedValueOnce({ rowCount: 10 })
-                .mockResolvedValueOnce({ rowCount: 0 });
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 10 }] })
+                .mockResolvedValueOnce({ rows: [{ deleted_count: 0 }] });
             mockTerminalCounts({
                 completed: { stale: 0, total: 10 },
                 failed: { stale: 0, total: 0 },

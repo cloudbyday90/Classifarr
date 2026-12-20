@@ -112,6 +112,26 @@ test('reconciliation and expiry are independent and bounded by repository policy
     expect.objectContaining({ reasonCode: 'receipt_reconcile_failed' }));
 });
 
+test('the before-prune step runs after linking and before expiry, and its failure never blocks the prune', async () => {
+  const order = [];
+  const step = (name, value) => jest.fn(async () => { order.push(name); return value; });
+  const repository = { reconcile: step('reconcile', 1), reconcileClassificationLinks: step('link', 2),
+    recoverDecisionContexts: step('recover', 3), prune: step('prune', 4) };
+  const logger = { warn: jest.fn() };
+  const service = new ClassificationIntakeReceiptService({ repository, logger, now: () => 100000 });
+  const beforePrune = step('check');
+  expect(await service.reconcileAndPrune({ beforePrune }))
+    .toEqual({ reconciled: 1, linked: 2, recovered: 3, pruned: 4 });
+  expect(order).toEqual(['reconcile', 'link', 'recover', 'check', 'prune']);
+
+  const failing = jest.fn().mockRejectedValue(new Error('private check detail'));
+  expect((await service.reconcileAndPrune({ beforePrune: failing })).pruned).toBe(4);
+  expect(repository.prune).toHaveBeenCalledTimes(2);
+  expect(logger.warn).toHaveBeenCalledWith(expect.any(String),
+    { reasonCode: 'receipt_before_prune_failed', suppressedWarnings: 0 });
+  expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private check detail');
+});
+
 test('decision recovery failure remains advisory, redacted and independently retryable', async () => {
   const repository = { reconcile: jest.fn().mockResolvedValue(0), reconcileClassificationLinks: jest.fn().mockResolvedValue(0),
     recoverDecisionContexts: jest.fn().mockRejectedValueOnce(new Error('private source')).mockResolvedValue(2),

@@ -118,10 +118,11 @@ describe('QueueMutationService', () => {
 
     describe('History source propagation in the same statement', () => {
         const run = {
-            dismissFailedTask: [() => mutationService.dismissFailedTask(5), 'failed', 'reopened_retry_sources', "'dismissed'::text AS ended_state"],
-            clearFailedTasks: [() => mutationService.clearFailedTasks(), null, 'reopened_retry_sources', "'dismissed'::text AS ended_state"],
-            cancelTask: [() => mutationService.cancelTask(5), 'pending', 'reopened_retry_sources', "'cancelled'::text AS ended_state"],
-            cancelAllPendingTasks: [() => mutationService.cancelAllPendingTasks(), null, 'reopened_retry_sources', "'cancelled'::text AS ended_state"],
+            dismissFailedTask: [() => mutationService.dismissFailedTask(5), 'failed', 'retry_end_settled', "'dismissed'::text AS reopen_state"],
+            clearFailedTasks: [() => mutationService.clearFailedTasks(), null, 'retry_end_settled', "'dismissed'::text AS reopen_state"],
+            clearCompletedTasks: [() => mutationService.clearCompletedTasks(), null, 'retry_end_settled', "'completed'::text AS task_state"],
+            cancelTask: [() => mutationService.cancelTask(5), 'pending', 'retry_end_settled', "'cancelled'::text AS reopen_state"],
+            cancelAllPendingTasks: [() => mutationService.cancelAllPendingTasks(), null, 'retry_end_settled', "'cancelled'::text AS reopen_state"],
             retryTask: [() => mutationService.retryTask(5), 'failed', 'restored_retry_sources', 'source_classification_id'],
             retryAllFailedTasks: [() => mutationService.retryAllFailedTasks(), null, 'restored_retry_sources', 'source_classification_id'],
         };
@@ -136,9 +137,10 @@ describe('QueueMutationService', () => {
             expect(sql).toContain(marker);
             expect(sql).not.toContain('${');
             expect(params).toEqual(currentStatus ? [5] : undefined);
-            if (cte === 'reopened_retry_sources') {
+            if (cte === 'retry_end_settled') {
                 expect(sql).toMatch(/WITH ended AS \(/);
                 expect(sql).toContain("history.status = 'reclassified'");
+                expect(sql).toContain('retry_end_reopened AS (');
             } else {
                 expect(sql).toMatch(/WITH revived AS \(/);
                 expect(sql).toContain("error_message IS DISTINCT FROM 'task_retry_lineage_refused'");
@@ -161,6 +163,33 @@ describe('QueueMutationService', () => {
             await expect(mutationService.clearFailedTasks()).resolves.toEqual({ success: true, count: 0 });
             db.query.mockResolvedValueOnce({ rows: [{ id: 6, status: 'failed' }] }).mockResolvedValueOnce({ rowCount: 0, rows: [] });
             await expect(mutationService.retryTask(6)).resolves.toEqual({ success: false, code: 'invalid_state' });
+        });
+
+        it.each([
+            ['retryTask', service => service.retryTask(5), [5], /^SELECT id FROM task_queue WHERE id = \$1 AND status = 'failed'/],
+            ['retryAllFailedTasks', service => service.retryAllFailedTasks(), undefined, /^SELECT id FROM task_queue WHERE status = 'failed'/],
+        ])('%s locks the tasks before the revive statement takes its snapshot', async (_name, call, params, lockPattern) => {
+            const client = { query: jest.fn()
+                .mockResolvedValueOnce({ rows: [{ id: 5 }] })
+                .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 5, task_type: 'classification', payload: {} }] }) };
+            const transactional = new QueueMutationService({ db: { query: db.query, withTransaction: jest.fn(fn => fn(client)) }, logger });
+            db.query.mockResolvedValueOnce({ rows: [{ id: 5, status: 'failed' }] });
+            await expect(call(transactional)).resolves.toMatchObject({ success: true });
+            const [[lockSql, lockParams], [reviveSql, reviveParams]] = client.query.mock.calls;
+            expect(lockSql).toMatch(lockPattern);
+            expect(lockSql).toMatch(/FOR NO KEY UPDATE$/);
+            expect(lockParams).toEqual(params);
+            expect(reviveSql).toContain('restored_legacy_retry_sources AS (');
+            expect(reviveParams).toEqual(params);
+        });
+
+        it('clear completed reports the deleted count, never the settle rows', async () => {
+            db.query.mockResolvedValueOnce({ rowCount: 1, rows: [{ deleted_count: 3 }] });
+            await expect(mutationService.clearCompletedTasks()).resolves.toEqual({ success: true, count: 3 });
+            expect(logger.info).toHaveBeenCalledWith('Cleared completed tasks', { count: 3 });
+            const [sql] = db.query.mock.calls.at(-1);
+            expect(sql).toMatch(/SELECT \(SELECT count\(\*\) FROM ended\) AS deleted_count\s*$/);
+            expect(sql).toContain("'queue_removal'::text AS resolved_by");
         });
     });
 

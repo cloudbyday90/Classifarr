@@ -4,6 +4,34 @@ import { buildNonClassifierHistoryMetadata } from './nonClassifierHistoryMetadat
 import { MANUAL_ROUTING_PENDING, MANUAL_ROUTING_MESSAGE } from './queueManualRoutingOutcome.mjs';
 import { isRetryLineageSource } from './classificationRetryLineageContract.mjs';
 import { isManualRetryLineageBlocked } from './queuedRetryLineageService.mjs';
+import { normalizeDatabaseBigintId } from './databaseIntegerValues.mjs';
+import { retryEndCtes } from './classificationRetrySourceOutcomeSql.mjs';
+
+// Same settle step as worker completion; the task row is already locked by this transaction.
+const MANUAL_RETRY_SOURCE_LINK_SQL = `WITH retry_task_ends AS (
+    SELECT task.id AS task_id, task.task_type::text AS task_type, 'completed'::text AS task_state,
+      NULL::text AS reopen_state, NULL::text AS ended_code, task.created_at AS task_created_at,
+      task.source_classification_id, task.routing_classification_id, task.payload -> 'result' AS task_result,
+      'complete'::text AS resolution_mode, 'manual_classification'::text AS resolved_by
+    FROM task_queue task
+    WHERE task.id = $1 AND task.status = 'completed' AND task.task_type = 'classification'
+      AND task.source_classification_id IS NOT NULL
+  ),
+  ${retryEndCtes({ lookup: 'typed', skipLocked: true })}
+  SELECT (SELECT min(applied.outcome) FROM retry_end_applied applied) AS retry_source_outcome`;
+
+// A failed link never fails the manual classification; the daily check settles the source.
+async function linkRetrySource(client, taskId) {
+  await client.query('SAVEPOINT manual_retry_source_link');
+  try {
+    const { rows: [row] } = await client.query(MANUAL_RETRY_SOURCE_LINK_SQL, [taskId]);
+    await client.query('RELEASE SAVEPOINT manual_retry_source_link');
+    return row?.retry_source_outcome ?? null;
+  } catch {
+    await client.query('ROLLBACK TO SAVEPOINT manual_retry_source_link');
+    return 'deferred';
+  }
+}
 
 /** Only local SQL and pure preparation belong inside this transaction. */
 export async function saveManualClassification(client, { taskId, libraryId, resolvedBy, parsePayload, extract }) {
@@ -40,6 +68,12 @@ export async function saveManualClassification(client, { taskId, libraryId, reso
     libraryId, library.name, 100, 'manual_classification', `Manually classified by ${resolvedBy}`,
     JSON.stringify(history), 'completed', graph.director_name, graph.primary_studio_name,
     graph.genre_names, graph.cast_ids, graph.cast_names]);
-  await client.query("UPDATE task_queue SET status='completed',completed_at=NOW() WHERE id=$1", [taskId]);
-  return { success: true, classificationId: inserted.id, library, metadata, attemptId };
+  // The saved record is exact evidence for the source row's link, even if the link waits for the daily check.
+  await client.query(`UPDATE task_queue SET status='completed', completed_at=NOW(),
+    payload = payload || jsonb_build_object('result', jsonb_build_object(
+      'success', true, 'classification_id', $2::jsonb, 'method', 'manual_classification'))
+    WHERE id=$1`, [taskId, JSON.stringify(normalizeDatabaseBigintId(inserted.id))]);
+  // Only a task created from a History row has a source to link.
+  const retrySourceOutcome = task.source_classification_id == null ? null : await linkRetrySource(client, taskId);
+  return { success: true, classificationId: inserted.id, library, metadata, attemptId, retrySourceOutcome };
 }

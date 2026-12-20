@@ -4,8 +4,8 @@
 import { readFileSync } from 'node:fs';
 import {
   FAILED_TASK_ENDED_CODE_SQL,
-  REOPEN_ENDED_RETRY_SOURCES_CTE,
   RETRY_TASK_OUTCOME_VERSION,
+  retryEndCtes,
 } from '../services/classificationRetrySourceOutcomeSql.mjs';
 import {
   CLASSIFICATION_PENDING_DECISION_IDENTITY_VERSION,
@@ -24,7 +24,7 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const compact = sql => sql.replace(/--[^\n]*/g, ' ').replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();
 const migration = compact(read('../../../database/migrations/20261219_150000_retire_pending_history_status.sql'));
 const lifecycleSource = compact(read('../services/classificationPendingDecisionLifecycleService.mjs'));
-const reopen = compact(REOPEN_ENDED_RETRY_SOURCES_CTE);
+const reopen = compact(retryEndCtes({ lookup: 'typed', skipLocked: false }));
 const sentence = (sql, pattern) => sql.match(pattern)?.[1];
 
 describe('pending History repair migration contract', () => {
@@ -41,7 +41,7 @@ describe('pending History repair migration contract', () => {
 
   test('task_ended rows write the retry task outcome exactly as terminal propagation does', () => {
     expect(RETRY_TASK_OUTCOME_VERSION).toBe('classification.retry_task_outcome.v1');
-    expect(reopen).toContain(`'{retry_task_outcome}', jsonb_build_object('version', '${RETRY_TASK_OUTCOME_VERSION}', 'task_id', ended.id::text, 'state', ended.ended_state, 'code', ended.ended_code, 'ended_at', NOW()), true)`);
+    expect(reopen).toContain(`'{retry_task_outcome}', jsonb_build_object('version', '${RETRY_TASK_OUTCOME_VERSION}', 'task_id', p.task_id::text, 'state', p.reopen_state, 'code', p.ended_code, 'ended_at', NOW()), true)`);
     expect(migration).toContain(`'{retry_task_outcome}', jsonb_build_object('version', '${RETRY_TASK_OUTCOME_VERSION}', 'task_id', r.task_id::text, 'state', r.task_status, 'code', r.ended_code, 'ended_at', NOW()), true)`);
     expect(migration).toContain(`CASE task.status WHEN 'cancelled' THEN 'task_cancelled' WHEN 'failed' THEN ${FAILED_TASK_ENDED_CODE_SQL.replaceAll('error_message', 'task.error_message')} END AS ended_code`);
   });

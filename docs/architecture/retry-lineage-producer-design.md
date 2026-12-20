@@ -95,6 +95,12 @@ rebinder would add replacement_classification_id to the original History outcome
 which History presentation and historic receipt reconciliation consume. The user
 chose to preserve the existing absence of that additional write for this batch.
 
+Superseded on 2026-12-19: the
+[retry completion linking design](retry-completion-linking-design.md) now
+records `replacement_classification_id` for every re-run when its task
+completes, ends or is removed, from the task's own evidence. Lineage capture
+and proofs are unchanged; filtered-empty capture still omits the envelope.
+
 ## Explicit limits and next boundary
 
 Current capture observes associations; it does not establish lasting reassignment
@@ -185,7 +191,7 @@ ownership/atomicity for a separately agreed batch.
 | --- | --- | --- |
 | Clear lineage only in a route | Small public surface | Automatic/direct callers and payload construction remain inconsistent |
 | Task-only fresh capture or omission | Repairs the established stale-inheritance path at the shared producer | Existing capture filtering and downstream reassignment limits remain |
-| Always emit fresh original-only lineage | More replacement provenance for reference-free retries | Adds downstream outcome writes and completion obligations; excluded by the agreed boundary |
+| Always emit fresh original-only lineage | More replacement provenance for reference-free retries | Adds downstream outcome writes and completion obligations; excluded by the agreed boundary (the replacement write itself later moved to task completion; see the retry completion linking design) |
 | Version and atomically fence all rebinding now | Stronger terminal ownership and completion model | Needs decisions on ownership changes, legacy tasks, refusal and uncertain completion |
 | Widen IDs or migrate to UUID now | Broader/different identifier domain | Does not repair inherited authority or partial reassignment |
 

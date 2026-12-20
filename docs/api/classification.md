@@ -136,6 +136,33 @@ re-run of decisions that have waited longer than `threshold_days`:
 `completed`, `no_candidates`, `partial_failure` or `failed`. If the saved
 result cannot be read, `automatic_rerun` is `null` and the list still loads.
 
+The list response also includes `rerun_result_check`. It reports the daily
+check that matches finished re-runs to the records they saved:
+
+```json
+{
+  "rerun_result_check": {
+    "last_run": {
+      "last_run_at": "2026-12-19T03:15:00.000Z",
+      "outcome_id": "completed",
+      "selected": 12,
+      "linked": 9,
+      "no_record": 0,
+      "not_linked": 3,
+      "reopened": 0,
+      "deferred": 0
+    }
+  }
+}
+```
+
+`last_run` is `null` before the first run. `outcome_id` is one of
+`completed`, `no_candidates`, `more_remaining`, `partial_failure` or
+`failed`. `deferred` counts records that were busy and are checked again on
+the next run. If the saved result cannot be read or is not valid,
+`rerun_result_check` is `null` and the list still loads. Clients show
+nothing in that case; `last_run: null` alone means no check has run yet.
+
 `GET /api/classification/pending/count` returns the number of items in the
 list above. It counts decisions waiting for an answer and scheduled retries,
 with no age limit.
@@ -197,13 +224,50 @@ current state:
 
 | Field | Description |
 |-------|-------------|
-| `state_id` | One of `completed`, `routed`, `verified`, `corrected`, `needs_decision`, `retry_scheduled`, `rerun_requested`, `replaced`, `reclassified`, `failed` or `unknown` |
+| `state_id` | One of `completed`, `routed`, `verified`, `corrected`, `needs_decision`, `retry_scheduled`, `rerun_requested`, `rerun_no_result`, `rerun_not_linked`, `replaced`, `reclassified`, `failed` or `unknown` |
 | `final` | `true` only for `completed`, `routed`, `verified` and `corrected` |
 | `retry_task_id` | The related task for `rerun_requested`, or for a `failed` record whose retry task ended; otherwise `null` |
 | `replacement_classification_id` | The newer History record for `replaced`, when known; otherwise `null` |
 
 Both IDs use the same number-or-string convention as `id`. The summary never
 contains free text; clients choose their own labels.
+
+`rerun_no_result` marks a re-run whose task finished without saving a new
+record. `rerun_not_linked` marks a re-run that ended, but whose result could
+not be matched to a record. Both have `final: false` and `null` IDs. The
+record's `pending_reason` explains the outcome. When a re-run task completes,
+ends or is removed, the server links the source record to the record the task
+saved in `outcome_link.replacement_classification_id`, so the record reads
+`replaced`. That ID is written once and never overwritten.
+
+`metadata.retry_task_resolution` is the audit note of that conclusion:
+
+```json
+{
+  "version": "classification.retry_task_resolution.v1",
+  "task_id": "1520",
+  "outcome": "linked",
+  "task_state": "completed",
+  "evidence": "task_result",
+  "replacement_classification_id": 8841,
+  "reason_code": null,
+  "resolved_by": "task_completion",
+  "resolved_at": "2026-12-19T03:15:00.000Z"
+}
+```
+
+- `outcome`: `linked`, `no_record` or `not_linked`.
+- `task_state`: `completed`, `failed`, `cancelled` or `removed`.
+- `evidence`: `task_result`, `task_routing`, `intake_receipt` or `null`.
+- `reason_code`: `null`, `task_completed_without_result`,
+  `task_result_unavailable` or `replacement_check_failed`.
+- `resolved_by`: `task_completion`, `manual_classification`, `task_end`,
+  `queue_removal` or `scheduled_check`.
+- `previous`: present only when a later `linked` note replaced an earlier note
+  for the same task.
+
+`task_id` is always a decimal string. `replacement_classification_id` follows
+the number-or-string convention. A new retry removes the note.
 
 `retry_recovery` is `null` unless an operator can retry a failed record. Then
 it is `{ "eligible": true, "reasonCode": ... }`, where `reasonCode` is

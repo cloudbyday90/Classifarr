@@ -9,6 +9,8 @@ export const HISTORY_STATUS_LABELS = Object.freeze({
   needs_decision: 'Needs decision',
   retry_scheduled: 'Retry scheduled',
   rerun_requested: 'Re-run requested',
+  rerun_no_result: 'Re-run found nothing to record',
+  rerun_not_linked: 'Re-run finished; result not linked',
   replaced: 'Replaced by newer record',
   reclassified: 'Reclassified',
   failed: 'Did not finish',
@@ -17,7 +19,7 @@ export const HISTORY_STATUS_LABELS = Object.freeze({
 
 const FINAL_STATUSES = new Set(['completed', 'routed', 'verified', 'corrected'])
 const ATTENTION_STATES = new Set(['needs_decision', 'retry_scheduled'])
-const INFO_STATES = new Set(['rerun_requested', 'replaced'])
+const INFO_STATES = new Set(['rerun_requested', 'rerun_no_result', 'rerun_not_linked', 'replaced'])
 
 // Lifecycle events carry the stored status, so they map through this table instead.
 const EVENT_STATUS_STATES = Object.freeze({

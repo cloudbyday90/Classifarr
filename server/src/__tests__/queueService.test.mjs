@@ -326,7 +326,7 @@ describe('QueueService', () => {
                 if (query.includes('SELECT 1 FROM libraries WHERE id')) {
                     return Promise.resolve({ rows: [{ exists: 1 }] });
                 }
-                if (query.includes('SELECT 1 FROM classification_history')) {
+                if (query.includes('SELECT 1 FROM classification_history') && !query.includes('UPDATE task_queue')) {
                     return Promise.resolve({ rows: [] });
                 }
                 if (query.includes('UPDATE task_queue') && params?.[1]) {
@@ -376,7 +376,7 @@ describe('QueueService', () => {
                 if (query.includes('SELECT 1 FROM libraries WHERE id')) {
                     return Promise.resolve({ rows: [{ exists: 1 }] });
                 }
-                if (query.includes('SELECT 1 FROM classification_history')) {
+                if (query.includes('SELECT 1 FROM classification_history') && !query.includes('UPDATE task_queue')) {
                     return Promise.resolve({ rows: [] });
                 }
                 if (query.includes('UPDATE task_queue') && params?.[1]) {
@@ -436,7 +436,7 @@ describe('QueueService', () => {
                 if (query.includes('SELECT 1 FROM libraries WHERE id')) {
                     return Promise.resolve({ rows: [{ exists: 1 }] });
                 }
-                if (query.includes('SELECT 1 FROM classification_history')) {
+                if (query.includes('SELECT 1 FROM classification_history') && !query.includes('UPDATE task_queue')) {
                     return Promise.resolve({ rows: [] });
                 }
                 if (query.includes('UPDATE task_queue') && params?.[1]) {
@@ -1257,13 +1257,19 @@ describe('QueueService', () => {
 
     describe('retryTask', () => {
         it('should reset failed task to pending', async () => {
+            db.withTransaction.mockImplementation(fn => fn(db));
             db.query
                 .mockResolvedValueOnce({ rows: [{ id: 123, status: 'failed' }] })
+                .mockResolvedValueOnce({ rows: [{ id: 123 }], rowCount: 1 })
                 .mockResolvedValueOnce({ rowCount: 1 });
 
             const result = await queueService.retryTask(123);
 
             expect(result).toEqual({ success: true });
+            expect(db.query).toHaveBeenCalledWith(
+                expect.stringMatching(/SELECT id FROM task_queue[\s\S]*FOR NO KEY UPDATE$/),
+                [123],
+            );
             expect(db.query).toHaveBeenCalledWith(
                 expect.stringMatching(/UPDATE task_queue.*SET status = 'pending'/s),
                 expect.arrayContaining([123]),
@@ -1332,11 +1338,12 @@ describe('QueueService', () => {
 
             expect(result).toEqual({ success: true, count: 3 });
             expect(db.query).toHaveBeenCalledWith(
-                expect.stringMatching(/DELETE FROM task_queue\s+WHERE status = 'failed'[\s\S]*reopened_retry_sources/),
+                expect.stringMatching(/DELETE FROM task_queue\s+WHERE status = 'failed'[\s\S]*retry_end_applied/),
             );
         });
 
         it('should retry all failed tasks and return affected count', async () => {
+            db.withTransaction.mockImplementation(fn => fn(db));
             db.query.mockResolvedValue({ rowCount: 4 });
 
             const result = await queueService.retryAllFailedTasks();

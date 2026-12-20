@@ -14,16 +14,16 @@ import { parsePayload } from '../utils/queueHelpers.mjs';
 import { requireQueueTaskId } from './queueTaskId.mjs';
 import {
     FAILED_TASK_ENDED_CODE_SQL,
-    REOPEN_ENDED_RETRY_SOURCES_CTE,
     RESTORE_REVIVED_RETRY_SOURCES_CTE,
+    retryEndCtes,
 } from './classificationRetrySourceOutcomeSql.mjs';
 
-// Ending a task created from a History row reopens that row in the same statement; reviving the
-// task restores the handoff. Each statement keeps the original guards and its result rows.
+// Ending or removing a task created from a History row settles that row in the same statement;
+// reviving the task restores the handoff. Each statement keeps the original guards and its result rows.
 const REVIVABLE_FAILED_TASK = `status = 'failed'
            AND error_message IS DISTINCT FROM 'task_retry_lineage_refused'
            AND NOT EXISTS (SELECT 1 FROM queue_identity_repair_receipts repair WHERE repair.task_id=task_queue.id)`;
-const RETRY_TASK_SQL = `WITH revived AS (
+export const RETRY_TASK_SQL = `WITH revived AS (
          UPDATE task_queue
          SET status = 'pending', attempts = 0, error_message = NULL, next_retry_at = NOW()
          WHERE id = $1 AND ${REVIVABLE_FAILED_TASK}
@@ -39,39 +39,74 @@ const RETRY_ALL_FAILED_TASKS_SQL = `WITH revived AS (
        ),
        ${RESTORE_REVIVED_RETRY_SOURCES_CTE}
        SELECT id, task_type, payload FROM revived`;
-const DISMISS_FAILED_TASK_SQL = `WITH ended AS (
+// Taken before the revive statement starts: a daily check that holds the task and reopens its source
+// commits first, so the revive statement's snapshot sees the reopened row and restores it.
+const LOCK_REVIVABLE_TASK_SQL = `SELECT id FROM task_queue WHERE id = $1 AND ${REVIVABLE_FAILED_TASK} FOR NO KEY UPDATE`;
+const LOCK_REVIVABLE_TASKS_SQL = `SELECT id FROM task_queue WHERE ${REVIVABLE_FAILED_TASK} ORDER BY id FOR NO KEY UPDATE`;
+// Typed end paths: the task keeps existing, so a missing result is settled by the daily check.
+const endedRetryTasks = (state, code) => `retry_task_ends AS (
+         SELECT id AS task_id, task_type::text AS task_type, '${state}'::text AS task_state,
+           '${state}'::text AS reopen_state, ${code} AS ended_code, created_at AS task_created_at,
+           source_classification_id, routing_classification_id, NULL::jsonb AS task_result,
+           'end'::text AS resolution_mode, 'task_end'::text AS resolved_by
+         FROM ended WHERE source_classification_id IS NOT NULL
+       )`;
+// Removal paths: evidence is lost with the row, so settle every outcome now.
+const removedRetryTasks = (state, reopenState, codeColumn, resultColumn) => `retry_task_ends AS (
+         SELECT id AS task_id, task_type::text AS task_type, '${state}'::text AS task_state,
+           ${reopenState} AS reopen_state, ${codeColumn} AS ended_code, created_at AS task_created_at,
+           source_classification_id, routing_classification_id, ${resultColumn} AS task_result,
+           'settle'::text AS resolution_mode, 'queue_removal'::text AS resolved_by
+         FROM ended WHERE task_type = 'classification'
+       )`;
+const SETTLE_ENDED = retryEndCtes({ lookup: 'typed', skipLocked: false });
+const SETTLE_REMOVED = retryEndCtes({ lookup: 'anchored', skipLocked: false });
+
+export const DISMISS_FAILED_TASK_SQL = `WITH ended AS (
          DELETE FROM task_queue
          WHERE id = $1 AND status = 'failed'
-         RETURNING id, task_type, payload, source_classification_id, created_at,
-           'dismissed'::text AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
+         RETURNING id, task_type, payload, source_classification_id, routing_classification_id, created_at,
+           ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
        ),
-       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       ${removedRetryTasks('failed', "'dismissed'::text", 'ended_code', 'NULL::jsonb')},
+       ${SETTLE_REMOVED}
        SELECT id, task_type, payload FROM ended`;
-const CLEAR_FAILED_TASKS_SQL = `WITH ended AS (
+export const CLEAR_FAILED_TASKS_SQL = `WITH ended AS (
          DELETE FROM task_queue
          WHERE status = 'failed'
-         RETURNING id, task_type, payload, source_classification_id, created_at,
-           'dismissed'::text AS ended_state, ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
+         RETURNING id, task_type, payload, source_classification_id, routing_classification_id, created_at,
+           ${FAILED_TASK_ENDED_CODE_SQL} AS ended_code
        ),
-       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       ${removedRetryTasks('failed', "'dismissed'::text", 'ended_code', 'NULL::jsonb')},
+       ${SETTLE_REMOVED}
        SELECT task_type, payload FROM ended`;
+// Counts only: a bulk clear never returns deleted rows to Node.
+export const CLEAR_COMPLETED_TASKS_SQL = `WITH ended AS (
+         DELETE FROM task_queue
+         WHERE status = 'completed'
+         RETURNING id, task_type, source_classification_id, routing_classification_id, created_at,
+           payload -> 'result' AS task_result
+       ),
+       ${removedRetryTasks('completed', 'NULL::text', 'NULL::text', 'task_result')},
+       ${SETTLE_REMOVED}
+       SELECT (SELECT count(*) FROM ended) AS deleted_count`;
 const CANCEL_TASK_SQL = `WITH ended AS (
          UPDATE task_queue
          SET status = 'cancelled', completed_at = NOW()
          WHERE id = $1 AND status = 'pending'
-         RETURNING id, task_type, payload, source_classification_id, created_at,
-           'cancelled'::text AS ended_state, 'task_cancelled'::text AS ended_code
+         RETURNING id, task_type, payload, source_classification_id, routing_classification_id, created_at
        ),
-       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       ${endedRetryTasks('cancelled', "'task_cancelled'::text")},
+       ${SETTLE_ENDED}
        SELECT id, task_type, payload FROM ended`;
 const CANCEL_ALL_PENDING_TASKS_SQL = `WITH ended AS (
          UPDATE task_queue
          SET status = 'cancelled', completed_at = NOW()
          WHERE status = 'pending'
-         RETURNING id, task_type, payload, source_classification_id, created_at,
-           'cancelled'::text AS ended_state, 'task_cancelled'::text AS ended_code
+         RETURNING id, task_type, payload, source_classification_id, routing_classification_id, created_at
        ),
-       ${REOPEN_ENDED_RETRY_SOURCES_CTE}
+       ${endedRetryTasks('cancelled', "'task_cancelled'::text")},
+       ${SETTLE_ENDED}
        SELECT id, task_type, payload FROM ended`;
 
 export class QueueMutationService {
@@ -91,6 +126,17 @@ export class QueueMutationService {
         }
     }
 
+    // Lock the revivable tasks first, then revive in a fresh statement: its snapshot then sees any
+    // source row a concurrent result check reopened and committed while this transaction waited.
+    async _revive(lockSql, reviveSql, params) {
+        const run = (target, sql) => (params === undefined ? target.query(sql) : target.query(sql, params));
+        if (typeof this.db.withTransaction !== 'function') return run(this.db, reviveSql);
+        return this.db.withTransaction(async client => {
+            await run(client, lockSql);
+            return run(client, reviveSql);
+        });
+    }
+
     async retryTask(rawTaskId) {
         const taskId = requireQueueTaskId(rawTaskId);
         return this._withCatch('retry task', { taskId }, async () => {
@@ -103,10 +149,7 @@ export class QueueMutationService {
                 return { success: false, code: 'invalid_state', currentStatus: task.status };
             }
 
-            const result = await this.db.query(
-                RETRY_TASK_SQL,
-                [taskId]
-            );
+            const result = await this._revive(LOCK_REVIVABLE_TASK_SQL, RETRY_TASK_SQL, [taskId]);
             if (result.rowCount === 0) {
                 return { success: false, code: 'invalid_state' };
             }
@@ -195,11 +238,10 @@ export class QueueMutationService {
 
     async clearCompletedTasks() {
         try {
-            const result = await this.db.query(
-                `DELETE FROM task_queue WHERE status = 'completed'`
-            );
-            this.logger.info('Cleared completed tasks', { count: result.rowCount });
-            return { success: true, count: result.rowCount || 0 };
+            const result = await this.db.query(CLEAR_COMPLETED_TASKS_SQL);
+            const count = Number(result.rows?.[0]?.deleted_count ?? 0);
+            this.logger.info('Cleared completed tasks', { count });
+            return { success: true, count };
         } catch (error) {
             this.logger.error('Failed to clear completed tasks', { error: error.message });
             return {
@@ -242,9 +284,7 @@ export class QueueMutationService {
 
     async retryAllFailedTasks() {
         try {
-            const result = await this.db.query(
-                RETRY_ALL_FAILED_TASKS_SQL
-            );
+            const result = await this._revive(LOCK_REVIVABLE_TASKS_SQL, RETRY_ALL_FAILED_TASKS_SQL);
             this.logger.info('Retrying all failed tasks', { count: result.rowCount });
 
             if (this.enrichmentItemStateService) {

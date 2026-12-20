@@ -35,6 +35,7 @@ import {
     TASK_QUEUE_CLEANUP_ORIGINS,
 } from './queueMaintenanceRunContract.mjs';
 import { ClassificationIntakeReceiptService } from './classificationIntakeReceiptService.mjs';
+import { ClassificationRetryResultCheck } from './classificationRetryResultCheck.mjs';
 import { pruneClassificationCorrectionOutcomes } from './classificationCorrectionWriter.mjs';
 import { pruneFeedbackOutcomeSnapshots } from './feedbackOutcomeSnapshot.mjs';
 import { pruneAuthorizedOutcomeEvaluation } from './authorizedOutcomeEvaluationCapture.mjs';
@@ -69,6 +70,7 @@ export class QueueMaintenanceService {
             ?? defaultDb.DB_ADVISORY_LOCKS?.TASK_QUEUE_MAINTENANCE;
         this.intakeReceiptService = deps.intakeReceiptService ||
             new ClassificationIntakeReceiptService({ db: this.db, logger: this.logger });
+        this.retryResultCheck = deps.retryResultCheck ?? new ClassificationRetryResultCheck({ db: this.db });
         this.activeCleanupRun = null;
         this.inspectQueueVacuum = deps.inspectQueueVacuum ?? (() => inspectQueueVacuum({ database: this.db }));
     }
@@ -309,7 +311,8 @@ export class QueueMaintenanceService {
     async runScheduledCleanup(cleanupOrigin) {
         const cleanupType = 'scheduled';
         // Reconcile retained tasks before queue deletion; receipt expiry is independently bounded.
-        await this.intakeReceiptService.reconcileAndPrune();
+        // Settle finished re-runs after receipts are linked and before receipts or tasks are deleted.
+        await this.intakeReceiptService.reconcileAndPrune({ beforePrune: () => this.retryResultCheck.run() });
         await this.pruneCorrectionOutcomes();
         const retentionPolicy = await this.getTaskQueueRetentionPolicy();
         const MAX_TOTAL_ROWS = this.getTaskQueueMaxTotalRows();

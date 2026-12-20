@@ -15,7 +15,7 @@ const { createQueueMetadataRecoveryRepository } = await import('../../services/q
 const { createStaleClassificationHandoffRepository } = await import('../../services/staleClassificationHandoffRepository.mjs');
 const { getRetryRecovery, getClassificationRetryEligibility } =
   await import('../../services/classificationRetryEligibility.mjs');
-const { REOPEN_ENDED_RETRY_SOURCES_CTE } = await import('../../services/classificationRetrySourceOutcomeSql.mjs');
+const { retryEndCtes } = await import('../../services/classificationRetrySourceOutcomeSql.mjs');
 const { readRetryLineageProof, lockRetryLineageTransfer } =
   await import('../../services/classificationRetryLineageRepository.mjs');
 
@@ -137,11 +137,13 @@ describe('terminal failure', () => {
 
     const other = await seedSource();
     const otherTask = await handoff(other);
-    // Test-only driver for the shared CTE; the production statements compose it the same way.
-    const propagate = `WITH ended AS (SELECT id, task_type, source_classification_id, created_at,
-        'failed'::text AS ended_state, 'task_processing_failed'::text AS ended_code FROM task_queue WHERE id = $1),
-      ${REOPEN_ENDED_RETRY_SOURCES_CTE}
-      SELECT count(*)::int AS reopened FROM reopened_retry_sources`;
+    // Test-only driver for the shared CTEs; the production statements compose them the same way.
+    const propagate = `WITH retry_task_ends AS (SELECT id AS task_id, task_type::text AS task_type,
+        'failed'::text AS task_state, 'failed'::text AS reopen_state, 'task_processing_failed'::text AS ended_code,
+        created_at AS task_created_at, source_classification_id, routing_classification_id, NULL::jsonb AS task_result,
+        'end'::text AS resolution_mode, 'task_end'::text AS resolved_by FROM task_queue WHERE id = $1),
+      ${retryEndCtes({ lookup: 'typed', skipLocked: false })}
+      SELECT count(*)::int AS reopened FROM retry_end_applied WHERE outcome = 'reopened'`;
     expect((await query(propagate, [otherTask])).rows[0].reopened).toBe(1);
     const once = await history(other);
     expect((await query(propagate, [otherTask])).rows[0].reopened).toBe(0);
