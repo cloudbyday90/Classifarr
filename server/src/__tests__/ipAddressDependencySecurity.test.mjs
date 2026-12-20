@@ -5,8 +5,9 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import request from 'supertest';
 import { jest } from '@jest/globals';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from './helpers/nodeFixtureProcess.mjs';
 
 test('the server override, sole locked copy and installed parser are the reviewed security patch', () => {
   const read = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -19,7 +20,7 @@ test('the server override, sole locked copy and installed parser are the reviewe
   expect(read('../../node_modules/ip-address/package.json').version).toBe('10.7.4');
 });
 
-test('IPv6 zone parsing and constructor aliases never invoke the quadratic legacy matcher', () => {
+test('IPv6 zone parsing and constructor aliases never invoke the quadratic legacy matcher', async () => {
   const source = `
     import assert from 'node:assert/strict';
     import { isIPv6 } from 'node:net';
@@ -53,12 +54,11 @@ test('IPv6 zone parsing and constructor aliases never invoke the quadratic legac
       assert.equal(legacyCalls, 0);
     } finally { RE_ZONE_STRING.exec = original; }
     console.log('zone_parser_boundaries_passed');`;
-  const output = execFileSync(process.execPath, ['--max-old-space-size=64', '--input-type=module', '--eval', source], {
-    cwd: new URL('../../', import.meta.url), encoding: 'utf8', timeout: 5000, maxBuffer: 8192,
-    windowsHide: true, stdio: 'pipe',
-  });
+  const { stdout: output } = assertNodeFixtureSucceeded(await runNodeFixture(['--max-old-space-size=64', '--input-type=module', '--eval', source], {
+    cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 8192,
+  }));
   expect(output.trim()).toBe('zone_parser_boundaries_passed');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test.each(['fe80::1%eth0/64', 'fe80::1/64%eth0'])(
   'zoned IPv6 preserves both supported CIDR orders: %s', input => {

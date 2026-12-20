@@ -1,21 +1,21 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { jest } from '@jest/globals';
-import { execFileSync } from 'node:child_process';
 import { main as replaySchema } from '../../scripts/runSchemaReleaseReplay.mjs';
 import { main as rehearseProfiles } from '../../scripts/runLibraryProfileUpgradeRehearsal.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
-test('importing rehearsal entry points does not start application file logging', () => {
+test('importing rehearsal entry points does not start application file logging', async () => {
     const entries = ['runSchemaReleaseReplay.mjs', 'runLibraryProfileUpgradeRehearsal.mjs']
         .map(name => new URL(`../../scripts/${name}`, import.meta.url).href);
-    const output = execFileSync(process.execPath, ['--input-type=module', '--eval', `
+    const { stdout: output } = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '--eval', `
         for (const entry of ${JSON.stringify(entries)}) await import(entry);
         process.stdout.write(process.env.FILE_LOGGING_ENABLED);
-    `], { encoding: 'utf8', timeout: 15000,
+    `], {
         env: { ...process.env, NODE_ENV: 'production', FILE_LOGGING_ENABLED: 'true',
             // A file, not a writable directory: accidental transport startup fails.
-            LOG_DIR: import.meta.filename } });
+            LOG_DIR: import.meta.filename } }));
     expect(output).toBe('true');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test.each([['schema replay', replaySchema], ['profile rehearsal', rehearseProfiles]])(
     '%s configures stdout-only logging before loading its application runtime', async (_name, main) => {

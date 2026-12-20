@@ -1,8 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { runQualityEvidenceStudyCommand } from '../../scripts/runQualityEvidenceStudy.mjs';
 import { readPrivateStudyJsonFile } from '../../scripts/privateStudyFileBoundary.mjs';
@@ -11,6 +9,7 @@ import { prepareSourcePairQualityProtocol } from '../../services/sourcePairQuali
 import { emptyQualityEvidence } from '../../services/qualityEvidenceContract.mjs';
 import { reportQualityEvidence } from '../../services/qualityEvidenceReport.mjs';
 import { buildQualityCoverageAudit } from '../../services/qualityCoverageAudit.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 const saved = Object.fromEntries(['LOG_LEVEL', 'FILE_LOGGING_ENABLED', 'PGOPTIONS'].map(key => [key, process.env[key]]));
 afterEach(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
@@ -60,11 +59,11 @@ test('report is read-only and sanitized, stop is explicit, malformed output neve
 
 test('CLI import is silent and failure output omits private data', async () => {
   const script = new URL('../../scripts/runQualityEvidenceStudy.mjs', import.meta.url);
-  const loaded = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(script.href)});`]);
+  const loaded = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '-e', `await import(${JSON.stringify(script.href)});`]));
   expect(loaded.stdout + loaded.stderr).toBe('');
-  await expect(promisify(execFile)(process.execPath, [fileURLToPath(script), '--PRIVATE'])).rejects.toMatchObject({
+  expect(assertNodeFixtureExited(await runNodeFixture([fileURLToPath(script), '--PRIVATE']))).toMatchObject({
     code: 1, stdout: '', stderr: 'Quality study did not complete. No routing changes were made.\n' });
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test('audit uses read-only connections, exclusive private output, and fixed guidance', async () => {
   const result = buildQualityCoverageAudit({ observedAt: protocol.createdAt,

@@ -1,10 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect } from 'vitest'
 import { vueCompilerFixturePrefix } from '../../../build/vueCompilerFixturePaths.mjs'
+import { assertNodeFixtureExited, runNodeFixture } from './nodeFixtureProcess.js'
 
 const clientRoot = fileURLToPath(new URL('../../../', import.meta.url))
 const scratchRoot = dirname(vueCompilerFixturePrefix)
@@ -16,7 +16,7 @@ defineProps({ count: { type: Number, required: true } })
 `
 
 // Check actual workspace options with the installed CLI, never a shell or npx.
-export function typecheck(source, companions = {}) {
+export async function typecheck(source, companions = {}) {
   mkdirSync(scratchRoot, { recursive: true })
   const directory = mkdtempSync(vueCompilerFixturePrefix)
   try {
@@ -35,13 +35,13 @@ export function typecheck(source, companions = {}) {
     }
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|HOME|USERPROFILE)$/i.test(key)))
-    const result = spawnSync(process.execPath, [
+    // vue-tsc exits 2 for diagnostics, so only an unfinished run (hang guard, signal) fails here.
+    const result = assertNodeFixtureExited(await runNodeFixture([
       '--max-old-space-size=384', compilerPath, '--project', resolve(directory, 'tsconfig.json'),
       '--noEmit', '--pretty', 'false',
     ], {
-      cwd: clientRoot, env, shell: false, windowsHide: true, encoding: 'utf8',
-      timeout: 30_000, maxBuffer: 1024 * 1024,
-    })
+      cwd: clientRoot, env, maxBuffer: 1024 * 1024,
+    }))
     expect(result.error).toBeUndefined()
     expect(result.signal).toBeNull()
     expect(result.stderr).toBe('')

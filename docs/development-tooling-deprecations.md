@@ -1,5 +1,17 @@
 # Development Tooling Deprecations
 
+## express-rate-limit Default Export
+
+**Cause:** since express-rate-limit 8.7.6, the default export is a wrapper made
+with `util.deprecate`. Its first call logs a DeprecationWarning with code
+`WRN_ERL_DEPRECATED_DEFAULT_EXPORT`. The named export is the same limiter.
+
+**Fix:** server code and tests import `{ rateLimit }` from `'express-rate-limit'`.
+Module mocks provide `rateLimit`, not `default`. The server ESLint config
+rejects a new default import (`no-restricted-imports`) and any dynamic
+`import('express-rate-limit')` (`no-restricted-syntax`), which would reach the
+default as `.default`.
+
 ## Windows ESLint DEP0190
 
 **Cause:** VS Code ESLint 3.0.34 launches `npm.cmd` with both an argument array

@@ -1,10 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeEach, expect, test } from '@jest/globals';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getPool } from './setup.mjs';
+import { assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { qualitySnapshot } from '../fixtures/sourcePairQualityFixture.mjs';
 import { prepareSourcePairQualityProtocol } from '../../services/sourcePairQualityProtocol.mjs';
 import { createQualityEvidenceRepository } from '../../services/qualityEvidenceRepository.mjs';
@@ -100,14 +99,14 @@ test('real CLI returns exit 2 for a valid incomplete audit and never overwrites 
   const env = { ...process.env, NODE_ENV: 'test', POSTGRES_HOST: connection.host, POSTGRES_PORT: String(connection.port),
     POSTGRES_DB: connection.database, POSTGRES_USER: connection.user, POSTGRES_PASSWORD: connection.password };
   const script = fileURLToPath(new URL('../../scripts/runQualityEvidenceStudy.mjs', import.meta.url));
-  const execute = () => promisify(execFile)(process.execPath, [script, '--audit', '--output-file', path], { env, timeout: 30000 });
+  const execute = async () => assertNodeFixtureExited(await runNodeFixture([script, '--audit', '--output-file', path], { env }));
   const before = await snapshotRows();
-  const failure = await execute().catch(error => error);
+  const failure = await execute();
   expect(failure.code).toBe(2); expect(failure.stderr).toBe('');
   expect(JSON.parse(failure.stdout)).toMatchObject({ operation: 'audit', status: 'study_not_started', databaseWrites: 0, providerCalls: 0 });
   const artifact = await readPrivateStudyJsonFile(path);
   expect(artifact.status).toBe('study_not_started');
-  await expect(execute()).rejects.toMatchObject({ code: 1, stdout: '', stderr: 'Quality study did not complete. No routing changes were made.\n' });
+  expect(await execute()).toMatchObject({ code: 1, stdout: '', stderr: 'Quality study did not complete. No routing changes were made.\n' });
   expect(await readPrivateStudyJsonFile(path)).toEqual(artifact);
   expect(await snapshotRows()).toEqual(before);
 });

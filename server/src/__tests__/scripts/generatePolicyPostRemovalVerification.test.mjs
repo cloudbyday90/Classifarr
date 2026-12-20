@@ -16,11 +16,17 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
 
 import {
   POLICY_CONTROLLED_COMPATIBILITY_PATH_REMOVAL_APPLY_STATUS_IDS,
@@ -187,7 +193,7 @@ function verificationInput(overrides = {}) {
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   applyEvidence = applyResult(),
   input = verificationInput(),
@@ -216,10 +222,9 @@ function runGenerator({
     args.push('--allow-blocked');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: fixtureRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -229,6 +234,9 @@ function runGenerator({
     stdoutJson: result.stdout ? JSON.parse(result.stdout) : null,
   };
 }
+
+// Every test runs the real generator; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 describe('generate-policy-post-removal-verification', () => {
   let fixtureRoot;
@@ -241,8 +249,8 @@ describe('generate-policy-post-removal-verification', () => {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
   });
 
-  test('exports one verified public artifact chain from the nested controlled-apply result', () => {
-    const result = runGenerator({ fixtureRoot });
+  test('exports one verified public artifact chain from the nested controlled-apply result', async () => {
+    const result = await runGenerator({ fixtureRoot });
     const verification = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const runtimeEvidence = JSON.parse(fs.readFileSync(result.runtimeEvidenceOutputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
@@ -268,8 +276,8 @@ describe('generate-policy-post-removal-verification', () => {
     }));
   });
 
-  test('fails closed without writing output when reference scan coverage is incomplete', () => {
-    const result = runGenerator({
+  test('fails closed without writing output when reference scan coverage is incomplete', async () => {
+    const result = await runGenerator({
       fixtureRoot,
       input: verificationInput({
         importScan: {
@@ -291,8 +299,8 @@ describe('generate-policy-post-removal-verification', () => {
     expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
   });
 
-  test('writes a bounded blocked diagnostic only with explicit allowance', () => {
-    const result = runGenerator({
+  test('writes a bounded blocked diagnostic only with explicit allowance', async () => {
+    const result = await runGenerator({
       fixtureRoot,
       allowBlocked: true,
       input: verificationInput({
@@ -325,8 +333,8 @@ describe('generate-policy-post-removal-verification', () => {
     });
   });
 
-  test('writes a verified partial prefix only as an explicit non-authorizing diagnostic', () => {
-    const withoutDiagnosticAllowance = runGenerator({
+  test('writes a verified partial prefix only as an explicit non-authorizing diagnostic', async () => {
+    const withoutDiagnosticAllowance = await runGenerator({
       fixtureRoot,
       applyEvidence: partialApplyResult(),
       input: partialVerificationInput(),
@@ -337,7 +345,7 @@ describe('generate-policy-post-removal-verification', () => {
     expect(withoutDiagnosticAllowance.stderr).toContain('cannot authorize another batch');
     expect(fs.existsSync(withoutDiagnosticAllowance.outputPath)).toBe(false);
 
-    const withDiagnosticAllowance = runGenerator({
+    const withDiagnosticAllowance = await runGenerator({
       fixtureRoot,
       applyEvidence: partialApplyResult(),
       input: partialVerificationInput(),
@@ -356,8 +364,8 @@ describe('generate-policy-post-removal-verification', () => {
     expect(artifact.nextStep.stepId).toBe('resolve_removal_apply_blocker');
   });
 
-  test('fails closed when verification evidence is bound to another removal review', () => {
-    const result = runGenerator({
+  test('fails closed when verification evidence is bound to another removal review', async () => {
+    const result = await runGenerator({
       fixtureRoot,
       input: verificationInput({
         runtimeChecks: [{
@@ -378,13 +386,13 @@ describe('generate-policy-post-removal-verification', () => {
     expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
   });
 
-  test('exports a bounded diagnostic instead of runtime evidence without a plan binding', () => {
+  test('exports a bounded diagnostic instead of runtime evidence without a plan binding', async () => {
     const applyEvidence = applyResult({
       removalReview: {
         reviewArtifactFingerprint: REVIEW_ARTIFACT_FINGERPRINT,
       },
     });
-    const strictResult = runGenerator({ fixtureRoot, applyEvidence });
+    const strictResult = await runGenerator({ fixtureRoot, applyEvidence });
 
     expect(strictResult.error).toBeUndefined();
     expect(strictResult.status).toBe(1);
@@ -395,7 +403,7 @@ describe('generate-policy-post-removal-verification', () => {
     expect(fs.existsSync(strictResult.runtimeEvidenceOutputPath)).toBe(false);
     expect(fs.existsSync(strictResult.artifactOutputPath)).toBe(false);
 
-    const diagnosticResult = runGenerator({
+    const diagnosticResult = await runGenerator({
       fixtureRoot,
       applyEvidence,
       allowBlocked: true,

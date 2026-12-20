@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,7 +104,7 @@ async function buildGeneratorInputs({
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   callerRoot = fixtureRoot,
   completionAuditArtifact,
@@ -154,10 +155,9 @@ function runGenerator({
     args.push('--require-complete');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: callerRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -167,6 +167,9 @@ function runGenerator({
     stdoutJson: result.stdout ? JSON.parse(result.stdout) : null,
   };
 }
+
+// Every test runs a real Node process; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 describe('run-policy-storage-current-closure-audit', () => {
   let fixtureRoot;
@@ -185,7 +188,7 @@ describe('run-policy-storage-current-closure-audit', () => {
   test('exports one coherent current-evidence, checkpoint, and final-readout chain', async () => {
     writeFixtureRepository({ fixtureRoot });
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       ...inputs,
       requireComplete: true,
@@ -223,7 +226,7 @@ describe('run-policy-storage-current-closure-audit', () => {
   test('binds relative evidence inputs and outputs to --cwd instead of the caller', async () => {
     writeFixtureRepository({ fixtureRoot });
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       callerRoot,
       useRelativeArtifactPaths: true,
@@ -250,7 +253,7 @@ describe('run-policy-storage-current-closure-audit', () => {
     writeFixtureRepository({ fixtureRoot });
     const inputs = await buildGeneratorInputs();
     inputs.validationEvidence.validationInput.commandResults[0].exitCode = 1;
-    const result = runGenerator({ fixtureRoot, ...inputs });
+    const result = await runGenerator({ fixtureRoot, ...inputs });
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -266,7 +269,7 @@ describe('run-policy-storage-current-closure-audit', () => {
       .contractPaths[0];
     writeFixtureRepository({ fixtureRoot, missingPaths: [missingPath] });
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       ...inputs,
       allowBlocked: true,

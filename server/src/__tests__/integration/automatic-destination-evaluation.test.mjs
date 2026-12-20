@@ -1,11 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeEach, afterEach, test, expect } from '@jest/globals';
 import { readFileSync } from 'node:fs';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { getPool, createIntegrationDatabaseModuleMock } from './setup.mjs';
+import { assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { createAutomaticDestinationEvaluation, AUTOMATIC_DESTINATION_EVALUATION_LOCK } from '../../services/automaticDestinationEvaluation.mjs';
 import { createAutomaticDestinationEvaluationRepository, readAutomaticDestinationEvaluationStatus } from '../../services/automaticDestinationEvaluationRepository.mjs';
 import { CORRECTION_DESTINATION_DECISION_SQL } from '../../services/destinationOutcomeEvaluationRepository.mjs';
@@ -205,11 +204,11 @@ test('migration is idempotent and checkpoint guards reject unbounded data and in
 test('existing private CLI reads the automated checkpoint without models or writes', async () => {
   await worker.run();
   const options = getPool().options;
-  const { stdout, stderr } = await promisify(execFile)(process.execPath,
+  const { stdout, stderr } = assertNodeFixtureSucceeded(await runNodeFixture(
     [fileURLToPath(new URL('../../scripts/runOperatorCorrectionPolicyEvaluation.mjs', import.meta.url)), '--automatic-status'], {
-      timeout: 30000, env: { ...process.env, POSTGRES_HOST: options.host, POSTGRES_PORT: String(options.port),
+      env: { ...process.env, POSTGRES_HOST: options.host, POSTGRES_PORT: String(options.port),
         POSTGRES_DB: options.database, POSTGRES_USER: options.user, POSTGRES_PASSWORD: options.password },
-    });
+    }));
   expect(JSON.parse(stdout)).toMatchObject({ status: 'complete', providerCalls: 0, routingWrites: 0, report: { status: 'no_eligible_outcomes' } });
   expect(stderr).toBe('');
 });

@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,6 +48,15 @@ import {
   buildReadyExecutionGateRecoveryEvidence,
   buildReadyExecutionPlanArtifact,
 } from '../services/fixtures/policyCompatibilityDeletionExecutionGateFixtures.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
+import { jest } from '@jest/globals';
+
+// Nearly every test here runs the generator as a child process; Jest must outlast the hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 const GENERATOR_PATH = fileURLToPath(
   new URL(
@@ -126,7 +134,7 @@ function readyInput({ executionPlanArtifact, overrides = {} } = {}) {
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   executionPlanArtifact,
   input,
@@ -158,7 +166,7 @@ function runGenerator({
     args.push('--allow-blocked');
   }
 
-  const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const result = assertNodeFixtureExited(await runNodeFixture(args));
 
   return {
     ...result,
@@ -183,7 +191,7 @@ describe('generate-policy-controlled-compatibility-removal-batch-artifact', () =
 
   test('writes a replayable reviewed batch that the controlled apply layer accepts', async () => {
     const executionPlanArtifact = readyExecutionPlanArtifact();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       executionPlanArtifact,
       input: readyInput({ executionPlanArtifact }),
@@ -246,12 +254,12 @@ describe('generate-policy-controlled-compatibility-removal-batch-artifact', () =
     expect(Object.values(downstream.sideEffects).some(Boolean)).toBe(false);
   });
 
-  test('does not write batch output when preflight evidence binds a different artifact', () => {
+  test('does not write batch output when preflight evidence binds a different artifact', async () => {
     const executionPlanArtifact = readyExecutionPlanArtifact();
     const differentExecutionPlanArtifact = readyExecutionPlanArtifact({
       generatedAt: '2026-07-14T20:00:00.001Z',
     });
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       executionPlanArtifact,
       input: readyInput({
@@ -273,9 +281,9 @@ describe('generate-policy-controlled-compatibility-removal-batch-artifact', () =
     expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
   });
 
-  test('writes a bounded blocked diagnostic only with explicit operator intent', () => {
+  test('writes a bounded blocked diagnostic only with explicit operator intent', async () => {
     const executionPlanArtifact = readyExecutionPlanArtifact();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       executionPlanArtifact,
       input: readyInput({

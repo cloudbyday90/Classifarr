@@ -1,9 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { jest, test, expect, beforeEach, afterEach } from '@jest/globals';
 import { access, readFile, rm, stat } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 const boundary = await import('../../scripts/privateStudyFileBoundary.mjs');
 const writePrivateStudyJsonFile = jest.fn();
@@ -83,12 +83,12 @@ test.each(['serialization', 'write'])('%s failure cleans up only the newly creat
   await expect(access([...created][0])).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-test.each(['production', 'test'])('%s storage root matches the shared private-study location', mode => {
+test.each(['production', 'test'])('%s storage root matches the shared private-study location', async mode => {
   const moduleUrl = new URL('../../scripts/privateStudyFileBoundary.mjs', import.meta.url);
   const source = `import { PRIVATE_STUDY_ROOT } from ${JSON.stringify(moduleUrl.href)}; process.stdout.write(PRIVATE_STUDY_ROOT);`;
-  const result = execFileSync(process.execPath, ['--input-type=module', '-e', source], {
-    env: { ...process.env, NODE_ENV: mode }, encoding: 'utf8', timeout: 5000,
-  });
+  const { stdout: result } = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '-e', source], {
+    env: { ...process.env, NODE_ENV: mode },
+  }));
   const serverRoot = fileURLToPath(new URL('../../../', import.meta.url));
   expect(result).toBe(mode === 'production' ? resolve(serverRoot, 'data') : resolve(serverRoot, '..'));
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

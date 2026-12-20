@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,6 +40,15 @@ import {
 import {
   buildNextBatchAuthorizationPathStateSource,
 } from '../services/fixtures/policyNextCompatibilityRemovalBatchAuthorizationFixtures.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
+import { jest } from '@jest/globals';
+
+// Nearly every test here runs the generator as a child process; Jest must outlast the hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 const GENERATOR_PATH = fileURLToPath(
   new URL(
@@ -188,7 +196,7 @@ function buildArtifactInputs({
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   runtimeArtifact,
   executionPlanArtifact,
@@ -233,10 +241,9 @@ function runGenerator({
     args.push('--allow-blocked');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: fixtureRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -257,9 +264,9 @@ describe('generate-policy-next-batch-authorization', () => {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
   });
 
-  test('exports a ready authorization only from one coherent artifact chain', () => {
+  test('exports a ready authorization only from one coherent artifact chain', async () => {
     const inputs = buildArtifactInputs();
-    const result = runGenerator({ fixtureRoot, ...inputs });
+    const result = await runGenerator({ fixtureRoot, ...inputs });
     const authorization = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 
@@ -294,7 +301,7 @@ describe('generate-policy-next-batch-authorization', () => {
     }));
   });
 
-  test('fails closed without output for unknown or cross-review authorization input', () => {
+  test('fails closed without output for unknown or cross-review authorization input', async () => {
     const unknownPathInputs = buildArtifactInputs({
       input: authorizationInput({
         requestedPaths: ['server/src/services/not-in-manifest.mjs'],
@@ -306,11 +313,11 @@ describe('generate-policy-next-batch-authorization', () => {
       }),
     });
 
-    [
+    for (const [inputs, expectedStatusId] of [
       [unknownPathInputs, 'blocked_by_selection'],
       [crossReviewInputs, 'blocked_by_runtime_evidence_integrity'],
-    ].forEach(([inputs, expectedStatusId]) => {
-      const result = runGenerator({ fixtureRoot, ...inputs });
+    ]) {
+      const result = await runGenerator({ fixtureRoot, ...inputs });
 
       expect(result.error).toBeUndefined();
       expect(result.status).toBe(1);
@@ -319,16 +326,16 @@ describe('generate-policy-next-batch-authorization', () => {
       expect(result.stderr).toContain(expectedStatusId);
       expect(fs.existsSync(result.outputPath)).toBe(false);
       expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
-    });
+    }
   });
 
-  test('fails closed without output when runtime evidence applies a path outside the plan', () => {
+  test('fails closed without output when runtime evidence applies a path outside the plan', async () => {
     const inputs = buildArtifactInputs({
       runtimeArtifact: runtimeEvidenceArtifact([
         'server/src/services/removed-from-another-manifest.mjs',
       ]),
     });
-    const result = runGenerator({ fixtureRoot, ...inputs });
+    const result = await runGenerator({ fixtureRoot, ...inputs });
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -351,11 +358,11 @@ describe('generate-policy-next-batch-authorization', () => {
       'execution_plan_fingerprint_mismatch'],
   ])(
     'fails closed for %s runtime evidence and emits only a bounded diagnostic',
-    (caseId, buildRuntimeArtifact, expectedReasonId) => {
+    async (caseId, buildRuntimeArtifact, expectedReasonId) => {
       const inputs = buildArtifactInputs();
       const runtimeArtifact = buildRuntimeArtifact(inputs);
       const strictRoot = path.join(fixtureRoot, `${caseId}-strict`);
-      const strictResult = runGenerator({
+      const strictResult = await runGenerator({
         fixtureRoot: strictRoot,
         ...inputs,
         runtimeArtifact,
@@ -370,7 +377,7 @@ describe('generate-policy-next-batch-authorization', () => {
       expect(fs.existsSync(strictResult.artifactOutputPath)).toBe(false);
 
       const diagnosticRoot = path.join(fixtureRoot, `${caseId}-diagnostic`);
-      const diagnosticResult = runGenerator({
+      const diagnosticResult = await runGenerator({
         fixtureRoot: diagnosticRoot,
         ...inputs,
         runtimeArtifact,
@@ -399,13 +406,13 @@ describe('generate-policy-next-batch-authorization', () => {
     }
   );
 
-  test('writes a blocked diagnostic only with explicit allowance for an already removed path', () => {
+  test('writes a blocked diagnostic only with explicit allowance for an already removed path', async () => {
     const inputs = buildArtifactInputs({
       input: authorizationInput({
         requestedPaths: [MANIFEST_PATHS[0]],
       }),
     });
-    const result = runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
     const authorization = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 

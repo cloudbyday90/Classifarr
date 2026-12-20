@@ -91,7 +91,7 @@ const createSslSettingsHandlers = jest.fn(() => 'ssl-handlers');
 const createWebhookSettingsHandlers = jest.fn(() => 'webhook-handlers');
 
 jest.unstable_mockModule('express-rate-limit', () => ({
-  default: rateLimit,
+  rateLimit,
 }));
 
 jest.unstable_mockModule('../config/rateLimits.mjs', () => ({

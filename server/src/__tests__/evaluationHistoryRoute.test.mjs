@@ -2,7 +2,7 @@
 import { expect, test, jest } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { requireAdmin } from '../middleware/apiKeyAuth.mjs';
 import { registerEvaluationHistoryRoutes } from '../routes/statsRouteEvaluationHistory.mjs';
 import { evaluationHistoryFixture } from './fixtures/evaluationHistoryFixture.mjs';

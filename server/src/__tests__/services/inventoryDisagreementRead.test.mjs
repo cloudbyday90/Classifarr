@@ -2,8 +2,8 @@
 import { test, expect, jest } from '@jest/globals';
 import { runInventoryOutcomeCalibration } from '../../scripts/runInventoryOutcomeCalibration.mjs';
 import { disagreementInputs } from '../fixtures/inventoryDisagreementFixture.mjs';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 function runtimeFixture() {
   const input = disagreementInputs(), queries = [], close = jest.fn();
@@ -53,10 +53,10 @@ test('source admission failure cannot return a partial report', async () => {
   await expect(runInventoryOutcomeCalibration({ argv: ['--prospective-disagreements'], load: async () => runtime })).rejects.toThrow('input_budget');
   expect(runtime.close).toHaveBeenCalledTimes(1);
 });
-test('real CLI failure prints a fixed error without arguments, private content or a partial report', () => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/runInventoryOutcomeCalibration.mjs', import.meta.url)),
-    '--prospective-disagreements', '--seed', 'PRIVATE_SENTINEL'], { encoding: 'utf8', timeout: 10000,
-    env: { ...process.env, LOG_LEVEL: 'fatal', FILE_LOGGING_ENABLED: 'false' } });
+test('real CLI failure prints a fixed error without arguments, private content or a partial report', async () => {
+  const result = assertNodeFixtureExited(await runNodeFixture([fileURLToPath(new URL('../../scripts/runInventoryOutcomeCalibration.mjs', import.meta.url)),
+    '--prospective-disagreements', '--seed', 'PRIVATE_SENTINEL'], {
+    env: { ...process.env, LOG_LEVEL: 'fatal', FILE_LOGGING_ENABLED: 'false' } }));
   expect(result.status).toBe(1); expect(result.stdout).toBe('');
   expect(result.stderr).toContain('inventory_outcome_calibration_failed'); expect(result.stderr).not.toContain('PRIVATE_SENTINEL');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

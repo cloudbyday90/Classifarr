@@ -1,10 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { jest } from '@jest/globals';
-import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { projectShutdownError, recordShutdownCommandFailure } from '../../../../scripts/lib/embeddedShutdownDiagnostics.mjs';
 import { createShutdownReport } from '../../../../scripts/lib/embeddedShutdownReport.mjs';
 import { runShutdownDrillCli } from '../../../../scripts/run-embedded-shutdown-drill.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 test('projects nested errors without leaking messages, output, SQL or paths', () => {
   const secret = 'password=very-private-token';
@@ -78,11 +78,9 @@ test('CLI retains the scenario error when final report persistence fails', async
   expect(actual.errors[1].message).toBe('shutdown_diagnostics_write_failed');
 });
 
-test('actual CLI exits nonzero with sanitized invalid-input diagnostics', () => {
-  let failure;
-  try { execFileSync(process.execPath, [resolve(import.meta.dirname, '../../../../scripts/run-embedded-shutdown-drill.mjs'), '--secret-token'], { encoding: 'utf8', stdio: 'pipe' }); }
-  catch (error) { failure = error; }
+test('actual CLI exits nonzero with sanitized invalid-input diagnostics', async () => {
+  const failure = assertNodeFixtureExited(await runNodeFixture([resolve(import.meta.dirname, '../../../../scripts/run-embedded-shutdown-drill.mjs'), '--secret-token']));
   expect(failure.status).toBe(1);
   expect(failure.stderr).toContain('invalid_arguments');
   expect(failure.stderr).not.toContain('secret-token');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

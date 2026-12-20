@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +60,7 @@ function writeJson(rootPath, fileName, value) {
   return filePath;
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   checkpointArtifact,
   allowBlocked = false,
@@ -85,10 +86,9 @@ function runGenerator({
     args.push('--require-complete');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: fixtureRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -96,6 +96,9 @@ function runGenerator({
     stdoutJson: result.stdout ? JSON.parse(result.stdout) : null,
   };
 }
+
+// Every test runs a real Node process; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 describe('generate-policy-storage-final-closure-readout', () => {
   let fixtureRoot;
@@ -110,7 +113,7 @@ describe('generate-policy-storage-final-closure-readout', () => {
 
   test('exports a complete final readout from one fingerprint-valid replayable checkpoint artifact', async () => {
     const checkpointArtifact = await buildCheckpointArtifact();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       checkpointArtifact,
       requireComplete: true,
@@ -135,7 +138,7 @@ describe('generate-policy-storage-final-closure-readout', () => {
   test('fails closed without output for a tampered checkpoint artifact', async () => {
     const checkpointArtifact = await buildCheckpointArtifact();
     checkpointArtifact.checkpointSummary.componentImplementedCount = 0;
-    const result = runGenerator({ fixtureRoot, checkpointArtifact });
+    const result = await runGenerator({ fixtureRoot, checkpointArtifact });
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -153,7 +156,7 @@ describe('generate-policy-storage-final-closure-readout', () => {
         componentSequenceIds: POLICY_STORAGE_IMPLEMENTATION_COMPONENT_IDS.slice(1),
       },
     });
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       checkpointArtifact,
       allowBlocked: true,

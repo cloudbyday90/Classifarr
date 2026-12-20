@@ -9,10 +9,10 @@
  */
 
 import { jest } from '@jest/globals';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { prepareLocalDockerRollback, runWithLocalDockerRollback } from '../../../../scripts/lib/localDockerRollback.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { findComposeCommandIndex, resolveLocalDockerRollbackPlan } from '../../../../scripts/lib/localDockerRollbackArgs.mjs';
 
 const CONTAINER = 'a'.repeat(64);
@@ -218,18 +218,18 @@ describe('protected Compose command contract', () => {
     expect(() => resolveLocalDockerRollbackPlan(['--unknown', 'build', 'app'], 1))
       .toThrow('rollback_unsupported_compose_option');
   });
-  test('CLI rejects an unsupported protected command with nonzero exit', () => {
+  test('CLI rejects an unsupported protected command with nonzero exit', async () => {
     const script = fileURLToPath(new URL('../../../../scripts/docker-compose-smart.mjs', import.meta.url));
-    const result = spawnSync(process.execPath, [script, 'down', '--protect-running-image', 'app'], { encoding: 'utf8', timeout: 5000 });
+    const result = assertNodeFixtureExited(await runNodeFixture([script, 'down', '--protect-running-image', 'app']));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('rollback_requires_build_or_up');
-  });
-  test('dry-run validates arguments but needs no working Docker daemon', () => {
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
+  test('dry-run validates arguments but needs no working Docker daemon', async () => {
     const script = fileURLToPath(new URL('../../../../scripts/docker-compose-smart.mjs', import.meta.url));
-    const result = spawnSync(process.execPath, [script, '-f', 'does-not-exist.yml', 'build', '--protect-running-image', '--dry-run', 'app'], {
-      encoding: 'utf8', timeout: 15000, env: { ...process.env, DOCKER_HOST: 'tcp://127.0.0.1:1' },
-    });
+    const result = assertNodeFixtureExited(await runNodeFixture([script, '-f', 'does-not-exist.yml', 'build', '--protect-running-image', '--dry-run', 'app'], {
+      env: { ...process.env, DOCKER_HOST: 'tcp://127.0.0.1:1' },
+    }));
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain('Verified rollback');
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

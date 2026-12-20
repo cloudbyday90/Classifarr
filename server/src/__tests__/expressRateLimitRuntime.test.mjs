@@ -1,7 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { jest } from '@jest/globals';
 import express from 'express';
 import { MemoryStore, rateLimit } from 'express-rate-limit';
@@ -11,8 +9,8 @@ import {
   passwordChangeLimiterConfig,
   refreshLimiterConfig,
 } from '../config/rateLimits.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from './helpers/nodeFixtureProcess.mjs';
 
-const run = promisify(execFile);
 const probe = fileURLToPath(new URL('./fixtures/rateLimitDebugProbe.mjs', import.meta.url));
 
 describe('installed HTTP rate-limit contract', () => {
@@ -86,14 +84,12 @@ describe('installed HTTP rate-limit contract', () => {
     ['', 0],
     ['express-rate-limit', 2],
   ])('DEBUG=%j enumerates request info only when enabled', async (debug, expectedEnumerations) => {
-    const { stdout, stderr } = await run(process.execPath, [probe], {
+    const { stdout, stderr } = assertNodeFixtureSucceeded(await runNodeFixture([probe], {
       env: { ...process.env, DEBUG: debug, DEBUG_COLORS: '0', NODE_OPTIONS: '' },
-      timeout: 8_000,
       maxBuffer: 64 * 1024,
-      windowsHide: true,
-    });
+    }));
     expect(JSON.parse(stdout)).toEqual({ requests: 2, enumerated: expectedEnumerations });
     if (debug) expect(stderr).toContain('set request.rateLimit.used to be');
     else expect(stderr).not.toContain('express-rate-limit');
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

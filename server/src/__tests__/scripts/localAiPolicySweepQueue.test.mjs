@@ -1,15 +1,13 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { buildClassificationQueueDecisionWitness } from '../../services/classificationQueueDecisionWitness.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
-const run = promisify(execFile);
 const runner = fileURLToPath(new URL('../../../../scripts/local-ai-policy-sweep.mjs', import.meta.url));
 const fixture = {
   version: 'classifarr.ai_classification_evaluation_fixture.v1',
@@ -73,15 +71,13 @@ async function runQueuedSweep({ mode, taskId, adjacentId, responses, timeoutMs }
     await writeFile(fixturesPath, JSON.stringify([fixture]));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    const code = await run(process.execPath, [runner,
+    // --history-timeout-ms bounds the product's own wait; the helper's hang guard only catches a stuck process.
+    const { code } = assertNodeFixtureExited(await runNodeFixture([runner,
       '--base-url', `http://127.0.0.1:${server.address().port}`, '--ingest-mode', mode,
       '--token', 'owned-fixture-access', '--webhook-key', 'owned-fixture-webhook',
       '--fixtures', fixturesPath, '--output', reportPath, '--include-existing-fixtures',
       '--history-poll-interval-ms', '100', '--history-timeout-ms', String(timeoutMs),
-    ], { timeout: 7000, env: { SystemRoot: process.env.SystemRoot } }).then(() => 0, error => {
-      if (typeof error.code === 'number') return error.code;
-      throw error;
-    });
+    ], { env: { SystemRoot: process.env.SystemRoot } }));
     return { code, report: JSON.parse(await readFile(reportPath, 'utf8')), witnessPaths };
   } finally {
     if (server.listening) {
@@ -109,7 +105,7 @@ test('queued request CLI ignores unbound evidence and reports the exact large ta
     queueDecisionWitness: { queueTaskId: taskId, classificationId: bound.classificationId, fingerprint: bound.decisionWitness.fingerprint },
     historyRow: { id: bound.classificationId }, evaluation: { status: 'evaluated' }, validationIssues: [],
   });
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test('webhook CLI excludes a valid v1 witness for a different task from the report and evaluation', async () => {
   const taskId = 19;
@@ -125,4 +121,4 @@ test('webhook CLI excludes a valid v1 witness for a different task from the repo
     submissionResponse: { taskId, logId: 77 }, historyRow: null, queueDecisionWitness: null,
     evaluation: { status: 'not_evaluated' },
   });
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

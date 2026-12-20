@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +32,15 @@ import {
   buildEvidenceRegenerationNextBatchAuthorizationArtifact,
   buildEvidenceRegenerationValidationEvidence,
 } from '../services/fixtures/policyCompatibilityRemovalEvidenceRegenerationFixtures.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
+import { jest } from '@jest/globals';
+
+// Nearly every test here runs the generator as a child process; Jest must outlast the hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 const GENERATOR_PATH = fileURLToPath(
   new URL(
@@ -68,7 +76,7 @@ async function buildGeneratorInputs({
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   callerRoot = fixtureRoot,
   executionPlanArtifact,
@@ -137,10 +145,9 @@ function runGenerator({
     args.push('--require-complete');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: callerRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -183,7 +190,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
 
   test('exports one complete current evidence chain from coherent artifact inputs', async () => {
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
     const evidence = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const completionAuditArtifact = JSON.parse(
       fs.readFileSync(result.artifactOutputPath, 'utf8')
@@ -211,7 +218,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
 
   test('resolves relative artifacts from --cwd instead of the caller directory', async () => {
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       callerRoot,
       requireComplete: true,
@@ -241,7 +248,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
     fs.mkdirSync(path.dirname(remainingPath), { recursive: true });
     fs.writeFileSync(remainingPath, 'export const retired = true;\n');
 
-    const result = runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
     const evidence = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
 
     expect(result.error).toBeUndefined();
@@ -262,7 +269,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
       version: 'policy.compatibility_deletion_execution_plan.v0',
     });
     const predecessorInputs = await buildGeneratorInputs({ plan: predecessorPlan });
-    const predecessorResult = runGenerator({ fixtureRoot, ...predecessorInputs });
+    const predecessorResult = await runGenerator({ fixtureRoot, ...predecessorInputs });
 
     expect(predecessorResult.error).toBeUndefined();
     expect(predecessorResult.status).toBe(1);
@@ -273,7 +280,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
 
     const referenceInputs = await buildGeneratorInputs();
     writeOperationalReference(fixtureRoot, EVIDENCE_REGENERATION_MANIFEST_PATHS[0]);
-    const referenceResult = runGenerator({ fixtureRoot, ...referenceInputs });
+    const referenceResult = await runGenerator({ fixtureRoot, ...referenceInputs });
 
     expect(referenceResult.error).toBeUndefined();
     expect(referenceResult.status).toBe(1);
@@ -287,7 +294,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
     const inputs = await buildGeneratorInputs();
     fs.rmSync(path.join(fixtureRoot, 'database'), { recursive: true, force: true });
 
-    const result = runGenerator({ fixtureRoot, ...inputs });
+    const result = await runGenerator({ fixtureRoot, ...inputs });
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -302,7 +309,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
     const inputs = await buildGeneratorInputs();
     writeOperationalReference(fixtureRoot, EVIDENCE_REGENERATION_MANIFEST_PATHS[0]);
 
-    const result = runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
     const evidence = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const completionAuditArtifact = JSON.parse(
       fs.readFileSync(result.artifactOutputPath, 'utf8')
@@ -329,8 +336,8 @@ describe('generate-policy-compatibility-removal-evidence', () => {
     }));
   });
 
-  test('reports missing approval-chain inputs only through explicit diagnostic allowance', () => {
-    const strictResult = runGenerator({
+  test('reports missing approval-chain inputs only through explicit diagnostic allowance', async () => {
+    const strictResult = await runGenerator({
       fixtureRoot,
       reviewArtifactFingerprint: '',
     });
@@ -343,7 +350,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
     expect(fs.existsSync(strictResult.outputPath)).toBe(false);
     expect(fs.existsSync(strictResult.artifactOutputPath)).toBe(false);
 
-    const diagnosticResult = runGenerator({
+    const diagnosticResult = await runGenerator({
       fixtureRoot,
       allowBlocked: true,
       reviewArtifactFingerprint: '',
@@ -387,7 +394,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
 
   test('fails closed when a raw nested execution plan is supplied as the artifact', async () => {
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       ...inputs,
       executionPlanArtifact: inputs.executionPlanArtifact.executionPlan,
@@ -423,7 +430,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
       );
       alterRuntimeEvidence(nextBatchAuthorizationArtifact.runtimeEvidenceArtifact);
       const strictRoot = path.join(fixtureRoot, `${caseId}-strict`);
-      const strictResult = runGenerator({
+      const strictResult = await runGenerator({
         fixtureRoot: strictRoot,
         ...inputs,
         nextBatchAuthorizationArtifact,
@@ -438,7 +445,7 @@ describe('generate-policy-compatibility-removal-evidence', () => {
       expect(fs.existsSync(strictResult.artifactOutputPath)).toBe(false);
 
       const diagnosticRoot = path.join(fixtureRoot, `${caseId}-diagnostic`);
-      const diagnosticResult = runGenerator({
+      const diagnosticResult = await runGenerator({
         fixtureRoot: diagnosticRoot,
         ...inputs,
         nextBatchAuthorizationArtifact,

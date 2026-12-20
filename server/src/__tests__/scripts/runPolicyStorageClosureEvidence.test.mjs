@@ -6,7 +6,7 @@
  * See LICENSE file for details.
  */
 
-import { spawnSync } from 'node:child_process';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -89,7 +89,7 @@ describe('run-policy-storage-closure-evidence', () => {
       'validation-evidence.json',
       buildPolicyStorageClosureValidationEvidenceFixture()
     );
-    const result = spawnSync(process.execPath, [
+    const result = assertNodeFixtureSucceeded(await runNodeFixture([
       GENERATOR_PATH,
       '--cwd', fixtureRoot,
       '--completion-audit-artifact', path.relative(fixtureRoot, completionAuditArtifactPath),
@@ -97,8 +97,7 @@ describe('run-policy-storage-closure-evidence', () => {
       '--require-complete',
     ], {
       cwd: callerRoot,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(0);
@@ -106,5 +105,5 @@ describe('run-policy-storage-closure-evidence', () => {
     expect(JSON.parse(result.stdout)).toEqual(expect.objectContaining({
       evidenceRun: expect.objectContaining({ complete: true }),
     }));
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

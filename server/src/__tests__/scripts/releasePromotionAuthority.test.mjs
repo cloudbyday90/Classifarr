@@ -1,12 +1,12 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { assertPromotionEvidence, loadHistoricalReleaseEvidence, loadPromotionAuthority } from '../../../../scripts/lib/releasePromotionAuthority.mjs';
 import { runPromotion } from '../../../../scripts/promote-release-images.mjs';
 import { SOURCE, DIGEST, WORKFLOW, ENV } from '../helpers/publishedRoutingFixture.mjs';
 import { TAG, promotionEvidence } from '../helpers/releasePromotionFixture.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 function fixture({ mutateRelease = () => {}, mutateEvidence = () => {}, fail = () => false } = {}) {
   const evidence = promotionEvidence(); mutateEvidence(evidence);
@@ -96,11 +96,10 @@ test('automatic invocation requires same-attempt evidence from trusted workflow 
   expect(f.calls.every(call => call.startsWith('gh '))).toBe(true);
 });
 
-test('invalid real CLI invocation exits nonzero before any command', () => {
-  const result = spawnSync(process.execPath, [resolve(import.meta.dirname, '../../../../scripts/promote-release-images.mjs'), '--force'],
-    { encoding: 'utf8', timeout: 10000 });
+test('invalid real CLI invocation exits nonzero before any command', async () => {
+  const result = assertNodeFixtureExited(await runNodeFixture([resolve(import.meta.dirname, '../../../../scripts/promote-release-images.mjs'), '--force']));
   expect(result.status).toBe(1);
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test('manual Actions dispatch on main is rejected before accessing release or registry', () => {
   const f = fixture();

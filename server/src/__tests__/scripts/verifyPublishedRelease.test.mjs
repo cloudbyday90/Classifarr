@@ -2,12 +2,12 @@
 import { jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verifyPublishedRelease } from '../../../../scripts/verify-published-release.mjs';
 import { PUBLISHED_IMAGE_REPOSITORIES } from '../../../../scripts/lib/publishedDigestConsumerSmoke.mjs';
 import { NOW, SOURCE, WORKFLOW, receipt } from '../helpers/publishedRoutingFixture.mjs';
 import { TAG, promotionEvidence } from '../helpers/releasePromotionFixture.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 const runId = Number(WORKFLOW.runId), runAttempt = Number(WORKFLOW.runAttempt);
 const path = `repos/cloudbyday90/Classifarr/actions/runs/${runId}/attempts/${runAttempt}`;
@@ -164,10 +164,10 @@ test('sanitizes verification errors and refuses unknown arguments before executi
   expect(command).not.toHaveBeenCalled();
 });
 
-test('real entry point exits nonzero and returns bounded JSON for invalid input', () => {
+test('real entry point exits nonzero and returns bounded JSON for invalid input', async () => {
   const script = fileURLToPath(new URL('../../../../scripts/verify-published-release.mjs', import.meta.url));
-  const result = spawnSync(process.execPath, [script, '--write'], { encoding: 'utf8', timeout: 10_000 });
+  const result = assertNodeFixtureExited(await runNodeFixture([script, '--write']));
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stdout)).toMatchObject({ status: 'blocked', failureStage: 'input' });
   expect(result.stderr).toBe('');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

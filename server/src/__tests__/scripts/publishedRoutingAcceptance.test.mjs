@@ -3,22 +3,22 @@ import { jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { runPublishedRoutingAcceptance } from '../../../../scripts/lib/publishedRoutingAcceptance.mjs';
 import { validatePublishedRoutingMatrix, validatePublishedRoutingReceipt } from '../../../../scripts/lib/publishedRoutingReceipt.mjs';
 import { publishedRoutingMain } from '../../../../scripts/run-published-routing-acceptance.mjs';
 import { SOURCE, IMAGE, NOW, WORKFLOW, ENV, receipt } from '../helpers/publishedRoutingFixture.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 const expected = { image: IMAGE, sourceRevision: SOURCE, platform: 'linux/amd64', workflow: WORKFLOW, now: NOW };
 describe('published routing acceptance', () => {
-  test('real CLI exits nonzero without echoing unsafe input', () => {
-    const result = spawnSync(process.execPath, [resolve(import.meta.dirname, '../../../../scripts/run-published-routing-acceptance.mjs'),
-      '--image', 'PRIVATE_PROVIDER_PAYLOAD'], { encoding: 'utf8', shell: false, timeout: 10_000, maxBuffer: 64 * 1024 });
+  test('real CLI exits nonzero without echoing unsafe input', async () => {
+    const result = assertNodeFixtureExited(await runNodeFixture([resolve(import.meta.dirname, '../../../../scripts/run-published-routing-acceptance.mjs'),
+      '--image', 'PRIVATE_PROVIDER_PAYLOAD'], { maxBuffer: 64 * 1024 }));
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('published_routing_input_invalid');
     expect(result.stderr + result.stdout).not.toContain('PRIVATE_PROVIDER_PAYLOAD');
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
   test('identity failure prevents baseline builds and returns a fixed diagnostic', async () => {
     const withBaseline = jest.fn();

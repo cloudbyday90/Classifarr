@@ -5,11 +5,15 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { expect, test, vi } from 'vitest'
 import { createServer, normalizePath } from 'vite'
+import { NODE_FIXTURE_TEST_TIMEOUT_MS } from './helpers/nodeFixtureProcess.js'
 
 const clientRoot = resolve(import.meta.dirname, '../..')
 const scratchRoot = join(clientRoot, '.tmp')
+// File-watcher events arrive late while the compiler suites load the host; these waits only catch a watcher
+// that never reports, like the child-process hang guard. Two waits plus server startup fit the test timeout.
+const WATCHER_EVENT_HANG_GUARD_MS = 30_000
 
-test('Vite skips compiler fixtures and still reloads for other TypeScript configs', async () => {
+test('Vite skips compiler fixtures and still reloads for other TypeScript configs', { timeout: NODE_FIXTURE_TEST_TIMEOUT_MS }, async () => {
   await mkdir(scratchRoot, { recursive: true })
   const generated = await mkdtemp(join(scratchRoot, 'vue-typecheck-'))
   let control, server
@@ -38,7 +42,7 @@ test('Vite skips compiler fixtures and still reloads for other TypeScript config
     const watchedDirectories = () => Object.keys(server.watcher.getWatched()).map(normalizePath)
     await vi.waitFor(() => {
       expect(watchedDirectories()).toEqual(expect.arrayContaining([normalizePath(scratchRoot), normalizePath(watched)]))
-    }, { timeout: 2000 })
+    }, { timeout: WATCHER_EVENT_HANG_GUARD_MS })
 
     await writeFile(generatedConfig, '{}')
     await writeFile(generatedConfig, '{"include":[]}')
@@ -47,7 +51,7 @@ test('Vite skips compiler fixtures and still reloads for other TypeScript config
     await vi.waitFor(() => {
       expect(events).toContainEqual(['add', normalizePath(watchedConfig)])
       expect(send).toHaveBeenCalledWith({ type: 'full-reload', path: '*' })
-    }, { timeout: 2000 })
+    }, { timeout: WATCHER_EVENT_HANG_GUARD_MS })
     expect(watchedDirectories()).not.toContain(normalizePath(generated))
     await unlink(generatedConfig)
     expect(events.some(([, path]) => path === normalizePath(generatedConfig))).toBe(false)

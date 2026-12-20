@@ -17,7 +17,7 @@
  */
 
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import * as db from '../config/database.mjs';
 import {
   auditLog,

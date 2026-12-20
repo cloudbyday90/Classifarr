@@ -1,14 +1,13 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { runSourcePairQualityCommand } from '../../scripts/runSourcePairQualityExperiment.mjs';
 import { readPrivateStudyJsonFile } from '../../scripts/privateStudyFileBoundary.mjs';
 import { qualitySnapshot, qualityReferences } from '../fixtures/sourcePairQualityFixture.mjs';
 import { prepareSourcePairQualityProtocol } from '../../services/sourcePairQualityProtocol.mjs';
 import { executeSourcePairQualityExperiment } from '../../services/sourcePairQualityExperiment.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 const saved = Object.fromEntries(['LOG_LEVEL', 'FILE_LOGGING_ENABLED', 'PGOPTIONS'].map(key => [key, process.env[key]]));
 afterEach(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
@@ -62,14 +61,10 @@ test('invalid protocols or worker results cannot be written', async () => {
 
 test('fresh-process CLI imports stay silent; invalid input produces a fixed private-safe failure', async () => {
   const script = new URL('../../scripts/runSourcePairQualityExperiment.mjs', import.meta.url);
-  const loaded = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(script.href)});`],
-    { env: { ...process.env, LOG_LEVEL: 'debug', FILE_LOGGING_ENABLED: 'false' } });
-  expect(loaded).toEqual({ stdout: '', stderr: '' });
-  try {
-    await promisify(execFile)(process.execPath, [fileURLToPath(script), '--protocol-file', '.tmp/PRIVATE-missing.json', '--output-file', '.tmp/out.json']);
-    throw new Error('Expected failure');
-  } catch (error) {
-    expect(error.code).toBe(1); expect(error.stdout).toBe('');
-    expect(error.stderr).toBe('Quality experiment did not complete. No routing changes were made.\n');
-  }
-});
+  const loaded = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '-e', `await import(${JSON.stringify(script.href)});`],
+    { env: { ...process.env, LOG_LEVEL: 'debug', FILE_LOGGING_ENABLED: 'false' } }));
+  expect({ stdout: loaded.stdout, stderr: loaded.stderr }).toEqual({ stdout: '', stderr: '' });
+  const failed = assertNodeFixtureExited(await runNodeFixture([fileURLToPath(script), '--protocol-file', '.tmp/PRIVATE-missing.json', '--output-file', '.tmp/out.json']));
+  expect(failed.code).toBe(1); expect(failed.stdout).toBe('');
+  expect(failed.stderr).toBe('Quality experiment did not complete. No routing changes were made.\n');
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

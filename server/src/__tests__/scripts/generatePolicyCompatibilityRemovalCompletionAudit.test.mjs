@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +32,15 @@ import {
   buildCompletionAuditInput,
   buildCompletionAuditNextBatchAuthorizationArtifact,
 } from '../services/policyCompatibilityRemovalCompletionAuditArtifactFixture.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
+import { jest } from '@jest/globals';
+
+// Nearly every test here runs the generator as a child process; Jest must outlast the hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 const GENERATOR_PATH = fileURLToPath(
   new URL(
@@ -72,7 +80,7 @@ async function buildGeneratorInputs({
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   nextBatchAuthorizationArtifact,
   executionPlanArtifact,
@@ -114,10 +122,9 @@ function runGenerator({
     args.push('--require-complete');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: fixtureRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -140,7 +147,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
 
   test('exports a complete audit only from one coherent next-batch artifact chain', async () => {
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
     const audit = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 
@@ -179,7 +186,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
     const inputs = await buildGeneratorInputs({
       appliedPaths: [MANIFEST_PATHS[0]],
     });
-    const result = runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 
     expect(result.error).toBeUndefined();
@@ -223,8 +230,8 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
       [{ ...intactInputs, input: referencedInput }, 'blocked_by_final_scan'],
     ];
 
-    cases.forEach(([inputs, expectedAuditStatusId]) => {
-      const result = runGenerator({ fixtureRoot, ...inputs });
+    for (const [inputs, expectedAuditStatusId] of cases) {
+      const result = await runGenerator({ fixtureRoot, ...inputs });
 
       expect(result.error).toBeUndefined();
       expect(result.status).toBe(1);
@@ -233,7 +240,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
       expect(result.stderr).toContain(expectedAuditStatusId);
       expect(fs.existsSync(result.outputPath)).toBe(false);
       expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
-    });
+    }
   });
 
   test('writes a blocked final-reference diagnostic only with explicit allowance', async () => {
@@ -249,7 +256,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
         },
       }),
     });
-    const result = runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
     const audit = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 
@@ -279,7 +286,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
 
   test('fails closed when a raw nested execution plan is supplied as the artifact', async () => {
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       ...inputs,
       executionPlanArtifact: inputs.executionPlanArtifact.executionPlan,
@@ -315,7 +322,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
       );
       alterRuntimeEvidence(nextBatchAuthorizationArtifact.runtimeEvidenceArtifact);
       const strictRoot = path.join(fixtureRoot, `${caseId}-strict`);
-      const strictResult = runGenerator({
+      const strictResult = await runGenerator({
         fixtureRoot: strictRoot,
         ...inputs,
         nextBatchAuthorizationArtifact,
@@ -330,7 +337,7 @@ describe('generate-policy-compatibility-removal-completion-audit', () => {
       expect(fs.existsSync(strictResult.artifactOutputPath)).toBe(false);
 
       const diagnosticRoot = path.join(fixtureRoot, `${caseId}-diagnostic`);
-      const diagnosticResult = runGenerator({
+      const diagnosticResult = await runGenerator({
         fixtureRoot: diagnosticRoot,
         ...inputs,
         nextBatchAuthorizationArtifact,

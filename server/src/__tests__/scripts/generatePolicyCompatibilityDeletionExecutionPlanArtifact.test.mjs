@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +55,15 @@ import {
 import {
   buildReadyPolicyCompatibilityDeletionReleasePrerequisiteEvidence,
 } from '../helpers/policyCompatibilityDeletionReleasePrerequisiteEvidence.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
+import { jest } from '@jest/globals';
+
+// Nearly every test here runs the generator as a child process; Jest must outlast the hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 const GENERATOR_PATH = fileURLToPath(
   new URL(
@@ -171,7 +179,7 @@ function readyInput(overrides = {}) {
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   input,
   allowBlocked = false,
@@ -195,7 +203,7 @@ function runGenerator({
     args.push('--allow-blocked');
   }
 
-  const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const result = assertNodeFixtureExited(await runNodeFixture(args));
 
   return {
     ...result,
@@ -218,8 +226,8 @@ describe('generate-policy-compatibility-deletion-execution-plan-artifact', () =>
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
   });
 
-  test('writes an authoritative wrapper artifact consumable by storage closure', () => {
-    const result = runGenerator({
+  test('writes an authoritative wrapper artifact consumable by storage closure', async () => {
+    const result = await runGenerator({
       fixtureRoot,
       input: readyInput(),
     });
@@ -253,8 +261,8 @@ describe('generate-policy-compatibility-deletion-execution-plan-artifact', () =>
     expect(Object.values(artifact.sideEffects).some(Boolean)).toBe(false);
   });
 
-  test('does not write plan output for blocked input without the diagnostic override', () => {
-    const result = runGenerator({
+  test('does not write plan output for blocked input without the diagnostic override', async () => {
+    const result = await runGenerator({
       fixtureRoot,
       input: readyInput({
         manifestApproved: false,
@@ -271,8 +279,8 @@ describe('generate-policy-compatibility-deletion-execution-plan-artifact', () =>
     expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
   });
 
-  test('writes a bounded blocked diagnostic only when explicitly requested', () => {
-    const result = runGenerator({
+  test('writes a bounded blocked diagnostic only when explicitly requested', async () => {
+    const result = await runGenerator({
       fixtureRoot,
       input: readyInput({
         manifestApproved: false,

@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,7 +56,7 @@ async function buildGeneratorInputs(overrides = {}) {
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   componentEvidence,
   roadmapEvidence,
@@ -111,10 +112,9 @@ function runGenerator({
     args.push('--require-complete');
   }
 
-  const result = spawnSync(process.execPath, args, {
+  const result = assertNodeFixtureExited(await runNodeFixture(args, {
     cwd: fixtureRoot,
-    encoding: 'utf8',
-  });
+  }));
 
   return {
     ...result,
@@ -123,6 +123,9 @@ function runGenerator({
     stdoutJson: result.stdout ? JSON.parse(result.stdout) : null,
   };
 }
+
+// Every test runs a real Node process; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 describe('generate-policy-storage-completion-checkpoint', () => {
   let fixtureRoot;
@@ -137,7 +140,7 @@ describe('generate-policy-storage-completion-checkpoint', () => {
 
   test('exports a complete checkpoint from one coherent evidence chain', async () => {
     const inputs = await buildGeneratorInputs();
-    const result = runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, requireComplete: true, ...inputs });
     const checkpoint = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 
@@ -181,8 +184,8 @@ describe('generate-policy-storage-completion-checkpoint', () => {
         POLICY_STORAGE_COMPLETION_CHECKPOINT_STATUS_IDS.BLOCKED_BY_VALIDATION],
     ];
 
-    cases.forEach(([caseInputs, expectedCheckpointStatusId]) => {
-      const result = runGenerator({ fixtureRoot, ...caseInputs });
+    for (const [caseInputs, expectedCheckpointStatusId] of cases) {
+      const result = await runGenerator({ fixtureRoot, ...caseInputs });
 
       expect(result.error).toBeUndefined();
       expect(result.status).toBe(1);
@@ -191,7 +194,7 @@ describe('generate-policy-storage-completion-checkpoint', () => {
       expect(result.stderr).toContain(expectedCheckpointStatusId);
       expect(fs.existsSync(result.outputPath)).toBe(false);
       expect(fs.existsSync(result.artifactOutputPath)).toBe(false);
-    });
+    }
   });
 
   test('writes a blocked checkpoint diagnostic only with explicit allowance', async () => {
@@ -200,7 +203,7 @@ describe('generate-policy-storage-completion-checkpoint', () => {
         implementationStatusComponentIds: POLICY_STORAGE_IMPLEMENTATION_COMPONENT_IDS.slice(1),
       }),
     });
-    const result = runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
+    const result = await runGenerator({ fixtureRoot, allowBlocked: true, ...inputs });
     const checkpoint = JSON.parse(fs.readFileSync(result.outputPath, 'utf8'));
     const artifact = JSON.parse(fs.readFileSync(result.artifactOutputPath, 'utf8'));
 

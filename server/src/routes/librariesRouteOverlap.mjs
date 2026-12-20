@@ -2,7 +2,7 @@
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { ValidationError } from '../utils/appError.mjs';
 import { readLibraryOverlap } from '../services/libraryOverlapService.mjs';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { libraryOverlapLimiterConfig } from '../config/rateLimits.mjs';
 
 export function registerOverlapRoutes(router, { db }) {

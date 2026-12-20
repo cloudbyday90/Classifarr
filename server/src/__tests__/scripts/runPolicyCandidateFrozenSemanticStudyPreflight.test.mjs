@@ -3,7 +3,7 @@
  * Copyright (C) 2024-2026 Classifarr Contributors
  */
 
-import { spawnSync } from 'node:child_process';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
@@ -117,14 +117,14 @@ describe('runPolicyCandidateFrozenSemanticStudyPreflight', () => {
       await Promise.all(entries.map(([name, value]) => (
         writeFile(join(testDirectory, `${name}.json`), JSON.stringify(value), 'utf8')
       )));
-      const result = spawnSync(process.execPath, [
+      const result = assertNodeFixtureExited(await runNodeFixture([
         SCRIPT_PATH,
         '--fixture-file', relative(PROJECT_ROOT, join(testDirectory, 'fixtures.json')),
         '--snapshot-file', relative(PROJECT_ROOT, join(testDirectory, 'snapshots.json')),
         '--manifest-file', relative(PROJECT_ROOT, join(testDirectory, 'manifest.json')),
         '--reference-set-file', relative(PROJECT_ROOT, join(testDirectory, 'reference.json')),
         '--proposal-file', relative(PROJECT_ROOT, join(testDirectory, 'proposal.json')),
-      ], { cwd: PROJECT_ROOT, encoding: 'utf8' });
+      ], { cwd: PROJECT_ROOT }));
 
       expect(result.status).toBe(0);
       const report = JSON.parse(result.stdout);
@@ -136,18 +136,18 @@ describe('runPolicyCandidateFrozenSemanticStudyPreflight', () => {
     } finally {
       await rm(testDirectory, { force: true, recursive: true });
     }
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
-  test('rejects a partial bundle without echoing the supplied source path', () => {
+  test('rejects a partial bundle without echoing the supplied source path', async () => {
     const suppliedPath = 'scripts/fixtures/policy-candidate-evidence-offline-evaluation.fixtures.json';
-    const result = spawnSync(process.execPath, [
+    const result = assertNodeFixtureExited(await runNodeFixture([
       SCRIPT_PATH,
       '--fixture-file', suppliedPath,
-    ], { cwd: PROJECT_ROOT, encoding: 'utf8' });
+    ], { cwd: PROJECT_ROOT }));
 
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe('Frozen semantic-study preflight could not run.\n');
     expect(result.stderr).not.toContain(suppliedPath);
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

@@ -69,7 +69,7 @@ function buildAuthenticateToken() {
 }
 
 jest.unstable_mockModule('express-rate-limit', () => ({
-  default: jest.fn(() => (req, res, next) => next()),
+  rateLimit: jest.fn(() => (req, res, next) => next()),
 }));
 
 jest.unstable_mockModule('../config/database.mjs', () => createMockModule(db));

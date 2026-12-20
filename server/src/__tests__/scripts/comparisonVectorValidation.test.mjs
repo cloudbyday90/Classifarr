@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { jest, test, expect } from '@jest/globals';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { createVectorValidationFixture, VECTOR_VALIDATION_STUDY } from '../../scripts/comparisonMemoryStudy/vectorValidationFixture.mjs';
 import { measureVectorValidationHistory } from '../../scripts/comparisonMemoryStudy/vectorValidation.mjs';
 
@@ -17,18 +17,19 @@ test('fixture is fixed, bounded and contains valid independent synthetic arrays'
   }
 });
 
-test('measures all fixed histories and operations using the real decoder and fingerprint', () => {
+test('measures all fixed histories and operations using the real decoder and fingerprint', async () => {
   // Run the full numeric workload in native Node, not Jest's cross-realm VM.
-  // The production 60-second deadline stays intact; the child also has a hard deadline.
+  // The production 60-second deadline stays intact. The child's hang guard outlasts that deadline, so a slow run
+  // fails with the study's own deadline error rather than the guard, and the test timeout outlasts the guard.
   const moduleUrl = new URL('../../scripts/comparisonMemoryStudy/vectorValidation.mjs', import.meta.url).href;
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const result = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '-e', `
     import { measureVectorValidationHistory } from ${JSON.stringify(moduleUrl)};
     let calls = 0;
     const receipt = await measureVectorValidationHistory({ sample: async (_mode, work) => {
       calls++; return { value: await work(), profile: { sampledEstimatedBytes: 123 } };
     } });
     process.stdout.write(JSON.stringify({ calls, receipt }));
-  `], { shell: false, windowsHide: true, timeout: 30_000, encoding: 'utf8', maxBuffer: 64 * 1024 });
+  `], { maxBuffer: 64 * 1024, timeoutMs: 90_000 }));
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(0);
   expect(result.stderr).toBe('');
@@ -43,18 +44,17 @@ test('measures all fixed histories and operations using the real decoder and fin
   }
   for (const row of receipt.windows) expect(row).toMatchObject({ rows: 5776, components: 5914624, estimatedBytes: 123 });
   expect(JSON.stringify(receipt)).not.toMatch(/description_hash|fingerprint":|embedding|templates|file:|http/);
-}, 40_000);
+}, 120_000);
 
-test.each([['0', []], ['1', ['--count=1']]])('CLI rejects missing opt-in or caller overrides before doing work: %s', (enabled, args) => {
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/comparisonMemoryStudy/runVectorValidation.mjs', import.meta.url)), ...args], {
-    env: { ...process.env, CLASSIFARR_SYNTHETIC_MEMORY_STUDY: enabled }, shell: false, windowsHide: true,
-    timeout: 5000, encoding: 'utf8', maxBuffer: 8192,
-  });
+test.each([['0', []], ['1', ['--count=1']]])('CLI rejects missing opt-in or caller overrides before doing work: %s', async (enabled, args) => {
+  const result = assertNodeFixtureExited(await runNodeFixture([fileURLToPath(new URL('../../scripts/comparisonMemoryStudy/runVectorValidation.mjs', import.meta.url)), ...args], {
+    env: { ...process.env, CLASSIFARR_SYNTHETIC_MEMORY_STUDY: enabled }, maxBuffer: 8192,
+  }));
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(1);
   expect(result.stdout).toBe('');
   expect(result.stderr).toBe('vector_validation_study_failed\n');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test('expired monotonic budget fails before a sampler is opened', async () => {
   let time = 0;

@@ -9,7 +9,7 @@
  */
 
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { requireAdmin } from '../middleware/apiKeyAuth.mjs';
 import { registerManualRoutingCheckRoute } from './queueRouteManualRoutingCheck.mjs';
 import { createManualRoutingCheckCoordinator } from '../services/manualRoutingCheckCoordinator.mjs';

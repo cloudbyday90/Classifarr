@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import express from 'express';
 import request from 'supertest';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { createIntegrationDatabaseModuleMock } from './setup.mjs';
 import { requireAdmin } from '../../middleware/apiKeyAuth.mjs';
 import { registerEvaluationWorkloadRoutes } from '../../routes/statsRouteEvaluationWorkload.mjs';

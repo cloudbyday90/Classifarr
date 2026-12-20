@@ -1,8 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {readFile} from 'node:fs/promises';
 import {gatewayTlsFixture} from './helpers/gatewayTlsFixture.mjs';
+import {NODE_FIXTURE_TEST_TIMEOUT_MS,assertNodeFixtureSucceeded,runNodeFixture} from './helpers/nodeFixtureProcess.mjs';
 
 const targets = [
   ['direct','../../node_modules/undici/','8.14.1'],
@@ -13,9 +12,9 @@ let tls;
 beforeAll(async()=>{tls=await gatewayTlsFixture();});
 afterAll(async()=>{await tls?.close();});
 
-const run = source => promisify(execFile)(process.execPath,['--input-type=module','--eval',source],{
-  timeout:5000,maxBuffer:16384,windowsHide:true,env:{SystemRoot:process.env.SystemRoot},
-});
+const run = async source => assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module','--eval',source],{
+  maxBuffer:16384,env:{SystemRoot:process.env.SystemRoot},
+}));
 
 test.each(targets)('%s copy is the reviewed patch and rejects excessive content encodings without process failure',async(_name,path,version)=>{
   const root=new URL(path,import.meta.url);
@@ -39,7 +38,7 @@ test.each(targets)('%s copy is the reviewed patch and rejects excessive content 
     } finally {await agent.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     console.log('refused_safely');`;
   const result=await run(source); expect(result.stdout.trim()).toBe('refused_safely'); expect(result.stderr).toBe('');
-});
+},NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test.each(targets)('%s copy preserves custom TLS identity verification on Agent',async(_name,path)=>{
   const root=new URL(path,import.meta.url);
@@ -56,4 +55,4 @@ test.each(targets)('%s copy preserves custom TLS identity verification on Agent'
     } finally {await agent.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
     console.log('identity_refused');`;
   const result=await run(source); expect(result.stdout.trim()).toBe('identity_refused'); expect(result.stderr).toBe('');
-});
+},NODE_FIXTURE_TEST_TIMEOUT_MS);

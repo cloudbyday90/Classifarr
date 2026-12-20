@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'smol-toml';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from './helpers/nodeFixtureProcess.mjs';
 
 describe('TOML dependency security and compatibility', () => {
   test('valid tables retain values, dates, arrays and own keys without inherited properties', () => {
@@ -20,7 +20,7 @@ describe('TOML dependency security and compatibility', () => {
     expect(() => parse(document)).toThrow();
   });
 
-  test('dot-free plain keys, quoted keys and array tables do not rescan the remaining document', () => {
+  test('dot-free plain keys, quoted keys and array tables do not rescan the remaining document', async () => {
     // Isolated built-in instrumentation measures work, not noisy timing. Small
     // valid inputs plus hard process/heap limits avoid a resource-exhaustion PoC.
     const script = `
@@ -45,14 +45,13 @@ describe('TOML dependency security and compatibility', () => {
       }
       console.log(JSON.stringify(counts));
     `;
-    const result = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '--eval', script], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)), shell: false, windowsHide: true,
-      encoding: 'utf8', timeout: 5000, maxBuffer: 4096,
-    });
+    const result = assertNodeFixtureSucceeded(await runNodeFixture(['--max-old-space-size=128', '--input-type=module', '--eval', script], {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 4096,
+    }));
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(0);
     const counts = JSON.parse(result.stdout);
     expect(counts).toHaveLength(3);
     for (const { work, length } of counts) expect(work).toBeLessThan(length * 8);
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

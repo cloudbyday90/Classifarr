@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { ValidationError } from '../utils/appError.mjs';
 import { libraryObservationHealthLimiterConfig } from '../config/rateLimits.mjs';

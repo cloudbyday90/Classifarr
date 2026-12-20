@@ -17,6 +17,14 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
   `8.7.6` and js-yaml to `5.6.0`. Verify that the application and restore
   security headers are unchanged in every header configuration.
 - **Server tooling** — Update `@types/node` to `24.19.5` and Knip to `6.55.0`.
+- **Rate limiting** — Use express-rate-limit's named `rateLimit` export, which
+  removes its default-export deprecation warning. Lint rejects the default
+  export, including a dynamic import. Limits and responses are unchanged.
+- **Test reliability** — Server and client tests that start a separate Node
+  process share one helper. It ends a stuck process and every process it
+  started after a fixed 60 seconds, and reports the command, elapsed time and
+  end of the error output. Tests no longer fail when a busy machine starts
+  processes slowly. A check rejects new tests that start Node directly.
 - **History status** — History shows a Status column. The record detail shows
   the status, its reason and links to the retry task or the newer record. The
   detail heading reads "Final Outcome" only for a final result.

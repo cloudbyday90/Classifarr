@@ -38,6 +38,20 @@ const unusedVarsRule = ['error', {
   caughtErrorsIgnorePattern: '^_',
 }];
 
+// express-rate-limit 8.7.6 deprecated its default export and logs a DeprecationWarning when it is used.
+const restrictedImportsRule = ['error', {
+  paths: [{
+    name: 'express-rate-limit',
+    importNames: ['default'],
+    message: "Use the named export: import { rateLimit } from 'express-rate-limit'.",
+  }],
+}];
+// no-restricted-imports does not see import(); a dynamic import would reach the deprecated default as .default.
+const dynamicRateLimitImport = {
+  selector: "ImportExpression[source.value='express-rate-limit']",
+  message: "Import the named export statically: import { rateLimit } from 'express-rate-limit'.",
+};
+
 export default [
   {
     ignores: ['node_modules/**', 'coverage/**'],
@@ -103,6 +117,7 @@ export default [
       'n/hashbang': 'error',
       'n/no-unpublished-import': 'error',
       'n/no-unpublished-require': 'error',
+      'no-restricted-imports': restrictedImportsRule,
       'no-restricted-syntax': [
         'error',
         {
@@ -113,6 +128,7 @@ export default [
           selector: 'ExportDefaultDeclaration > Identifier',
           message: 'Use inline named export instead of a trailing `export default varName`. Named exports are required for ESM mock compatibility.',
         },
+        dynamicRateLimitImport,
       ],
     },
   },
@@ -146,7 +162,9 @@ export default [
           selector: "CallExpression[callee.object.name='test'][callee.property.name='only']",
           message: 'test.only() must not be committed — it silently skips all other tests in CI.',
         },
+        dynamicRateLimitImport,
       ],
+      'no-restricted-imports': restrictedImportsRule,
       'no-unused-vars': unusedVarsRule,
       'no-undef': 'error',
       'no-promise-executor-return': 'error',

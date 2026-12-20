@@ -1,10 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterEach, beforeEach, expect, test, jest } from '@jest/globals';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { getPool, createIntegrationDatabaseModuleMock } from './setup.mjs';
+import { assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { createAutomaticSourcePairRepository, readAutomaticSourcePairStatus } from '../../services/automaticSourcePairRepository.mjs';
 import { createAutomaticSourcePairEvaluation, AUTOMATIC_SOURCE_PAIR_LOCK } from '../../services/automaticSourcePairEvaluation.mjs';
 import { createInventoryDescriptionVectorCache } from '../../services/inventoryDescriptionVectorCache.mjs';
@@ -591,11 +590,11 @@ test('real private CLI returns only the persisted aggregate and never starts an 
   await client.query('INSERT INTO public.automatic_source_pair_evaluation SELECT * FROM pg_temp.automatic_source_pair_evaluation');
   try {
     const options=getPool().options;
-    const {stdout,stderr}=await promisify(execFile)(process.execPath,
+    const {stdout,stderr}=assertNodeFixtureSucceeded(await runNodeFixture(
       [fileURLToPath(new URL('../../scripts/runOperatorCorrectionPolicyEvaluation.mjs',import.meta.url)),'--automatic-source-pair-status'], {
-        timeout:30000,env:{...process.env,POSTGRES_HOST:options.host,POSTGRES_PORT:String(options.port),POSTGRES_DB:options.database,
+        env:{...process.env,POSTGRES_HOST:options.host,POSTGRES_PORT:String(options.port),POSTGRES_DB:options.database,
           POSTGRES_USER:options.user,POSTGRES_PASSWORD:options.password},
-      });
+      }));
     expect(JSON.parse(stdout)).toMatchObject({status:'complete',report:{sampled:48},providerCalls:0,routingWrites:0});
     expect(stdout).not.toMatch(/PRIVATE|"cohort"|localhost/); expect(stderr).toBe('');
   } finally { await client.query('DELETE FROM public.automatic_source_pair_evaluation WHERE singleton=true'); }

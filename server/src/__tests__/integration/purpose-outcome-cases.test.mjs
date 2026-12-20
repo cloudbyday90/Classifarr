@@ -1,10 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeAll, test, expect } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { getPool } from './setup.mjs';
+import { assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { livePurposeEvaluationFixture } from '../fixtures/purposeOutcomeFixture.mjs';
 import { recordFeedbackSource } from '../../services/feedbackSourceReceipt.mjs';
 import { buildClassificationDestinationDecision } from '../../services/classificationDestinationDecision.mjs';
@@ -95,13 +95,13 @@ test('one snapshot keeps target admission coherent while later reads see the com
   expect((await execute()).cases[0].original.libraryId).toBe(libraries[0]);
 });
 
-test.each([false, true])('real CLI emits one quiet bounded private JSON document (context: %s)', includeContext => {
+test.each([false, true])('real CLI emits one quiet bounded private JSON document (context: %s)', async includeContext => {
   const connection = getPool().options;
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/runInventoryOutcomeCalibration.mjs', import.meta.url)),
-    '--prospective-purpose-cases', ...(includeContext ? ['--include-policy-context'] : [])], { encoding: 'utf8', timeout: 20000, env: { ...process.env,
+  const result = assertNodeFixtureExited(await runNodeFixture([fileURLToPath(new URL('../../scripts/runInventoryOutcomeCalibration.mjs', import.meta.url)),
+    '--prospective-purpose-cases', ...(includeContext ? ['--include-policy-context'] : [])], { env: { ...process.env,
     POSTGRES_HOST: connection.host, POSTGRES_PORT: String(connection.port), POSTGRES_DB: connection.database,
     POSTGRES_USER: connection.user, POSTGRES_PASSWORD: connection.password,
-    POSTGRES_CONN_TIMEOUT_MS: '1000', PGOPTIONS: '', LOG_LEVEL: 'debug', FILE_LOGGING_ENABLED: 'false' } });
+    POSTGRES_CONN_TIMEOUT_MS: '1000', PGOPTIONS: '', LOG_LEVEL: 'debug', FILE_LOGGING_ENABLED: 'false' } }));
   expect(result.status).toBe(0);
   const report = JSON.parse(result.stdout);
   expect(report).toMatchObject({ version: includeContext ? 'policy.purpose_outcome_cases.v2' : 'policy.purpose_outcome_cases.v1', private: true, display: { shownCases: 1 } });

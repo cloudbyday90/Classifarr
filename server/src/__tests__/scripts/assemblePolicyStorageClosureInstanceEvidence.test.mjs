@@ -8,7 +8,6 @@
  * (at your option) any later version.
  */
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +25,12 @@ import {
 import {
   buildPolicyStorageClosureValidationEvidenceFixture,
 } from '../services/policyStorageClosureValidationEvidenceFixture.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  assertNodeFixtureSucceeded,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
 
 const GENERATOR_PATH = fileURLToPath(
   new URL(
@@ -106,7 +111,7 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
     const outputPath = path.join(fixtureRoot, '.artifacts', 'assembly.json');
     const currentClosurePath = path.join(fixtureRoot, '.artifacts', 'current-closure.json');
     const requirementPath = path.join(fixtureRoot, '.artifacts', 'requirement-audit.json');
-    const result = spawnSync(process.execPath, [
+    const result = assertNodeFixtureSucceeded(await runNodeFixture([
       GENERATOR_PATH,
       '--cwd', fixtureRoot,
       '--completion-audit-artifact', path.relative(fixtureRoot, completionPath),
@@ -118,8 +123,7 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
       '--require-complete',
     ], {
       cwd: callerRoot,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(0);
@@ -135,7 +139,7 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
       .toEqual(expect.objectContaining({ complete: true }));
     expect(JSON.parse(fs.readFileSync(requirementPath, 'utf8')))
       .toEqual(expect.objectContaining({ complete: true }));
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
   test('fails closed without writing assembly artifacts when validation evidence is incomplete', async () => {
     writeFixtureRepository(fixtureRoot);
@@ -146,7 +150,7 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
     );
     const validationPath = writeJson(fixtureRoot, 'validation-evidence.json', {});
     const outputPath = path.join(fixtureRoot, '.artifacts', 'assembly.json');
-    const result = spawnSync(process.execPath, [
+    const result = assertNodeFixtureExited(await runNodeFixture([
       GENERATOR_PATH,
       '--cwd', fixtureRoot,
       '--completion-audit-artifact', path.relative(fixtureRoot, completionPath),
@@ -154,15 +158,14 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
       '--output', outputPath,
     ], {
       cwd: callerRoot,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toContain('instance evidence assembly is blocked');
     expect(fs.existsSync(outputPath)).toBe(false);
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
   test('writes explicitly allowed blocked diagnostics while retaining a blocked exit status', async () => {
     writeFixtureRepository(fixtureRoot);
@@ -175,7 +178,7 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
     const outputPath = path.join(fixtureRoot, '.artifacts', 'assembly.json');
     const currentClosurePath = path.join(fixtureRoot, '.artifacts', 'current-closure.json');
     const requirementPath = path.join(fixtureRoot, '.artifacts', 'requirement-audit.json');
-    const result = spawnSync(process.execPath, [
+    const result = assertNodeFixtureExited(await runNodeFixture([
       GENERATOR_PATH,
       '--cwd', fixtureRoot,
       '--completion-audit-artifact', path.relative(fixtureRoot, completionPath),
@@ -186,8 +189,7 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
       '--allow-blocked',
     ], {
       cwd: callerRoot,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -203,5 +205,5 @@ describe('assemble-policy-storage-closure-instance-evidence', () => {
       .toEqual(expect.objectContaining({ complete: false }));
     expect(JSON.parse(fs.readFileSync(requirementPath, 'utf8')))
       .toEqual(expect.objectContaining({ complete: false }));
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

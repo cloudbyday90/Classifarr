@@ -1,9 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeEach, afterEach, test, expect } from '@jest/globals';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { getPool } from './setup.mjs';
+import { assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { recordClassificationCorrection, pruneClassificationCorrectionOutcomes } from '../../services/classificationCorrectionWriter.mjs';
 import { INVENTORY_OUTCOME_LABEL_SQL, prepareInventoryOutcomeLabels } from '../../services/inventoryOutcomeLabels.mjs';
 import { inventorySourceDescriptionKey } from '../../services/inventorySourceDescriptionIdentity.mjs';
@@ -226,11 +225,11 @@ test.each([[], { unexpected: 'x'.repeat(1024) }])('database rejects invalid reta
 
 test('private CLI runs end to end against the migrated test database without model configuration', async () => {
   const options = getPool().options;
-  const { stdout, stderr } = await promisify(execFile)(process.execPath,
+  const { stdout, stderr } = assertNodeFixtureSucceeded(await runNodeFixture(
     [fileURLToPath(new URL('../../scripts/runOperatorCorrectionPolicyEvaluation.mjs', import.meta.url)), '--saved-decisions'], {
-      timeout: 30000, env: { ...process.env, POSTGRES_HOST: options.host, POSTGRES_PORT: String(options.port),
+      env: { ...process.env, POSTGRES_HOST: options.host, POSTGRES_PORT: String(options.port),
         POSTGRES_DB: options.database, POSTGRES_USER: options.user, POSTGRES_PASSWORD: options.password },
-    });
+    }));
   // This process cannot see the fixture rows in our uncommitted transaction.
   expect(JSON.parse(stdout)).toMatchObject({ status: 'no_eligible_outcomes', retainedRows: 0, providerCalls: 0, routingWrites: 0 });
   expect(stderr).toBe('');

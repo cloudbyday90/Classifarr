@@ -1,7 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { expect, jest, test } from '@jest/globals';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runQualityReviewCommand } from '../../scripts/runQualityReview.mjs';
@@ -9,6 +7,7 @@ import { qualityReviewFailure, qualityReviewReceiptFile } from '../../scripts/qu
 import { readPrivateStudyJsonFile, writePrivateStudyJsonFile } from '../../scripts/privateStudyFileBoundary.mjs';
 import { writeOrVerifyPrivateStudyJsonFile } from '../../scripts/privateStudyFileReplay.mjs';
 import { qualityReviewFixture, qualityTestSubmission } from '../fixtures/qualityReviewFixture.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 
 const common = ['--protocol-file', '.tmp/protocol.json', '--packet-file', '.tmp/packet.json', '--output-file', '.tmp/reference.json'];
 const primary = ['--reviewer-one-file', '.tmp/one.json', '--reviewer-two-file', '.tmp/two.json'];
@@ -102,24 +101,24 @@ test('fresh CLI uses no database, emits safe exit codes and preserves private fi
     writePrivateStudyJsonFile(paths.one, qualityTestSubmission(input, 'one')), writePrivateStudyJsonFile(paths.two, qualityTestSubmission(input, 'two')),
   ]);
   const script = fileURLToPath(new URL('../../scripts/runQualityReview.mjs', import.meta.url));
-  const run = argv => promisify(execFile)(process.execPath, [script, ...argv], { timeout: 30000,
-    env: { ...process.env, POSTGRES_HOST: '127.0.0.1', POSTGRES_PORT: '1' } });
+  const run = async argv => assertNodeFixtureExited(await runNodeFixture([script, ...argv], {
+    env: { ...process.env, POSTGRES_HOST: '127.0.0.1', POSTGRES_PORT: '1' } }));
   const argv = ['compose', '--protocol-file', paths.protocol, '--packet-file', paths.packet, '--reviewer-one-file', paths.one,
     '--reviewer-two-file', paths.two, '--output-file', paths.reference];
-  const result = await run(argv).catch(error => error);
+  const result = await run(argv);
   expect(result.code).toBe(2); expect(result.stderr).toBe('');
   expect(JSON.parse(result.stdout)).toMatchObject({ status: 'complete', provenance: 'synthetic_fixture.v1', summary: { resolved: 300 }, databaseWrites: 0 });
   const reference = await readPrivateStudyJsonFile(paths.reference); expect(reference.labels).toHaveLength(300);
-  await expect(run(argv)).rejects.toMatchObject({ code: 2, stderr: '' });
+  expect(await run(argv)).toMatchObject({ code: 2, stderr: '' });
   expect(await readPrivateStudyJsonFile(paths.reference)).toEqual(reference);
-  const failure = await run(['PRIVATE']).catch(error => error);
+  const failure = await run(['PRIVATE']);
   expect(failure.code).toBe(1); expect(failure.stdout).toBe('');
   expect(JSON.parse(failure.stderr)).toMatchObject({ code: 'quality_review_arguments_invalid', guidance: expect.any(String) });
   expect(failure.stderr).not.toContain('PRIVATE');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS * 2); // three sequential CLI runs
 
 test('importing the CLI is silent', async () => {
   const script = new URL('../../scripts/runQualityReview.mjs', import.meta.url);
-  const result = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(script.href)})`]);
+  const result = assertNodeFixtureSucceeded(await runNodeFixture(['--input-type=module', '-e', `await import(${JSON.stringify(script.href)})`]));
   expect(result.stdout + result.stderr).toBe('');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

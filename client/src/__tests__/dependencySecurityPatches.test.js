@@ -1,10 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 // @vitest-environment node
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { SourceMapConsumer, SourceNode } from 'source-map-js'
 import selectorParser from 'postcss-selector-parser'
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from './helpers/nodeFixtureProcess.js'
 
 const flatMap = { version: 3, sources: ['input.js'], sourcesContent: ['a'], names: [], mappings: 'AAAA' }
 const indexed = (line, map = flatMap) => ({ version: 3, sections: [{ offset: { line, column: 0 }, map }] })
@@ -45,9 +45,9 @@ describe('reviewed dependency security patches', () => {
     expect(() => selectorParser().astSync(selector)).toThrow()
   })
 
-  test('flat class, id and interpolation parsing avoids repeated linear membership scans', () => {
+  test('flat class, id and interpolation parsing avoids repeated linear membership scans', async () => {
     // Isolate built-in instrumentation. Count work instead of asserting a noisy
-    // wall-clock ratio; the child still has a hard deadline and heap bound.
+    // wall-clock ratio; the child still has the shared hang guard and a heap bound.
     const script = `
       import assert from 'node:assert/strict';
       import parser from 'postcss-selector-parser';
@@ -66,14 +66,13 @@ describe('reviewed dependency security patches', () => {
       }
       console.log(JSON.stringify(counts));
     `
-    const result = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '--eval', script], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)), shell: false, windowsHide: true,
-      encoding: 'utf8', timeout: 5000, maxBuffer: 4096,
-    })
+    const result = assertNodeFixtureExited(await runNodeFixture(['--max-old-space-size=128', '--input-type=module', '--eval', script], {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)), maxBuffer: 4096,
+    }))
     expect(result.error).toBeUndefined()
     expect(result.status, result.stderr).toBe(0)
     const counts = JSON.parse(result.stdout)
     expect(counts).toHaveLength(3)
     for (const work of counts) expect(work).toBeLessThan(80000)
-  })
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS)
 })

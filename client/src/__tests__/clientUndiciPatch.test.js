@@ -3,18 +3,16 @@
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { describe, expect, test } from 'vitest'
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from './helpers/nodeFixtureProcess.js'
 const require = createRequire(import.meta.url)
 const consumer = createRequire(require.resolve('jsdom'))
 const target = pathToFileURL(consumer.resolve('undici'))
-const run = promisify(execFile)
 const probe = fileURLToPath(new URL('../../../server/src/__tests__/fixtures/runtimePatchUndiciProbe.mjs', import.meta.url))
-const execute = (file, args) => run(process.execPath, [file, ...args], {
-  timeout: 10000, maxBuffer: 32768, windowsHide: true,
+const execute = async (file, args) => assertNodeFixtureSucceeded(await runNodeFixture([file, ...args], {
+  maxBuffer: 32768,
   env: { SystemRoot: process.env.SystemRoot, NODE_ENV: 'test' },
-})
+}))
 
 describe('the JSDOM-owned Undici patch', () => {
   test('is the compatible exact client copy beneath retained JSDOM', () => {
@@ -27,11 +25,11 @@ describe('the JSDOM-owned Undici patch', () => {
       const { stdout, stderr } = await execute(probe, [mode, target.href])
       expect(JSON.parse(stdout)).toEqual({ mode, passed: true })
       expect(stderr).toBe('')
-    }, 12000)
+    }, NODE_FIXTURE_TEST_TIMEOUT_MS)
   test.each(['node-first', 'jsdom-first'])('keeps real JSDOM transport boundaries with %s initialization', async mode => {
     const file = fileURLToPath(new URL('./fixtures/jsdomUndiciProbe.mjs', import.meta.url))
     const { stdout, stderr } = await execute(file, [mode])
     expect(JSON.parse(stdout)).toEqual({ mode, passed: true })
     expect(stderr).toBe('')
-  }, 12000)
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS)
 })

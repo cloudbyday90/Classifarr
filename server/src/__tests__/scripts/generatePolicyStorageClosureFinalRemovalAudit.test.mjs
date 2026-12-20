@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -199,7 +200,7 @@ async function buildArtifactChain({
   };
 }
 
-function runGenerator({
+async function runGenerator({
   fixtureRoot,
   artifactChain,
   allowBlocked = false,
@@ -225,7 +226,7 @@ function runGenerator({
     artifactChain.validationEvidence
   );
   const outputPath = path.join(fixtureRoot, '.artifacts', 'final-removal-audit.json');
-  const result = spawnSync(process.execPath, [
+  const result = assertNodeFixtureExited(await runNodeFixture([
     GENERATOR_PATH,
     '--cwd', fixtureRoot,
     '--execution-plan-artifact', executionPlanArtifactPath,
@@ -236,9 +237,7 @@ function runGenerator({
     '--output', outputPath,
     '--require-complete',
     ...(allowBlocked ? ['--allow-blocked'] : []),
-  ], {
-    encoding: 'utf8',
-  });
+  ]));
 
   return {
     ...result,
@@ -246,6 +245,9 @@ function runGenerator({
     stdoutJson: result.stdout ? JSON.parse(result.stdout) : null,
   };
 }
+
+// Every test runs a real Node process; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 describe('generate-policy-storage-closure-final-removal-audit', () => {
   let fixtureRoot;
@@ -266,7 +268,7 @@ describe('generate-policy-storage-closure-final-removal-audit', () => {
   });
 
   test('completes a replay-verified artifact chain without source or storage mutation', async () => {
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       artifactChain: await buildArtifactChain(),
     });
@@ -308,7 +310,7 @@ describe('generate-policy-storage-closure-final-removal-audit', () => {
       "import '../services/retiredCompatibilityService.mjs';\n"
     );
 
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       artifactChain: await buildArtifactChain(),
     });
@@ -337,7 +339,7 @@ describe('generate-policy-storage-closure-final-removal-audit', () => {
   });
 
   test('fails closed when the supplied checkout snapshot belongs to another plan artifact', async () => {
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       artifactChain: await buildArtifactChain({
         useCrossArtifactPathStateEvidence: true,
@@ -365,7 +367,7 @@ describe('generate-policy-storage-closure-final-removal-audit', () => {
     artifactChain.nextBatchAuthorizationArtifact.runtimeEvidenceArtifact.version =
       'policy.post_removal_runtime_evidence_artifact.v1';
 
-    const result = runGenerator({ fixtureRoot, artifactChain });
+    const result = await runGenerator({ fixtureRoot, artifactChain });
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
@@ -383,7 +385,7 @@ describe('generate-policy-storage-closure-final-removal-audit', () => {
     artifactChain.nextBatchAuthorizationArtifact.runtimeEvidenceArtifact.version =
       'policy.post_removal_runtime_evidence_artifact.v1';
 
-    const result = runGenerator({
+    const result = await runGenerator({
       fixtureRoot,
       artifactChain,
       allowBlocked: true,

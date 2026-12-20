@@ -1,9 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeAll, beforeEach, test, expect } from '@jest/globals';
 import pg from 'pg';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { getPool } from './setup.mjs';
+import { assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { runAbortableDatabaseRead } from '../../utils/databaseAbortableRead.mjs';
 import { createDatabaseReadCanceller } from '../../utils/databaseReadCancellation.mjs';
 import { runInventoryOutcomeCalibration } from '../../scripts/runInventoryOutcomeCalibration.mjs';
@@ -83,13 +83,13 @@ test('capture and activity reads remain coherent across a committed source chang
   expect((await execute()).evaluation.sampleSize).toBe(0);
 });
 
-test('the real CLI process emits one private JSON document with quiet database logging', () => {
+test('the real CLI process emits one private JSON document with quiet database logging', async () => {
   const connection = getPool().options;
-  const result = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/runInventoryOutcomeCalibration.mjs', import.meta.url)),
-    '--prospective-disagreements'], { encoding: 'utf8', timeout: 20000, env: { ...process.env,
+  const result = assertNodeFixtureExited(await runNodeFixture([fileURLToPath(new URL('../../scripts/runInventoryOutcomeCalibration.mjs', import.meta.url)),
+    '--prospective-disagreements'], { env: { ...process.env,
     POSTGRES_HOST: connection.host, POSTGRES_PORT: String(connection.port), POSTGRES_DB: connection.database,
     POSTGRES_USER: connection.user, POSTGRES_PASSWORD: connection.password,
-    POSTGRES_CONN_TIMEOUT_MS: '1000', PGOPTIONS: '', LOG_LEVEL: 'debug', FILE_LOGGING_ENABLED: 'false' } });
+    POSTGRES_CONN_TIMEOUT_MS: '1000', PGOPTIONS: '', LOG_LEVEL: 'debug', FILE_LOGGING_ENABLED: 'false' } }));
   expect(result.status).toBe(0);
   const report = JSON.parse(result.stdout);
   expect(report).toMatchObject({ version: 'inventory_prospective_disagreements.v2', private: true });

@@ -2,7 +2,7 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import request from 'supertest';
 import { registerQueueMetadataCheckRoute } from '../routes/queueRouteMetadataCheck.mjs';
 

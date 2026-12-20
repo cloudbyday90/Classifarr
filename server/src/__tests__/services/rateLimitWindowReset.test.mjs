@@ -2,7 +2,7 @@
 import { expect, jest, test } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
 test.each(['skipFailedRequests', 'skipSuccessfulRequests'])(
   '%s cannot uncount a late previous-window response from the current window', async option => {

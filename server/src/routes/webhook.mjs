@@ -17,7 +17,7 @@
  */
 
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { webhookService } from '../services/webhook.mjs';
 import { queueService } from '../services/queueService.mjs';
 import { createLogger } from '../utils/logger.mjs';

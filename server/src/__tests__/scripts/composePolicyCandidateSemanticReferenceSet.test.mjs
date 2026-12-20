@@ -3,7 +3,6 @@
  * Copyright (C) 2024-2026 Classifarr Contributors
  */
 
-import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
@@ -16,6 +15,11 @@ import {
 import {
   POLICY_CANDIDATE_SEMANTIC_REVIEWER_SUBMISSION_VERSION,
 } from '../../services/policyCandidateSemanticIndependentReviewConsensus.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '../../../..');
 const SCRIPT_PATH = resolve(
@@ -98,7 +102,7 @@ describe('composePolicyCandidateSemanticReferenceSet', () => {
           { fixtureId: 'fixture-a', referenceDecisionId: 'admit' },
         ])),
       ]);
-      const result = spawnSync(process.execPath, [
+      const result = assertNodeFixtureExited(await runNodeFixture([
         SCRIPT_PATH,
         '--reviewer-one-file', relative(PROJECT_ROOT, reviewerOnePath),
         '--reviewer-two-file', relative(PROJECT_ROOT, reviewerTwoPath),
@@ -106,8 +110,7 @@ describe('composePolicyCandidateSemanticReferenceSet', () => {
         '--output-file', relative(PROJECT_ROOT, outputPath),
       ], {
         cwd: PROJECT_ROOT,
-        encoding: 'utf8',
-      });
+      }));
 
       expect(result.status).toBe(2);
       expect(result.stderr).toBe('');
@@ -121,7 +124,7 @@ describe('composePolicyCandidateSemanticReferenceSet', () => {
     } finally {
       await rm(temporaryRoot, { force: true, recursive: true });
     }
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
   test('rejects an output target outside the project temporary directory', async () => {
     const externalRoot = await mkdtemp(join(tmpdir(), 'classifarr-independent-review-output-'));

@@ -8,7 +8,8 @@
  * (at your option) any later version.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { fileURLToPath } from 'node:url';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -19,16 +20,18 @@ const SCRIPT_PATH = fileURLToPath(
   )
 );
 
-function runLauncher(args = []) {
-  return spawnSync(process.execPath, [SCRIPT_PATH, ...args], {
+async function runLauncher(args = []) {
+  return assertNodeFixtureExited(await runNodeFixture([SCRIPT_PATH, ...args], {
     cwd: REPOSITORY_ROOT,
-    encoding: 'utf8',
-  });
+  }));
 }
 
+// Every test runs a real Node process; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
+
 describe('run-policy-storage-closure-evidence-launcher', () => {
-  test('prints the fixed execution plan without running either evidence producer', () => {
-    const result = runLauncher([
+  test('prints the fixed execution plan without running either evidence producer', async () => {
+    const result = await runLauncher([
       '--dry-run',
       '--cwd',
       REPOSITORY_ROOT,
@@ -48,8 +51,8 @@ describe('run-policy-storage-closure-evidence-launcher', () => {
     }));
   });
 
-  test('rejects an incomplete launch request before it runs a command', () => {
-    const result = runLauncher(['--dry-run', '--cwd', REPOSITORY_ROOT]);
+  test('rejects an incomplete launch request before it runs a command', async () => {
+    const result = await runLauncher(['--dry-run', '--cwd', REPOSITORY_ROOT]);
 
     expect(result.status).toBe(2);
     expect(JSON.parse(result.stderr)).toEqual({

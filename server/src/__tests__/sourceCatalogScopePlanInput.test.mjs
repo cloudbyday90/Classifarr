@@ -1,10 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { jest } from '@jest/globals';
 import { PassThrough, Readable } from 'node:stream';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadSourceCatalogScopePlanInput } from '../scripts/sourceCatalogScopePlanInput.mjs';
 import { runSourceIdentityExternalEvidenceReplay } from '../scripts/runSourceIdentityExternalEvidenceReplay.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from './helpers/nodeFixtureProcess.mjs';
 
 const input = { version: 'source_catalog_scope_plan.v1', intent: 'preserve_source_grouping',
   source: { mediaServerId: 1, externalId: 'private-source', mediaType: 'movie', identityDigest: 'a'.repeat(64) },
@@ -61,19 +61,12 @@ test('interrupts a stalled pipe with no database activity', async () => {
   expect(stdin.destroyed).toBe(true);
 });
 
-function runCli(body, args = ['--scope-plan']) {
-  return new Promise((resolve, reject) => {
-    const cli = fileURLToPath(new URL('../scripts/runSourceIdentityExternalEvidenceReplay.mjs', import.meta.url));
-    const child = spawn(process.execPath, [cli, ...args], { shell: false,
-      env: { ...process.env, DATABASE_URL: 'postgres://invalid:invalid@127.0.0.1:1/invalid', NODE_ENV: 'test' },
-      stdio: ['pipe', 'pipe', 'pipe'], timeout: 15000 });
-    let stdout = ''; let stderr = '';
-    child.stdout.on('data', chunk => { stdout += chunk; });
-    child.stderr.on('data', chunk => { stderr += chunk; });
-    child.on('error', reject);
-    child.on('close', code => resolve({ code, stdout, stderr }));
-    child.stdin.end(body);
-  });
+async function runCli(body, args = ['--scope-plan']) {
+  const cli = fileURLToPath(new URL('../scripts/runSourceIdentityExternalEvidenceReplay.mjs', import.meta.url));
+  return assertNodeFixtureExited(await runNodeFixture([cli, ...args], {
+    env: { ...process.env, DATABASE_URL: 'postgres://invalid:invalid@127.0.0.1:1/invalid', NODE_ENV: 'test' },
+    input: body, maxBuffer: Infinity,
+  }));
 }
 
 test('real standalone CLI exits successfully with aggregate-only output and unusable database configuration', async () => {
@@ -81,10 +74,10 @@ test('real standalone CLI exits successfully with aggregate-only output and unus
   expect(result.code).toBe(0); expect(result.stderr).toBe('');
   expect(JSON.parse(result.stdout)).toMatchObject({ status: { id: 'valid_draft' }, canApply: false });
   expect(result.stdout).not.toMatch(/private-source|postgres|identityDigest/);
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test.each(['{"private-secret":true}', 'private-secret-invalid', 'x'.repeat(32769)])('real CLI rejects invalid input without exposing it', async body => {
   const result = await runCli(body);
   expect(result.code).toBe(1);
   expect(result.stdout + result.stderr).not.toMatch(/private-secret|xxxxx|postgres/);
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);

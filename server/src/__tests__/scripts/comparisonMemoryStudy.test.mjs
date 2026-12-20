@@ -1,8 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { expect, jest, test } from '@jest/globals';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import { withPrivateStudyLock } from '../../scripts/comparisonMemoryStudy/fixture.mjs';
 import { createComparisonStudyTiming } from '../../scripts/comparisonMemoryStudy/timing.mjs';
 import { createComparisonStudyPhases } from '../../scripts/comparisonMemoryStudy/phases.mjs';
@@ -11,11 +10,11 @@ import { prepareInventoryDescriptionCorpus } from '../../services/inventoryDescr
 
 test.each([['natural'], ['elapsed'], ['collect'], ['copies'], ['collect', '--unexpected'], ['unknown']])(
   'synthetic memory study refuses execution without explicit isolation flag (%#)', async (...args) => {
-    const run = promisify(execFile);
-    await expect(run(process.execPath, [fileURLToPath(new URL('../../scripts/comparisonMemoryStudy/run.mjs', import.meta.url)), ...args], {
-      env: { ...process.env, CLASSIFARR_SYNTHETIC_MEMORY_STUDY: '0' }, timeout: 10000, maxBuffer: 16384,
-    })).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('comparison_memory_isolated_only') });
-  });
+    const result = assertNodeFixtureExited(await runNodeFixture([fileURLToPath(new URL('../../scripts/comparisonMemoryStudy/run.mjs', import.meta.url)), ...args], {
+      env: { ...process.env, CLASSIFARR_SYNTHETIC_MEMORY_STUDY: '0' }, maxBuffer: 16384,
+    }));
+    expect(result).toMatchObject({ code: 1, stderr: expect.stringContaining('comparison_memory_isolated_only') });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test('fast study advances only its injected clock and does not sleep', async () => {
   const wait = jest.fn(), timing = createComparisonStudyTiming({ wait });

@@ -1,23 +1,21 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureSucceeded, runNodeFixture } from './helpers/nodeFixtureProcess.mjs';
 
-const run = promisify(execFile);
 const probe = fileURLToPath(new URL('./fixtures/compressedParserProbe.mjs', import.meta.url));
 const expressRequire = createRequire(import.meta.resolve('express'));
 const parserRequire = createRequire(expressRequire.resolve('body-parser'));
 const qs = parserRequire('qs');
 
 test.each(['normal-json', 'normal-form', 'restore-json'])('%s contains delayed trailing-byte decoder errors in an isolated process', async mode => {
-  const { stdout, stderr } = await run(process.execPath, [probe, mode], {
+  const { stdout, stderr } = assertNodeFixtureSucceeded(await runNodeFixture([probe, mode], {
     env: { SystemRoot: process.env.SystemRoot, NODE_ENV: 'test', NODE_OPTIONS: '' },
-    timeout: 8000, maxBuffer: 64 * 1024, windowsHide: true,
-  });
+    maxBuffer: 64 * 1024,
+  }));
   expect(JSON.parse(stdout)).toEqual({ mode, completed: true });
   expect(stderr).toBe('');
-});
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 test.each([false, true])('comma serialization contains non-callable object coercion with encodeValuesOnly=%s', encodeValuesOnly => {
   const values = [

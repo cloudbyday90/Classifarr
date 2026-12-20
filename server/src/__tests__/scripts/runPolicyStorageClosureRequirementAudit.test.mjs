@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { spawnSync } from 'node:child_process';
+import { jest } from '@jest/globals';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -106,11 +107,10 @@ function writeJson(rootPath, fileName, value) {
   );
 }
 
-function runNodeCommand({ fixtureRoot, scriptPath, args = [] } = {}) {
-  return spawnSync(process.execPath, [scriptPath, ...args], {
+async function runNodeCommand({ fixtureRoot, scriptPath, args = [] } = {}) {
+  return assertNodeFixtureExited(await runNodeFixture([scriptPath, ...args], {
     cwd: fixtureRoot,
-    encoding: 'utf8',
-  });
+  }));
 }
 
 async function generateCurrentClosureAudit({ fixtureRoot } = {}) {
@@ -131,7 +131,7 @@ async function generateCurrentClosureAudit({ fixtureRoot } = {}) {
     '.artifacts',
     'current-closure-audit.json'
   );
-  const result = runNodeCommand({
+  const result = await runNodeCommand({
     fixtureRoot,
     scriptPath: CURRENT_CLOSURE_GENERATOR_PATH,
     args: [
@@ -153,7 +153,7 @@ async function generateCurrentClosureAudit({ fixtureRoot } = {}) {
   };
 }
 
-function runRequirementAudit({
+async function runRequirementAudit({
   fixtureRoot,
   currentClosureAuditPath,
   allowBlocked = false,
@@ -178,7 +178,7 @@ function runRequirementAudit({
     args.push('--require-complete');
   }
 
-  const result = runNodeCommand({
+  const result = await runNodeCommand({
     fixtureRoot,
     scriptPath: REQUIREMENT_AUDIT_GENERATOR_PATH,
     args,
@@ -190,6 +190,9 @@ function runRequirementAudit({
     stdoutJson: result.stdout ? JSON.parse(result.stdout) : null,
   };
 }
+
+// Every test runs a real Node process; Jest must outlast the helper's hang guard.
+jest.setTimeout(NODE_FIXTURE_TEST_TIMEOUT_MS);
 
 describe('run-policy-storage-closure-requirement-audit', () => {
   let fixtureRoot;
@@ -205,7 +208,7 @@ describe('run-policy-storage-closure-requirement-audit', () => {
   test('exports a complete requirement audit from a coherent public current-closure chain', async () => {
     writeFixtureRepository({ fixtureRoot });
     const currentClosureResult = await generateCurrentClosureAudit({ fixtureRoot });
-    const result = runRequirementAudit({
+    const result = await runRequirementAudit({
       fixtureRoot,
       currentClosureAuditPath: currentClosureResult.currentClosureAuditPath,
       requireComplete: true,
@@ -242,7 +245,7 @@ describe('run-policy-storage-closure-requirement-audit', () => {
       'current-closure-audit.json',
       currentClosureResult.audit
     );
-    const result = runRequirementAudit({
+    const result = await runRequirementAudit({
       fixtureRoot,
       currentClosureAuditPath: currentClosureResult.currentClosureAuditPath,
     });
@@ -261,7 +264,7 @@ describe('run-policy-storage-closure-requirement-audit', () => {
       .contractPaths[0];
     writeFixtureRepository({ fixtureRoot, missingPaths: [missingPath] });
     const currentClosureResult = await generateCurrentClosureAudit({ fixtureRoot });
-    const result = runRequirementAudit({
+    const result = await runRequirementAudit({
       fixtureRoot,
       currentClosureAuditPath: currentClosureResult.currentClosureAuditPath,
       allowBlocked: true,

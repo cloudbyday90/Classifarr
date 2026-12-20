@@ -3,7 +3,6 @@
  * Copyright (C) 2024-2026 Classifarr Contributors
  */
 
-import { spawnSync } from 'node:child_process';
 import {
   mkdir,
   mkdtemp,
@@ -37,6 +36,12 @@ import {
   POLICY_CANDIDATE_SEMANTIC_SNAPSHOT_DOCUMENT_VERSION,
   POLICY_CANDIDATE_SEMANTIC_SNAPSHOT_VERSION,
 } from '../../services/policyCandidateSemanticSnapshotContract.mjs';
+import {
+  NODE_FIXTURE_TEST_TIMEOUT_MS,
+  assertNodeFixtureExited,
+  assertNodeFixtureSucceeded,
+  runNodeFixture,
+} from '../helpers/nodeFixtureProcess.mjs';
 import {
   POLICY_CANDIDATE_SEMANTIC_SNAPSHOT_MANIFEST_VERSION,
 } from '../../services/policyCandidateSemanticSnapshotManifestContract.mjs';
@@ -119,8 +124,8 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
     expect(JSON.stringify(artifact)).not.toContain('Katrina-like documentary ambiguity');
   });
 
-  test('rejects an input path outside the checkout without echoing it', () => {
-    const result = spawnSync(process.execPath, [
+  test('rejects an input path outside the checkout without echoing it', async () => {
+    const result = assertNodeFixtureExited(await runNodeFixture([
       SCRIPT_PATH,
       '--fixture-file',
       '../../outside.json',
@@ -128,14 +133,13 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
       REFERENCE_SET_FILE,
     ], {
       cwd: PROJECT_ROOT,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe('Semantic reference-set artifact generation could not run.\n');
     expect(result.stderr).not.toContain('outside.json');
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
   test('rejects an in-project junction whose resolved JSON target is outside the checkout', async () => {
     const externalDirectory = await mkdtemp(join(tmpdir(), 'classifarr-reference-set-external-'));
@@ -177,15 +181,14 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
     }
   });
 
-  test('passes a project-bound reference set into the offline readiness gate', () => {
-    const result = spawnSync(process.execPath, [
+  test('passes a project-bound reference set into the offline readiness gate', async () => {
+    const result = assertNodeFixtureSucceeded(await runNodeFixture([
       READINESS_SCRIPT_PATH,
       '--reference-set-file',
       REFERENCE_SET_FILE,
     ], {
       cwd: PROJECT_ROOT,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.status).toBe(0);
     const report = JSON.parse(result.stdout);
@@ -194,7 +197,7 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
       independentLabelsAvailable: false,
     });
     expect(report.blockers).toContain('independent_reference_set_unavailable');
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
   test('evaluates a complete project-contained redacted study bundle without exposing case text', async () => {
     const testDirectoryRoot = resolve(PROJECT_ROOT, '.tmp');
@@ -213,7 +216,7 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
         writeFile(manifestPath, JSON.stringify(bundle.manifest), 'utf8'),
         writeFile(referenceSetPath, JSON.stringify(bundle.referenceSetDocument), 'utf8'),
       ]);
-      const result = spawnSync(process.execPath, [
+      const result = assertNodeFixtureSucceeded(await runNodeFixture([
         READINESS_SCRIPT_PATH,
         '--fixture-file', relative(PROJECT_ROOT, fixturePath),
         '--snapshot-file', relative(PROJECT_ROOT, snapshotPath),
@@ -221,8 +224,7 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
         '--reference-set-file', relative(PROJECT_ROOT, referenceSetPath),
       ], {
         cwd: PROJECT_ROOT,
-        encoding: 'utf8',
-      });
+      }));
 
       expect(result.status).toBe(0);
       const report = JSON.parse(result.stdout);
@@ -237,10 +239,10 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
     } finally {
       await rm(testDirectory, { force: true, recursive: true });
     }
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 
-  test('rejects a partial external study bundle without echoing the supplied path', () => {
-    const result = spawnSync(process.execPath, [
+  test('rejects a partial external study bundle without echoing the supplied path', async () => {
+    const result = assertNodeFixtureExited(await runNodeFixture([
       READINESS_SCRIPT_PATH,
       '--fixture-file',
       FIXTURE_FILE,
@@ -248,12 +250,11 @@ describe('generatePolicyCandidateSemanticReferenceSetArtifact', () => {
       REFERENCE_SET_FILE,
     ], {
       cwd: PROJECT_ROOT,
-      encoding: 'utf8',
-    });
+    }));
 
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe('Offline semantic counter-evidence readiness evaluation could not run.\n');
     expect(result.stderr).not.toContain(FIXTURE_FILE);
-  });
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS);
 });

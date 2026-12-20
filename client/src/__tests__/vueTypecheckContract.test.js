@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import compiler from 'typescript'
 import { expectVueDiagnostic, typecheck } from './helpers/vueTypecheck.js'
+import { NODE_FIXTURE_TEST_TIMEOUT_MS } from './helpers/nodeFixtureProcess.js'
 
 describe('installed Vue typechecker contract', () => {
   test('uses the client compiler API, not the native root compiler', () => {
@@ -22,8 +23,8 @@ describe('installed Vue typechecker contract', () => {
     expect(readFileSync(new URL(import.meta.resolve('typescript/lib/tsc.js')), 'utf8').length).toBeGreaterThan(0)
   })
 
-  test('checks setup macros without explicit Vue imports', () => {
-    const result = typecheck(`<script setup>
+  test('checks setup macros without explicit Vue imports', async () => {
+    const result = await typecheck(`<script setup>
 const props = defineProps({ count: { type: Number, required: true } })
 const emit = defineEmits({ change: (/** @type {number} */ value) => Number.isFinite(value) })
 defineExpose({ reset: () => emit('change', 0) })
@@ -32,10 +33,10 @@ defineExpose({ reset: () => emit('change', 0) })
 `)
     expect(result.output).toBe('')
     expect(result.status).toBe(0)
-  }, 35_000)
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS)
 
-  test('checks real shared components and workspace aliases', () => {
-    const result = typecheck(`<script setup>
+  test('checks real shared components and workspace aliases', async () => {
+    const result = await typecheck(`<script setup>
 import Badge from '@/components/common/Badge.vue'
 import Button from '@/components/common/Button.vue'
 import Card from '@/components/common/Card.vue'
@@ -85,10 +86,10 @@ function acceptNumber(value) { return value.toFixed(0) }
 `)
     expect(result.output).toBe('')
     expect(result.status).toBe(0)
-  }, 35_000)
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS)
 
-  test('accepts valid JavaScript SFC imports, refs, templates and props', () => {
-    const result = typecheck(`<script setup>
+  test('accepts valid JavaScript SFC imports, refs, templates and props', async () => {
+    const result = await typecheck(`<script setup>
 import { ref } from 'vue'
 import CounterValue from './CounterValue.vue'
 const count = ref(3)
@@ -97,7 +98,7 @@ const count = ref(3)
 `)
     expect(result.output).toBe('')
     expect(result.status).toBe(0)
-  }, 35_000)
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS)
 
   test.each([
     {
@@ -322,7 +323,7 @@ import CounterValue from './CounterValue.vue'
 <template><CounterValue count="not a number" /></template>
 `,
     },
-  ])('rejects an invalid $name with a source-mapped diagnostic', ({ source, code }) => {
-    expectVueDiagnostic(typecheck(source), code)
-  }, 35_000)
+  ])('rejects an invalid $name with a source-mapped diagnostic', async ({ source, code }) => {
+    expectVueDiagnostic(await typecheck(source), code)
+  }, NODE_FIXTURE_TEST_TIMEOUT_MS)
 })
