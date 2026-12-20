@@ -30,6 +30,29 @@ correct independent of the number of libraries, active providers, or media
 servers because page progression depends only on persisted IDs and the frozen
 high-water mark.
 
+### December 2026 follow-up
+
+A misestimated ingestion-state anti-join made the planner rescan the
+5,000-ID page once per item on the first page. The candidate read now selects
+the page's ID range directly instead of joining back to `media_server_items`
+by ID. Active tasks are read once into a hashed set instead of a correlated
+lookup, which stale queue statistics could repeat per item. The design note
+lists the joins that remain and their bounds.
+
+| Read (local, 7,626 movie and TV items, three runs) | Before | After |
+| --- | ---: | ---: |
+| First refill page, execution | 4,058 to 4,126 ms, 38,125,000 rows removed by a join filter | 401 to 434 ms, one range read, one `task_queue` read |
+| Later refill page, execution | 231 to 254 ms | 207 to 250 ms |
+
+The old and new results were compared in one read-only snapshot. Their
+row-for-row digests matched for four pages: the first page (4,960 rows), a later
+page (2,617 rows), a library-scoped page (404 rows) and an empty page (the
+progress row only). The local queue had no active metadata tasks. The
+integration tests cover the active-task exclusion, including a queue whose
+statistics predate 5,000 active tasks. Under those statistics the former
+correlated form read `task_queue` 1,667 times for one page; the new form reads
+it once.
+
 ## Validation
 
 - The generated refill SQL was parsed and run with `EXPLAIN (ANALYZE, BUFFERS,

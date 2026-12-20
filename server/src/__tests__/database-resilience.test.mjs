@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events';
 import { createConsoleSpy } from './setup/consoleHelpers.mjs';
 import { loadDatabaseModule } from './setup/loadDatabaseModule.mjs';
 
+const slowResult = value => new Promise(resolve => { setTimeout(() => resolve(value), 20); });
 const databaseImplementationPath = path.join(import.meta.dirname, '..', 'config', 'database.mjs');
 const legacyDatabaseWrapperPath = path.join(import.meta.dirname, '..', 'config', 'database.js');
 
@@ -430,9 +431,9 @@ describe('Database Resilience', () => {
         });
 
         it('logs [SLOW QUERY] when query exceeds threshold', async () => {
-            process.env.POSTGRES_SLOW_QUERY_THRESHOLD_MS = '-1';
+            process.env.POSTGRES_SLOW_QUERY_THRESHOLD_MS = '1';
             const mockClient = {
-                query: jest.fn().mockResolvedValue({ rows: [] }),
+                query: jest.fn(() => slowResult({ rows: [] })),
                 release: jest.fn()
             };
             const { db } = await loadDatabaseModule({
@@ -454,10 +455,10 @@ describe('Database Resilience', () => {
         });
 
         it('truncates long query text to 120 characters', async () => {
-            process.env.POSTGRES_SLOW_QUERY_THRESHOLD_MS = '-1';
+            process.env.POSTGRES_SLOW_QUERY_THRESHOLD_MS = '1';
             const longQuery = 'SELECT ' + 'a'.repeat(300) + ' FROM t';
             const mockClient = {
-                query: jest.fn().mockResolvedValue({ rows: [] }),
+                query: jest.fn(() => slowResult({ rows: [] })),
                 release: jest.fn()
             };
             const { db } = await loadDatabaseModule({

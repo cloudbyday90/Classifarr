@@ -19,6 +19,7 @@ import {
     isRetryLineageSource, RetryLineageRefusal, RETRY_LINEAGE_REFUSED, RetryLineageAlreadyCompleted,
 } from './classificationRetryLineageContract.mjs';
 import { runOllamaTaskScope } from './ollamaTaskScope.mjs';
+import { runDatabaseOperation } from '../utils/databaseOperationContext.mjs';
 import { createOmdbSslRecovery } from './omdbSslRecovery.mjs';
 import { omdbRecentLookup } from './omdbRecentLookup.mjs';
 import { imageIndexFailureLogFields } from '../utils/imageIndexResultProtocol.mjs';
@@ -218,7 +219,7 @@ export class QueueTaskProcessorService {
     }
 
     async processTask(task) {
-        return runOllamaTaskScope(task, async () => {
+        return runDatabaseOperation(`queue:${task?.task_type}`, () => runOllamaTaskScope(task, async () => {
             this.logger.info('Processing task', { taskId: task.id, taskType: task.task_type });
 
             try {
@@ -292,7 +293,7 @@ export class QueueTaskProcessorService {
                     );
                 }
             }
-        });
+        }));
     }
 
     async isOmdbSslBlocked(config) {

@@ -4,6 +4,7 @@ import { readRepresentativeRefreshTaskFailure } from './inventoryRepresentativeR
 import { readSourcePairTaskFailure } from './automaticSourcePairTaskFailure.mjs';
 import { classifyDatabaseFailureCause } from './databaseFailureCause.mjs';
 import { SCHEDULER_TASK_ADMISSION_REASON_IDS } from './schedulerTaskAdmission.mjs';
+import { runDatabaseOperation } from '../utils/databaseOperationContext.mjs';
 
 import {
     elapsedSchedulerMilliseconds,
@@ -151,7 +152,7 @@ export function createSchedulerTaskExecutionRunner({
                     return false;
                 }
             }
-            return await execute({ name, handler, lockKey, quiet });
+            return await runDatabaseOperation(`scheduler:${name}`, () => execute({ name, handler, lockKey, quiet }));
         } finally {
             if (permit?.admitted) permit.release();
             runningTaskNames.delete(name);

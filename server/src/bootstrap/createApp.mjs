@@ -29,6 +29,7 @@ import { generateSpec as generateSwaggerSpecDefault } from '../utils/swaggerSpec
 import { evaluateCorsOrigin as evaluateCorsOriginDefault } from '../utils/corsPolicy.mjs';
 import { registerStaticApplicationDelivery } from './staticApplicationDelivery.mjs';
 import { accessLogFormat } from '../utils/logging/accessLogFormat.mjs';
+import { databaseOperationMiddleware } from '../utils/databaseOperationContext.mjs';
 const publicDir = path.resolve(import.meta.dirname, '../../public');
 const ACCESS_LOG_NOTIFICATION_PATHS = new Set(['/api/notifications', '/api/notifications/unread-count']);
 const ACCESS_LOG_HEALTH_PATHS = new Set(['/health', '/api/system/health']);
@@ -194,6 +195,7 @@ export async function createApp({
   app.use(cookieParser());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+  app.use(databaseOperationMiddleware);
   app.use(ensureCsrfCookie);
   app.use('/api', csrfProtection);
 

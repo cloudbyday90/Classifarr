@@ -29,7 +29,17 @@ function isCandidateRow(row) {
     return boundedPositiveInteger(row?.id) !== null;
 }
 
-/** One bounded page per cycle; a fixed pass ceiling prevents insertions from delaying wraparound. */
+/**
+ * One bounded page per cycle; a fixed pass ceiling prevents insertions from delaying wraparound.
+ *
+ * The id page fixes the bounds; candidate rows are then read once as the id
+ * range (after, last page id] with the same page filters. Never join the page
+ * back to media_server_items by id: a misestimated ingestion-state anti-join
+ * lets the planner rescan the whole page once per item. Active tasks are read
+ * once into a hashed set; IS NOT NULL keeps NOT IN equal to the former
+ * NOT EXISTS. A per-item correlated lookup can rescan the queue per item when
+ * queue statistics are stale.
+ */
 export async function readRefillCandidatePage(db, cursor, performanceReceiptRecorder = null,
     { libraryId = null, batchLimit = REFILL_QUEUE_BATCH_LIMIT } = {}) {
     if ((libraryId !== null && !boundedPositiveInteger(libraryId)) ||
@@ -70,21 +80,22 @@ export async function readRefillCandidatePage(db, cursor, performanceReceiptReco
                 msi.inventory_tmdb_recovery_progress,
                 NOW() AS inventory_tmdb_checked_at,
                 (${STANDARD_ENRICHMENT_SQL}) AS needs_standard_enrichment
-             FROM scan
-             JOIN media_server_items msi ON msi.id = scan.id
+             FROM media_server_items msi
              LEFT JOIN libraries l ON msi.library_id = l.id
-             WHERE ((${STANDARD_ENRICHMENT_SQL}) OR (${INVENTORY_TMDB_REFILL_SQL}))
-             AND scan.id <= scan_progress.through_id
+             WHERE msi.id > $2
+             AND msi.id <= scan_progress.scan_after_id
              AND msi.media_type IN ('movie', 'tv')
+             ${libraryScope}
+             AND ((${STANDARD_ENRICHMENT_SQL}) OR (${INVENTORY_TMDB_REFILL_SQL}))
              ${libraryId === null ? `AND NOT EXISTS (SELECT 1 FROM library_ingestion_state s WHERE s.library_id=msi.library_id
                 AND (s.phase<>'complete' OR s.backfill_run_id IS DISTINCT FROM s.run_id OR s.backfill_completed_at IS NULL))` : ''}
              AND ${sourceConflictAuthorityExclusionForMediaServerItem('$4')}
-             AND NOT EXISTS (
-                 SELECT 1 FROM task_queue tq
+             AND NOT (msi.id::text IN (
+                 SELECT tq.payload->>'itemId' FROM task_queue tq
                  WHERE tq.task_type = 'metadata_enrichment'
                  AND tq.status IN ('pending', 'processing')
-                 AND tq.payload->>'itemId' = msi.id::text
-             )
+                 AND tq.payload->>'itemId' IS NOT NULL
+             ))
          ) candidate ON true`,
         [INVENTORY_TMDB_RETRY_HOURS, cursor?.afterId ?? 0, cursor?.throughId ?? null, SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS,
             ...(libraryId === null ? [] : [libraryId])]

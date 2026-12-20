@@ -62,8 +62,11 @@ response shape or degraded-state rule. The migration adds these indexes:
 1. `scan_bounds` freezes the high-water ID for the pass.
 2. `scan` materializes only ordered movie and TV IDs, bounded by
    `REFILL_QUEUE_BATCH_LIMIT`.
-3. The lateral candidate read loads media fields only for those IDs and applies
-   existing provider, source-conflict, active-task, and observation rules.
+3. The lateral candidate read loads media fields for the ID range the page
+   covers, `(after, last page ID]`, with the page's own type and library
+   filters, and applies existing provider, source-conflict, active-task, and
+   observation rules. It never joins the page back to `media_server_items` by
+   ID; see the December 2026 section below.
 
 `scan_progress` always produces one row. The JavaScript reader treats a null
 candidate as progress metadata, never as a media item. It advances only when a
@@ -72,6 +75,69 @@ failed enqueue restores the previous cursor, preserving the existing retry
 guarantee. The reader orders the already-bounded candidate array by ID after
 the database read. That keeps queue behavior deterministic without restoring a
 database sort of wide media payloads.
+
+### December 2026: candidate read without an ID join
+
+The first refill page took 2.7 s in production and 4.1 s locally, with 7,626
+movie and TV items. `ANALYZE` was current; the misestimate is structural. When
+every `library_ingestion_state` row is complete, the planner still expects the
+cross-column `OR` and `IS DISTINCT FROM` filter to match every row. It
+therefore estimates one row for the anti-join of `media_server_items` against
+that table. With one outer row expected, joining the materialized 5,000-ID page
+back to `media_server_items` as a nested loop looks free. In practice it
+rescanned the page once per item: `Rows Removed by Join Filter: 38125000`.
+Later pages could use an index nested loop, so the plan depended on the page.
+
+The candidate read now selects the page's rows directly as the ID range
+`(after, last page ID]`, which the `scan_progress` row already carries. The
+same statement snapshot, type filter and library filter make that range hold
+exactly the page's movie and TV rows. The page is no longer joined back to
+`media_server_items`, and the range runs once because `scan_progress` always has
+one row. The ID page stays narrow. Materializing whole rows in it read
+`media_server_items` once but sorted wide rows to disk, and measured slower.
+
+Joins remain in the candidate read, and the planner still chooses their order.
+Each one is bounded by the range or by a small table:
+
+- The ingestion-state anti-join reads `library_ingestion_state`, which has one
+  row per library. Locally it is a hash anti-join that reads the table once.
+  With a nested loop it would rescan that small table, not the page.
+- The source-conflict anti-join probes `media_source_observations` by its
+  primary key, `(library_id, media_server_id, external_id)`. That is one index
+  lookup per range row.
+- The `LEFT JOIN` to `libraries` matches by primary key against a table with
+  one row per library.
+- The active-task exclusion is `NOT (msi.id::text IN (SELECT ...))` over active
+  `metadata_enrichment` tasks. PostgreSQL does not convert this form to a
+  join. It reads the active tasks once into a hashed subplan and checks each
+  range row against that set. `tq.payload->>'itemId' IS NOT NULL` keeps the
+  result equal to the former `NOT EXISTS`, because a null in the set would make
+  `NOT IN` reject every row. The planner hashes the subplan when it expects the
+  set to fit in `hash_mem` (`work_mem` times `hash_mem_multiplier`, 8 MB with
+  default settings). If it expects a larger active set, it falls back to an
+  unhashed subplan that rescans the set for each range row. That needs an
+  active queue estimated larger than that memory budget.
+
+The former `NOT EXISTS` lookup was correlated. With stale `task_queue`
+statistics (analyzed with no active tasks, then 5,000 tasks queued), the
+planner read `task_queue` 1,667 times for one page. A correlated `LIMIT 1`
+point lookup also stayed per item, and took 3.7 s in the independent review.
+
+Locally, the first page went from about 4.1 s to about 0.43 s of execution.
+Most of what remains is JSON decompression of `metadata` for the candidate
+filters and output. Results are identical row for row, including progress
+columns, for first, later, library-scoped and empty pages.
+
+`queue-refill-candidate-plan.test.mjs` reproduces the ingestion-state
+misestimate. Under default and forced join strategies it checks that each
+`media_server_items` read and page read runs once, and that the work of every
+plan node stays linear. Its stale-statistics case queues 5,000 active tasks
+after `task_queue` was analyzed with none. It checks that `task_queue` is read
+once and node work stays linear. `queue-refill-candidate-branches.test.mjs`
+compares paged results with a whole-table reading of the same rules. It covers
+every branch: missing analysis, TMDb due with an inactive library and the
+attempt, retry and lease windows, ingestion holds, source conflicts, retry
+ownership and active tasks.
 
 ## Alternatives
 

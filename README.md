@@ -1052,7 +1052,7 @@ Operational notes:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `POSTGRES_SLOW_QUERY_THRESHOLD_MS` | `500` | Queries exceeding this threshold (ms) emit a `[SLOW QUERY]` warning with elapsed time and query text. Lower on fast NVMe storage; raise on spinning disk or NAS. Set to `-1` to disable. |
+| `POSTGRES_SLOW_QUERY_THRESHOLD_MS` | `500` | Queries exceeding this threshold (ms) emit a `[SLOW QUERY]` warning with the elapsed time, the first 120 characters of the query text and the operation that issued it (`scheduler:<task>`, `queue:<task type>`, `http:<method> <route>` or `unknown`). Query parameters are never logged. Lower on fast NVMe storage; raise on spinning disk or NAS. Set to `0` to disable; a plain environment variable also accepts a negative whole number such as `-1`. Values that are not whole numbers keep the `500` default. |
 | `POSTGRES_CONN_TIMEOUT_MS` | `5000` | Pool connection acquisition timeout (ms). |
 | `POSTGRES_STATEMENT_TIMEOUT_MS` | `30000` | Per-query statement timeout (ms). Kills runaway queries server-side. |
 

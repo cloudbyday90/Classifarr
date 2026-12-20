@@ -15,6 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createLogger } from '../utils/logger.mjs';
 import { createDatabaseClientLease, databaseConnectionErrorCode } from '../utils/databaseClientLease.mjs';
 import { createDatabaseLockScope } from '../utils/databaseLockScope.mjs';
+import { currentDatabaseOperation } from '../utils/databaseOperationContext.mjs';
 import { runDatabaseTransaction } from '../utils/databaseTransaction.mjs';
 import { runAbortableDatabaseRead } from '../utils/databaseAbortableRead.mjs';
 import { createDatabaseReadCanceller } from '../utils/databaseReadCancellation.mjs';
@@ -23,14 +24,18 @@ import { checkAbort } from '../utils/abortUtils.mjs';
 import { readDatabaseProfilingStatus } from '../services/databaseProfilingStatus.mjs';
 import { ingestionConnectionOptions } from './ingestionProtocol.mjs';
 
+/**
+ * Milliseconds, or null when slow-query warnings are disabled (0 or a negative
+ * integer). Anything other than a whole number keeps the 500 ms default.
+ */
 function createSlowQueryThreshold(environment) {
-  const parsedSlowQueryThreshold = environment.POSTGRES_SLOW_QUERY_THRESHOLD_MS !== undefined
-    ? parseInt(environment.POSTGRES_SLOW_QUERY_THRESHOLD_MS, 10)
-    : NaN;
+  const raw = typeof environment.POSTGRES_SLOW_QUERY_THRESHOLD_MS === 'string'
+    ? environment.POSTGRES_SLOW_QUERY_THRESHOLD_MS.trim()
+    : '';
+  const parsedSlowQueryThreshold = /^-?\d+$/.test(raw) ? Number(raw) : NaN;
 
-  return Number.isFinite(parsedSlowQueryThreshold)
-    ? parsedSlowQueryThreshold
-    : 500;
+  if (!Number.isSafeInteger(parsedSlowQueryThreshold)) return 500;
+  return parsedSlowQueryThreshold > 0 ? parsedSlowQueryThreshold : null;
 }
 
 function createConnectRetryConfig(environment) {
@@ -253,7 +258,8 @@ export function createDatabaseModule({
       }
 
       const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
-      if (durationMs > slowQueryThresholdMs) {
+      if (slowQueryThresholdMs !== null && durationMs > slowQueryThresholdMs) {
+        const operation = currentDatabaseOperation();
         const truncated = typeof text === 'string' ? text.slice(0, 120).replace(/\s+/g, ' ').trim() : '[non-string]';
         const hasPoolCounters =
           Number.isFinite(pool.totalCount) &&
@@ -268,9 +274,10 @@ export function createDatabaseModule({
           ? ` [pool total=${pool.totalCount} idle=${pool.idleCount} waiting=${pool.waitingCount}]`
           : '';
         logger.warn(
-          `[SLOW QUERY] ${timingSegments} — ${truncated}${poolSuffix}`,
+          `[SLOW QUERY] operation=${operation} ${timingSegments} — ${truncated}${poolSuffix}`,
           hasPoolCounters
             ? {
+              operation,
               durationMs,
               poolWaitDurationMs,
               executionDurationMs,
@@ -279,6 +286,7 @@ export function createDatabaseModule({
               poolWaitingCount: pool.waitingCount,
             }
             : {
+              operation,
               durationMs,
               poolWaitDurationMs,
               executionDurationMs,

@@ -28,6 +28,12 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 - **History status** — History shows a Status column. The record detail shows
   the status, its reason and links to the retry task or the newer record. The
   detail heading reads "Final Outcome" only for a final result.
+- **Slow-query warnings** — Each warning names the operation that ran the
+  query: the scheduled task, the queue task type or the API route pattern. It
+  never includes query values, addresses or query strings. Setting
+  `POSTGRES_SLOW_QUERY_THRESHOLD_MS` to `0` now turns the warnings off, as
+  documented, instead of logging every query. A value that is not a whole
+  number keeps the `500` ms default.
 - **Needs Attention** — The count matches the list, with no seven-day limit.
   The panel shows the last automatic re-run of waiting decisions: when it ran
   and how many decisions it re-ran, skipped or could not re-run.
@@ -40,6 +46,12 @@ Archived changelogs: [December 2026 v0.49.6 Development](docs/changelog/CHANGELO
 
 ### Fixed
 
+- **Slow queue refill** — The scheduled search for items that still need
+  metadata took two to four seconds every few minutes on libraries of a few
+  thousand items, because the database compared every item with every item on
+  the page. It now reads each page once and checks queued work in a single
+  pass, so its cost grows with the page, not with the page times the library.
+  The items it finds are unchanged.
 - **Records stuck waiting** — On upgrade, every History row that earlier
   versions left waiting is repaired, and the waiting status is retired. A row
   with a newer record for the same item is marked as replaced by it. A row

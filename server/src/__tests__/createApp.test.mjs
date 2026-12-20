@@ -13,6 +13,7 @@ import request from 'supertest';
 import { jest } from '@jest/globals';
 import { brotliCompressSync, deflateSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import { createApp, shouldSkipAccessLog } from '../bootstrap/createApp.mjs';
+import { currentDatabaseOperation } from '../utils/databaseOperationContext.mjs';
 import { parserRequest, withParserServer } from './helpers/parserHttpFixture.mjs';
 
 function createRouter(handler) {
@@ -179,6 +180,15 @@ describe('createApp', () => {
     expect(response.headers['x-test-csrf-cookie']).toBe('1');
     expect(ensureCsrfCookie).toHaveBeenCalled();
     expect(csrfProtection).toHaveBeenCalled();
+  });
+
+  it('labels database work in API handlers with the method and route pattern', async () => {
+    apiRouter.post('/items/:id', async (_req, res) => {
+      await new Promise(resolve => { setImmediate(resolve); });
+      res.json({ operation: currentDatabaseOperation() });
+    });
+    const response = await request(await buildTestApp()).post('/api/items/42?key=synthetic').send({ value: 'synthetic' });
+    expect(response.body).toEqual({ operation: 'http:POST /api/items/:id' });
   });
 
   it.each([
