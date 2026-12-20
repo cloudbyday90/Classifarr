@@ -1,5 +1,5 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-20T01:53:24.311Z
+-- Generated: 2026-12-20T03:09:49.006Z
 -- Latest Migration: 20261219_180000_retry_result_check.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
@@ -8826,7 +8826,7 @@ CREATE TABLE public.retry_result_check_progress (
     CONSTRAINT retry_result_check_progress_linked_count_check CHECK ((linked_count >= 0)),
     CONSTRAINT retry_result_check_progress_no_record_count_check CHECK ((no_record_count >= 0)),
     CONSTRAINT retry_result_check_progress_not_linked_count_check CHECK ((not_linked_count >= 0)),
-    CONSTRAINT retry_result_check_progress_outcome_id_check CHECK (((outcome_id)::text = ANY ((ARRAY['completed'::character varying, 'no_candidates'::character varying, 'more_remaining'::character varying, 'partial_failure'::character varying, 'failed'::character varying])::text[]))),
+    CONSTRAINT retry_result_check_progress_outcome_id_check CHECK (((outcome_id)::text = ANY (ARRAY[('completed'::character varying)::text, ('no_candidates'::character varying)::text, ('more_remaining'::character varying)::text, ('partial_failure'::character varying)::text, ('failed'::character varying)::text]))),
     CONSTRAINT retry_result_check_progress_reopened_count_check CHECK ((reopened_count >= 0)),
     CONSTRAINT retry_result_check_progress_selected_count_check CHECK ((selected_count >= 0)),
     CONSTRAINT retry_result_check_progress_singleton_id_check CHECK ((singleton_id = 1))
