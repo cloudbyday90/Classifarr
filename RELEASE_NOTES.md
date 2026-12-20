@@ -1,6 +1,74 @@
 # Classifarr Release Notes
 
-> Versioning note: these release notes and the UI use public labels such as `v0.49.6-beta`. Package files use semver-safe versions such as `0.49.6-beta`.
+> The UI and release notes use labels such as `v0.49.7-beta`. Package files use `0.49.7-beta`.
+
+## v0.49.7-beta
+
+**Follow a retry from the original History row to the record it saved.**
+If a task stops before saving a result, History explains what happened and
+shows when you can try again.
+
+Classifarr reached **23,199 Docker Hub image pulls** on December 20, 2026.
+This count excludes GHCR.
+[Live repository statistics](https://hub.docker.com/v2/repositories/cloudbyday90/classifarr/)
+
+### Before upgrading
+
+- Back up your appdata, PostgreSQL database and encryption keys together.
+  Stop older Classifarr instances that write to the same database. Keep
+  your existing Compose or Unraid mounts, ownership and credentials.
+- Allow time for four startup migrations. They link retry tasks to History,
+  repair records left waiting, rebuild a History index and save the results
+  of two daily checks. History may be unavailable while the repair runs.
+- If you use the old prompt queue, switch to the Command Center or the
+  [pending answers API](https://github.com/cloudbyday90/Classifarr/blob/v0.49.7-beta/docs/api/classification.md#pending-classification-answers).
+  `GET /api/prompts/pending`, `GET /api/prompts/batch` and
+  `POST /api/prompts/:id/respond` now return `410 Gone` after authorization.
+  The POST still requires an administrator. You can still read a recorded
+  prompt with `GET /api/prompts/:id`.
+- **`POSTGRES_SLOW_QUERY_THRESHOLD_MS=0` now turns off slow-query warnings.**
+  Earlier versions logged every query at zero. To keep warnings, use a
+  positive whole number of milliseconds. The default is 500.
+
+### What happens to waiting records
+
+The upgrade keeps every History row left in the old waiting state and records
+how it was repaired. It points you to a newer record for the same item or
+to a retry still in progress. If neither is available, the row shows
+**Failed** and offers **Retry Classification**. You decide whether to retry.
+The upgrade marks related unread notifications as read.
+
+The new **Status** column helps you find these rows. Open a row to see the
+reason and follow its links. Only a completed decision has a **Final Outcome**.
+
+### Tracking retries in the Command Center
+
+- **Needs Attention** counts the same decisions and scheduled retries that
+  appear in the list, including older items. The daily job retries eligible
+  unanswered decisions after a week, at most once per item across upgrades.
+  It clears the old notification and avoids creating a duplicate live task.
+- History keeps the link even if a later step fails after a record was saved.
+  If a task fails, is cancelled or is dismissed without a result, you can
+  retry from History. Retrying from the queue restores the original link.
+- Queue cleanup checks for a result before removing a task. A daily check
+  also reviews older retries. It can take until the next check for an older
+  link to appear. History distinguishes a task that saved nothing from one
+  whose result can no longer be verified. The Command Center shows when
+  each daily check ran and how many items it handled.
+
+### Queue performance, logs and dependencies
+
+The metadata queue now checks each page in one pass, avoiding repeated
+library scans. Slow-query warnings identify the scheduled task, queue task
+type or API route pattern without including request parameters.
+
+This release updates semver and Vite for security advisories, along with
+Helmet, express-rate-limit and js-yaml. Existing security headers and
+request limits stay in place.
+
+[Full changelog and development record](https://github.com/cloudbyday90/Classifarr/blob/v0.49.7-beta/CHANGELOG.md)
+
+---
 
 ## v0.49.6-beta
 

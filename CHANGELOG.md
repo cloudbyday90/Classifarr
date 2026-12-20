@@ -9,6 +9,8 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+## [v0.49.7-beta] - 2026-12-20
+
 [Original development record](docs/changelog/CHANGELOG-2026-12-pre-release-0.49.7.md) preserved on 2026-12-20.
 
 **TL;DR** — Upgrades repair waiting History rows. History now shows where each retry led,
