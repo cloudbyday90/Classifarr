@@ -441,7 +441,7 @@ function assertPublicationJob(job) {
   const latestPolicy = [
     'release_args=()',
     'publish_args=()',
-    'if [[ "$RELEASE_TAG" == "v0.49.6-beta" ]]; then',
+    'if [[ "$RELEASE_TAG" == "v0.49.7-beta" ]]; then',
     'publish_args+=(--latest)',
     'elif [[ "$RELEASE_TAG" == *-* ]]; then',
     'release_args+=(--prerelease --latest=false)',
@@ -450,7 +450,7 @@ function assertPublicationJob(job) {
   const normalizedRun = publishStep.run.split('\n')
     .filter(line => !line.trimStart().startsWith('#')).join(' ').replace(/\s+/g, ' ');
   if (!normalizedRun.includes(latestPolicy)) {
-    throw new Error('GitHub Latest designation must stay scoped to v0.49.6-beta.');
+    throw new Error('GitHub Latest designation must stay scoped to v0.49.7-beta.');
   }
 }
 
