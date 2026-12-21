@@ -170,7 +170,7 @@
   },
   "devDependencies": {
     "markdownlint": "0.42.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "follow-redirects": "1.16.2",
