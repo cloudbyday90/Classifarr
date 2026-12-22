@@ -9,6 +9,12 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Security
+
+- **Client tooling** — Update `postcss-selector-parser` to `7.1.8` for
+  GHSA-67xj-gfww-g738. Only development tooling uses it; the built client is
+  unaffected.
+
 ## [v0.49.7-beta] - 2026-12-20
 
 [Original development record](docs/changelog/CHANGELOG-2026-12-pre-release-0.49.7.md) preserved on 2026-12-20.

@@ -66,7 +66,7 @@
     },
     "follow-redirects": "1.16.2",
     "source-map-js": "1.2.2",
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "7.1.8",
     "glob": "14.0.7",
     "minimatch": "11.0.10",
     "brace-expansion": "5.0.12",
