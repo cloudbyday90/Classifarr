@@ -9,6 +9,12 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Changed
+
+- **Code scanning** — Update the OSV scanner action to `2.8.0`.
+- **Development tooling** — Update TypeScript to `7.1.2` in the root and server
+  workspaces, and ESLint, Knip and testcontainers in the server.
+
 ### Security
 
 - **Client tooling** — Update `postcss-selector-parser` to `7.1.8` for

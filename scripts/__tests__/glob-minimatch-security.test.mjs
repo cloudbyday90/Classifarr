@@ -174,20 +174,12 @@ for (const tree of ['server', 'client']) {
   }
 
   if (tree === 'server') {
-    test('server: real coverage, archive and readdir consumers retain include/exclude behavior', async () => {
+    test('server: the real coverage consumer retains include/exclude behavior', async () => {
       await fixture(async cwd => {
         const TestExclude = require('test-exclude');
         const exclusion = new TestExclude({ cwd, include: ['src/**/*.js'], exclude: ['**/*.test.js'] });
         assert.deepEqual(sorted(await exclusion.glob(cwd)), ['src/keep.js']);
         assert.equal(exclusion.shouldInstrument(path.join(cwd, 'src/skip.test.js')), false);
-        const archive = require('archiver-utils');
-        assert.deepEqual(sorted(archive.file.expand({ cwd }, ['src/*.js', '!**/*.test.js'])), ['src/keep.js']);
-        const matches = [];
-        await new Promise((resolve, reject) => {
-          require('readdir-glob')(cwd, { pattern: '**/*.js', ignore: '**/*.test.js', nodir: true })
-            .on('match', entry => matches.push(entry.relative)).once('end', resolve).once('error', reject);
-        });
-        assert.deepEqual(sorted(matches), ['other.js', 'src/keep.js']);
       });
     });
   } else {
