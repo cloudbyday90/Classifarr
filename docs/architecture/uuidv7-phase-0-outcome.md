@@ -67,8 +67,9 @@ All on one image built from this branch, with disposable volumes.
 | Queue recovery, orderly and killed | Passed |
 | In-app restore of the backup taken before a gated update | Passed; the restore took 21.8 s |
 
-CI runs the published-upgrade drill. It does not run the isolation, restore recovery or
-shutdown drills, so they need a local run before each release that changes startup.
+CI runs the published-upgrade, shutdown and queue recovery drills on every pull request. It
+does not run the isolation and restore recovery drills, so those two need a local run before
+each release that changes startup.
 
 ### In-app restore
 
@@ -103,11 +104,11 @@ on both instances, so its files are not expected to come near the 30 s budget.
 | 4 | A real copy at ten times its size passes every rehearsal check | Pass |
 | 5 | The drills above pass on a built image | Pass |
 | 6 | The in-app restore works on a built image | Pass |
-| 7 | Full tests and checks pass on the branch, and CI passes on its pull request | Open |
+| 7 | Full tests and checks pass on the branch, and CI passes on its pull request | Pass |
 | 8 | Phase 0 is released on its own, with the PostgreSQL 18 requirement in the notes | Open |
 | 9 | Seven days on the production instance without a failed start, an unexpected upgrade hold or a new error from the upgrade checks, with no blocker on the readiness card | Open |
 
-Rows 1 to 6 allow pilot development. Rows 7 to 9 are also needed before the pilot's first
+Rows 1 to 6 allow pilot development. Rows 8 and 9 are still needed before the pilot's first
 release.
 
 ### Work the pilot starts with
