@@ -209,5 +209,10 @@ After the six later corrections, the same day:
 - Client tests: 510 files, 8,203 passed, 2 skipped. The checks above and the client lint pass.
 - The restore integration suite now also runs with a changed collation version, using the real
   psql, and fails without the correction.
-- Not run on a built image: the backup folder setting and the free space check. The
-  ten-copy rehearsal was not repeated; no table has preparation steps to time yet.
+- On an image built from the corrected commit, with `SCHEMA_UPGRADE_BACKUP_DIR` on a second
+  volume: a folder it could not write to held the update and named the folder; once writable,
+  the backup went there and the update applied without a container restart. With 851 MB free of
+  the 1,051 MB needed, the restore was refused on the System page, and stopped before writing
+  when the disk filled up after the request. With the space back it restored every row.
+- The ten-copy rehearsal was not repeated; no table has preparation steps to time yet. The
+  notice for an external database server was tested only by unit and page tests.

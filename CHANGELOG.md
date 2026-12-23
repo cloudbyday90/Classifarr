@@ -183,6 +183,8 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ### Security
 
+- **Web client requests** — Update `axios` to `1.22.0` for GHSA-26pv-57r2-4g6r.
+  The advisory needs a base address of only `/`; the client uses `/api`.
 - **Client tooling** — Update `postcss-selector-parser` to `7.1.8` for
   GHSA-67xj-gfww-g738. Only development tooling uses it; the built client is
   unaffected.
