@@ -112,3 +112,20 @@ published fixed compiler passes the same controls. The temporary maintenance
 cost is explicit. Recommendation stack: exact coherent graph, attributable
 small patch, native fatal install checks, genuine semantic regression tests,
 full application/build/scanner evidence, then tested upstream retirement.
+
+## Patch retired
+
+On 2026-12-22 the patch was removed. vue-tsc 3.4.3 fixes both patched defects:
+`ignoreEachLine` replaces the inference-only props flattening, and the slot range
+rewrite is gone. The unpatched compiler passes the same regression controls.
+
+The patch also had a cost this record missed. Dependabot runs npm without fetching
+patch files, so every client update failed with `EPATCHNOTFOUND`, including the
+December 14, 17 and 21 runs. The toolchain policy test now rejects
+`patchedDependencies` in every workspace. Reconsider that check only if Dependabot
+gains support:
+[dependabot-core#16634](https://github.com/dependabot/dependabot-core/issues/16634).
+
+The new compiler reported one real gap: the shared `Button` declared `type` as any
+string. It now accepts only `button`, `submit` or `reset`. Runtime behavior is
+unchanged.

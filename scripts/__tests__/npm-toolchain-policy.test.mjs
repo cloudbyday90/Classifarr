@@ -63,6 +63,16 @@ test('Vue compiler dependencies retain exact reviewed manifest and lock versions
   // Version changes still require the real positive/negative Vue compiler suite.
 });
 
+test('no workspace registers an npm patch, which would stop Dependabot updates', () => {
+  // Dependabot runs npm without fetching patch files, so every update in the
+  // workspace fails with EPATCHNOTFOUND (dependabot/dependabot-core#16634).
+  for (const directory of ['', 'client/', 'server/']) {
+    assert.equal(json(`package.json`).patchedDependencies, undefined);
+    const patched = Object.entries(json(`package-lock.json`).packages).filter(([, entry]) => entry.patched);
+    assert.deepEqual(patched, []);
+  }
+});
+
 test('Docker and CI use the same npm release and carry the install policy into builds', () => {
   const dockerfile = read('Dockerfile');
   assert.match(dockerfile, new RegExp(`^ARG NPM_VERSION=${npmVersion.replaceAll('.', '\\.')}$`, 'm'));

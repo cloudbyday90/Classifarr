@@ -33,7 +33,7 @@ import { computed } from 'vue'
 import Spinner from './Spinner.vue'
 
 const props = defineProps({
-  type: { type: String, default: 'button' },
+  type: { type: /** @type {import('vue').PropType<'button' | 'submit' | 'reset'>} */ (String), default: 'button' },
   variant: { type: String, default: 'primary' },
   size: { type: String, default: 'md' }, // sm, md, lg
   disabled: { type: Boolean, default: false },

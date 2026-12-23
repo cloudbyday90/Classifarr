@@ -13,7 +13,9 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 - **Code scanning** — Update the OSV scanner action to `2.8.0`.
 - **Development tooling** — Update TypeScript to `7.1.2` in the root and server
-  workspaces, and ESLint, Knip and testcontainers in the server.
+  workspaces, and ESLint, Knip and testcontainers in the server. Update vue-tsc
+  to `3.4.3` in the client and remove the local compiler patch it replaces.
+  Automatic client dependency updates work again.
 
 ### Security
 
