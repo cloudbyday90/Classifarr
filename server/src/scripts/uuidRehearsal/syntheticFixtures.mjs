@@ -139,8 +139,8 @@ export async function seedSyntheticInstallation(pool) {
 
     const tasks = [];
     for (const row of history) {
-      const taskId = (await insert(client, `INSERT INTO task_queue (task_type, payload, status, source, routing_classification_id, created_at)
-        VALUES ('classification', $1::jsonb, $2, 'rehearsal', $3, timestamp '2026-11-01 00:00:00' + make_interval(mins => $4)) RETURNING id`,
+      const taskId = (await insert(client, `INSERT INTO task_queue (task_type, payload, status, source, routing_classification_id,
+        source_classification_id, created_at) VALUES ('classification', $1::jsonb, $2, 'rehearsal', $3, $3, timestamp '2026-11-01 00:00:00' + make_interval(mins => $4)) RETURNING id`,
       [JSON.stringify({ itemId: row.itemId, mediaItemId: String(row.itemId), media_item_id: row.itemId,
         source_library_id: row.library.libraryId, source_classification_id: String(row.historyId) }),
       row.pending ? 'pending' : 'completed', row.historyId, row.ordinal]))[0].id;
@@ -149,6 +149,7 @@ export async function seedSyntheticInstallation(pool) {
         policyId: row.library.policyId, otherPolicyId: row.other.policyId, serverId, historyId: row.historyId });
       metadata.stale_cleanup = { queue_task_id: String(taskId) };
       metadata.classification_details.outcome_link.replacement_task_id = taskId;
+      metadata.retry_task_resolution = { task_id: String(taskId), replacement_classification_id: row.historyId };
       const question = { options: [{ library_id: row.library.libraryId, value: `library:${row.library.libraryId}` }],
         meta: { candidates: [{ library_id: row.library.libraryId, policy_id: row.library.policyId }], question_anchor_library_id: row.library.libraryId } };
       await client.query('UPDATE classification_history SET metadata = $2::jsonb, policy_question = $3::jsonb WHERE id = $1',

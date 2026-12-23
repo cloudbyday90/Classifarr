@@ -166,7 +166,7 @@ describe('actions', () => {
 describe('the hold assessment and reconciliation', () => {
   const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
   const CONTRACT = '20991231_000000_fixture_contract.sql';
-  const FIRST = '20261211_202315_add_backfill_uuidv7_constructor.sql';
+  const FIRST = '20261222_120000_add_backfill_uuidv7_constructor.sql';
 
   // `tighten` requires exactly what it lists; `contract` always adds its own domain and a backup.
   function fixture({ header = 'class=tighten domain=fixture requires=reconcile:fixture', ledger = [FIRST], rows = [], gateRows = [] } = {}) {

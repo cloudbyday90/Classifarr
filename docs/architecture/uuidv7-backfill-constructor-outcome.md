@@ -13,7 +13,7 @@ No table gains a `uid` yet. See the
 
 | File | Change |
 | --- | --- |
-| `database/migrations/20261211_202315_add_backfill_uuidv7_constructor.sql` | New, `class=additive`: the function and its comment, by `CREATE OR REPLACE` |
+| `database/migrations/20261222_120000_add_backfill_uuidv7_constructor.sql` | New, `class=additive`: the function and its comment, by `CREATE OR REPLACE` |
 | `database/schema/current.sql` | Regenerated: the function, its comment, one ledger entry |
 | `database/schema/reference-manifest.json` | `snapshotMigration` names the new file |
 | `server/src/config/migrationClass.mjs` | `UUID_PROGRAM_FIRST_MIGRATION` is the new file's exact name |
@@ -90,7 +90,7 @@ mode.
 ## Ownership
 
 One new entry, review `explicit_schema_maintenance_boundary`:
-`database/migrations/20261211_202315_add_backfill_uuidv7_constructor.sql`,
+`database/migrations/20261222_120000_add_backfill_uuidv7_constructor.sql`,
 digest `875176c39050e16610410683c9c72d714506750c76ba16302f00ea931b2c6a6f`,
 analysis digest
 `04e04a0c54b20c36518d69b0d54759ec8dd0520bc3dd2fff18b1311ecf8241fe`.

@@ -24,7 +24,7 @@ const gatesFor = line => readMigrationGates(`${LICENCE}\n-- classifarr-migration
 const NOW = new Date('2026-12-12T12:00:00.000Z');
 const minutesAgo = minutes => new Date(NOW.getTime() - minutes * 60_000);
 const FILE = '20990101_000200_pilot_contract.sql';
-const LEDGER = ['20261211_202315_add_backfill_uuidv7_constructor.sql', '20261211_230000_add_schema_upgrade_work.sql'];
+const LEDGER = ['20261222_120000_add_backfill_uuidv7_constructor.sql', '20261222_120100_add_schema_upgrade_work.sql'];
 const DIGEST = computeLedgerDigest(LEDGER);
 const REGISTRY = createReconcileRegistry([
   { referenceId: 'pilot_parent.id', domain: 'pilot', mode: 'fill_own_uid', table: 'pilot_parent', keyColumns: ['id'], uidColumn: 'uid' },

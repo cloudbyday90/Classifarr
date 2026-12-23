@@ -13,8 +13,8 @@ import { createReconcileRegistry } from '../../services/uuidReconcile/registry.m
  */
 
 const MIGRATIONS = path.resolve(import.meta.dirname, '../../../../database/migrations');
-export const GATED_CONSTRUCTOR = '20261211_202315_add_backfill_uuidv7_constructor.sql';
-export const GATED_WORK = '20261211_230000_add_schema_upgrade_work.sql';
+export const GATED_CONSTRUCTOR = '20261222_120000_add_backfill_uuidv7_constructor.sql';
+export const GATED_WORK = '20261222_120100_add_schema_upgrade_work.sql';
 export const GATED_BASE = '20990101_000050_uuid_rehearsal_probe_base.sql';
 export const GATED_EXPAND = '20990101_000100_uuid_rehearsal_probe_expand.sql';
 export const GATED_CONTRACT = '20990101_000200_uuid_rehearsal_probe_contract.sql';

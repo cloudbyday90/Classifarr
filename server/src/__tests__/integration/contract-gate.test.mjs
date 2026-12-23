@@ -31,8 +31,8 @@ import { lintProgramMigration } from '../../../../scripts/migration-rules.mjs';
  */
 
 const MIGRATIONS = path.resolve(import.meta.dirname, '../../../../database/migrations');
-const CONSTRUCTOR = '20261211_202315_add_backfill_uuidv7_constructor.sql';
-const WORK = '20261211_230000_add_schema_upgrade_work.sql';
+const CONSTRUCTOR = '20261222_120000_add_backfill_uuidv7_constructor.sql';
+const WORK = '20261222_120100_add_schema_upgrade_work.sql';
 const BASE = '20990101_000050_gate_probe_base.sql';
 const EXPAND = '20990101_000100_gate_probe_expand.sql';
 const EXTRA = '20990101_000150_gate_probe_extra.sql';

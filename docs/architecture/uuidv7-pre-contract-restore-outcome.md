@@ -101,7 +101,7 @@ folder handed over by descriptor, running the same verified one-transaction repl
 | Sign-in while restoring | `services/auth.mjs` (`readActiveJwtSecret`, known secret), `middleware/auth.mjs` (`createTokenAuthenticator`), `bootstrap/createUpgradeApp.mjs`, `bootstrap/upgradeRuntime.mjs` |
 | Routes | `routes/upgrade.mjs` and `upgradeRestoreActions.mjs` (`/api/upgrade/restore/*`), `systemRouteUpgradeRestore.mjs` and `systemRouteShared.mjs` (`/api/system/upgrade-restore*`), `config/rateLimits.mjs` (6 a minute) |
 | Layout | `bootstrap/embeddedApplicationLayout.mjs`, `selectedApplicationConfiguration.mjs`, `scripts/embeddedIsolationDrill/applicationLayoutProbe.mjs` |
-| Schema | `20261211_230000_add_schema_upgrade_work.sql` (kind `pre_contract_restore`, unreleased file edited in place), `current.sql`, `reference-manifest.json` |
+| Schema | `20261222_120100_add_schema_upgrade_work.sql` (kind `pre_contract_restore`, unreleased file edited in place), `current.sql`, `reference-manifest.json` |
 | Release map | `scripts/generate-release-migration-map.mjs`, `.github/workflows/ci.yml`, `.gitignore`, `package.json` (`test:tooling:migrations`) |
 | Client | `api/upgradeApi.js` (`runUpgradeRestoreAction`), `api/systemHealthApi.js`, `utils/upgradeRestorePresentation.js`, `components/system/UpgradeRestorePanel.vue`, `UpgradeRestoreCard.vue`, `views/UpgradeMaintenance.vue` (section, `restoring` access state), `views/System.vue` |
 | Docs | `docs/migrations.md`, `docs/api/system.md`, `RELEASE_NOTES.md`, the design status, the dump and selected deployment outcomes |

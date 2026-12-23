@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { upgradeStatusLimiterConfig, upgradeWorkActionLimiterConfig } from '../config/rateLimits.mjs';
 import { readUpgradeWork, setUpgradeWorkPaused, summarizeReconcileStep } from '../services/uuidReconcile/status.mjs';
 import { UUID_RECONCILE_REGISTRY } from '../services/uuidReconcile/registry.mjs';

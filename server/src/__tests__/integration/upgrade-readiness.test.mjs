@@ -19,7 +19,7 @@ import { createUpgradeReadinessService } from '../../services/schemaUpgradeReadi
  */
 
 const MIGRATIONS = path.resolve(import.meta.dirname, '../../../../database/migrations');
-const WORK_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261211_230000_add_schema_upgrade_work.sql'), 'utf8');
+const WORK_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261222_120100_add_schema_upgrade_work.sql'), 'utf8');
 const TOOLS = Object.freeze({ pgDump: '/fixture/pg_dump', pgRestore: '/fixture/pg_restore' });
 const ACTION = Object.freeze({ workKind: 'upgrade_readiness', workKey: 'backup_rehearsal' });
 const GIB = 1024 ** 3;

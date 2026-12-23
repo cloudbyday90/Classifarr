@@ -27,6 +27,12 @@ legacy files are never in regime. Two consequences follow:
   past it rather than edit an applied file.
 - A same-second filename that sorts before a pinned boundary name stays exempt.
 
+Update 2026-12-22: the branch was rebased onto v0.49.7-beta, which shipped four
+migrations through `20261219_180000_retry_result_check.sql` without a header. The
+two unreleased program files were renamed to `20261222_120000` and
+`20261222_120100`, and the boundary moved with the first of them. The released
+files are exempt and unchanged.
+
 ## Class header
 
 Line 1 is the licence line. Line 2 is:

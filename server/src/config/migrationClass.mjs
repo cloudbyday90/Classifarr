@@ -7,11 +7,11 @@
 /**
  * First migration under the program rules: the exact name of the first program
  * file, the backfill UUIDv7 constructor. Every earlier file, through
- * 20261122_200000_widen_reclassification_history_links.sql, is exempt; this file
+ * 20261219_180000_retry_result_check.sql, is exempt; this file
  * and every later one is in regime. Files sorting before it are never linted
  * against these rules or given session limits.
  */
-export const UUID_PROGRAM_FIRST_MIGRATION = '20261211_202315_add_backfill_uuidv7_constructor.sql';
+export const UUID_PROGRAM_FIRST_MIGRATION = '20261222_120000_add_backfill_uuidv7_constructor.sql';
 
 export const MIGRATION_CLASSES = Object.freeze(['additive', 'expand', 'contract', 'tighten', 'rebuild']);
 /**

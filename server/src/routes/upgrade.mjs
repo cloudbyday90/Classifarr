@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { upgradeApplyActionLimiterConfig, upgradeBackupActionLimiterConfig, upgradeRestoreActionLimiterConfig,
   upgradeStatusLimiterConfig, upgradeWorkActionLimiterConfig } from '../config/rateLimits.mjs';
 import { authenticateToken } from '../middleware/auth.mjs';

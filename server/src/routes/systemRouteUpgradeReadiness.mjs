@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { upgradeStatusLimiterConfig, upgradeWorkActionLimiterConfig } from '../config/rateLimits.mjs';
 import { getUpgradeReadinessService, parseRehearsalAction } from '../services/schemaUpgradeReadiness/service.mjs';
 import { ValidationError } from '../utils/appError.mjs';

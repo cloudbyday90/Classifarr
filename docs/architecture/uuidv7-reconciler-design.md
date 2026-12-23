@@ -8,7 +8,7 @@ conversion phase enrols it. See the [outcome](uuidv7-reconciler-outcome.md).
 
 ## Scope
 
-- One additive migration, `20261211_230000_add_schema_upgrade_work.sql`.
+- One additive migration, `20261222_120100_add_schema_upgrade_work.sql`.
 - `server/src/services/uuidReconcile/`: `registry.mjs` (enrolments),
   `batch.mjs` (one batch), `worker.mjs` (one bounded tick, the upgrade driver),
   `status.mjs` (status, domain state, pause and resume).

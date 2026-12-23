@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261211_230000_add_schema_upgrade_work.sql",
+  "snapshotMigration": "20261222_120100_add_schema_upgrade_work.sql",
   "keys": [
     {
       "table": "ai_provider_config",
@@ -1555,7 +1555,6 @@
         "server/src/services/mediaSyncLibraryStateService.mjs",
         "server/src/services/policyManualCorrectionExecutionLifecycle.mjs",
         "server/src/services/policyRuntimePendingQuestionCleanupOutcomeReplay.mjs",
-        "server/src/services/promptResponseService.mjs",
         "server/src/services/queueClassificationHistoryQueries.mjs",
         "server/src/services/queueManualClassificationRecord.mjs",
         "server/src/services/reclassificationMoveRepository.mjs"
@@ -4838,6 +4837,24 @@
       "state": "legacy"
     },
     {
+      "id": "task_queue.source_classification_id",
+      "table": "task_queue",
+      "column": "source_classification_id",
+      "type": "bigint",
+      "kind": "loose",
+      "target": "classification_history.id",
+      "onDelete": null,
+      "survivesTargetDeletion": true,
+      "role": "link",
+      "writers": [
+        "database/migrations/20261219_120000_task_queue_source_classification_link.sql",
+        "server/src/services/classificationRetryService.mjs"
+      ],
+      "phase": 4,
+      "state": "legacy",
+      "note": "The migration backfilled it from the payload copy; tasks created before the column can still be NULL and are matched through the History hand-off text."
+    },
+    {
       "id": "task_queue.webhook_log_id",
       "table": "task_queue",
       "column": "webhook_log_id",
@@ -5588,6 +5605,15 @@
     "reclassification_move_operations": [
       "attempts"
     ],
+    "retry_result_check_progress": [
+      "deferred_count",
+      "linked_count",
+      "no_record_count",
+      "not_linked_count",
+      "reopened_count",
+      "selected_count",
+      "singleton_id"
+    ],
     "scheduled_tasks": [
       "interval_minutes",
       "run_count"
@@ -5612,6 +5638,13 @@
     ],
     "ssl_config": [
       "hsts_max_age"
+    ],
+    "stale_decision_rerun_progress": [
+      "failed_count",
+      "queued_count",
+      "selected_count",
+      "singleton_id",
+      "skipped_count"
     ],
     "task_queue": [
       "attempts",
@@ -7043,6 +7076,16 @@
       "note": "Not an ID-like name; declared because the active-move key embeds the Radarr or Sonarr config ID."
     },
     {
+      "table": "retry_result_check_progress",
+      "column": "outcome_id",
+      "type": "character varying(24)",
+      "class": "symbolic",
+      "writers": [
+        "server/src/services/retryResultCheckProgress.mjs"
+      ],
+      "note": "CHECK: a fixed list of run outcomes."
+    },
+    {
       "table": "scheduler_execution_receipts",
       "column": "outcome_id",
       "type": "character varying(32)",
@@ -7095,6 +7138,16 @@
       "class": "external",
       "writers": [],
       "note": "Media-server library ID paired with source_type (migration 042); no writer or reader exists."
+    },
+    {
+      "table": "stale_decision_rerun_progress",
+      "column": "outcome_id",
+      "type": "character varying(24)",
+      "class": "symbolic",
+      "writers": [
+        "server/src/services/staleDecisionRerunProgress.mjs"
+      ],
+      "note": "CHECK: a fixed list of run outcomes."
     },
     {
       "table": "web_search_provider_cache",
@@ -7530,6 +7583,7 @@
       "phase": 4,
       "ids": "paths",
       "writers": [
+        "database/migrations/20261219_150000_retire_pending_history_status.sql",
         "server/src/services/backupRestoreTables.mjs",
         "server/src/services/classificationOutcomeService.mjs",
         "server/src/services/classificationPendingDecisionLifecycleService.mjs",
@@ -7537,6 +7591,7 @@
         "server/src/services/classificationPolicyPathService.mjs",
         "server/src/services/classificationRetryLineageRepository.mjs",
         "server/src/services/classificationRetryService.mjs",
+        "server/src/services/classificationRetrySourceOutcomeSql.mjs",
         "server/src/services/classificationServiceCore.mjs",
         "server/src/services/currentPolicyReviewInsertSql.mjs",
         "server/src/services/manualRoutingIntentPersistence.mjs",
@@ -7546,11 +7601,15 @@
       ],
       "readers": [
         "server/src/routes/classificationRouteHistory.mjs",
+        "server/src/services/automaticClassificationRecoveryRepository.mjs",
         "server/src/services/clarificationPolicyResolution.mjs",
         "server/src/services/classificationIntakeDecisionRecoverySql.mjs",
         "server/src/services/classificationOutcomeIdentity.mjs",
         "server/src/services/classificationOutcomeReplacementReferences.mjs",
+        "server/src/services/classificationRetryEligibility.mjs",
         "server/src/services/classificationRetryLineageRepository.mjs",
+        "server/src/services/classificationRetryResultCheck.mjs",
+        "server/src/services/classificationRetrySourceOutcomeSql.mjs",
         "server/src/services/classificationRetryStateService.mjs",
         "server/src/services/currentPolicyReviewFrameContract.mjs",
         "server/src/services/currentPolicyReviewFrameReader.mjs",
@@ -7559,6 +7618,7 @@
         "server/src/services/feedbackReviewProjection.mjs",
         "server/src/services/feedbackSelectionSnapshot.mjs",
         "server/src/services/historyReplacementReferenceReadModel.mjs",
+        "server/src/services/historyStatusSummary.mjs",
         "server/src/services/inventoryProspectiveOutcomeRepository.mjs",
         "server/src/services/manualRoutingCheckRepository.mjs",
         "server/src/services/policyLibraryEvidenceProfile.mjs",
@@ -7800,9 +7860,13 @@
           "role": "link",
           "immutable": false,
           "writers": [
+            "database/migrations/20261219_150000_retire_pending_history_status.sql",
             "server/src/services/classificationPendingDecisionLifecycleService.mjs"
           ],
-          "note": "classificationPendingDecisionLifecycleService.mjs:214-233 jsonb_set with JSON.stringify(RETURNING id); type kept by pendingDecisionRowIds.mjs:19-22"
+          "note": "classificationPendingDecisionLifecycleService.mjs:214-233 jsonb_set with JSON.stringify(RETURNING id); type kept by pendingDecisionRowIds.mjs:19-22",
+          "readers": [
+            "server/src/services/historyStatusSummary.mjs"
+          ]
         },
         {
           "path": "$.stale_cleanup.queue_task_id",
@@ -7814,9 +7878,102 @@
             "server/src/services/staleClassificationHandoffRepository.mjs"
           ],
           "readers": [
+            "database/migrations/20261219_150000_retire_pending_history_status.sql",
             "server/src/services/staleClassificationHandoffRepository.mjs"
           ],
-          "note": "staleClassificationHandoffRepository.mjs:31-32 admitted.id::text; only key presence read at :15 (handoff-once marker)"
+          "note": "staleClassificationHandoffRepository.mjs stores the task ID as text. Application code reads only the presence of stale_cleanup (once-per-item marker); the repair migration also read the ID, and wrote NULL for rows with only the older text marker."
+        },
+        {
+          "path": "$.retry_task_outcome.task_id",
+          "target": "task_queue.id",
+          "encoding": "decimal_text",
+          "role": "link",
+          "immutable": false,
+          "writers": [
+            "database/migrations/20261219_150000_retire_pending_history_status.sql",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
+          ],
+          "readers": [
+            "server/src/services/automaticClassificationRecoveryRepository.mjs",
+            "server/src/services/classificationRetryEligibility.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs",
+            "server/src/services/historyStatusSummary.mjs"
+          ],
+          "note": "Marks a row reopened because its task ended. Must stay equal to outcome_link.replacement_task_id, which is how a revived task finds the row; idx_classification_history_ended_retry_task indexes this text."
+        },
+        {
+          "path": "$.retry_task_resolution.task_id",
+          "target": "task_queue.id",
+          "encoding": "decimal_text",
+          "role": "link",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
+          ],
+          "readers": [
+            "server/src/services/classificationRetryResultCheck.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs",
+            "server/src/services/historyStatusSummary.mjs"
+          ],
+          "note": "Compared as text with outcome_link.replacement_task_id to tell whether the hand-off is already settled; the two must convert together."
+        },
+        {
+          "path": "$.retry_task_resolution.replacement_classification_id",
+          "target": "classification_history.id",
+          "encoding": "number_or_text",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
+          ],
+          "note": "A number up to 2^53-1, text above it. Copy of outcome_link.replacement_classification_id; nothing reads it back."
+        },
+        {
+          "path": "$.retry_task_resolution.previous.task_id",
+          "target": "task_queue.id",
+          "encoding": "decimal_text",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
+          ],
+          "note": "The earlier note for the same task, kept one level deep; nothing reads it back."
+        },
+        {
+          "path": "$.retry_task_resolution.previous.replacement_classification_id",
+          "target": "classification_history.id",
+          "encoding": "number_or_text",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
+          ],
+          "note": "The earlier note for the same task, kept one level deep; nothing reads it back."
+        },
+        {
+          "path": "$.pending_status_repair.task_id",
+          "target": "task_queue.id",
+          "encoding": "decimal_text",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "database/migrations/20261219_150000_retire_pending_history_status.sql"
+          ],
+          "note": "Written once by the migration that retired the waiting status; nothing reads it back."
+        },
+        {
+          "path": "$.pending_status_repair.successor_classification_id",
+          "target": "classification_history.id",
+          "encoding": "number_or_text",
+          "role": "link",
+          "immutable": false,
+          "writers": [
+            "database/migrations/20261219_150000_retire_pending_history_status.sql"
+          ],
+          "readers": [
+            "server/src/services/historyStatusSummary.mjs"
+          ],
+          "note": "A number up to 2^53-1, text above it. Written once by the migration; the History status summary links to the newer record through it."
         },
         {
           "path": "$.source_classification_id",
@@ -7825,10 +7982,9 @@
           "role": "diagnostic",
           "immutable": false,
           "writers": [
-            "server/src/services/queueManualClassificationRecord.mjs",
-            "server/src/services/staleClassificationHandoffRepository.mjs"
+            "server/src/services/queueManualClassificationRecord.mjs"
           ],
-          "note": "task payload staleClassificationHandoffRepository.mjs:22-23 (id::text); queueManualClassificationRecord.mjs:20,27 stores the flat payload as metadata on manual classify of that task"
+          "note": "queueManualClassificationRecord.mjs stores the flat task payload; only tasks from versions before task_queue.source_classification_id carry this key."
         },
         {
           "path": "$.classification_details.manual_routing_intent.libraryId",
@@ -7968,7 +8124,6 @@
             "server/src/services/evidenceCandidateCoverageSql.mjs",
             "server/src/services/feedbackSelectionSnapshot.mjs",
             "server/src/services/policyPurposeMatchEvidence.mjs",
-            "server/src/services/promptResponseService.mjs",
             "server/src/services/standaloneFeedbackWriter.mjs"
           ],
           "note": "persistence :65-78,331-333 raw passthrough of top 5; policyEngineEvaluation.mjs:374; feedbackSelectionSnapshot.mjs:37-42; standaloneFeedbackWriter.mjs:8-11; evidenceCandidateCoverageSql.mjs:7,40-41"
@@ -8754,16 +8909,22 @@
           "role": "link",
           "immutable": false,
           "writers": [
+            "database/migrations/20261219_150000_retire_pending_history_status.sql",
             "server/src/services/classificationOutcomeService.mjs",
             "server/src/services/classificationRetryService.mjs"
           ],
           "readers": [
             "server/src/scripts/retryLineageRefusalAssessmentQueries.mjs",
+            "server/src/services/automaticClassificationRecoveryRepository.mjs",
             "server/src/services/classificationOutcomeReplacementReferences.mjs",
+            "server/src/services/classificationRetryEligibility.mjs",
             "server/src/services/classificationRetryLineageRepository.mjs",
-            "server/src/services/historyReplacementReferenceReadModel.mjs"
+            "server/src/services/classificationRetryResultCheck.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs",
+            "server/src/services/historyReplacementReferenceReadModel.mjs",
+            "server/src/services/historyStatusSummary.mjs"
           ],
-          "note": "classificationRetryService.mjs:331,359 (RETURNING bigint); canonicalDatabaseBigintId validation classificationOutcomeReplacementReferences.mjs:9-16, raw-number preservation :18-54; SQL equality vs proof task id classificationRetryLineageRepository.mjs:72-81; historyReplacementReferenceReadModel.m..."
+          "note": "classificationRetryService.mjs stores RETURNING id (number or text); the repair migration stores text. SQL compares it as text, and two partial indexes use that text form: idx_classification_history_retry_handoff_task and idx_classification_history_ended_retry_task. canonicalDatabaseBigintId validates both forms in classificationOutcomeReplacementReferences.mjs."
         },
         {
           "path": "$.classification_details.outcome_path.transitions[*].replacement_task_id",
@@ -8775,7 +8936,8 @@
             "server/src/services/classificationOutcomeService.mjs"
           ],
           "readers": [
-            "server/src/services/classificationOutcomeReplacementReferences.mjs"
+            "server/src/services/classificationOutcomeReplacementReferences.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
           ],
           "note": "copy; classificationOutcomeService.mjs:101-123,131-134"
         },
@@ -8816,12 +8978,16 @@
           "writers": [
             "server/src/services/classificationOutcomeService.mjs",
             "server/src/services/classificationRetryLineageRepository.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs",
             "server/src/services/queuedRetryLineageService.mjs"
           ],
           "readers": [
             "server/src/services/classificationOutcomeReplacementReferences.mjs",
+            "server/src/services/classificationRetryEligibility.mjs",
             "server/src/services/classificationRetryLineageRepository.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs",
             "server/src/services/historyReplacementReferenceReadModel.mjs",
+            "server/src/services/historyStatusSummary.mjs",
             "server/src/services/policyRuntimeHistoricRouteSafetyRefreshReceiptRepository.mjs"
           ],
           "note": "classificationRetryLineageRepository.mjs:98-100 (merges into latest transition, classificationOutcomeService.mjs:105-116); null-guards :33,:80; recursive lineage join policyRuntimeHistoricRouteSafetyRefreshReceiptRepository.mjs:277-287"
@@ -8833,7 +8999,8 @@
           "role": "link",
           "immutable": false,
           "writers": [
-            "server/src/services/classificationOutcomeService.mjs"
+            "server/src/services/classificationOutcomeService.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
           ],
           "readers": [
             "server/src/services/classificationOutcomeReplacementReferences.mjs"
@@ -8847,7 +9014,8 @@
           "role": "link",
           "immutable": false,
           "writers": [
-            "server/src/services/classificationOutcomeService.mjs"
+            "server/src/services/classificationOutcomeService.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
           ],
           "readers": [
             "server/src/services/classificationOutcomeReplacementReferences.mjs"
@@ -8861,7 +9029,8 @@
           "role": "link",
           "immutable": false,
           "writers": [
-            "server/src/services/classificationOutcomeService.mjs"
+            "server/src/services/classificationOutcomeService.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs"
           ],
           "readers": [
             "server/src/services/classificationOutcomeReplacementReferences.mjs"
@@ -10889,7 +11058,6 @@
       "mirrorOf": "classification_history.metadata",
       "writers": [
         "server/src/services/feedbackAnalysis.mjs",
-        "server/src/services/promptResponseService.mjs",
         "server/src/services/standaloneFeedbackWriter.mjs"
       ],
       "paths": [
@@ -11633,6 +11801,7 @@
         "server/src/services/policyRequestImportDestinationAdmission.mjs",
         "server/src/services/queueEnrichmentWriteSession.mjs",
         "server/src/services/queueIdentityRepairRepository.mjs",
+        "server/src/services/queueManualClassificationRecord.mjs",
         "server/src/services/queueMutationService.mjs",
         "server/src/services/queueRefillService.mjs",
         "server/src/services/queueService.mjs",
@@ -11646,6 +11815,8 @@
       ],
       "readers": [
         "server/src/services/classificationMetadataServiceShared.mjs",
+        "server/src/services/classificationRetryResultCheck.mjs",
+        "server/src/services/classificationRetrySourceOutcomeSql.mjs",
         "server/src/services/classificationRetryStateService.mjs",
         "server/src/services/enrichmentItemStateService.mjs",
         "server/src/services/ingestionRecoveryMetadata.mjs",
@@ -11653,9 +11824,12 @@
         "server/src/services/inventoryRecoveryProgressQuery.mjs",
         "server/src/services/libraryObservationSnapshotSql.mjs",
         "server/src/services/queueEnrichmentPayload.mjs",
+        "server/src/services/queueMaintenanceQueries.mjs",
+        "server/src/services/queueManualClassificationRecord.mjs",
         "server/src/services/queueMutationService.mjs",
         "server/src/services/queueRefillCandidates.mjs",
         "server/src/services/queueService.mjs",
+        "server/src/services/queueTaskAcknowledgementService.mjs",
         "server/src/services/queueTaskProcessorEnrichment.mjs",
         "server/src/services/queueTaskProcessorRating.mjs",
         "server/src/services/queueTaskProcessorService.mjs",
@@ -11731,13 +11905,10 @@
           "encoding": "decimal_text",
           "role": "link",
           "immutable": false,
-          "writers": [
-            "server/src/services/staleClassificationHandoffRepository.mjs"
-          ],
           "readers": [
-            "server/src/services/staleClassificationHandoffRepository.mjs"
+            "database/migrations/20261219_120000_task_queue_source_classification_link.sql"
           ],
-          "note": "Read back with ::bigint in the same statement only."
+          "note": "Written by versions before task_queue.source_classification_id existed; no current writer. The migration that added the column backfilled it from here."
         },
         {
           "path": "$.retry_lineage.original_classification_id",
@@ -11775,15 +11946,24 @@
           "path": "$.result.classification_id",
           "target": "classification_history.id",
           "encoding": "number_or_text",
-          "role": "diagnostic",
+          "role": "link",
           "immutable": false,
           "writers": [
             "server/src/services/classificationServiceCore.mjs",
+            "server/src/services/queueManualClassificationRecord.mjs",
             "server/src/services/queueTaskAcknowledgementService.mjs",
             "server/src/services/queuedRetryLineageService.mjs",
             "server/src/services/queuedRoutingReplayGuard.mjs"
           ],
-          "note": "Stored with the completed claim result; read only by scripts."
+          "note": "First evidence for linking a re-run to the record it saved: classificationRetrySourceOutcomeSql.mjs reads it as text, checks it is an exact bigint, then joins classification_history.",
+          "readers": [
+            "server/src/services/classificationRetryResultCheck.mjs",
+            "server/src/services/classificationRetrySourceOutcomeSql.mjs",
+            "server/src/services/queueMaintenanceQueries.mjs",
+            "server/src/services/queueManualClassificationRecord.mjs",
+            "server/src/services/queueMutationService.mjs",
+            "server/src/services/queueTaskAcknowledgementService.mjs"
+          ]
         },
         {
           "path": "$.result.destination.libraryId",

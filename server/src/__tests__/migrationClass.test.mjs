@@ -33,9 +33,9 @@ describe('regime boundary', () => {
   });
 
   test('files after the boundary are in regime and numeric names never are', () => {
-    expect(isUuidProgramMigration('20261211_202316_next_program_file.sql')).toBe(true);
+    expect(isUuidProgramMigration('20261222_120001_next_program_file.sql')).toBe(true);
     expect(isUuidProgramMigration('20270101_000000_pilot_expand.sql')).toBe(true);
-    expect(isUuidProgramMigration('20261211_202315_aaa_same_second_before.sql')).toBe(false);
+    expect(isUuidProgramMigration('20261222_120000_aaa_same_second_before.sql')).toBe(false);
     expect(isUuidProgramMigration('20261122_200001_first_program_file.sql')).toBe(false);
     expect(isUuidProgramMigration('20261122_200000_zz_same_second_as_newest.sql')).toBe(false);
     expect(isUuidProgramMigration('20261122_195959_earlier.sql')).toBe(false);

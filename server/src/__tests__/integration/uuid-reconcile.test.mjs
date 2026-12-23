@@ -20,8 +20,8 @@ import { changePreContractDumpWork, ensurePreContractDumpWork, savePreContractDu
   from '../../services/preContractDump/workRow.mjs';
 
 const MIGRATIONS = path.resolve(import.meta.dirname, '../../../../database/migrations');
-const CONSTRUCTOR_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261211_202315_add_backfill_uuidv7_constructor.sql'), 'utf8');
-const WORK_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261211_230000_add_schema_upgrade_work.sql'), 'utf8');
+const CONSTRUCTOR_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261222_120000_add_backfill_uuidv7_constructor.sql'), 'utf8');
+const WORK_SQL = fs.readFileSync(path.join(MIGRATIONS, '20261222_120100_add_schema_upgrade_work.sql'), 'utf8');
 const PARENT = 'uuid_reconcile_fixture_parent';
 const CHILD = 'uuid_reconcile_fixture_child';
 const PARENT_KEY = `${PARENT}.id`;
@@ -393,7 +393,7 @@ describe('the restricted runtime role', () => {
       INSERT INTO policy_native_intent_reconciliation_restore_gates VALUES (1, 'ready', 'fixture_ready')`);
     await pool.query(WORK_SQL);
     await pool.query(`INSERT INTO schema_migrations (filename) VALUES
-      ('20261211_202315_add_backfill_uuidv7_constructor.sql'), ('20261211_230000_add_schema_upgrade_work.sql')`);
+      ('20261222_120000_add_backfill_uuidv7_constructor.sql'), ('20261222_120100_add_schema_upgrade_work.sql')`);
     await pool.query(FIXTURE_DDL);
     await pool.query(`INSERT INTO ${PARENT} (created_at) SELECT timestamptz '2026-01-01Z' + g * interval '1 millisecond' FROM generate_series(1, 7) g`);
     await pool.query(`INSERT INTO ${CHILD} (parent_id) VALUES (1), (2), (NULL)`);
@@ -464,7 +464,7 @@ describe('the restricted runtime role', () => {
       fs.writeFileSync(path.join(directory, contract),
         '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n-- classifarr-migration: class=contract domain=fixture requires=reconcile:fixture,dump\nSELECT 1;\n');
       try {
-        const files = ['20261211_202315_add_backfill_uuidv7_constructor.sql', '20261211_230000_add_schema_upgrade_work.sql', contract];
+        const files = ['20261222_120000_add_backfill_uuidv7_constructor.sql', '20261222_120100_add_schema_upgrade_work.sql', contract];
         const readDumpEvidence = async () => ({ status: 'none', readable: true, evidence: null, stale: null, dumps: [] });
         const assess = () => assessUpgradeHold({ database: { pool: { connect: asRuntime } }, registry: REGISTRY,
           runnerFactory: () => ({ getMigrationFiles: () => files, fs, path, migrationsDir: directory }),

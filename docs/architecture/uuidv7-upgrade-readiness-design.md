@@ -38,7 +38,7 @@ Date: 2026-12-12. Source commit: `234dca483b32d5195bb5fbfc487b3df4b07cba64`.
 | Blockers: PostgreSQL below 18, `pg_dump` missing or older, an unreadable table, too little free space; everything else is informational | `schemaUpgradeReadiness/reasons.mjs` |
 | One Command Center alert while any blocker exists | `useCommandCenterData.js` |
 | The rehearsal: full dump and verification through the pre-contract backup services, bounded by their time limit, cancellable, a scheduler task, holding lock 2024 in shared mode, file deleted after verification, never a manifest, never retention, never evidence, never automatic | `schemaUpgradeReadiness/rehearsal.mjs` |
-| Storage: `schema_upgrade_work` rows of the new kind `upgrade_readiness`, added by editing the work table's CHECK in place (no second migration) | `20261211_230000_add_schema_upgrade_work.sql`, `current.sql` |
+| Storage: `schema_upgrade_work` rows of the new kind `upgrade_readiness`, added by editing the work table's CHECK in place (no second migration) | `20261222_120100_add_schema_upgrade_work.sql`, `current.sql` |
 | Strict administrator routes: access session only, no API keys, CSRF, rate limits, `no-store`, no query parameters, replay-safe actions naming item and revision | `systemRouteUpgradeReadiness.mjs` |
 | Fixed snake_case reason ids; no SQL, tool output or error text reaches the page | reasons module, store readers, client presentation |
 

@@ -233,7 +233,7 @@ uses UUID order as commit order, replacement authority or replay proof.
 `UUID_PROGRAM_FIRST_MIGRATION` in `server/src/config/migrationClass.mjs` was
 the prefix `20261122_200001_`. As the runner rules planned, the first program
 migration replaces it with its own exact name,
-`20261211_202315_add_backfill_uuidv7_constructor.sql`. The file passes the
+`20261222_120000_add_backfill_uuidv7_constructor.sql`. The file passes the
 lint, gets the per-file bound and reports `migrationClass: 'additive'`. All
 343 earlier files stay exempt.
 

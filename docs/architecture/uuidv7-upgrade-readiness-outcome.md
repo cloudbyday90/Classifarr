@@ -21,7 +21,7 @@ uncommitted on `uuidv7-phase0` at the time of writing).
 | `server/src/config/migrationClass.mjs` | `requiresPreContractWork`, `findGatedOrderViolation`: pure helpers used by the CI check only |
 | `scripts/migration-rules.mjs`, `scripts/check-migrations.mjs` | `compareReleaseTags`, `readReleaseBoundary`, `findReleaseOrderViolation`; the CI check and its skip note |
 | `.github/workflows/ci.yml` | Build and Test checks out full history and tags |
-| `database/migrations/20261211_230000_add_schema_upgrade_work.sql`, `database/schema/current.sql` | Work kind `upgrade_readiness` in the CHECK and table comment, edited in place |
+| `database/migrations/20261222_120100_add_schema_upgrade_work.sql`, `database/schema/current.sql` | Work kind `upgrade_readiness` in the CHECK and table comment, edited in place |
 | `database/schema/reference-manifest.json` | `workRow.mjs` and the readiness store as writers and readers of the work row's JSON and reason |
 | `server/src/scripts/inventoryWriterCompatibility/ownershipReview.json` | Migration and snapshot digests refreshed; the rehearsal entry joins the `analysis_debt` review |
 | `server/src/services/schemaUpgradeReadiness/reasons.mjs` | New: check ids, states, blocker and notice reasons, rehearsal reasons |

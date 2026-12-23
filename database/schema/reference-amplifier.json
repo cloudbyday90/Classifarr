@@ -557,6 +557,11 @@
         }
       ]
     },
+    "retry_result_check_progress": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
     "scheduler_execution_receipts": {
       "amplify": false,
       "category": "slot",
@@ -589,6 +594,11 @@
       "amplify": false,
       "category": "slot",
       "reason": "One observation row per day."
+    },
+    "stale_decision_rerun_progress": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
     },
     "tavily_config": {
       "amplify": false,

@@ -14,7 +14,7 @@ a table yet. See the [design](uuidv7-reconciler-design.md) and the
 
 | File | Change |
 | --- | --- |
-| `database/migrations/20261211_230000_add_schema_upgrade_work.sql` | New, `class=additive`: the work table, its checks and comments |
+| `database/migrations/20261222_120100_add_schema_upgrade_work.sql` | New, `class=additive`: the work table, its checks and comments |
 | `database/schema/current.sql` | Regenerated in a throwaway PostgreSQL 18 container |
 | `database/schema/reference-manifest.json` | Snapshot migration; five counters as non-reference integers; `reason_id` symbolic; `resume_after` opaque JSON |
 | `server/src/services/uuidReconcile/registry.mjs` | New: enrolment validation, identifier quoting, empty production registry |

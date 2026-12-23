@@ -9,7 +9,7 @@ import { readRuntime } from './runtime.mjs';
 import { createMigrationRunner } from '../../config/migrations.mjs';
 import { canonicalDatabaseUuidV7 } from '../../services/databaseUuidValues.mjs';
 
-const MIGRATION = '20261211_202315_add_backfill_uuidv7_constructor.sql';
+const MIGRATION = '20261222_120000_add_backfill_uuidv7_constructor.sql';
 const MIGRATION_SQL = fs.readFileSync(path.resolve(import.meta.dirname, '../../../../database/migrations', MIGRATION), 'utf8');
 const MAX_ORDINAL = 4294967295n;
 const MAX_UNIX_MS = 281474976710655n;

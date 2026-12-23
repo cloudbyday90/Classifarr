@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-20T03:09:49.006Z
--- Latest Migration: 20261219_180000_retry_result_check.sql
+-- Generated: 2026-12-23T01:58:51.141Z
+-- Latest Migration: 20261222_120100_add_schema_upgrade_work.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -12,8 +12,8 @@
 --
 
 
--- Dumped from database version 18.6 (Debian 18.6-1.pgdg12+2)
--- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg12+2)
+-- Dumped from database version 18.7
+-- Dumped by pg_dump version 18.7
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -19418,11 +19418,11 @@ FROM unnest(ARRAY[
     '20261122_180000_widen_classification_intake_receipt_link.sql',
     '20261122_190000_widen_manual_routing_check_classification_id.sql',
     '20261122_200000_widen_reclassification_history_links.sql',
-    '20261211_202315_add_backfill_uuidv7_constructor.sql',
-    '20261211_230000_add_schema_upgrade_work.sql',
     '20261219_120000_task_queue_source_classification_link.sql',
     '20261219_150000_retire_pending_history_status.sql',
     '20261219_150100_stale_decision_rerun_progress.sql',
-    '20261219_180000_retry_result_check.sql'
+    '20261219_180000_retry_result_check.sql',
+    '20261222_120000_add_backfill_uuidv7_constructor.sql',
+    '20261222_120100_add_schema_upgrade_work.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

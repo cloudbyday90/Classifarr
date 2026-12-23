@@ -4,9 +4,9 @@ import { computeLedgerDigest } from '../services/preContractDump/manifest.mjs';
 import { createRestoreWorkDatabase } from './helpers/restoreWorkDatabase.mjs';
 
 const DUMP_ID = 'pcd-20261213T100000Z-0a1b2c3d';
-const HELD = '20261213_000000_contract_fixture.sql';
+const HELD = '20991213_000000_contract_fixture.sql';
 const DUMP_LEDGER = ['001_init.sql', '20261201_000000_previous.sql'];
-const AFTER_LEDGER = [...DUMP_LEDGER, HELD, '20261213_000100_after.sql'];
+const AFTER_LEDGER = [...DUMP_LEDGER, HELD, '20991213_000100_after.sql'];
 
 const verifyRestoreSource = jest.fn();
 const checkRestoreAvailability = jest.fn();
@@ -234,7 +234,7 @@ test('an unclear end is never reported as unchanged until the database is read a
 });
 test('the upgrade page restore needs the typed short id and the revision shown', async () => {
   const { driver, database } = setup({ rows: [] });
-  database.state.ledger = [...DUMP_LEDGER, '20261212_000000_other.sql'];
+  database.state.ledger = [...DUMP_LEDGER, '20991212_000000_other.sql'];
   await driver.refresh({ heldBefore: HELD });
   expect(driver.status().candidates.map(item => item.dumpId)).toEqual([]);
   database.state.ledger = [...DUMP_LEDGER];
@@ -250,7 +250,7 @@ test('the upgrade page restore needs the typed short id and the revision shown',
 
 test('an update already applied offers its kept backup on the upgrade page too', async () => {
   const { driver } = setup({ rows: [] });
-  await driver.refresh({ heldBefore: '20261214_000000_later_contract.sql' });
+  await driver.refresh({ heldBefore: '20991214_000000_later_contract.sql' });
   expect(driver.status().candidates.map(item => item.dumpId)).toEqual([DUMP_ID]);
 });
 

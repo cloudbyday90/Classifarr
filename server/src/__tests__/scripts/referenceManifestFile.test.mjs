@@ -57,8 +57,8 @@ describe('checked-in reference manifest', () => {
 
     test('records the text, JSON, cursor and surface inventory', () => {
         const count = (list, field) => list.reduce((counts, entry) => ({ ...counts, [entry[field]]: (counts[entry[field]] ?? 0) + 1 }), {});
-        expect(manifest.textIdColumns).toHaveLength(106);
-        expect(count(manifest.textIdColumns, 'class')).toEqual({ external: 18, internal_ref: 14, symbolic: 65, token: 9 });
+        expect(manifest.textIdColumns).toHaveLength(108);
+        expect(count(manifest.textIdColumns, 'class')).toEqual({ external: 18, internal_ref: 14, symbolic: 67, token: 9 });
         expect(manifest.jsonColumns).toHaveLength(126);
         expect(count(manifest.jsonColumns, 'ids')).toEqual({ none: 37, opaque: 3, paths: 21, unreviewed: 65 });
         expect(count(manifest.cursors, 'storage')).toEqual({ column: 8, text_column: 2, transient: 6 });

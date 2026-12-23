@@ -341,9 +341,9 @@ test('the release boundary is the newest earlier tag; without history or tags th
 });
 
 test('among new files, one that needs pre-contract work must sort before every one that does not', () => {
-  const released = ['20261211_202315_add_backfill_uuidv7_constructor.sql'];
+  const released = ['20261222_120000_add_backfill_uuidv7_constructor.sql'];
   const files = {
-    '20261211_202315_add_backfill_uuidv7_constructor.sql': additive('SELECT 1;'),
+    '20261222_120000_add_backfill_uuidv7_constructor.sql': additive('SELECT 1;'),
     '20990101_000100_pilot_contract.sql': contract(PRECONDITION),
     '20990101_000200_pilot_after.sql': additive('SELECT 1;'),
   };
