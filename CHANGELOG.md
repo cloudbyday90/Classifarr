@@ -26,6 +26,8 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 - **Responsiveness** — Automatic comparison runs no longer hold up the application
   for a second or more on large libraries. Requests and queued tasks continue while
   a run prepares and re-checks its data.
+- **Upgrade validation** — The published-upgrade check no longer fails when it runs
+  across a scheduled library sync. Timeouts now report library and task counts.
 
 ### Security
 

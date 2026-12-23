@@ -43,6 +43,28 @@ test.each([{ expected: 3, observed: 1 }, { expected: 2, observed: 'private' }, {
     expected: taskStarts?.expected, actual: taskStarts?.observed }).taskStarts).toBeUndefined();
 });
 
+const progress = { ingestionComplete: 0, ingestionRunning: 0, ingestionRetryWait: 2, handoffs: 0, tasks: 0, completedTasks: 0, currentProfiles: 2 };
+const stalled = { category: 'timeout', code: null, stage: 'metadata_and_profiles', locations: [] };
+
+test('retains only bounded counts for a stalled completion', () => {
+  const evidence = installationFailureEvidence({ message: 'scheduled_installation_timeout:metadata_and_profiles',
+    progress: { ...progress, secret: 'private' } });
+  expect(evidence).toEqual({ ...stalled, progress });
+  expect(validateInstallationFailure({ ...evidence, progress: { ...progress, secret: 'private' } })).toEqual(evidence);
+  expect(readInstallationFailure(`UPGRADE_PROBE_FAILURE ${JSON.stringify(evidence)}`)).toEqual(evidence);
+  expect(installationFailureEvidence({ message: 'scheduled_installation_timeout:refill_lock', progress }).progress).toBeUndefined();
+});
+
+test.each([null, {}, { ...progress, tasks: 'private' }, { ...progress, tasks: -1 }, { ...progress, handoffs: 10001 }, { ...progress, tasks: 1.5 }])(
+  'rejects invalid completion counts %#', value => {
+    expect(() => validateInstallationFailure({ ...stalled, progress: value })).toThrow();
+    expect(installationFailureEvidence({ message: 'scheduled_installation_timeout:metadata_and_profiles', progress: value })).toEqual(stalled);
+  });
+
+test.each([{ category: 'other', stage: null }, { stage: 'refill_lock' }])('completion counts require a completion timeout %#', override => {
+  expect(() => validateInstallationFailure({ ...stalled, ...override, progress })).toThrow();
+});
+
 test('start-count evidence is restricted to assertion failures', () => {
   expect(() => validateInstallationFailure({ category: 'other', code: null, stage: null, locations: [],
     taskStarts: { expected: 2, observed: 1 } })).toThrow();

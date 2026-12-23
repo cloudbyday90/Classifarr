@@ -17,13 +17,15 @@ export const readCommittedBacklogRuns = async (db, libraries) => (await db.query
   WHERE s.library_id=ANY($1::integer[]) AND s.backfill_completed_at IS NOT NULL ORDER BY s.library_id`,
 [libraries.map(row => row.library_id), libraries.map(row => row.sync_status_id)])).rows;
 
+// Start and completion columns hold local time without a zone, while visible_at has one.
+// Cast both, so elapsed times do not depend on the database time zone.
 export const readBacklogTasks = async (db, ids) => (await db.query(`SELECT q.id,q.status,q.task_type,q.attempts,
   q.payload->>'itemId' AS item_id,q.payload->>'source_library_id' AS library_id,
   q.payload->'media'->>'media_type' AS media_type,q.payload->'result'->'enriched' AS enriched,
-  (extract(epoch FROM q.started_at)*1000)::double precision AS started_ms,
-  (extract(epoch FROM q.visible_at)*1000)::double precision AS visible_ms,
-  a.starts,a.completions,(extract(epoch FROM a.last_started_at)*1000)::double precision AS last_started_ms,
-  (extract(epoch FROM a.first_completed_at)*1000)::double precision AS completed_ms
+  (extract(epoch FROM q.started_at::timestamptz)*1000)::double precision AS started_ms,
+  (extract(epoch FROM q.visible_at::timestamptz)*1000)::double precision AS visible_ms,
+  a.starts,a.completions,(extract(epoch FROM a.last_started_at::timestamptz)*1000)::double precision AS last_started_ms,
+  (extract(epoch FROM a.first_completed_at::timestamptz)*1000)::double precision AS completed_ms
   FROM task_queue q LEFT JOIN installation_backlog_dispatch a ON a.task_id=q.id
   WHERE q.payload->>'source_library_id'=ANY($1::text[]) ORDER BY q.id`, [ids.map(String)])).rows;
 

@@ -11,6 +11,7 @@ import { runScheduledCrashRecovery } from './scheduledCrashRecovery.mjs';
 import { runInstallationBudgetRecovery } from './installationBudgetRecovery.mjs';
 import { upgradeBaseline, verifyPublishedUpgradeProvenance } from './publishedUpgradeProvenance.mjs';
 import { publishedUpgradeDeployment, upgradeDeploymentDigest, upgradeProbeArguments } from './publishedUpgradeDeployment.mjs';
+import { drillTimeZone } from './drillTimeZone.mjs';
 import { readInstallationFailure } from '../../server/src/scripts/installationFailureEvidence.mjs';
 export { upgradeBaseline } from './publishedUpgradeProvenance.mjs';
 
@@ -42,10 +43,12 @@ export async function runPublishedUpgradeCompose({ run = spawnSync, random = ran
   if (!/^[a-f0-9]{32}$/.test(suffix)) throw new Error('invalid_upgrade_identity');
   const project = `classifarr-upgrade-drill-${suffix}`;
   const candidateImage = `${project}-candidate`;
+  // One zone for every container, so the baseline and candidate deployments still match.
+  const timeZone = drillTimeZone(now());
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^COMPOSE_/i.test(key)));
   Object.assign(env, { COMPOSE_DISABLE_ENV_FILE: '1', CLASSIFARR_UPGRADE_IMAGE: upgradeBaseline.image,
     CLASSIFARR_UPGRADE_CANDIDATE: candidateImage, CLASSIFARR_UPGRADE_MODE: 'normal',
-    CLASSIFARR_UPGRADE_BUDGET: resourceBudget ? 'bounded' : 'none' });
+    CLASSIFARR_UPGRADE_BUDGET: resourceBudget ? 'bounded' : 'none', CLASSIFARR_UPGRADE_TZ: timeZone });
   const base = ['compose', '--project-name', project, '--file', composeFile, '--project-directory', root];
   if (deployment.file) base.push('--file', resolve(root, deployment.file));
   if (resourceBudget) {
@@ -220,7 +223,7 @@ export async function runPublishedUpgradeCompose({ run = spawnSync, random = ran
       diagnostic = formatContainerStartupDiagnostic(collectContainerStartupDiagnostic(id, { command }));
     } catch { /* Keep phase, image and command evidence even if the container no longer exists. */ }
     try {
-      const context = { candidateImageId: verifiedCandidateId, ...requestedRuntime, deploymentProfile, resourceBudget };
+      const context = { candidateImageId: verifiedCandidateId, ...requestedRuntime, deploymentProfile, resourceBudget, timeZone };
       saveDiagnostic(project, `${stage}\nUPGRADE_CONTEXT ${JSON.stringify(context)}\n${commandDiagnostics.join('\n')}\n${diagnostic}\n`);
       report(diagnostic);
       report(`UPGRADE_DIAGNOSTIC .tmp/published-upgrade/${project}/failure.log`);

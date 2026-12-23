@@ -33,6 +33,43 @@ accelerated scheduler, writable test API or production configuration switch is a
 Polling is bounded. A timeout is failed evidence, not successful recovery.
 No AI/model configuration is supplied; this measures orchestration, not AI quality.
 
+### Launch time zone (2026-12-22)
+
+The crash scenario kills the synthetic media server with the container. A library
+sync that fires during recovery cannot reach it. The sync claims a new run and moves
+both libraries from `complete` to `retry_wait`, so the interrupted backfill can never
+be handed over and the wait always times out. The timing of one CI failure, whose
+wait crossed 00:00 UTC on 2026-12-22, matches this.
+
+The launcher therefore gives every drill container one fixed-offset time zone in
+which the launch falls between 07:00 and 07:59. The next six-hourly sync is then at
+least four hours away and the 03:00 to 04:59 maintenance hours are clear. The
+application's own schedules are unchanged; `TZ` is an ordinary deployment setting.
+A test scans the application's schedules and fails if one is added inside that window.
+
+Drill evidence must not assume a UTC database. Queue start and completion columns hold
+local time without a zone and the lease expiry has one, so elapsed-time queries cast
+them to `timestamptz`.
+
+A `metadata_and_profiles` timeout also reports the number of libraries in each
+ingestion phase, hand-offs, tasks and current profiles. `ingestionRetryWait: 2`
+identifies the failure described above.
+
+| Option | Benefits | Costs / limits | Decision |
+| --- | --- | --- | --- |
+| Choose the containers' time zone | No waiting; covers the whole drill | Launch zone varies by hour | Implement |
+| Wait when a sync is near | Keeps UTC | Adds minutes; still depends on timing | Reject |
+| Keep the media server alive after the kill | Sync succeeds | The run identity changes, which recovery must reject | Reject |
+
+[node-cron](https://nodecron.com/timezones-and-dst) uses the system time zone when a
+task sets none, and suggests fixed-offset zones to avoid clock changes.
+[Node.js](https://nodejs.org/docs/latest-v24.x/api/cli.html) documents `TZ`. The
+[tz database](https://ftp.iana.org/tz/code/etcetera) defines `Etc/GMT-14` to
+`Etc/GMT+12` with inverted signs: `Etc/GMT-7` is seven hours ahead of UTC.
+
+The startup library sync, two minutes after a restart, has the same effect.
+Recovery normally finishes in under a minute, so this remains a limit of the drill.
+
 ## Evidence contract
 
 Full installation acceptance requires both scheduler scenarios in addition to all

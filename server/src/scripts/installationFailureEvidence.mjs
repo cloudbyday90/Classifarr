@@ -6,6 +6,11 @@ const stages = ['refill_lock', 'ingestion_started', 'ingestion_complete', 'metad
 const validStartCounts = value => value && [1, 2].includes(value.expected) &&
   Number.isSafeInteger(value.observed) && value.observed >= 0 && value.observed <= 10000;
 
+const progressFields = ['ingestionComplete', 'ingestionRunning', 'ingestionRetryWait', 'handoffs', 'tasks', 'completedTasks', 'currentProfiles'];
+const validProgress = value => Boolean(value) && progressFields.every(field =>
+  Number.isSafeInteger(value[field]) && value[field] >= 0 && value[field] <= 10000);
+const pickProgress = value => Object.fromEntries(progressFields.map(field => [field, value[field]]));
+
 /** Fixed categories/locations and optional synthetic counts; never raw messages or arbitrary assertion values. */
 export function installationFailureEvidence(error) {
   const code = typeof error?.code === 'string' && /^(?:[0-9]{2}[A-Z0-9]{3}|P[0-9]{4}|XX[0-9]{3})$/.test(error.code) ? error.code : null;
@@ -17,8 +22,10 @@ export function installationFailureEvidence(error) {
   const taskStarts = error?.code === 'ERR_ASSERTION' && typeof error.message === 'string' &&
     error.message.split('\n', 1)[0] === 'installation_backlog_start_count' &&
     validStartCounts(counts) ? counts : null;
+  const progress = stage === 'metadata_and_profiles' && validProgress(error?.progress) ? pickProgress(error.progress) : null;
   return { category: error?.code === 'ERR_ASSERTION' ? 'assertion' : stages.includes(stage) ? 'timeout' : code ? 'database' : 'other',
-    code, stage: stages.includes(stage) ? stage : null, locations, ...(taskStarts ? { taskStarts } : {}) };
+    code, stage: stages.includes(stage) ? stage : null, locations, ...(taskStarts ? { taskStarts } : {}),
+    ...(progress ? { progress } : {}) };
 }
 
 export function validateInstallationFailure(value) {
@@ -31,10 +38,16 @@ export function validateInstallationFailure(value) {
     assert.equal(value.category, 'assertion');
     assert.ok(validStartCounts(value.taskStarts));
   }
+  if (value.progress !== undefined) {
+    assert.equal(value.category, 'timeout');
+    assert.equal(value.stage, 'metadata_and_profiles');
+    assert.ok(validProgress(value.progress));
+  }
   return { category: value.category, code: value.code, stage: value.stage, locations: [...value.locations],
     ...(value.taskStarts === undefined ? {} : { taskStarts: {
       expected: value.taskStarts.expected, observed: value.taskStarts.observed,
-    } }) };
+    } }),
+    ...(value.progress === undefined ? {} : { progress: pickProgress(value.progress) }) };
 }
 
 export function readInstallationFailure(output) {

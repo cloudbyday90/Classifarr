@@ -2,7 +2,8 @@
 import { jest, test, expect, beforeEach, afterEach } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { runScheduledInstallationProbe } from '../../scripts/scheduledInstallationProbe.mjs';
-import { waitForScheduledProgress } from '../../scripts/scheduledInstallationEvidence.mjs';
+import { waitForScheduledCompletion, waitForScheduledProgress } from '../../scripts/scheduledInstallationEvidence.mjs';
+import { installationFailureEvidence } from '../../scripts/installationFailureEvidence.mjs';
 import { createScheduledInstallationFixture, seedScheduledInstallation } from '../../scripts/scheduledInstallationFixture.mjs';
 
 const guard = { CLASSIFARR_UPGRADE_DRILL: 'isolated-compose-v1', POSTGRES_HOST: 'localhost', POSTGRES_PORT: '5432',
@@ -27,6 +28,37 @@ test('stalled progress has a finite deadline and a fixed failure classification'
 });
 test.each([0, -1, Infinity, 420001, 1.5])('rejects invalid wait bound %s', async timeout => {
   await expect(waitForScheduledProgress(jest.fn(), 'refill_lock', { timeout })).rejects.toThrow('invalid_scheduler_wait');
+});
+function completionDatabase({ phase = 'complete', handedOff = true, tasks = 4, status = 'completed', refreshed = '1' } = {}) {
+  return { query: jest.fn(async sql => {
+    if (sql.includes('FROM task_queue')) return { rows: Array.from({ length: tasks }, () => ({ task_type: 'metadata_enrichment', status })) };
+    if (sql.includes('FROM library_ingestion_state')) return { rows: [1, 2].map(() => ({ phase, handed_off: handedOff })) };
+    return { rows: [1, 2, 3].map(library_id => ({ library_id, name: 'x', is_active: true, has_inventory: true, has_profile: true,
+      source_revision: '1', acknowledged_revision: refreshed, profile_revision: refreshed, read_at: new Date(0) })) };
+  }) };
+}
+const shortWait = () => { let time = 0; return { timeout: 1000, now: () => time, sleep: async ms => { time += ms; } }; };
+test('completion requires both hand-offs, all four tasks and both current profiles', async () => {
+  await expect(waitForScheduledCompletion(completionDatabase(), [1, 2], shortWait())).resolves.toBeUndefined();
+});
+test.each([
+  [{ phase: 'retry_wait', handedOff: false, tasks: 0, refreshed: '0' },
+    { ingestionComplete: 0, ingestionRetryWait: 2, handoffs: 0, tasks: 0, completedTasks: 0, currentProfiles: 0 }],
+  [{ phase: 'running', handedOff: false }, { ingestionComplete: 0, ingestionRunning: 2, handoffs: 0 }],
+  [{ status: 'pending' }, { ingestionComplete: 2, handoffs: 2, tasks: 4, completedTasks: 0, currentProfiles: 2 }],
+  [{ tasks: 5 }, { tasks: 5, completedTasks: 5 }],
+  [{ refreshed: '0' }, { completedTasks: 4, currentProfiles: 0 }],
+])('a stalled completion reports its last observed counts %#', async (state, expected) => {
+  const failure = await waitForScheduledCompletion(completionDatabase(state), [1, 2], shortWait()).catch(error => error);
+  expect(failure.message).toBe('scheduled_installation_timeout:metadata_and_profiles');
+  expect(failure.progress).toMatchObject(expected);
+  expect(installationFailureEvidence(failure)).toMatchObject({ category: 'timeout', stage: 'metadata_and_profiles', progress: expected });
+});
+test('a database failure while waiting is not reported as a stall', async () => {
+  const failure = await waitForScheduledCompletion({ query: async () => { throw Object.assign(new Error('private'), { code: '57014' }); } },
+    [1, 2], shortWait()).catch(error => error);
+  expect(failure.progress).toBeUndefined();
+  expect(installationFailureEvidence(failure)).toMatchObject({ category: 'database', code: '57014', stage: null });
 });
 test('fixture and probe refuse non-drill environments before DB access', async () => {
   delete process.env.CLASSIFARR_UPGRADE_DRILL;

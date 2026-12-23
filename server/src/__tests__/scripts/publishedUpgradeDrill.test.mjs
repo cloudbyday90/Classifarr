@@ -103,6 +103,31 @@ test('pins provenance, preserves real entrypoints, checks recovery and cleans on
   }
 });
 
+test('one launch keeps every container in the same quiet time zone', async () => {
+  let time = Date.UTC(2026, 11, 21, 23, 59, 40);
+  const run = mockRunner();
+  // The clock moves past the UTC sync boundary while the drill is running.
+  await runWith(run, { now: () => { time += 5_000; return time; } });
+  const zones = run.mock.calls.filter(([, args]) => args[0] === 'compose').map(([, , options]) => options.env.CLASSIFARR_UPGRADE_TZ);
+  expect(new Set(zones)).toEqual(new Set(['Etc/GMT-8']));
+  expect(time).toBeGreaterThan(Date.UTC(2026, 11, 22));
+  const document = load(readFileSync(new URL('../../../../docker-compose.published-upgrade-drill.yml', import.meta.url), 'utf8'));
+  expect(document.services.app.environment.TZ).toBe('${CLASSIFARR_UPGRADE_TZ:?Use the drill launcher}');
+});
+
+test('a stalled recovery saves its counts and time zone without raw output', async () => {
+  const evidence = { category: 'timeout', code: null, stage: 'metadata_and_profiles', locations: [],
+    progress: { ingestionComplete: 0, ingestionRunning: 0, ingestionRetryWait: 2, handoffs: 0, tasks: 0, completedTasks: 0, currentProfiles: 2 } };
+  const run = mockRunner((_cmd, args) => args.at(-1) === 'scheduled-crash-resume' ? { status: 1, stdout: 'private',
+    stderr: `private\nUPGRADE_PROBE_FAILURE ${JSON.stringify({ ...evidence, secret: 'private' })}\n` } : undefined);
+  const saveDiagnostic = jest.fn();
+  await expect(runWith(run, { saveDiagnostic, now: () => Date.UTC(2026, 11, 21, 23, 59) })).rejects.toThrow('published_upgrade_failed:fresh_backfill_crash');
+  const saved = saveDiagnostic.mock.calls[0][1];
+  expect(saved).toContain(`UPGRADE_PROBE_FAILURE ${JSON.stringify(evidence)}`);
+  expect(saved).toContain('"timeZone":"Etc/GMT-8"');
+  expect(saved).not.toContain('private');
+});
+
 test('fresh-only scope never claims or accesses a published baseline', async () => {
   const run = mockRunner();
   const result = await runWith(run, { freshOnly: true });

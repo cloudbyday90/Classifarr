@@ -29,16 +29,27 @@ export async function readScheduledInventory(db, ids) {
     WHERE library_id=ANY($1::integer[]) ORDER BY library_id,id`, [ids])).rows;
 }
 
-export async function waitForScheduledCompletion(db, ids) {
-  await waitForScheduledProgress(async () => {
-    const tasks = await readScheduledTasks(db, ids);
-    const states = (await readLibraryProfileRefreshStatus(db)).libraries.filter(row => ids.includes(row.libraryId));
-    const handoffs = (await db.query(`SELECT count(*)::integer AS count FROM library_ingestion_state
-      WHERE library_id=ANY($1::integer[]) AND backfill_run_id=run_id AND backfill_completed_at IS NOT NULL`, [ids])).rows[0].count;
-    return handoffs === 2 && tasks.length === 4 && tasks.every(task => task.status === 'completed' && task.task_type === 'metadata_enrichment') &&
-      states.length === 2 && states.every(state => state.statusId === 'current' && state.sourceRevision === state.profileRevision &&
-        state.acknowledgedRevision === state.sourceRevision);
-  }, 'metadata_and_profiles');
+/** A timeout carries the last observed counts, so a stalled phase is visible without logs. */
+export async function waitForScheduledCompletion(db, ids, options) {
+  let progress;
+  try {
+    await waitForScheduledProgress(async () => {
+      const tasks = await readScheduledTasks(db, ids);
+      const states = (await readLibraryProfileRefreshStatus(db)).libraries.filter(row => ids.includes(row.libraryId));
+      const ingestion = (await db.query(`SELECT phase,(backfill_run_id=run_id AND backfill_completed_at IS NOT NULL) IS TRUE AS handed_off
+        FROM library_ingestion_state WHERE library_id=ANY($1::integer[])`, [ids])).rows;
+      const inPhase = phase => ingestion.filter(row => row.phase === phase).length;
+      const completed = tasks.filter(task => task.status === 'completed' && task.task_type === 'metadata_enrichment').length;
+      const current = states.filter(state => state.statusId === 'current' && state.sourceRevision === state.profileRevision &&
+        state.acknowledgedRevision === state.sourceRevision).length;
+      progress = { ingestionComplete: inPhase('complete'), ingestionRunning: inPhase('running'), ingestionRetryWait: inPhase('retry_wait'),
+        handoffs: ingestion.filter(row => row.handed_off).length, tasks: tasks.length, completedTasks: completed, currentProfiles: current };
+      return progress.handoffs === 2 && tasks.length === 4 && completed === 4 && states.length === 2 && current === 2;
+    }, 'metadata_and_profiles', options);
+  } catch (error) {
+    if (progress && error?.message === 'scheduled_installation_timeout:metadata_and_profiles') error.progress = progress;
+    throw error;
+  }
 }
 
 export async function assertScheduledInventory(db, ids) {
