@@ -74,9 +74,9 @@
   Retry the update. Restoring needs a database account allowed to replace the
   whole database, as in the default image. Installations whose database updates
   are applied by a separate maintenance process cannot restore from the web
-  interface yet; their backups are still taken and kept in the
-  `schema-upgrade-backups` folder. This release contains no update that takes
-  such a backup yet. See
+  interface yet. With `CLASSIFARR_SCHEMA_MAINTENANCE=external`, Classifarr also
+  does not take the backup, so an update that needs one cannot be applied there
+  yet. This release contains no update that takes such a backup. See
   [Restoring the backup taken before an update](docs/migrations.md#restoring-the-backup-taken-before-an-update).
 
 ---

@@ -38,7 +38,7 @@ whether a backup is required. It is used by:
 | Caller | Use |
 | --- | --- |
 | `MigrationRunner.readGates` (`config/migrations.mjs`) | Which pending file goes through the gate, and with which requirements |
-| `upgradeHoldAssessment.mjs` (`pendingGates`, `pendingReconcileDomains`) | The domains every pending gated file needs, and the held file's backup and record |
+| `upgradeHoldAssessment.mjs` (`pendingGates`) | The held file's domains, backup and record; later gated files are not read |
 | `scripts/migration-rules.mjs` (`checkPreconditionRaises`) | A gated file whose effective requirements name a reconcile domain must have a `CF001` precondition block; every contract file does |
 
 ## Runner flow

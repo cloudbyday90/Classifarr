@@ -17,7 +17,7 @@ export function createRestoreWorkDatabase({ ledger = [], appliedAt = {}, rows = 
   async function query(sql, params = []) {
     const text = sql.replace(/\s+/g, ' ').trim();
     state.statements.push(text);
-    if (/^SET LOCAL/.test(text) || /^(BEGIN|COMMIT|ROLLBACK)/.test(text)) return { rows: [] };
+    if (/^SET LOCAL/.test(text) || text.startsWith('SELECT pg_advisory_xact_lock(') || /^(BEGIN|COMMIT|ROLLBACK)/.test(text)) return { rows: [] };
     if (text.includes("to_regclass('public.schema_upgrade_work')")) return { rows: [{ present: true }] };
     if (text.includes("to_regclass('public.schema_migrations')")) return { rows: [{ ledger: 'schema_migrations' }] };
     if (text.startsWith('SELECT filename FROM public.schema_migrations ORDER BY filename')) {

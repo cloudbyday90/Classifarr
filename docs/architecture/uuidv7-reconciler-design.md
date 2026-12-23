@@ -241,13 +241,15 @@ the worker. The status fills the `reconcile` step (`status`, `progress`,
 `updatedAt`, `lastError`), lists `work`, counts complete steps, and lists
 `pause` and `resume` with availability.
 
-**Hold reasons.** For each pending gated program file that requires
+**Hold reasons.** When the next pending program file is gated and requires
 `reconcile:<domain>`, the assessment reads the saved work inside its read-only
 transaction. A domain with any paused enrolment holds with `reconcile_paused`;
 otherwise a domain not fully reconciled holds with `reconcile_incomplete`. A
 domain is reconciled when every enrolment has a saved row that is `complete`
 and verified. A domain with no enrolments never is. A database without a
-ledger is not checked.
+ledger is not checked. Later gated files do not hold (changed December 23, 2026): after a
+skipped release, a later domain's columns may only appear once the next file is applied, so
+waiting for it kept that file's backup from ever starting.
 
 **Writes while the logger is not bound to the database.** Upgrade maintenance
 keeps logs off the database because the log tables convert first. The

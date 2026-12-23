@@ -3,7 +3,7 @@
 Status: built, with recorded deviations; see the [outcome](uuidv7-pre-contract-restore-outcome.md).
 The restore step below (3) was replaced: `pg_restore --clean` cannot drop a backup's index that
 a contract's foreign key depends on, so the restore drops and recreates the `public` schema and
-replays the backup through `psql --single-transaction`. The selected deployment still cannot
+replays the backup through psql in one transaction. The selected deployment still cannot
 restore (see Selected deployment).
 
 Part of unit P0-9 of the [UUIDv7 key replacement program](uuidv7-key-replacement-program-design.md),

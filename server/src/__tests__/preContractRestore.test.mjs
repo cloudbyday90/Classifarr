@@ -73,6 +73,22 @@ describe('restore request row', () => {
       .toEqual({ outcome: 'not_found', work: null });
   });
 
+  test.each(['cancelled', 'complete'])('a %s request is not opened again while another backup\'s request is open', async status => {
+    const row = (key, extra) => ({ work_kind: 'pre_contract_restore', work_key: key, domain: 'upgrade_restore', reason_id: null, attempts: 0,
+      resume_after: details(), updated_at: '2026-12-13T11:00:00.000Z', ...extra });
+    const database = createRestoreWorkDatabase({ rows: [row(DUMP_ID, { status, revision: 2 }), row(OTHER_ID, { status: 'failed', revision: 5 })] });
+    const reopen = () => changeRestoreWork(database, { workKey: DUMP_ID, revision: 2, create: true, from: ['failed', 'cancelled', 'complete'],
+      change: () => ({ status: 'pending', reasonId: null, details: details() }) });
+    expect(await reopen()).toEqual({ outcome: 'busy', work: null });
+    expect(database.row(DUMP_ID)).toMatchObject({ status, revision: 2 });
+    // The open one can still be tried again or cancelled; once it is cancelled the other may be opened.
+    const other = (from, to) => changeRestoreWork(database, { workKey: OTHER_ID, revision: database.row(OTHER_ID).revision, from: [from],
+      change: () => ({ status: to, reasonId: null, details: details() }) });
+    expect((await other('failed', 'pending')).outcome).toBe('changed');
+    expect((await other('pending', 'cancelled')).outcome).toBe('changed');
+    expect(await reopen()).toMatchObject({ outcome: 'changed', work: { status: 'pending', revision: 3 } });
+  });
+
   test('compare-and-set: the revision shown must still be current; a repeat is unchanged, a stale one a conflict', async () => {
     const database = createRestoreWorkDatabase();
     await changeRestoreWork(database, { workKey: DUMP_ID, revision: 0, create: true, from: [],
@@ -101,10 +117,10 @@ describe('restore tool', () => {
     expect(restoreTimeLimitMs(50 * 1024 * 1024 * 1024)).toBe(120 * MINUTE);
   });
 
-  test('fixed arguments: the archive as SQL without owners or grants; psql in one transaction, stopping at the first error', () => {
+  test('fixed arguments: the archive as SQL without owners or grants; psql without a transaction of its own, stopping at the first error', () => {
     expect(restoreArguments({ database: 'classifarr', file: '/app/data/schema-upgrade-backups/x.dump' })).toEqual({
       source: ['--file=-', '--no-owner', '--no-privileges', '/app/data/schema-upgrade-backups/x.dump'],
-      apply: ['-X', '-q', '--no-password', '--single-transaction', '-v', 'ON_ERROR_STOP=1', '--dbname=classifarr', '--file=-'] });
+      apply: ['-X', '-q', '--no-password', '-v', 'ON_ERROR_STOP=1', '--dbname=classifarr', '--file=-'] });
     expect(restoreArguments({ database: 'classifarr', file: 'x' }).source).not.toContain('--clean');
     expect(() => restoreArguments({ database: 'host=evil dbname=x', file: 'x' })).toThrow('connection_unsupported');
     expect(PRE_CONTRACT_RESTORE_TOOLS).toEqual({ pgDump: '/usr/bin/pg_dump', pgRestore: '/usr/bin/pg_restore', psql: '/usr/bin/psql' });
@@ -208,13 +224,13 @@ describe('restore pipeline', () => {
       return child;
     });
     const run = (extra = {}) => runRestorePipeline({ source: { command: 'pg_restore', args: ['--file=-', 'x.dump'], environment: { LANG: 'C' } },
-      apply: { command: 'psql', args: ['--single-transaction'], environment: { PGUSER: 'u' } }, preamble: 'DROP SCHEMA public CASCADE;\n',
+      apply: { command: 'psql', args: ['--file=-'], environment: { PGUSER: 'u' } }, preamble: 'DROP SCHEMA public CASCADE;\n',
       spawnFn, timeoutMs: 5_000, ...extra });
     return { log, children, spawnFn, run };
   }
   const tick = () => new Promise(resolve => { setImmediate(resolve); });
 
-  test('the preamble, then the archive SQL; psql input ends only after the source exited cleanly', async () => {
+  test('BEGIN, the preamble and the archive SQL; COMMIT is written only after the source exited cleanly', async () => {
     const s = setup();
     const done = s.run();
     await tick();
@@ -223,11 +239,13 @@ describe('restore pipeline', () => {
     s.children.source.stdout.write('CREATE TABLE t ();\n');
     await tick();
     expect(s.children.apply.ended).toBe(false);
+    // What psql has if this process dies now: an open transaction, which psql rolls back when its input ends.
+    expect(s.children.apply.received.join('')).toBe('BEGIN;\nDROP SCHEMA public CASCADE;\nCREATE TABLE t ();\n');
     s.children.source.exit(0);
     await tick();
     await tick();
     expect(s.children.apply.ended).toBe(true);
-    expect(s.children.apply.received.join('')).toBe('DROP SCHEMA public CASCADE;\nCREATE TABLE t ();\n');
+    expect(s.children.apply.received.join('')).toBe('BEGIN;\nDROP SCHEMA public CASCADE;\nCREATE TABLE t ();\nCOMMIT;\n');
     s.children.apply.exit(0);
     await expect(done).resolves.toBeUndefined();
   });
@@ -237,7 +255,7 @@ describe('restore pipeline', () => {
     ['the source writes to stderr', s => s.children.source.stderr.write('pg_restore: error: x'), 'stderr'],
     ['psql writes to stderr', s => s.children.apply.stderr.write('ERROR: x'), 'stderr'],
     ['psql prints too much', s => s.children.apply.stdout.write(Buffer.alloc(2048)), 'output_limit'],
-  ])('%s: both children are killed and psql never sees the end of its input', async (_name, act, failure) => {
+  ])('%s: both children are killed and psql never gets COMMIT or the end of its input', async (_name, act, failure) => {
     const s = setup();
     const done = s.run({ maxOutputBytes: 1024 }).catch(error => error);
     await tick();
@@ -245,6 +263,7 @@ describe('restore pipeline', () => {
     const error = await done;
     expect(error).toMatchObject({ message: 'restore_process_failed', failure });
     expect(s.children.apply.ended).toBe(false);
+    expect(s.children.apply.received.join('')).not.toContain('COMMIT');
     expect(s.log).toContain('apply:kill');
     expect(JSON.stringify(error)).not.toMatch(/ERROR|pg_restore: error/);
   });

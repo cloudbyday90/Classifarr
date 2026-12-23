@@ -169,7 +169,7 @@ describe('the hold assessment and reconciliation', () => {
   const FIRST = '20261222_120000_add_backfill_uuidv7_constructor.sql';
 
   // `tighten` requires exactly what it lists; `contract` always adds its own domain and a backup.
-  function fixture({ header = 'class=tighten domain=fixture requires=reconcile:fixture', ledger = [FIRST], rows = [], gateRows = [] } = {}) {
+  function fixture({ header = 'class=tighten domain=fixture requires=reconcile:fixture', ledger = [FIRST], rows = [], gateRows = [], later = {} } = {}) {
     const statements = [];
     const client = {
       query: jest.fn(async text => {
@@ -187,8 +187,9 @@ describe('the hold assessment and reconciliation', () => {
       release: jest.fn(),
       on: jest.fn(), off: jest.fn(), removeListener: jest.fn(),
     };
-    const files = { [CONTRACT]: `${LICENCE}\n-- classifarr-migration: ${header}\nSELECT 1;\n` };
-    const runner = { getMigrationFiles: () => [FIRST, CONTRACT], migrationsDir: '/fixed', path: { join: (...parts) => parts.join('/') },
+    const file = text => `${LICENCE}\n-- classifarr-migration: ${text}\nSELECT 1;\n`;
+    const files = { [CONTRACT]: file(header), ...Object.fromEntries(Object.entries(later).map(([name, text]) => [name, file(text)])) };
+    const runner = { getMigrationFiles: () => [FIRST, ...Object.keys(files)], migrationsDir: '/fixed', path: { join: (...parts) => parts.join('/') },
       fs: { readFileSync: file => files[String(file).split('/').at(-1)] } };
     const readDumpEvidence = jest.fn(async () => ({ status: 'none', readable: true, evidence: null, stale: null, dumps: [] }));
     const assess = () => assessUpgradeHold({ database: { pool: { connect: async () => client } }, registry: REGISTRY,
@@ -218,6 +219,15 @@ describe('the hold assessment and reconciliation', () => {
     const ready = fixture({ header: 'class=contract domain=fixture', rows: [complete('key_backfill'), complete('reference_reconcile')] });
     ready.readDumpEvidence.mockResolvedValue({ status: 'valid', readable: true, evidence: { kind: 'dump', id: 'x', createdAt: AT }, stale: null, dumps: [] });
     expect((await ready.assess()).reasons).toEqual([]);
+  });
+
+  test('only the next update holds: a later one, whose preparation may need this one applied first, does not', async () => {
+    const later = { '20991231_000100_later_expand.sql': 'class=expand domain=later', '20991231_000200_later_contract.sql': 'class=contract domain=later' };
+    const rows = [complete('key_backfill'), complete('reference_reconcile')];
+    const s = fixture({ header: 'class=contract domain=fixture', rows, later });
+    expect(await s.assess()).toMatchObject({ reasons: ['dump_required'], heldBefore: CONTRACT });
+    // The next file is ungated: the later contract holds only once the runner reaches it.
+    expect((await fixture({ header: 'class=expand domain=fixture', later }).assess()).reasons).toEqual([]);
   });
 
   test('the saved gate record of the held file adds its reason and is returned for the page', async () => {

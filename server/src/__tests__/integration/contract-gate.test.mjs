@@ -72,6 +72,16 @@ VALUES ('key_backfill', 'gate_probe_parent.id', 'gate_probe', now(), '{"phase":"
 const REGISTRY = createReconcileRegistry([{ referenceId: REFERENCE, domain: 'gate_probe', mode: 'fill_own_uid',
   table: 'gate_probe_parent', keyColumns: ['id'], uidColumn: 'uid', createdAt: { column: 'created_at', type: 'timestamptz' } }]);
 
+// A second domain whose expand file sorts after the first domain's contract, as when an administrator skips a release.
+const LATER_BASE = '20990101_000400_gate_probe_later_base.sql';
+const LATER_EXPAND = '20990101_000500_gate_probe_later_expand.sql';
+const LATER_CONTRACT = '20990101_000600_gate_probe_later_contract.sql';
+const forLater = sql => sql.replaceAll('gate_probe', 'gate_probe_later');
+const SKIPPED_RELEASE_FILES = Object.freeze({ ...FILES, [LATER_BASE]: forLater(FILES[BASE]), [LATER_EXPAND]: forLater(FILES[EXPAND]),
+  [LATER_CONTRACT]: forLater(FILES[CONTRACT]) });
+const SKIPPED_RELEASE_REGISTRY = createReconcileRegistry([...REGISTRY, { ...REGISTRY[0], referenceId: 'gate_probe_later_parent.id',
+  domain: 'gate_probe_later', table: 'gate_probe_later_parent' }]);
+
 function identifier(value) {
   if (!/^cf_schema_[a-f0-9]{32}$/.test(value)) throw new Error('unowned_fixture_identifier');
   return `"${value}"`;
@@ -138,15 +148,15 @@ describe('the contract gate on a disposable template0 database', () => {
     }
   }
 
-  const assess = () => assessUpgradeHold({ database: { pool }, registry: REGISTRY,
-    runnerFactory: options => createMigrationRunner({ ...options, fileSystem: fixtureFileSystem(FILES) }),
+  const assess = ({ files = FILES, registry = REGISTRY } = {}) => assessUpgradeHold({ database: { pool }, registry,
+    runnerFactory: options => createMigrationRunner({ ...options, fileSystem: fixtureFileSystem(files) }),
     readServerVersion: async () => describeServerVersion(180004),
     readDumpEvidence: evidence => readPreContractEvidence({ storage: memoryStorage(manifests), ...evidence }) });
 
-  async function reconcile() {
+  async function reconcile(registry = REGISTRY) {
     const client = await pool.connect();
     try {
-      const worker = createReconcileWorker({ registry: REGISTRY, fence: 'exclusive', logger: quiet,
+      const worker = createReconcileWorker({ registry, fence: 'exclusive', logger: quiet,
         bounds: { batchSize: 3, maxBatches: 50, maxMs: 5_000 } });
       for (let tick = 0; tick < 40; tick += 1) {
         if ((await worker.tick({ query: (...args) => client.query(...args) })).status === 'idle') return;
@@ -158,12 +168,12 @@ describe('the contract gate on a disposable template0 database', () => {
   }
 
   /** A verified backup for the contract and the ledger as it is now, `minutesOld` old. */
-  async function backUp(minutesOld = 1) {
+  async function backUp(minutesOld = 1, heldBefore = CONTRACT) {
     const createdAt = new Date(Date.now() - minutesOld * 60_000);
     const current = await ledger();
     manifests.push(buildDumpManifest({ dumpId: newEntryId('pcd', createdAt), createdAt: createdAt.toISOString(), bytes: 4096,
       sha256: 'f'.repeat(64), serverVersionNum: 180004, pgDumpVersion: '18.4', databaseBytes: 1_000_000,
-      ledgerCount: current.length, ledgerDigest: computeLedgerDigest(current), heldBefore: CONTRACT, buildRevision: 'unknown',
+      ledgerCount: current.length, ledgerDigest: computeLedgerDigest(current), heldBefore, buildRevision: 'unknown',
       tableDataEntries: 3, verification: { list: 'ok', readThrough: 'ok' } }));
   }
 
@@ -226,6 +236,26 @@ describe('the contract gate on a disposable template0 database', () => {
     expect(applied).toMatchObject({ status: 'complete', attempts: 1 });
     expect(Number.isNaN(Date.parse(applied.appliedAt))).toBe(false);
     expect(await assess()).toMatchObject({ reasons: [], heldBefore: null, gate: null });
+  });
+
+  test('a skipped release: each contract waits only for its own preparation and backup, so both are applied in turn', async () => {
+    const files = SKIPPED_RELEASE_FILES;
+    const registry = SKIPPED_RELEASE_REGISTRY;
+    const step = () => run({ files, contractGate: gate({ registry }) });
+    expect(await step()).toMatchObject({ status: 'held', heldBefore: CONTRACT, reasons: ['reconcile_incomplete', 'dump_required'] });
+    await reconcile(registry);
+    // The later domain cannot be prepared before this contract is applied, so it must not keep the backup from starting.
+    expect(await assess({ files, registry })).toMatchObject({ heldBefore: CONTRACT, reasons: ['dump_required'] });
+    await backUp();
+    expect((await assess({ files, registry })).reasons).toEqual([]);
+
+    expect(await step()).toMatchObject({ status: 'held', heldBefore: LATER_CONTRACT, reasons: ['reconcile_incomplete', 'dump_required'], applied: 4 });
+    expect(await assess({ files, registry })).toMatchObject({ heldBefore: LATER_CONTRACT, reasons: ['reconcile_incomplete', 'dump_required'] });
+    await reconcile(registry);
+    await backUp(1, LATER_CONTRACT);
+    expect((await assess({ files, registry })).reasons).toEqual([]);
+    await expect(step()).resolves.toMatchObject({ applied: 1, method: 'migrations' });
+    expect(await ledger()).toEqual(Object.keys(files));
   });
 
   test('a writer that adds a row after reconciling makes the precondition raise CF001: held, and the domain is re-opened', async () => {

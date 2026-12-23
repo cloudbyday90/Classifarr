@@ -34,11 +34,11 @@ const AVAILABILITY_RECHECK_MS = 5 * 60_000;
  * Sequence: verify the backup again (manifest, update packaged here, length and SHA-256 by
  * streaming, `pg_restore --list`), snapshot the backup rows and the public schema's access list,
  * write the marker, then one transaction through the bounded two-child pipeline (pg_restore
- * writing SQL into `psql --single-transaction`, after dropping and recreating `public`), then the
+ * writing SQL into psql between BEGIN and COMMIT, after dropping and recreating `public`), then the
  * records. A request from normal mode (status `pending` when this process starts) runs on its
  * own; one from the upgrade page runs after its typed confirmation. Cancel stops the
  * verification, and once the restore runs it becomes "Stop and roll back": both children are
- * killed before psql's input ends, so its transaction rolls back. Whether a restore committed is
+ * killed before psql gets its COMMIT, so its transaction rolls back. Whether a restore committed is
  * decided by reading the database again: the restore row still saved as running means the
  * database is unchanged; gone, with the ledger equal to the
  * backup's, means the backup was restored.

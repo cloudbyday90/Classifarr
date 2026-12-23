@@ -16,9 +16,9 @@ page names the release that matches the restored database. See the
 
 | Design | Built |
 | --- | --- |
-| `pg_restore --clean --if-exists --single-transaction` through the bounded tool child | **Replaced (option A).** `pg_restore --clean` fails over a contracted database: a contract's foreign key depends on the backup's unique index (`cannot drop index ... because other objects depend on it`). The restore now runs `psql -X -q --no-password --single-transaction -v ON_ERROR_STOP=1 --file=-`, writes a preamble (`DROP SCHEMA public CASCADE; CREATE SCHEMA public;` and the schema's owner, access list, comment and schema-scoped default privileges as read before), then pipes `pg_restore --file=- --no-owner --no-privileges <file>` into it |
+| `pg_restore --clean --if-exists --single-transaction` through the bounded tool child | **Replaced (option A).** `pg_restore --clean` fails over a contracted database: a contract's foreign key depends on the backup's unique index (`cannot drop index ... because other objects depend on it`). The restore now runs `psql -X -q --no-password -v ON_ERROR_STOP=1 --file=-`, writes `BEGIN` and a preamble (`DROP SCHEMA public CASCADE; CREATE SCHEMA public;` and the schema's owner, access list, comment and schema-scoped default privileges as read before), then pipes `pg_restore --file=- --no-owner --no-privileges <file>` into it and writes `COMMIT` last |
 | Grants re-applied afterwards by schema maintenance | The `public` schema's own owner and ACL are restored by the preamble; object grants come from the backup's SQL minus ownership and privileges, as before |
-| Cancellation until the transaction starts, then Stop and roll back | As designed. Both children are killed with SIGKILL on any stderr, failed exit, spawn error, cancel, timeout or output limit, before psql's input ends, so psql never reaches its commit |
+| Cancellation until the transaction starts, then Stop and roll back | As designed. Both children are killed with SIGKILL on any stderr, failed exit, spawn error, cancel, timeout or output limit, before psql gets its `COMMIT` |
 | Selected deployment offers no restore until the layout has an app-owned backup folder | The layout now provisions `/app/data/schema-upgrade-backups`, so backups work there. Restore stays refused (below) |
 | A table of release labels and last packaged migration shipped with each image | `scripts/generate-release-migration-map.mjs` writes `database/release-migrations.json` in CI from every reachable release tag (`--require` in the verification build and the publish job, with full history); the image copies `database/`. A local build without it names the update and the backup's image revision |
 | Supervisor routes a start with an open request into upgrade maintenance | Supervisor unchanged: the migration runner and the hold assessment read the open `pre_contract_restore` row and hold with `restore_requested` (after the ledger check, before anything is applied), so the existing exit 77 path reaches upgrade maintenance |
@@ -27,9 +27,11 @@ page names the release that matches the restored database. See the
 
 `server/src/services/preContractRestore/restorePipeline.mjs` runs the two shell-free
 children. psql is spawned first with a piped stdin, then pg_restore with stdin ignored.
-The preamble is written, then pg_restore's stdout is piped into psql without ending it.
-Only after pg_restore exits 0 with no stderr is psql's stdin ended; psql then commits.
-Every other path stops both children first and destroys the stdin, so the open
+`BEGIN` and the preamble are written, then pg_restore's stdout is piped into psql without
+ending it. Only after pg_restore exits 0 with no stderr is `COMMIT` written and psql's stdin
+ended. psql does not run with `--single-transaction`: it takes any end of input as success,
+so it would commit half a backup if Classifarr died during the restore (found in review on
+December 23, 2026; the suite now replays a real restore's input cut at five points). Every other path stops both children first and destroys the stdin, so the open
 transaction is rolled back. The call settles only after both children are joined. The
 rejection carries only `failure` (`cancelled`, `timeout`, `stderr`, `output_limit`,
 `spawn`, `exit`) and `spawnCode`; no tool text is kept. pg_restore runs with
@@ -79,6 +81,9 @@ statement and lock timeouts lifted for its own connection and notices kept on th
   the captured secret stays in use until upgrade maintenance restarts, so sessions issued
   before the restore keep working there even if the backup holds an older secret. Only
   administrators can reach upgrade maintenance, so this was accepted.
+- **One open request.** A request is opened, new or again, only while no other backup's
+  request is open. Openings take turns on a transaction lock, so two administrators at the
+  same moment cannot both succeed; the second gets a conflict.
 - **Crash marker with the backup rows.** Before the restore, `<dumpId>.restore.json`
   is written beside the backup with the restore, gate and backup rows as they were. While
   it exists the backup is never contract evidence (`restore_in_progress`), and the next

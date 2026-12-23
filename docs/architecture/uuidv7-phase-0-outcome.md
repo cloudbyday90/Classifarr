@@ -88,6 +88,35 @@ started on it.
   restart does. The page then says a backup is being restored and asks for a sign-in
   afterwards.
 
+## Review of startup, the contract gate, and backup and restore
+
+Done on December 23 before the merge. Nothing found can happen in the Phase 0 release, which
+packages no gated file. Three defects were corrected, each with a test that failed before:
+
+| Defect | Correction |
+| --- | --- |
+| A restore committed half a backup if Classifarr died while it ran: `psql --single-transaction` takes any end of input as success | The pipeline writes `BEGIN` itself, and `COMMIT` only after pg_restore exited cleanly ([details](uuidv7-pre-contract-restore-outcome.md#the-pipeline)) |
+| After a skipped release, the hold check waited for a later domain that only the next update could prepare, so that update's backup never started | Only the next update holds ([details](uuidv7-reconciler-design.md)) |
+| Opening a cancelled or completed restore request again did not check for another open one | Every opening checks, one at a time |
+
+These were found by reading and are still open. They must be corrected before the first
+release with a gated file (row 10 of the entry list):
+
+1. The restore does not check free disk space before it writes.
+2. Anything pg_dump writes to stderr fails the backup, and `dump_failed` offers no
+   attestation. A collation version warning, reproduced on PostgreSQL 18, does this on every try.
+3. The 60-minute freshness window starts when the backup starts, so a very slow one can be
+   stale when it finishes and be taken again.
+4. A restore started while a backup is still checking its preconditions waits for the whole
+   backup and cannot be cancelled meanwhile.
+5. `SCHEMA_UPGRADE_BACKUP_DIR` does not reach the standard image's maintenance child, which
+   then looks for the backup in the default folder and restarts without end. The setting is
+   not in the operator documentation.
+6. The reconciler's whole-table statements run under a 5 second limit, which a large table may
+   not meet.
+
+A suspected race on the maintenance lock at startup did not occur in 120 attempts.
+
 ## Sizes on the production instance
 
 Read only, on December 23: 299 MB in total; `error_log` 90 rows,
@@ -107,8 +136,9 @@ on both instances, so its files are not expected to come near the 30 s budget.
 | 7 | Full tests and checks pass on the branch, and CI passes on its pull request | Pass |
 | 8 | Phase 0 is released on its own, with the PostgreSQL 18 requirement in the notes | Open |
 | 9 | Seven days on the production instance without a failed start, an unexpected upgrade hold or a new error from the upgrade checks, with no blocker on the readiness card | Open |
+| 10 | The six open review findings above are corrected | Open |
 
-Rows 1 to 6 allow pilot development. Rows 8 and 9 are still needed before the pilot's first
+Rows 1 to 6 allow pilot development. Rows 8 to 10 are still needed before the pilot's first
 release.
 
 ### Work the pilot starts with
@@ -126,6 +156,8 @@ release.
 
 ## Known limits
 
+- With `CLASSIFARR_SCHEMA_MAINTENANCE=external` Classifarr takes no backup, so a gated update
+  cannot be applied there.
 - The selected deployment takes backups but cannot restore them in the application
   ([details](uuidv7-pre-contract-restore-outcome.md#selected-deployment-known-limit)).
 - Rehearsal evidence comes from one small installation.
@@ -161,3 +193,12 @@ On Windows with Node 24 and Docker Desktop, December 23, 2026:
 - Server lint, type check, `lint:knip`, `lint:docs`, `migration:check`,
   `test:tooling:migrations`, `inventory:ownership:check`, the product language and naming
   checks, the dependency and npm flag checks, and `check-copyright` pass.
+
+After the review corrections, the same day:
+
+- Server unit tests: 2,014 suites, 67,706 passed, 3 skipped, with the same one local failure.
+- Integration tests: 397 suites run, all 5,096 tests passed, 3 skipped. Nine suites failed in the
+  full run and passed when run again. Eight had connections to Docker reset or time out. In
+  the lifecycle drill, one deliberate interruption arrived after the update had finished.
+- Client tests and the checks above pass as before. The in-app restore was not repeated on a
+  built image; its integration suite runs the same pipeline with the real tools.

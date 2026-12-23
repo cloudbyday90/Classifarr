@@ -105,7 +105,7 @@ test('a request saved in normal mode runs on start: verified, restored in one st
   expect(run).toHaveBeenCalledTimes(1);
   const [pipeline] = run.mock.calls[0];
   expect(pipeline.source.args).toEqual(['--file=-', '--no-owner', '--no-privileges', `/backups/${DUMP_ID}.dump`]);
-  expect(pipeline.apply.args).toEqual(expect.arrayContaining(['--single-transaction', 'ON_ERROR_STOP=1', '--dbname=classifarr', '--file=-']));
+  expect(pipeline.apply.args).toEqual(expect.arrayContaining(['ON_ERROR_STOP=1', '--dbname=classifarr', '--file=-']));
   expect(pipeline.preamble).toMatch(/^DROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\nALTER SCHEMA public OWNER TO "pg_database_owner";/);
   expect(pipeline.timeoutMs).toBe(600_000);
   expect(writeRestoreMarker.mock.invocationCallOrder[0]).toBeLessThan(run.mock.invocationCallOrder[0]);
@@ -246,6 +246,16 @@ test('the upgrade page restore needs the typed short id and the revision shown',
   const started = await driver.start({ workKey: DUMP_ID, revision: 0, confirmation: '0a1b2c3d' }, admin);
   expect(started.outcome).toBe('changed');
   expect(started.work).toMatchObject({ status: 'pending', origin: 'upgrade', requestedBy: { userId: '7', username: 'admin' } });
+});
+
+test('a cancelled restore is not opened again from the upgrade page while another backup\'s request is open', async () => {
+  const other = 'pcd-20261212T100000Z-99aa88bb';
+  const { driver, database, run } = setup({ rows: [pendingRow({ status: 'cancelled', revision: 2 }), pendingRow({ work_key: other, status: 'failed', revision: 4 })] });
+  await driver.refresh({ heldBefore: null });
+  expect(await driver.start({ workKey: DUMP_ID, revision: 2, confirmation: '0a1b2c3d' }, admin))
+    .toMatchObject({ outcome: 'conflict', work: { workKey: other, status: 'failed' } });
+  expect(database.row(DUMP_ID)).toMatchObject({ status: 'cancelled', revision: 2 });
+  expect(run).not.toHaveBeenCalled();
 });
 
 test('an update already applied offers its kept backup on the upgrade page too', async () => {

@@ -110,10 +110,21 @@ async function bounded(database, work) {
 }
 
 /**
+ * Whether another request is open. Openings take turns on one transaction lock, held until the
+ * caller's transaction ends, so two of them at the same moment cannot miss each other.
+ */
+async function otherRequestOpen(client, workKey) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('pre_contract_restore_open_request'))");
+  const { rows } = await client.query(`SELECT 1 FROM public.schema_upgrade_work WHERE work_kind = 'pre_contract_restore'
+    AND work_key <> $1 AND status IN ('pending', 'running', 'failed') LIMIT 1`, [workKey]);
+  return rows.length > 0;
+}
+
+/**
  * Compare-and-set change of one restore row. Inside one bounded transaction the row is locked;
  * it changes only while it still has the `revision` the caller saw and a status in `from`. With
- * `create`, a missing row is created when the caller saw none (revision 0); `exclusive` refuses
- * the create while another restore request is open. `change(row)` returns `{ status, reasonId,
+ * `create`, a missing row is created when the caller saw none (revision 0). A row is not opened,
+ * new or again, while another restore request is open (`busy`). `change(row)` returns `{ status, reasonId,
  * details, started, attempts }` or null to leave it. When the row moved on, `settled(row)`
  * decides between `unchanged` (a repeated request) and `conflict`.
  * Outcomes: `{ outcome: 'changed' | 'unchanged' | 'conflict' | 'not_found' | 'busy', work }`.
@@ -126,9 +137,7 @@ export async function changeRestoreWork(database, { workKey, revision, from, cha
     const current = presentRestoreWork(rows[0] ?? null);
     if (!current) {
       if (!create || revision !== 0) return { outcome: 'not_found', work: null };
-      const other = await client.query(`SELECT 1 FROM public.schema_upgrade_work WHERE work_kind = 'pre_contract_restore'
-        AND work_key <> $1 AND status IN ('pending', 'running', 'failed') LIMIT 1`, [workKey]);
-      if (other.rows.length) return { outcome: 'busy', work: null };
+      if (await otherRequestOpen(client, workKey)) return { outcome: 'busy', work: null };
       const next = await change(null);
       if (!next) return { outcome: 'unchanged', work: null };
       assertTransition(next);
@@ -145,6 +154,8 @@ export async function changeRestoreWork(database, { workKey, revision, from, cha
     const next = await change(current);
     if (!next) return { outcome: 'unchanged', work: current };
     assertTransition(next);
+    const opens = !OPEN_RESTORE_STATUSES.includes(current.status) && OPEN_RESTORE_STATUSES.includes(next.status);
+    if (opens && await otherRequestOpen(client, workKey)) return { outcome: 'busy', work: null };
     const updated = await client.query(`UPDATE public.schema_upgrade_work
       SET status = $2, reason_id = $3, attempts = $4, resume_after = $5::jsonb, revision = revision + 1, updated_at = now(),
           started_at = CASE WHEN $6::boolean THEN now() ELSE started_at END,

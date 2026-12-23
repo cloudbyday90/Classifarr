@@ -25,7 +25,7 @@ a table yet. See the [design](uuidv7-reconciler-design.md) and the
 | `server/src/services/scheduler.mjs` | Registers the task; `resetState` stops the worker |
 | `server/src/config/database.mjs` | Advisory lock `UUID_RECONCILE: 2030` |
 | `server/src/config/upgradeMaintenanceContract.mjs` | Hold reason `reconcile_paused` and its copy |
-| `server/src/services/upgradeHoldAssessment.mjs` | Reads saved work for pending gated files that require `reconcile:<domain>` |
+| `server/src/services/upgradeHoldAssessment.mjs` | Reads saved work when the next pending file is gated and requires `reconcile:<domain>` |
 | `server/src/services/upgradeCoordinator.mjs` | Runs a reconciler tick, then reads work, then assesses; reconcile step, work list, pause and resume |
 | `server/src/routes/upgrade.mjs`, `upgradeWorkActions.mjs` | `POST /api/upgrade/work/pause` and `/resume`; shared administrator guard and action handler |
 | `server/src/routes/systemRouteUpgradeWork.mjs`, `systemRouteShared.mjs` | `GET /api/system/upgrade-work`, `POST .../pause` and `.../resume` |
@@ -109,7 +109,7 @@ Work reason copy:
   `survivesTargetDeletion`.
 - **The assessment needed the work.** The spec named `reconcile_incomplete`
   without saying how the assessment reads it; it now reads saved work inside
-  its read-only transaction, only for pending gated files that require it.
+  its read-only transaction, only when the next pending file is gated and requires it.
 - **Closed reason set.** `reconcile_paused` was added for a saved pause.
 
 ## Ownership

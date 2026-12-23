@@ -5,15 +5,18 @@ const failure = (cause, spawnCode = null) => Object.assign(new Error('restore_pr
 
 /**
  * Bounded, shell-free two-child pipeline for the pre-update backup restore: `source`
- * (pg_restore writing the archive as SQL to stdout) feeds `apply` (psql running one
- * transaction from stdin), after `preamble` (SQL written to psql first, inside the same
- * transaction).
+ * (pg_restore writing the archive as SQL to stdout) feeds `apply` (psql reading stdin), after
+ * `preamble` (SQL written to psql first).
  *
- * psql commits only when its input ends, and its input is ended only after the source exited
- * cleanly. Any stderr from either child, a failed exit, a spawn error, cancellation, the time
- * limit or too much psql output kills BOTH children with SIGKILL before psql's input ends, so
- * the transaction is rolled back. The call joins both children before it settles. No stderr
- * text is kept; the rejection carries only `failure` (`cancelled`, `timeout`, `stderr`,
+ * This function owns the transaction: it writes `BEGIN` before the preamble and `COMMIT` only
+ * after the source exited cleanly. psql must not wrap its input itself (`--single-transaction`):
+ * it takes any end of input as success and would commit half a backup when this process dies.
+ * Without the `COMMIT`, the server rolls back once psql is gone.
+ *
+ * Any stderr from either child, a failed exit, a spawn error, cancellation, the time limit or
+ * too much psql output kills BOTH children with SIGKILL, so the transaction is rolled back
+ * unless psql already had its `COMMIT`. The call joins both children before it settles. No
+ * stderr text is kept; the rejection carries only `failure` (`cancelled`, `timeout`, `stderr`,
  * `output_limit`, `spawn` or `exit`) and `spawnCode`.
  */
 export async function runRestorePipeline({ source, apply, preamble = '', signal, timeoutMs = 60_000, spawnFn = spawn,
@@ -56,12 +59,12 @@ export async function runRestorePipeline({ source, apply, preamble = '', signal,
   const abort = () => stop('cancelled');
   signal?.addEventListener('abort', abort, { once: true });
   try {
-    if (preamble && !failed) target.child.stdin.write(preamble);
+    if (!failed) target.child.stdin.write(`BEGIN;\n${preamble}`);
     reader.child.stdout.pipe(target.child.stdin, { end: false });
     const sourceOk = await reader.closed;
     if (!sourceOk && !failed) stop('exit');
-    // Only a clean source ends psql's input, which lets it commit.
-    if (!failed) target.child.stdin.end();
+    // Only a clean source, whose whole output is already written, gets the COMMIT.
+    if (!failed) target.child.stdin.end('COMMIT;\n');
     else target.child.stdin.destroy();
     const applyOk = await target.closed;
     if (!applyOk && !failed) stop('exit');

@@ -36,15 +36,41 @@ export function rehearsalBackupTools(handle) {
   };
 }
 
+/** Everything written to a child's stdin, in order. */
+function recordInput(stdin) {
+  const chunks = [];
+  for (const method of ['write', 'end']) {
+    const original = stdin[method].bind(stdin);
+    stdin[method] = (chunk, ...rest) => {
+      if (typeof chunk === 'string' || Buffer.isBuffer(chunk)) chunks.push(Buffer.from(chunk));
+      return original(chunk, ...rest);
+    };
+  }
+  return chunks;
+}
+
+/** Runs the recorded psql once more with `input` and then the end of its input, as when Classifarr dies there. Resolves its exit code. */
+export function replayRestoreInput({ dockerArguments }, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', dockerArguments, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    child.once('error', reject);
+    child.once('close', code => resolve(code));
+    // psql may leave early on an error; its exit code is the result.
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
 /**
  * The application's own restore pipeline (runRestorePipeline: both children, stdin piping,
  * stderr and exit handling), with each child started inside the rehearsal container through
  * `docker exec -i`. The archive is copied in first and named by its path there; psql connects
  * to the container's own server with the libpq environment the application built. Stopping a
  * child here ends the `docker exec` client only, so these suites never cancel a restore that
- * is running; the unit tests cover killing both children.
+ * is running; the unit tests cover killing both children. `onApply` receives psql's command
+ * and everything written to it, so a suite can send the same input again (replayRestoreInput).
  */
-export function rehearsalRestorePipeline(handle) {
+export function rehearsalRestorePipeline(handle, { onApply } = {}) {
   return async options => {
     await handle.ensureDumpDirectory();
     const hostFile = options.source.args.at(-1);
@@ -55,8 +81,10 @@ export function rehearsalRestorePipeline(handle) {
     const spawnFn = (command, args, spawnOptions) => {
       // The container's own PATH finds its tools; the rest of the environment is the application's.
       const variables = Object.entries(spawnOptions.env ?? {}).filter(([key]) => key !== 'PATH').flatMap(([key, value]) => ['-e', `${key}=${value}`]);
-      return spawn('docker', ['exec', '-i', ...variables, handle.containerId, path.posix.basename(command), ...args],
-        { ...spawnOptions, env: process.env });
+      const dockerArguments = ['exec', '-i', ...variables, handle.containerId, path.posix.basename(command), ...args];
+      const child = spawn('docker', dockerArguments, { ...spawnOptions, env: process.env });
+      if (onApply && command === apply.command) onApply({ dockerArguments, input: recordInput(child.stdin) });
+      return child;
     };
     return runRestorePipeline({ ...options, source, apply, spawnFn });
   };

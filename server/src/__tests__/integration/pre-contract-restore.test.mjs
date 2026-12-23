@@ -10,12 +10,13 @@ import { createPreContractDumpDriver } from '../../services/preContractDump/driv
 import { computeLedgerDigest, readPreContractEvidence } from '../../services/preContractDump/manifest.mjs';
 import { createPreContractStorage } from '../../services/preContractDump/storage.mjs';
 import { createPreContractRestoreDriver } from '../../services/preContractRestore/driver.mjs';
+import { changeRestoreWork } from '../../services/preContractRestore/workRow.mjs';
 import { createReconcileRegistry } from '../../services/uuidReconcile/registry.mjs';
 import { preparePinnedReleaseExtensions, readPinnedReleaseSchema } from '../../scripts/pinnedReleaseSchema.mjs';
 import { catalogDifference } from '../../scripts/uuidRehearsal/interruption.mjs';
 import { migrateToCompletion, REHEARSAL_MIGRATIONS_DIR } from '../../scripts/uuidRehearsal/migrationStep.mjs';
 import { poolDbClient, startRehearsalContainer } from '../../scripts/uuidRehearsal/rehearsalContainer.mjs';
-import { rehearsalBackupTools, rehearsalRestorePipeline } from './helpers/rehearsalBackupTools.mjs';
+import { rehearsalBackupTools, rehearsalRestorePipeline, replayRestoreInput } from './helpers/rehearsalBackupTools.mjs';
 
 /*
  * The pre-update backup restore with the real tools, in a disposable PostgreSQL 18 container
@@ -27,8 +28,9 @@ import { rehearsalBackupTools, rehearsalRestorePipeline } from './helpers/rehear
  * transaction: the database is exactly as it was and the request is saved as failed. Then a
  * retry restores it, over a view created after the backup that depends on the replaced table:
  * the ledger, schema, rows, pgvector data and the schema's access list are the backup's, the
- * release before accepts it, and the update waits for an administrator. Every PostgreSQL tool
- * runs inside the container.
+ * release before accepts it, and the update waits for an administrator. Then psql gets that
+ * restore's own input again, cut off where Classifarr could have died: nothing is committed.
+ * Every PostgreSQL tool runs inside the container.
  */
 
 const LICENCE = '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0';
@@ -112,7 +114,7 @@ describe('the pre-update backup restore with the real tools', () => {
     await preparePinnedReleaseExtensions(pool);
     await pool.query(readPinnedReleaseSchema());
     driver = createPreContractRestoreDriver({ database: { ...poolDbClient(pool), pool }, storage, platform: 'linux',
-      run: rehearsalBackupTools(handle), canExecute: async () => {}, runPipeline: rehearsalRestorePipeline(handle), releaseMap: () => null, logger: NO_LOG,
+      run: rehearsalBackupTools(handle), canExecute: async () => {}, runPipeline: rehearsalRestorePipeline(handle, { onApply: applied => { state.applied = applied; } }), releaseMap: () => null, logger: NO_LOG,
       sleep: async () => {},
       runnerFactory: () => createMigrationRunner({ env: { MIGRATIONS_DIR: REHEARSAL_MIGRATIONS_DIR }, fileSystem: releaseFiles([BASE, REBUILD]) }) });
   }, 300_000);
@@ -209,4 +211,41 @@ describe('the pre-update backup restore with the real tools', () => {
     expect(await run([BASE])).toMatchObject({ applied: 0, total: state.before.ledger.length });
     expect(await run([BASE, REBUILD])).toMatchObject({ status: 'held', heldBefore: REBUILD, reasons: ['operator_confirmation_required'] });
   }, 300_000);
+
+  test('input that stops before the end is never committed, wherever Classifarr died', async () => {
+    const whole = Buffer.concat(state.applied.input).toString('utf8');
+    const rows = whole.indexOf('COPY public.restore_fixture_item');
+    const firstRow = whole.indexOf('\n', rows) + 1;
+    expect(rows).toBeGreaterThan(0);
+    // A row added since then shows whether the database was replaced.
+    await pool.query("INSERT INTO restore_fixture_item (note, embedding) VALUES ('added later', '[1,1,1]')");
+    const catalog = await handle.dumpCatalog(DATABASE);
+    for (const [where, end] of [
+      ['after the first statements', whole.indexOf('CREATE TABLE public.')],
+      ['between two rows', whole.indexOf('\n', firstRow) + 1],
+      ['inside a row', whole.indexOf('\n', firstRow) + 4],
+      ['inside a statement', whole.indexOf('CREATE POLICY restore_fixture_policy') + 20],
+      ['after the whole archive', whole.lastIndexOf('COMMIT;')],
+    ]) {
+      await replayRestoreInput(state.applied, whole.slice(0, end));
+      expect({ where, ...await items(pool) }).toEqual({ where, rows: 26, type: 'bigint' });
+      expect(catalogDifference(await handle.dumpCatalog(DATABASE), catalog)).toBeNull();
+    }
+    // The whole input does replace the database.
+    expect(await replayRestoreInput(state.applied, whole)).toBe(0);
+    expect(await items(pool)).toEqual({ rows: 25, type: 'bigint' });
+  }, 300_000);
+
+  test('two requests opened at the same moment: one is saved, the other is refused', async () => {
+    const database = poolDbClient(pool);
+    const [reopened, created] = ['pcd-20261213T100000Z-0a1b2c3d', 'pcd-20261212T100000Z-99aa88bb'];
+    const change = (workKey, revision, from, status) => changeRestoreWork(database, { workKey, revision, from, create: true,
+      // Both transactions are open together long enough for each to have looked for the other.
+      change: async () => { await new Promise(resolve => { setTimeout(resolve, 400); }); return { status, reasonId: null, details: {} }; } });
+    expect((await change(reopened, 0, [], 'cancelled')).outcome).toBe('changed');
+    const outcomes = await Promise.all([change(reopened, 1, ['cancelled'], 'pending'), change(created, 0, [], 'pending')]);
+    expect(outcomes.map(result => result.outcome).sort()).toEqual(['busy', 'changed']);
+    expect((await pool.query(`SELECT count(*)::int AS open FROM schema_upgrade_work WHERE work_kind = 'pre_contract_restore'
+      AND status IN ('pending', 'running', 'failed')`)).rows[0].open).toBe(1);
+  }, 60_000);
 });

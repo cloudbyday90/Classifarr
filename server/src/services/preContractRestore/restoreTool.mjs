@@ -47,10 +47,13 @@ export const isRestorableDatabaseName = value => typeof value === 'string' && DA
  */
 export const restoreSourceArguments = file => ['--file=-', '--no-owner', '--no-privileges', file];
 
-/** psql's fixed arguments: no startup file, one transaction, the first error ends it and rolls back, SQL from stdin. */
+/**
+ * psql's fixed arguments: no startup file, the first error ends it (and the open transaction rolls
+ * back), SQL from stdin. No `--single-transaction`: the pipeline writes BEGIN and COMMIT itself.
+ */
 export function restoreApplyArguments({ database }) {
   if (!isRestorableDatabaseName(database)) throw new PreContractRestoreError('connection_unsupported');
-  return ['-X', '-q', '--no-password', '--single-transaction', '-v', 'ON_ERROR_STOP=1', `--dbname=${database}`, '--file=-'];
+  return ['-X', '-q', '--no-password', '-v', 'ON_ERROR_STOP=1', `--dbname=${database}`, '--file=-'];
 }
 
 /** The fixed tool arguments of one restore, as the pipeline runs them. */
@@ -121,10 +124,10 @@ export function classifyRestoreFailure(error) {
 
 /**
  * Replaces the connected database with the backup in one transaction: pg_restore writes the
- * archive as SQL, psql runs the public-schema preamble and then that SQL with
- * `--single-transaction` and ON_ERROR_STOP. Both children are bounded together (see
+ * archive as SQL, psql runs the public-schema preamble and then that SQL between the pipeline's
+ * BEGIN and COMMIT, with ON_ERROR_STOP. Both children are bounded together (see
  * runRestorePipeline): no shell, explicit environments, any stderr stops both, SIGKILL on
- * cancel or the time limit, and psql commits only after the whole archive arrived. Resolves
+ * cancel or the time limit, and the COMMIT is written only after the whole archive arrived. Resolves
  * when psql exited cleanly (its transaction committed); otherwise throws a fixed reason.
  */
 export async function runPgRestore({ tools, connection, file, signal, timeLimitMs, serverMajor, publicSchema,

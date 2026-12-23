@@ -324,9 +324,12 @@ database (a superuser, as in the bundled database and the default image), and on
 when the database holds nothing outside Classifarr's own area. Otherwise the card
 and the page name the cause and offer no restore. Installations whose database
 updates are applied by a separate maintenance process, with a separate restricted
-runtime account, cannot restore from the web interface yet; their backups are still
-taken and kept in the `schema-upgrade-backups` folder, and the database
-administrator can restore one with the PostgreSQL tools.
+runtime account, cannot restore from the web interface yet. The database
+administrator can restore a kept backup with the PostgreSQL tools. A separately
+managed installation (`CLASSIFARR_SCHEMA_MAINTENANCE=external`) has no kept backup:
+Classifarr does not take one there, so an update that needs a backup cannot be
+applied yet. No released update needs one so far.
+
 ## Library import diagnostics
 
 Command Center identifies the exact compatibility migration, its recorded state,
