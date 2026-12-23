@@ -5,6 +5,7 @@ import { load } from 'js-yaml';
 import { runPublishedUpgradeCompose, parseUpgradeReceipt, upgradeBaseline } from '../../../../scripts/lib/publishedUpgradeCompose.mjs';
 import { assertUpgradeDrillEnvironment } from '../../scripts/publishedUpgradeFixtures.mjs';
 import { SCHEDULED_INSTALLATION_EXPECTED, SCHEDULED_CRASH_BOUNDARY, SCHEDULED_CRASH_RECOVERY } from '../../../../scripts/lib/scheduledInstallationContract.mjs';
+import { missingComposeVariables } from '../helpers/composeRequiredVariables.mjs';
 import { metrics, pressure, backlog } from '../fixtures/installationBudget.mjs';
 import { BACKLOG_BOUNDARY } from '../../scripts/installationBacklogContract.mjs';
 
@@ -112,8 +113,15 @@ test('one launch keeps every container in the same quiet time zone', async () =>
   expect(new Set(zones)).toEqual(new Set(['Etc/GMT-8']));
   expect(time).toBeGreaterThan(Date.UTC(2026, 11, 22));
   const document = load(readFileSync(new URL('../../../../docker-compose.published-upgrade-drill.yml', import.meta.url), 'utf8'));
-  expect(document.services.app.environment.TZ).toBe('${CLASSIFARR_UPGRADE_TZ:?Use the drill launcher}');
+  expect(document.services.app.environment.TZ).toBe('${CLASSIFARR_UPGRADE_TZ:-UTC}');
 });
+
+test.each([['standard', false], ['standard', true], ['unraid', false], ['custom', true]])(
+  'the %s launch supplies every variable its Compose files require, budget=%s', async (deploymentProfile, resourceBudget) => {
+    const run = mockRunner();
+    await runWith(run, { deploymentProfile, resourceBudget });
+    expect(missingComposeVariables(run.mock.calls)).toEqual([]);
+  });
 
 test('a stalled recovery saves its counts and time zone without raw output', async () => {
   const evidence = { category: 'timeout', code: null, stage: 'metadata_and_profiles', locations: [],

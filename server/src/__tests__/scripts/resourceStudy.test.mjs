@@ -8,6 +8,7 @@ import { studyPhase, createResourceStudyFixture, resourceStudyEvaluationSnapshot
 import { runResourceStudy } from '../../scripts/runResourceStudy.mjs';
 import { runAutomaticSourcePairThread } from '../../services/automaticSourcePairThreadClient.mjs';
 import { runResourceStudyCompose } from '../../../../scripts/lib/resourceStudyCompose.mjs';
+import { missingComposeVariables } from '../helpers/composeRequiredVariables.mjs';
 import { resourceStudyReceiptFixture as passedReceipt, resourceStudyStartupFixture } from '../helpers/resourceStudyReceiptFixture.mjs';
 import { imageIndexStudyReceiptFixture } from '../helpers/imageIndexStudyReceiptFixture.mjs';
 
@@ -167,6 +168,13 @@ test.each(['smoke', 'soak', 'capacity', 'image-index'])('owned study lifecycle l
     if (args[0] === 'compose') expect(args[2]).toMatch(/^classifarr-resource-study-[a-f0-9]{32}$/);
   }
   expect(run.mock.calls.some(([, args]) => args.includes('down') && args.includes('--volumes'))).toBe(true);
+});
+
+test.each(['baseline', 'bounded'])('the %s launch supplies every variable its Compose files require', async budget => {
+  const run = fakeDocker();
+  await launch(run, { budget }).catch(() => {});
+  expect(run.mock.calls.some(([, args]) => args.includes('config'))).toBe(true);
+  expect(missingComposeVariables(run.mock.calls)).toEqual([]);
 });
 
 test('image capacity profile verifies 4 GiB across Docker, startup and workload', async () => {
