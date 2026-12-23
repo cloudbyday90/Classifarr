@@ -1,5 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { runPostgresToolChild } from '../postgresToolChild.mjs';
+import { createCollationWarningFilter } from '../postgresToolWarnings.mjs';
 import { PreContractDumpError } from './reasons.mjs';
 import { dumpConnectionEnvironment } from './readiness.mjs';
 
@@ -28,7 +29,9 @@ export function classifyDumpFailure(error, fallback) {
  * Runs `pg_dump --format=custom` into `<dumpId>.dump.partial`, created first as an exclusive
  * 0600 file, then fsyncs it and renames it to `<dumpId>.dump` with a directory fsync. Output
  * goes to the file, not through this process. The partial file is removed on any failure,
- * including cancellation and the time limit (SIGKILL). `onProgress(bytes)` reports the file
+ * including cancellation and the time limit (SIGKILL). The server's collation version warning is
+ * the only stderr output that does not fail it; the verification that follows is the same either
+ * way. `onProgress(bytes)` reports the file
  * size about once a second.
  */
 export async function runPgDumpToFile({ storage, tools, connection, dumpId, signal, timeLimitMs,
@@ -48,7 +51,7 @@ export async function runPgDumpToFile({ storage, tools, connection, dumpId, sign
   try {
     await run(tools.pgDump, ['--format=custom', '--no-password', '--lock-wait-timeout=5000', `--file=${target}`], {
       environment: dumpConnectionEnvironment(connection), signal, timeoutMs: timeLimitMs, requireOutput: false,
-      maxBytes: 64 * 1024, classifyStderr: classifyToolStderr });
+      maxBytes: 64 * 1024, classifyStderr: classifyToolStderr, stderrFilter: createCollationWarningFilter() });
     clearInterval(progress);
     await storage.syncFile(partial);
     const stat = await storage.stat(partial);

@@ -23,6 +23,7 @@ export const UPGRADE_RESTORE_REASON_COPY = Object.freeze({
   list_failed: 'The backup file could not be read back.',
   table_count_mismatch: 'The backup file does not contain every table it was taken with.',
   update_not_packaged: 'This version of Classifarr does not include the update this backup was taken for.',
+  space_insufficient: 'There was not enough free disk space for the restore, so it did not start and the database is unchanged. Free disk space, then restore the backup again.',
   restore_failed: 'The restore stopped with an error and was rolled back, so the database is unchanged.',
   restore_timeout: 'The restore did not finish within its time limit and was rolled back, so the database is unchanged.',
   restore_interrupted: 'The restore was interrupted, for example by a restart, and was rolled back, so the database is unchanged.',
@@ -74,9 +75,20 @@ export function describeRestoreTarget(target, heldBefore) {
   return `No published release ends exactly where this backup was taken. Use the Classifarr release that came before the one that added ${update}.${revision}`
 }
 
+/** How much free space the restore needs, when there is too little or Classifarr cannot see it. */
+function describeSpace(space) {
+  const needed = formatBytes(space?.neededBytes)
+  if (!needed) return ''
+  if (space.availableBytes === null) {
+    return `Classifarr cannot see the free disk space of this database server. Before you restore, make sure at least ${needed} is free there.`
+  }
+  if (!Number.isSafeInteger(space.availableBytes) || space.availableBytes >= space.neededBytes) return ''
+  return `The restore needs ${needed} of free disk space for the database; ${formatBytes(space.availableBytes)} is free now. Free disk space first.`
+}
+
 /**
  * What the administrator confirms for one kept backup: when it was taken, its size, the update
- * it was taken before, what is lost, and the version to run afterwards.
+ * it was taken before, what is lost, the version to run afterwards, and the space it needs.
  */
 export function describeRestoreCandidate(candidate) {
   if (!candidate || typeof candidate.dumpId !== 'string') return null
@@ -92,6 +104,7 @@ export function describeRestoreCandidate(candidate) {
     loss: `Everything Classifarr saved after this backup was taken${taken ? ` (${taken})` : ''} is replaced: classifications, `
       + 'history, settings and every other change since then. This cannot be undone.',
     target: describeRestoreTarget(candidate.target, candidate.heldBefore),
+    space: describeSpace(candidate.space),
   }
 }
 
@@ -151,6 +164,7 @@ export function describeRestoreActionError(error) {
   const status = error?.response?.status
   const code = error?.response?.data?.code
   if (code === 'UPGRADE_RESTORE_CONFIRMATION_REQUIRED') return 'Type the backup\'s short id exactly as shown.'
+  if (code === 'UPGRADE_RESTORE_SPACE_INSUFFICIENT') return 'There is not enough free disk space to restore this backup. Free disk space, then try again.'
   if (code === 'UPGRADE_WORK_REVISION_CONFLICT') return 'The restore changed since it was shown. The page is refreshed; check it and try again.'
   if (code === 'UPGRADE_WORK_NOT_FOUND') return 'This backup cannot be restored here any more. The page is refreshed.'
   if (code === 'UPGRADE_WORK_ACTION_UNAVAILABLE') return 'This action is not available right now. The page is refreshed.'

@@ -268,6 +268,31 @@ describe('restore pipeline', () => {
     expect(JSON.stringify(error)).not.toMatch(/ERROR|pg_restore: error/);
   });
 
+  test('psql may report a changed collation version; anything else, or the same from pg_restore, still stops both', async () => {
+    const warning = 'WARNING:  database "classifarr" has a collation version mismatch\n'
+      + 'DETAIL:  The database was created using collation version 2.36, but the operating system provides version 2.41.\n';
+    const s = setup();
+    const done = s.run();
+    await tick();
+    s.children.apply.stderr.write(warning);
+    await tick();
+    s.children.source.exit(0);
+    await tick();
+    await tick();
+    expect(s.children.apply.received.join('')).toContain('COMMIT;');
+    s.children.apply.exit(0);
+    await expect(done).resolves.toBeUndefined();
+
+    for (const [child, text] of [['apply', `${warning}ERROR:  relation "users" does not exist\n`], ['source', warning]]) {
+      const failing = setup();
+      const failed = failing.run().catch(error => error);
+      await tick();
+      failing.children[child].stderr.write(text);
+      expect(await failed).toMatchObject({ failure: 'stderr' });
+      expect(failing.children.apply.received.join('')).not.toContain('COMMIT');
+    }
+  });
+
   test('cancel and the time limit kill both; a cancelled signal starts nothing', async () => {
     const s = setup();
     const controller = new AbortController();
@@ -349,7 +374,8 @@ describe('backup files on disk', () => {
 
   async function writeBackup(dumpId = DUMP_ID, overrides = {}) {
     await fsp.writeFile(storage.path(`${dumpId}.dump`), archive);
-    const manifest = buildDumpManifest({ dumpId, createdAt: '2026-12-13T10:00:00.000Z', bytes: archive.length,
+    const manifest = buildDumpManifest({ dumpId, createdAt: '2026-12-13T10:00:00.000Z',
+      completedAt: '2026-12-13T10:00:00.000Z', bytes: archive.length,
       sha256: createHash('sha256').update(archive).digest('hex'), serverVersionNum: 180001, pgDumpVersion: '18.1', databaseBytes: 4096,
       ledgerCount: LEDGER.length, ledgerDigest: computeLedgerDigest(LEDGER), heldBefore: HELD, buildRevision: 'unknown',
       tableDataEntries: 2, verification: { list: 'ok', readThrough: 'ok' }, ...overrides });
@@ -381,6 +407,12 @@ describe('backup files on disk', () => {
     await fsp.writeFile(storage.path(`${DUMP_ID}.dump`), archive.subarray(1));
     expect(await listRestoreCandidates(storage)).toEqual([]);
     expect((await readRestoreManifest(storage, DUMP_ID)).reasonId).toBe('length_mismatch');
+  });
+
+  test('a backup that took hours is as restorable as a quick one', async () => {
+    await writeBackup(DUMP_ID, { completedAt: '2026-12-13T14:00:00.000Z' });
+    expect((await readRestoreManifest(storage, DUMP_ID)).reasonId).toBeNull();
+    expect(await listRestoreCandidates(storage)).toHaveLength(1);
   });
 
   test('verification before writing: manifest, packaged update, streamed length and hash, then pg_restore --list', async () => {

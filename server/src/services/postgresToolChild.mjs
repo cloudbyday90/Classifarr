@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 /**
  * Bounded, shell-free PostgreSQL client tool subprocess (pg_dump, pg_restore). No stderr text
  * or connection details escape: any stderr output stops the child, because a warning can mean
- * an incomplete archive. Cancellation, the time limit, the output limit and a failing sink all
+ * an incomplete archive. The one exception is what a caller's `stderrFilter` accepts (see
+ * postgresToolWarnings.mjs); the exit must be clean all the same. Cancellation, the time limit, the output limit and a failing sink all
  * end the child with SIGKILL, and the call joins the child before it settles, so a caller
  * never releases locks or admits more work while a tool is still running.
  *
@@ -19,7 +20,7 @@ import { spawn } from 'node:child_process';
  */
 export async function runPostgresToolChild(command, args, { environment, onChunk = async () => {},
   signal, spawnFn = spawn, timeoutMs = 60_000, maxBytes = 256 * 1024 * 1024, requireOutput = true,
-  classifyStderr = null } = {}) {
+  classifyStderr = null, stderrFilter = null } = {}) {
   let child, bytes = 0, failed = false, storageCode, cause = null, stderrClass = null, spawnCode = null;
   const stop = reason => {
     if (!cause && reason) cause = reason;
@@ -31,7 +32,7 @@ export async function runPostgresToolChild(command, args, { environment, onChunk
   // Warnings can mean an incomplete export; refuse without retaining sensitive output.
   child.stderr.on('data', chunk => {
     if (stderrClass === null && typeof classifyStderr === 'function') stderrClass = classifyStderr(String(chunk)) || null;
-    stop('stderr');
+    if (!stderrFilter?.accept(chunk)) stop('stderr');
   });
   const closed = new Promise(resolveClose => {
     child.once('error', error => {
@@ -57,6 +58,7 @@ export async function runPostgresToolChild(command, args, { environment, onChunk
   }
   finally {
     const succeeded = await closed; // Join before releasing locks or admitting another run.
+    if (stderrFilter && !stderrFilter.finish()) stop('stderr');
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
     if (!succeeded || failed || (requireOutput && !bytes)) {

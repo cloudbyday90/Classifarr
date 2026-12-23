@@ -16,6 +16,7 @@ import { buildRestoreMarker, readRestoreMarkers, removeRestoreMarker, rewriteRec
 import { describeRestoreTarget, readReleaseMigrationMap } from './releaseMap.mjs';
 import { PRE_CONTRACT_RESTORE_TOOLS, readPublicSchemaState, RESTORE_APPLICATION_NAME, restoreTimeLimitMs, runPgRestore }
   from './restoreTool.mjs';
+import { assessRestoreSpace, describeRestoreSpace, readDatabaseFreeBytes } from './space.mjs';
 import { verifyRestoreSource } from './verifySource.mjs';
 import { changeRestoreWork, OPEN_RESTORE_STATUSES, readRestoreRows } from './workRow.mjs';
 
@@ -32,7 +33,7 @@ const AVAILABILITY_RECHECK_MS = 5 * 60_000;
  * reconciler tick and the backup in flight; `resume()` lets them continue afterwards.
  *
  * Sequence: verify the backup again (manifest, update packaged here, length and SHA-256 by
- * streaming, `pg_restore --list`), snapshot the backup rows and the public schema's access list,
+ * streaming, `pg_restore --list`), check the free space on the database's disk, snapshot the backup rows and the public schema's access list,
  * write the marker, then one transaction through the bounded two-child pipeline (pg_restore
  * writing SQL into psql between BEGIN and COMMIT, after dropping and recreating `public`), then the
  * records. A request from normal mode (status `pending` when this process starts) runs on its
@@ -50,12 +51,14 @@ export function createPreContractRestoreDriver({ database, storage = createPreCo
   tools = PRE_CONTRACT_RESTORE_TOOLS, run = runPostgresToolChild, runPipeline, canExecute, openStream, environment = process.env,
   releaseMap = () => readReleaseMigrationMap(), runnerFactory = createMigrationRunner, schemaEnvironment = {},
   prepare = async () => {}, resume = () => {}, onWriteStart = async () => {}, onWriteEnd = () => {},
+  readFreeBytes = () => readDatabaseFreeBytes({ database }),
   now = () => new Date(), monotonicNow = () => performance.now(), logger = createLogger('PreContractRestore'),
   sleep = ms => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); }), cancelSettleMs = CANCEL_SETTLE_MS }) {
   let stopped = false;
   let job = null;
   let rows = [];
   let candidates = [];
+  let freeBytes = null;
   let availability = { ok: false, reasonId: 'restore_check_failed', serverMajor: null };
   let heldBefore = null;
   let ledgerDigest = null;
@@ -107,6 +110,7 @@ export function createPreContractRestoreDriver({ database, storage = createPreCo
       applied = new Set(ledger);
       ledgerDigest = computeLedgerDigest(ledger);
       candidates = await listRestoreCandidates(storage);
+      freeBytes = candidates.length ? await readFreeBytes() : null;
       // The tool and role checks start two short children; they are repeated at most every few minutes.
       if (force || checkedAt === null || monotonicNow() - checkedAt >= AVAILABILITY_RECHECK_MS) {
         availability = await checkRestoreAvailability({ database, storage, platform, tools, run, canExecute });
@@ -131,6 +135,17 @@ export function createPreContractRestoreDriver({ database, storage = createPreCo
       : 'The backup restore did not complete; the database is unchanged', { dumpId: row.workKey, reasonId });
     return change(row, { from: ['running'], change: current => ({ status, reasonId, details: { ...current, ...extra, phase: null,
       failedPhase: phase } }) }).catch(() => warn('The backup restore result could not be saved', { dumpId: row.workKey }));
+  }
+
+  /** Whether the backup fits on the database's disk right now; the shortage is logged with its numbers. */
+  async function hasSpaceFor({ dumpId, databaseBytes }) {
+    freeBytes = await readFreeBytes();
+    const space = assessRestoreSpace({ databaseBytes, freeBytes });
+    if (!space.enough) {
+      warn('There is not enough free disk space to restore the backup', { dumpId, neededBytes: space.neededBytes,
+        availableBytes: space.availableBytes });
+    }
+    return space.enough;
   }
 
   /** Whether the restore committed, decided from the database: `restored`, `unchanged` or `unknown`. */
@@ -218,6 +233,7 @@ export function createPreContractRestoreDriver({ database, storage = createPreCo
       const manifest = await verifyRestoreSource({ storage, tools, dumpId: row.workKey, packaged: packagedFiles(),
         signal: controller.signal, timeLimitMs: verifyLimit, run, openStream });
       if (controller.signal.aborted) throw new PreContractRestoreError('cancelled_by_administrator');
+      if (!await hasSpaceFor(manifest)) throw new PreContractRestoreError('space_insufficient');
       // The gate record to cancel afterwards belongs to the update's domain, read from the packaged file.
       const domain = gatesOf(manifest.heldBefore)?.header?.domain;
       if (!domain) throw new PreContractRestoreError('update_not_packaged');
@@ -371,6 +387,7 @@ export function createPreContractRestoreDriver({ database, storage = createPreCo
       buildRevision: candidate.buildRevision, requestedBy: by, requestedAt: now().toISOString(), origin: 'upgrade' };
     const saved = rows.find(row => row.workKey === action.workKey);
     if (saved && isRestoreUnusableReason(saved.reasonId)) return { outcome: 'unavailable', work: saved };
+    if (!await hasSpaceFor(candidate)) return { outcome: 'space_insufficient', work: openRow() };
     const outcome = await changeRestoreWork(database, { workKey: action.workKey, revision: action.revision, create: true,
       from: ['failed', 'cancelled', 'complete'], settled: row => ['pending', 'running'].includes(row.status),
       change: () => ({ status: 'pending', reasonId: null, details }) });
@@ -467,6 +484,7 @@ export function createPreContractRestoreDriver({ database, storage = createPreCo
       shortIdLength: RESTORE_SHORT_ID_LENGTH,
       // Each with its saved request's revision (0 for none), which a start names.
       candidates: offered().map(candidate => ({ ...candidate, target: targetOf(candidate),
+        space: describeRestoreSpace({ databaseBytes: candidate.databaseBytes, freeBytes }),
         revision: rows.find(row => row.workKey === candidate.dumpId)?.revision ?? 0 })),
       request: shown ? { workKind: shown.workKind, workKey: shown.workKey, shortId: restoreShortId(shown.workKey), revision: shown.revision,
         status: job?.workKey === shown.workKey ? 'running' : shown.status, reasonId: shown.reasonId,

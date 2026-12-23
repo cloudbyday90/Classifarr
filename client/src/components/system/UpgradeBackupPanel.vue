@@ -102,13 +102,13 @@
     </div>
 
     <form
-      v-if="view.unavailable && canAttest"
+      v-if="canAttest"
       class="rounded-lg bg-gray-900 px-4 py-3 space-y-2"
       data-test="backup-attest"
       @submit.prevent="attest"
     >
       <p class="text-sm text-gray-300">
-        {{ view.unavailableHelp }}
+        {{ view.attestationHelp }}
       </p>
       <p class="font-medium">
         {{ view.attestationStatement }}

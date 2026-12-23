@@ -127,6 +127,13 @@ state `expanded` or `reconciled` with the same target and deletion rule, every
    except a `complete` row due a re-check, which verifies.
 5. Fill or verify, then save counters, position and status, and commit.
 
+**Large tables.** The first walk has no index for its order, and verification reads the whole
+table, so one statement's time grows with the table. The 5 seconds stay: they also bound how
+long normal work waits for a batch's row locks. Instead, the [rehearsal](uuidv7-rehearsal-harness-design.md#preparation-steps)
+times every batch at ten times the real size and fails over 1 second. The remedy is an index
+for that table in the file that adds the column, for example a partial one on its key
+`WHERE uid IS NULL`; the contract file drops it.
+
 ### `fill_own_uid`
 
 ```sql

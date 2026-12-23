@@ -19,7 +19,8 @@ import { decideDiskAdmission, formatBytes, measureRehearsalFreeBytes } from './d
 import { compareEvidenceHashes, hashImmutableEvidence, immutableEvidenceColumns } from './evidenceHashes.mjs';
 import { assessIdScan, scanJsonIdFields } from './idScan.mjs';
 import { catalogDifference, readPgDumpVersion, runGatedBoundaryInterruptions, runPendingFileInterruptions } from './interruption.mjs';
-import { REHEARSAL_MIGRATIONS_DIR, createRehearsalEvidenceReader, filteredMigrationFileSystem, migrateToCompletion } from './migrationStep.mjs';
+import { REHEARSAL_MIGRATIONS_DIR, assessReconcileSteps, createRehearsalEvidenceReader, filteredMigrationFileSystem, migrateToCompletion }
+  from './migrationStep.mjs';
 import { createReceipt } from './receipt.mjs';
 import { DUMP_DIRECTORY, poolDbClient, startRehearsalContainer } from './rehearsalContainer.mjs';
 import { seedSyntheticInstallation, supplementEmptySurfaces } from './syntheticFixtures.mjs';
@@ -306,7 +307,7 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
     const dump = await timed('premigration_dump', () => handle.dumpDatabase(SOURCE_DB, PREMIGRATION_DUMP));
     receipt.sizes.preMigrationDumpBytes = dump.bytes;
     const readEvidence = createRehearsalEvidenceReader({ serverVersionNum, pgDumpVersion: receipt.identifiers.pgDumpVersion,
-      dump: { createdAt: dumpCreatedAt, bytes: dump.bytes, sha256: dump.sha256, databaseBytes: receipt.sizes.amplifiedDatabaseBytes,
+      dump: { createdAt: dumpCreatedAt, completedAt: now().toISOString(), bytes: dump.bytes, sha256: dump.sha256, databaseBytes: receipt.sizes.amplifiedDatabaseBytes,
         tableDataEntries: dump.tableDataEntries } });
 
     // The real runner, the contract gate and the reconciler, to completion.
@@ -316,6 +317,7 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
     receipt.identifiers.pendingMigrations = pending;
     receipt.migration.files = migration.files.map(file => ({ ...file, overBudget: file.durationMs > MIGRATION_REHEARSAL_BUDGET_MS }));
     Object.assign(receipt.migration, { rounds: migration.rounds, holds: migration.holds, reconcileTicks: migration.reconcileTicks,
+      reconcileSteps: migration.reconcileSteps,
       evidenceRequests: [...readEvidence.requests] });
     const overBudget = receipt.migration.files.filter(file => file.overBudget);
     if (receipt.migration.budgetEnforced) {
@@ -325,6 +327,8 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
     } else {
       check('migration_time_budget', 'recorded', `Durations recorded only; the budget is enforced from ${BUDGET_ENFORCED_FROM_COPIES} copies`);
     }
+    const stepTime = assessReconcileSteps({ steps: migration.reconcileSteps, enforced: receipt.migration.budgetEnforced });
+    check('preparation_step_time', stepTime.status, stepTime.detail);
     const missingFiles = packaged.filter(name => !ledgerAfter.includes(name));
     check('ledger_complete', missingFiles.length ? 'failed' : 'passed',
       missingFiles.length ? `Not applied: ${missingFiles.slice(0, 10).join(', ')}` : `${ledgerAfter.length} files in the ledger, ${pending.length} applied by the rehearsal`);

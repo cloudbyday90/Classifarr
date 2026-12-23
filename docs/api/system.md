@@ -320,7 +320,7 @@ See [migrations](../migrations.md#database-backup-before-an-update).
 | `oldest` | With `storage_full`: the oldest kept backup, `{ dumpId, createdAt, heldBefore, bytes }`, that `delete_oldest` would remove |
 | `attestation` | `null`, or `{ attestedAt, username }` once an administrator confirmed a backup taken by other means |
 | `confirmationPhrase` | The exact phrase `attest` needs |
-| `freshnessMinutes` | How long a backup or confirmation stays valid for the update |
+| `freshnessMinutes` | How long a backup, counted from when it finished, or a confirmation stays valid for the update |
 
 #### Upgrade backup reasons
 
@@ -330,8 +330,8 @@ See [migrations](../migrations.md#database-backup-before-an-update).
 | `space_insufficient` | Not enough free disk space before the start | Starts on its own once enough space is free |
 | `storage_full` | Two backups are kept and the oldest belongs to an update applied less than 14 days ago | An administrator may delete the oldest (`delete_oldest`) |
 | `no_space_left` | The disk filled up during the backup | Waits for `retry` |
-| `dump_timeout` | The backup did not finish within its time limit | Waits for `retry` |
-| `dump_failed`, `dump_interrupted`, `verify_list_failed`, `verify_table_count_mismatch`, `verify_read_failed`, `storage_write_failed` | The backup or its verification failed | Retried automatically after 1, 2 and 4 minutes, then waits for `retry` |
+| `dump_timeout` | The backup did not finish within its time limit | Waits for `retry`, or an administrator may confirm a backup taken by other means (`attest`) |
+| `dump_failed`, `dump_interrupted`, `verify_list_failed`, `verify_table_count_mismatch`, `verify_read_failed`, `storage_write_failed` | The backup or its verification failed | Retried automatically after 1, 2 and 4 minutes, then waits for `retry` or `attest` |
 | `cancelled_by_administrator` | An administrator cancelled the backup | Waits for `retry` |
 
 ### POST /api/upgrade/backup/cancel, retry, delete-oldest and attest
@@ -353,7 +353,7 @@ shape is 400.
 | `cancel` | The backup is pending or running | Stops the backup tool, removes the partial file and answers after it stopped. The update stays held until `retry` |
 | `retry` | The backup failed or was cancelled | Starts again with a fresh retry budget |
 | `delete-oldest` | The backup waits with `storage_full` | Deletes the named oldest backup (never one for the update about to run). Afterwards the database can no longer be restored to how it was before that earlier update |
-| `attest` | Classifarr cannot take its own backup here | Records that the administrator has a current backup taken by other means. It applies to this update and the current schema only, expires after `freshnessMinutes`, and is saved with the administrator and the time in the backup record and the container log |
+| `attest` | Classifarr cannot take its own backup here, or the backup reached its time limit or failed after its automatic retries | Records that the administrator has a current backup taken by other means. It applies to this update and the current schema only, expires after `freshnessMinutes`, and is saved with the administrator and the time in the backup record and the container log |
 
 **Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
 for an action already done answers `changed: false`. 409
@@ -449,6 +449,7 @@ must be undone. See [migrations](../migrations.md#restoring-the-backup-taken-bef
   "candidates": [
     { "dumpId": "pcd-20261213T100000Z-0a1b2c3d", "shortId": "0a1b2c3d", "createdAt": "2026-12-13T10:00:00.000Z",
       "bytes": 52428800, "heldBefore": "20261213_000000_example.sql", "revision": 0,
+      "space": { "neededBytes": 1199570944, "availableBytes": 21474836480 },
       "target": { "mapAvailable": true, "releases": ["v0.49.6-beta"], "release": "v0.49.6-beta",
         "heldBefore": "20261213_000000_example.sql", "buildRevision": "0123abc" } }
   ],
@@ -469,6 +470,7 @@ must be undone. See [migrations](../migrations.md#restoring-the-backup-taken-bef
 | `available`, `unavailableReason` | Whether Classifarr can restore here, and otherwise a [restore reason](#upgrade-restore-reasons) of the first group |
 | `candidates[]` | Kept, verified backups taken right before the update now held, before an update already applied, or named by the open request. `shortId` is the last 8 characters of `dumpId`, which the administrator types to confirm; `revision` is the revision of the backup's saved request (0 for none), which `start` names |
 | `candidates[].target` | Which Classifarr release matches the restored database: `release` when exactly one published release ends where the backup was taken, otherwise `null`, with `releases` listing any matches. `mapAvailable` is `false` when the image was built without its release list; `buildRevision` is the revision of the image that took the backup |
+| `candidates[].space` | Free space the restore needs on the database's disk (database size when the backup was taken × 1.2 + 1 GiB) and what is free. `availableBytes` is `null` when Classifarr cannot see that disk, as with an external database server; the restore is then not refused for space |
 | `request` | `null` or the open (or last shown) restore: `status` `pending`, `running`, `complete`, `failed` or `cancelled`, `reasonId`, `unusable` (the backup itself cannot be restored), `origin` (`normal` when asked for on the System page, `upgrade` from this page), `requestedBy`, `requestedAt`, `failedPhase` and the backup's `heldBefore`, `dumpCreatedAt` and `bytes` |
 | `running` | `null` or `{ workKey, phase, elapsedMs, timeLimitMs, cancel }`. `phase` is `verify` (the backup is checked again), `restore` (the database is replaced in one transaction) or `records`; `cancel` is `cancel`, `stop_and_roll_back` or `null` |
 | `result` | `null` or the last restore of this process: `outcome` `restored` or `unknown`, `heldBefore`, `target` and `recordsSaved` |
@@ -492,6 +494,7 @@ status keeps being served to a signed-in administrator.
 | `storage_unavailable` | The backup folder cannot be read or is not private |
 | `restore_check_failed` | The check could not run; it runs again shortly |
 | `manifest_invalid`, `unverified`, `file_missing`, `length_mismatch`, `hash_mismatch`, `list_failed`, `table_count_mismatch`, `update_not_packaged` | The backup is not usable: its description is damaged, it was never verified, its file is missing, changed or unreadable, it lacks tables, or this image does not package the update it was taken for. Retry does not help |
+| `space_insufficient` | There was too little free disk space after the backup was verified, so the restore did not start. The database is unchanged |
 | `restore_failed`, `restore_timeout`, `restore_interrupted`, `restore_busy`, `cancelled_by_administrator`, `restore_outcome_unknown` | The restore did not take effect and was rolled back: an error, its time limit, a restart, another task holding the database, an administrator's cancel, or a result that proved unchanged on a later check. The database is unchanged |
 | `records_not_saved` | The database was restored, but the restore records could not be saved yet |
 
@@ -516,7 +519,9 @@ shape is 400.
 **Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
 answers `changed: false`. 400 `UPGRADE_RESTORE_CONFIRMATION_REQUIRED` when the typed short
 id does not match, 409 `UPGRADE_WORK_REVISION_CONFLICT` when the restore changed since it
-was shown, 404 `UPGRADE_WORK_NOT_FOUND` when the backup is not offered, and 409
+was shown, 404 `UPGRADE_WORK_NOT_FOUND` when the backup is not offered, 409
+`UPGRADE_RESTORE_SPACE_INSUFFICIENT` when the database's disk has less free space than
+the restore needs (`start`, and `request` on the System page), and 409
 `UPGRADE_WORK_ACTION_UNAVAILABLE` otherwise. `work` is `{ workKind, workKey, status,
 reasonId, attempts, revision, updatedAt }`. The administrator's account and the backup id
 are written to the container log and saved in the restore record.
@@ -732,6 +737,7 @@ no-store`, 20 requests a minute.
   "candidates": [
     { "dumpId": "pcd-20261213T100000Z-0a1b2c3d", "shortId": "0a1b2c3d", "createdAt": "2026-12-13T10:00:00.000Z",
       "bytes": 52428800, "heldBefore": "20261213_000000_example.sql", "appliedAt": "2026-12-13T10:05:00.000Z",
+      "space": { "neededBytes": 1199570944, "availableBytes": 21474836480 },
       "revision": 0, "target": { "mapAvailable": true, "releases": ["v0.49.6-beta"], "release": "v0.49.6-beta",
         "heldBefore": "20261213_000000_example.sql", "buildRevision": "0123abc" } }
   ],

@@ -60,6 +60,19 @@ describe('restore the pre-update backup (System page)', () => {
     expect(wrapper.get('[data-test="restore-request"]').text()).toMatch(/Restore requested\. admin asked for this restore/)
   })
 
+  it('shows the free space a restore needs, and says so when the request is refused for it', async () => {
+    const [candidate] = status().candidates
+    getUpgradeRestore.mockResolvedValue(status({ candidates: [{ ...candidate, space: { neededBytes: 2 * 1024 ** 3, availableBytes: 1024 ** 3 } }] }))
+    requestUpgradeRestore.mockRejectedValueOnce(httpError(409, { code: 'UPGRADE_RESTORE_SPACE_INSUFFICIENT' }))
+    wrapper = mount(UpgradeRestoreCard); await flushPromises()
+    expect(wrapper.get('[data-test="restore-space"]').text()).toMatch(/needs 2\.0 GiB/)
+    await wrapper.get('[data-test="restore-open"]').trigger('click')
+    await wrapper.get('[data-test="restore-confirmation"]').setValue('0a1b2c3d')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-test="restore-message"]').text()).toMatch(/not enough free disk space/)
+  })
+
   it('the restart needs a second confirmation and names the saved request', async () => {
     getUpgradeRestore.mockResolvedValue(pending())
     restartForUpgradeRestore.mockResolvedValueOnce({ accepted: true, changed: true, restart: { exitCode: 84 } })

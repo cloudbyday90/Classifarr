@@ -96,6 +96,13 @@
         <p class="text-sm text-gray-300">
           {{ candidate.target }}
         </p>
+        <p
+          v-if="candidate.space"
+          class="text-sm text-amber-200"
+          data-test="restore-space"
+        >
+          {{ candidate.space }}
+        </p>
         <button
           v-if="canStart && confirming !== candidate.dumpId"
           type="button"

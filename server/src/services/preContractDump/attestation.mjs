@@ -4,7 +4,8 @@ import { newEntryId } from './storage.mjs';
 
 /**
  * An administrator's statement that a current backup of this database exists, taken by other
- * means, for installations where Classifarr cannot run its own backup.
+ * means, for installations where Classifarr cannot run its own backup, or where it does not
+ * finish or keeps failing.
  *
  * Stored in the `pre_contract_dump` work row (status `complete`, evidence `attestation`), not
  * in the backup directory: the installations that need an attestation are often the ones

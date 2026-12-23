@@ -26,7 +26,8 @@ import { rehearsalBackupTools, rehearsalRestorePipeline, replayRestoreInput } fr
  * pipeline (pg_restore writing SQL into one psql transaction that first drops and recreates
  * `public`). First a role the backup's policy needs is gone, so the replay fails late inside its
  * transaction: the database is exactly as it was and the request is saved as failed. Then a
- * retry restores it, over a view created after the backup that depends on the replaced table:
+ * retry restores it, over a view created after the backup that depends on the replaced table and
+ * with a changed collation version, which psql warns about when it connects:
  * the ledger, schema, rows, pgvector data and the schema's access list are the backup's, the
  * release before accepts it, and the update waits for an administrator. Then psql gets that
  * restore's own input again, cut off where Classifarr could have died: nothing is committed.
@@ -186,12 +187,17 @@ describe('the pre-update backup restore with the real tools', () => {
 
   test('a retry restores the backup: its ledger, schema and rows; the release before accepts it and the update waits', async () => {
     await pool.query('CREATE ROLE restore_fixture_reader NOLOGIN');
+    // As after a move to another operating system: psql now warns on stderr when it connects.
+    const collation = (await pool.query('SELECT datcollversion AS version FROM pg_database WHERE datname = current_database()')).rows[0].version;
+    expect(collation).toEqual(expect.any(String));
+    await pool.query("UPDATE pg_database SET datcollversion = '1.0' WHERE datname = current_database()");
     const saved = (await pool.query(`SELECT revision FROM schema_upgrade_work WHERE work_kind = 'pre_contract_restore' AND work_key = $1`,
       [state.dumpId])).rows[0];
     expect((await driver.start({ workKind: 'pre_contract_restore', workKey: state.dumpId, revision: Number(saved.revision),
       confirmation: state.dumpId.slice(-8) }, { userId: '1', username: 'fixture' })).outcome).toBe('changed');
     await settle();
     expect(driver.status().result).toMatchObject({ dumpId: state.dumpId, outcome: 'restored', recordsSaved: true });
+    await pool.query('UPDATE pg_database SET datcollversion = $1 WHERE datname = current_database()', [collation]);
 
     expect(await ledger(pool)).toEqual(state.before.ledger);
     // The view created after the backup went with the old schema; the policy is back.

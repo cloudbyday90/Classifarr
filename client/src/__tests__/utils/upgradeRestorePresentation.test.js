@@ -40,6 +40,14 @@ describe('upgrade restore presentation', () => {
       .toMatchObject({ revision: 0, shortId: '0a1b2c3d' })
   })
 
+  it('says how much free space the restore needs when there is too little or Classifarr cannot see it', () => {
+    const space = availableBytes => describeRestoreCandidate(candidate({ space: { neededBytes: 12 * 1024 ** 3, availableBytes } })).space
+    expect(space(12 * 1024 ** 3)).toBe('')
+    expect(space(3 * 1024 ** 3)).toBe('The restore needs 12 GiB of free disk space for the database; 3.0 GiB is free now. Free disk space first.')
+    expect(space(null)).toBe('Classifarr cannot see the free disk space of this database server. Before you restore, make sure at least 12 GiB is free there.')
+    expect(describeRestoreCandidate(candidate()).space).toBe('')
+  })
+
   it('without a matching release, names the update and the build revision instead', () => {
     expect(describeRestoreTarget({ mapAvailable: false, releases: [], release: null, heldBefore: HELD, buildRevision: 'abc1234' }))
       .toBe(`This build does not list its releases. Use the Classifarr release that came before the one that added ${HELD}. `
@@ -68,6 +76,7 @@ describe('upgrade restore presentation', () => {
   it('maps refused and accepted actions to fixed messages', () => {
     expect(describeRestoreActionError(httpError(400, 'UPGRADE_RESTORE_CONFIRMATION_REQUIRED'))).toBe('Type the backup\'s short id exactly as shown.')
     expect(describeRestoreActionError(httpError(409, 'UPGRADE_WORK_REVISION_CONFLICT'))).toMatch(/changed since it was shown/)
+    expect(describeRestoreActionError(httpError(409, 'UPGRADE_RESTORE_SPACE_INSUFFICIENT'))).toMatch(/not enough free disk space/)
     expect(describeRestoreActionError(httpError(403))).toMatch(/Administrator access/)
     expect(describeRestoreActionError(httpError(429))).toMatch(/Too many/)
     expect(describeRestoreActionResult('restart_to_restore', { changed: true })).toMatch(/restarting/)

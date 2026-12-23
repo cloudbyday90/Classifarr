@@ -99,21 +99,17 @@ packages no gated file. Three defects were corrected, each with a test that fail
 | After a skipped release, the hold check waited for a later domain that only the next update could prepare, so that update's backup never started | Only the next update holds ([details](uuidv7-reconciler-design.md)) |
 | Opening a cancelled or completed restore request again did not check for another open one | Every opening checks, one at a time |
 
-These were found by reading and are still open. They must be corrected before the first
-release with a gated file (row 10 of the entry list):
+Six more were found by reading. They were corrected after the merge, the same day, each with
+a test that failed before:
 
-1. The restore does not check free disk space before it writes.
-2. Anything pg_dump writes to stderr fails the backup, and `dump_failed` offers no
-   attestation. A collation version warning, reproduced on PostgreSQL 18, does this on every try.
-3. The 60-minute freshness window starts when the backup starts, so a very slow one can be
-   stale when it finishes and be taken again.
-4. A restore started while a backup is still checking its preconditions waits for the whole
-   backup and cannot be cancelled meanwhile.
-5. `SCHEMA_UPGRADE_BACKUP_DIR` does not reach the standard image's maintenance child, which
-   then looks for the backup in the default folder and restarts without end. The setting is
-   not in the operator documentation.
-6. The reconciler's whole-table statements run under a 5 second limit, which a large table may
-   not meet.
+| Defect | Correction |
+| --- | --- |
+| The restore did not check free disk space before it wrote | It refuses to start without the database size times 1.2 plus 1 GiB, and shows both numbers. An external server's disk cannot be seen, so there the page only states the need ([details](uuidv7-pre-contract-restore-outcome.md#free-space)) |
+| Anything pg_dump wrote to stderr failed the backup, a collation version warning on every try, and `dump_failed` offered no attestation | Exactly that warning is accepted. An administrator can confirm their own backup after a timeout or exhausted retries ([details](uuidv7-pre-contract-dump-design.md#the-tool-child)) |
+| The 60-minute freshness window started when the backup started, so a very slow one could be stale when it finished | It starts when the backup is complete |
+| A restore started while a backup was checking its preconditions waited for the whole backup | The backup is stopped before it starts |
+| `SCHEMA_UPGRADE_BACKUP_DIR` did not reach the standard image's maintenance child, which then restarted without end | The child receives it, and the setting is in the [operator documentation](../migrations.md#database-backup-before-an-update) |
+| The reconciler's whole-table statements run under a 5 second limit, which a large table may not meet | The limit stays. A rehearsal at ten times real size fails when a step takes over 1 second, so the table gets an index first ([details](uuidv7-rehearsal-harness-design.md#preparation-steps)) |
 
 A suspected race on the maintenance lock at startup did not occur in 120 attempts.
 
@@ -136,9 +132,9 @@ on both instances, so its files are not expected to come near the 30 s budget.
 | 7 | Full tests and checks pass on the branch, and CI passes on its pull request | Pass |
 | 8 | Phase 0 is released on its own, with the PostgreSQL 18 requirement in the notes | Open |
 | 9 | Seven days on the production instance without a failed start, an unexpected upgrade hold or a new error from the upgrade checks, with no blocker on the readiness card | Open |
-| 10 | The six open review findings above are corrected | Open |
+| 10 | The six later review findings above are corrected | Pass |
 
-Rows 1 to 6 allow pilot development. Rows 8 to 10 are still needed before the pilot's first
+Rows 1 to 6 allow pilot development. Rows 8 and 9 are still needed before the pilot's first
 release.
 
 ### Work the pilot starts with
@@ -200,5 +196,18 @@ After the review corrections, the same day:
 - Integration tests: 397 suites run, all 5,096 tests passed, 3 skipped. Nine suites failed in the
   full run and passed when run again. Eight had connections to Docker reset or time out. In
   the lifecycle drill, one deliberate interruption arrived after the update had finished.
-- Client tests and the checks above pass as before. The in-app restore was not repeated on a
-  built image; its integration suite runs the same pipeline with the real tools.
+- Client tests and the checks above pass as before. After the merge the in-app restore was
+  repeated on a built image, with Classifarr killed in the middle of a restore: the database
+  was unchanged, and the retry restored everything in 36.9 s, with 3.0 MB of shared memory.
+
+After the six later corrections, the same day:
+
+- Server unit tests: 2,017 suites, 67,782 passed, 3 skipped, with the same one local failure.
+- Integration tests: 397 suites, 5,096 passed, 3 skipped. In the full run 22 suites failed. 21
+  passed when run again, as connections to Docker had been reset. The rehearsal found a real
+  mistake: its interruption drill lacked the backup's completion time. It passes corrected.
+- Client tests: 510 files, 8,203 passed, 2 skipped. The checks above and the client lint pass.
+- The restore integration suite now also runs with a changed collation version, using the real
+  psql, and fails without the correction.
+- Not run on a built image: the backup folder setting and the free space check. The
+  ten-copy rehearsal was not repeated; no table has preparation steps to time yet.

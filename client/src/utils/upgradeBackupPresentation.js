@@ -28,6 +28,7 @@ export const UPGRADE_BACKUP_REASON_COPY = Object.freeze({
 const UNAVAILABLE_REASONS = new Set(['platform_unsupported', 'pg_dump_missing', 'pg_dump_older_than_server',
   'role_cannot_read_all_tables', 'connection_unsupported', 'storage_unavailable'])
 
+const STANDARD_LOCATION = '/app/data/schema-upgrade-backups'
 const ATTESTATION_STATEMENT = 'I have a current backup of this database taken by other means.'
 const DELETE_CONSEQUENCE = 'After it is deleted, you can no longer restore the database to how it was before that earlier update.'
 
@@ -104,10 +105,10 @@ export function describeUpgradeBackup(backup) {
     space: reasonId === 'space_insufficient' && needed && available
       ? `The backup needs ${needed} of free disk space; ${available} is free now.` : '',
     location: location
-      ? `Classifarr saves upgrade backups in ${location}. In the standard setup this is the schema-upgrade-backups folder inside the data folder you mapped for Classifarr. Backups are not encrypted, so keep that folder private. Classifarr keeps at most two.`
+      ? `Classifarr saves upgrade backups in ${location}.${location === STANDARD_LOCATION
+        ? ' In the standard setup this is the schema-upgrade-backups folder inside the data folder you mapped for Classifarr.' : ''} Backups are not encrypted, so keep that folder private. Classifarr keeps at most two.`
       : '',
-    unavailable: backup.status === 'failed' && UNAVAILABLE_REASONS.has(reasonId),
-    unavailableHelp: 'Fix the cause above and Classifarr checks again on its own, or confirm below that you have a current backup of this database taken another way.',
+    attestationHelp: `${UNAVAILABLE_REASONS.has(reasonId) ? 'Fix the cause above and Classifarr checks again on its own' : 'Select Retry to try again'}, or confirm below that you have a current backup of this database taken another way.`,
     storageFull: backup.status === 'failed' && reasonId === 'storage_full' && oldest
       ? {
           dumpId: oldest.dumpId,

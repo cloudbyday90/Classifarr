@@ -85,14 +85,17 @@ export function interruptingDbClient({ pool, adminPool, sql, point, delayMs, rec
           if (pendingPoint === 'during_sql') {
             await backendPid();
             let settled = false;
+            let killing = null;
             const running = client.query(text, params).finally(() => { settled = true; });
             const timer = setTimeout(() => {
-              if (!settled && armed) kill('during_sql').catch(() => {});
+              if (!settled && armed) killing = kill('during_sql').catch(() => {}); // swallow-error: the record keeps terminated as false.
             }, delayMs);
             try {
               return await running;
             } finally {
               clearTimeout(timer);
+              // The SQL can finish while the session is being ended: wait for that, or the attempt could commit first.
+              await killing;
               // The SQL finished before the timer: interrupt at the ledger row instead.
               if (armed) pendingPoint = 'before_ledger';
             }
@@ -241,11 +244,12 @@ export async function runGatedBoundaryInterruptions({ handle, prefix }) {
     } finally {
       await pool.end();
     }
+    const dumpCreatedAt = new Date().toISOString();
     const dump = await handle.dumpDatabase(ready, 'gated_ready.dump');
     await handle.removeDump('gated_ready.dump');
     const serverVersionNum = Number((await handle.adminPool.query('SHOW server_version_num')).rows[0].server_version_num);
     const readEvidence = createRehearsalEvidenceReader({ serverVersionNum, pgDumpVersion: await readPgDumpVersion(handle),
-      dump: { createdAt: new Date().toISOString(), bytes: dump.bytes, sha256: dump.sha256,
+      dump: { createdAt: dumpCreatedAt, completedAt: new Date().toISOString(), bytes: dump.bytes, sha256: dump.sha256,
         databaseBytes: await handle.databaseBytes(ready), tableDataEntries: dump.tableDataEntries } });
 
     created.push(reference);

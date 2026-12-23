@@ -97,7 +97,7 @@ describe('the scheduled readiness checks', () => {
   });
 
   test('the newest verified manifest is the last backup', async () => {
-    const manifest = (dumpId, createdAt) => ({ contract: 'classifarr.pre-contract-dump.v1', dumpId, createdAt, bytes: 10,
+    const manifest = (dumpId, createdAt) => ({ contract: 'classifarr.pre-contract-dump.v1', dumpId, createdAt, completedAt: createdAt, bytes: 10,
       sha256: 'a'.repeat(64), serverVersionNum: 180004, pgDumpVersion: '18.4', databaseBytes: 100, ledgerCount: 2,
       ledgerDigest: 'b'.repeat(64), heldBefore: '20990101_000200_x.sql', buildRevision: 'unknown', tableDataEntries: 3,
       verification: { list: 'ok', readThrough: 'ok' } });

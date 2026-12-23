@@ -10,7 +10,9 @@ import { PreContractDumpError } from './reasons.mjs';
  * One verified backup, start to finish: dump to a partial file, rename, verify (table of
  * contents, read-through, SHA-256), then write the manifest last and atomically. Until the
  * manifest exists the dump is not evidence; on any failure every file of this attempt is
- * removed. Returns the manifest. Throws `PreContractDumpError`.
+ * removed. Returns the manifest. Throws `PreContractDumpError`. `createdAt` is when pg_dump
+ * started (the state it holds), `completedAt` when the verification finished (what its age counts
+ * from).
  *
  * `catalog` is the literal catalog read taken just before (`serverVersionNum`,
  * `databaseBytes`, `baseTables`); `identity` is `{ heldBefore, ledgerDigest, ledgerCount }`.
@@ -30,7 +32,7 @@ export async function takeVerifiedDump({ storage, tools, toolVersion, connection
       timeLimitMs, run });
     if (signal?.aborted) throw new PreContractDumpError('cancelled_by_administrator', { cancelled: true });
     const manifest = buildDumpManifest({
-      dumpId, createdAt, bytes: verified.bytes, sha256: verified.sha256, serverVersionNum: catalog.serverVersionNum,
+      dumpId, createdAt, completedAt: now().toISOString(), bytes: verified.bytes, sha256: verified.sha256, serverVersionNum: catalog.serverVersionNum,
       pgDumpVersion: toolVersion, databaseBytes: catalog.databaseBytes, ledgerCount: identity.ledgerCount,
       ledgerDigest: identity.ledgerDigest, heldBefore: identity.heldBefore, buildRevision,
       tableDataEntries: verified.tableDataEntries, verification: verified.verification,

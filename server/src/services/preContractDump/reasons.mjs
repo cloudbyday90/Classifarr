@@ -30,6 +30,13 @@ export const DUMP_TRANSIENT_REASONS = Object.freeze([
   'storage_write_failed',
 ]);
 
+/**
+ * A backup saved as `failed` with one of these may be replaced by the administrator's own: the
+ * tools cannot run here, it did not finish in time, or it still failed after the automatic
+ * retries (a transient reason is only saved as `failed` once they are used up).
+ */
+const DUMP_ATTESTABLE_REASONS = new Set([...DUMP_UNAVAILABLE_REASONS, 'dump_timeout', ...DUMP_TRANSIENT_REASONS]);
+
 const VERIFY_REASONS = new Set(['verify_list_failed', 'verify_table_count_mismatch', 'verify_read_failed']);
 
 /** Every reason a `pre_contract_dump` work row may carry. */
@@ -49,6 +56,7 @@ export const DUMP_RETRY_BACKOFF_MS = Object.freeze([60_000, 120_000, 240_000]);
 export const isDumpReason = value => typeof value === 'string' && PRE_CONTRACT_DUMP_REASONS.includes(value);
 export const isDumpUnavailableReason = value => DUMP_UNAVAILABLE_REASONS.includes(value);
 export const isDumpPreconditionReason = value => DUMP_PRECONDITION_REASONS.includes(value);
+export const isDumpAttestableReason = value => DUMP_ATTESTABLE_REASONS.has(value);
 export const isDumpTransientReason = value => DUMP_TRANSIENT_REASONS.includes(value);
 
 /** Hold reasons that belong to the backup. While only these hold an update, the backup may run. */

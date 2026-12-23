@@ -294,6 +294,13 @@ describe('upgrade maintenance view', () => {
         { workKey: '20990101_000000_program.sql', revision: 5, dumpId: oldest.dumpId })
     })
 
+    it('after a backup that keeps failing: offers Retry and the attestation together', async () => {
+      api.getUpgradeStatus.mockResolvedValue(withBackup(backup({ status: 'failed', phase: null, reasonId: 'dump_failed' }), ['retry', 'attest']))
+      await render()
+      expect(wrapper.find('[data-test="backup-retry"]').exists()).toBe(true)
+      expect(wrapper.get('[data-test="backup-attest"]').text()).toMatch(/Select Retry to try again, or confirm below/)
+    })
+
     it('when Classifarr cannot back up here: explains why and accepts an attestation only with the exact typed phrase', async () => {
       api.getUpgradeStatus.mockResolvedValue(withBackup(backup({ status: 'failed', phase: null, reasonId: 'pg_dump_missing' }), ['retry', 'attest']))
       api.runUpgradeBackupAction.mockResolvedValue({ accepted: true, changed: true, work: { status: 'complete' } })

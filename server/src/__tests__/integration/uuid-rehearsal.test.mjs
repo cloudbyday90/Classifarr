@@ -13,8 +13,8 @@ import { createRunId, toReceiptJson, validateReceipt } from '../../scripts/uuidR
  * Durations are recorded in the receipt but never asserted here.
  */
 
-const EXPECTED_CHECKS = ['source_matches_pinned_release', 'id_fields_declared', 'amplified_references_resolve', 'migration_time_budget', 'ledger_complete',
-  'evidence_unchanged_by_migration', 'references_after_migration', 'restore_matches_source', 'restore_matches_pinned_release',
+const EXPECTED_CHECKS = ['source_matches_pinned_release', 'id_fields_declared', 'amplified_references_resolve', 'migration_time_budget',
+  'preparation_step_time', 'ledger_complete', 'evidence_unchanged_by_migration', 'references_after_migration', 'restore_matches_source', 'restore_matches_pinned_release',
   'restore_ledger', 'evidence_unchanged_by_restore', 'restore_counts_and_references', 'interruption_pending_files',
   'interruption_gated_boundaries'];
 

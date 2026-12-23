@@ -177,13 +177,18 @@ marked as needing a backup. Before such an update is applied, Classifarr backs u
 the whole database on its own, while it waits in upgrade maintenance mode, and
 verifies the backup: it reads back the backup's table of contents, checks that
 every table is in it, reads the whole backup once and records its checksum. The
-update continues only with a verified backup made for exactly this update in the
-last 60 minutes. No backup is taken when no such update is waiting.
+update continues only with a verified backup made for exactly this update and
+finished in the last 60 minutes. No backup is taken when no such update is waiting.
 
 - **Where:** in the `schema-upgrade-backups` folder inside Classifarr's data folder
   (`/app/data/schema-upgrade-backups` in the container). The folder and files are
   readable only by Classifarr's user. Backups are not encrypted, so treat the
-  folder like the database itself.
+  folder like the database itself. To keep them elsewhere, set
+  `SCHEMA_UPGRADE_BACKUP_DIR` in the container's environment to a full path on a
+  mapped volume, for example `/backups/schema-upgrade-backups`. Classifarr creates
+  that last folder itself; the folder above it must exist and be writable by
+  Classifarr's user. A folder that already exists must belong to that user and be
+  private to it. Backups already kept in the old folder are not moved.
 - **Progress:** the upgrade page shows the bytes written, the time taken and the
   time limit while the backup runs, then the verification.
 - **Disk space:** a backup starts only when the free space is at least the
@@ -191,10 +196,14 @@ last 60 minutes. No backup is taken when no such update is waiting.
   and how much is free, and the backup starts on its own once enough space is free.
 - **Time limit:** between 10 and 60 minutes depending on the database size. A
   backup that takes longer is stopped and its partial file is removed; an
-  administrator can select Retry.
+  administrator can select Retry, or confirm a backup taken by other means.
 - **Failures:** a failed backup or verification is retried automatically up to
   three times, after 1, 2 and 4 minutes. After that, and after a cancel, a full
-  disk or a timeout, the update waits until an administrator selects Retry.
+  disk or a timeout, the update waits until an administrator selects Retry. When
+  the retries are used up or the time limit was reached, an administrator can
+  instead confirm a backup taken by other means, as below. A warning from
+  PostgreSQL that the database's collation version changed, common after the
+  database server moved to another system, does not fail a backup.
 - **Cancel:** Cancel backup stops the backup at once and removes the partial file.
   The update stays held until an administrator selects Retry.
 - **How many are kept:** at most two. When two are kept, the oldest is removed
@@ -204,8 +213,9 @@ last 60 minutes. No backup is taken when no such update is waiting.
   update that is about to run is never deleted.
 - **When Classifarr cannot back up:** for example without the backup tools, with
   an encrypted database connection, when the database account cannot read every
-  table, or when the backup folder cannot be created. The page names the cause.
-  Fix it and Classifarr checks again on its own, or an administrator can confirm on
+  table, when the backup folder cannot be created, or when the backup keeps failing
+  or takes too long. The page names the cause. Fix it (Classifarr then checks again
+  on its own, or after Retry), or an administrator can confirm on
   the page that a current backup of this database was taken by other means, by
   typing the confirmation phrase shown. The confirmation applies to this update
   only, expires after 60 minutes, and is recorded with the administrator's account
@@ -219,8 +229,8 @@ Classifarr checks again, by itself, that:
 
 - the existing records this update needs are prepared and verified, and no
   administrator paused that preparation;
-- a verified backup made for exactly this update and the current database in the
-  last 60 minutes exists in the backup folder, or an administrator confirmed a
+- a verified backup made for exactly this update and the current database, finished
+  in the last 60 minutes, exists in the backup folder, or an administrator confirmed a
   backup taken by other means for this update (a saved backup status alone is not
   enough);
 - no administrator cancelled applying the update, and it is not waiting for Retry.
@@ -312,6 +322,13 @@ lost and cannot be undone.
   was. A restore that fails, times out or is interrupted is rolled back the same way;
   the page names the cause and the restore can be started again. While it runs,
   sign-in waits until it finishes.
+- **Disk space:** the current data stays on disk until the restore is complete, so
+  the restore needs free space of about the database size times 1.2 plus 1 GiB on
+  the disk that holds the database. With the bundled database Classifarr checks this
+  and, when there is too little, shows both numbers and does not start. It cannot
+  see the disk of an external database server; the page then says how much to have
+  free there.
+- **While a backup is being prepared or taken:** starting a restore stops it first.
 - **Afterwards:** the database is back to how it was before the update. The update
   is saved as cancelled, so the running version does not apply it again until an
   administrator selects Retry the update. To keep the restored database, start the

@@ -38,9 +38,19 @@ describe('upgrade backup presentation', () => {
     expect(describeUpgradeBackup(backup({ status: 'complete', attestation: { attestedAt: '2026-12-11T12:00:00.000Z', username: 'admin' } })).progress)
       .toMatch(/^admin confirmed a backup taken by other means at .+ This confirmation applies to this update only and expires after 60 minutes\.$/)
     const unavailable = describeUpgradeBackup(backup({ status: 'failed', reasonId: 'role_cannot_read_all_tables' }))
-    expect(unavailable).toMatchObject({ unavailable: true, reason: UPGRADE_BACKUP_REASON_COPY.role_cannot_read_all_tables })
-    expect(describeUpgradeBackup(backup({ status: 'failed', reasonId: 'dump_timeout' })).unavailable).toBe(false)
+    expect(unavailable).toMatchObject({ reason: UPGRADE_BACKUP_REASON_COPY.role_cannot_read_all_tables })
+    expect(unavailable.attestationHelp).toMatch(/^Fix the cause above and Classifarr checks again on its own/)
+    // A backup that keeps failing: retry, or confirm one's own backup.
+    for (const reasonId of ['dump_timeout', 'dump_failed']) {
+      expect(describeUpgradeBackup(backup({ status: 'failed', reasonId })).attestationHelp).toMatch(/^Select Retry to try again, or confirm below/)
+    }
     expect(describeUpgradeBackup(backup({ status: 'failed', reasonId: 'storage_full' })).storageFull).toBeNull()
+  })
+
+  it('names the standard folder only when backups are kept there', () => {
+    expect(describeUpgradeBackup(backup()).location).toMatch(/In the standard setup this is the schema-upgrade-backups folder/)
+    const custom = describeUpgradeBackup(backup({ location: '/backups/upgrade' })).location
+    expect(custom).toMatch(/^Classifarr saves upgrade backups in \/backups\/upgrade\. Backups are not encrypted/)
   })
 
   it('names the last problem from either reason set', () => {

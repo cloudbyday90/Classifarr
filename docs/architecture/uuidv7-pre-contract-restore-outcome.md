@@ -37,6 +37,20 @@ rejection carries only `failure` (`cancelled`, `timeout`, `stderr`, `output_limi
 `spawn`, `exit`) and `spawnCode`; no tool text is kept. pg_restore runs with
 `PATH=/usr/bin:/bin` and `LANG=C`; psql gets the pool's connection parameters only, with
 statement and lock timeouts lifted for its own connection and notices kept on the server.
+psql's collation version warning is the one stderr output accepted, by the same filter as
+[the backup's](uuidv7-pre-contract-dump-design.md#the-tool-child).
+
+### Free space
+
+The old data stays until `COMMIT`, so the restore writes a whole second copy beside it.
+`space.mjs` requires `ceil(databaseBytes × 1.2) + 1 GiB`, as for a backup, free on the disk of
+the server's `data_directory`, using the database size in the manifest. It is checked when an
+administrator asks (409 `UPGRADE_RESTORE_SPACE_INSUFFICIENT`, in normal mode before the restart)
+and again after the backup is verified, just before the marker is written
+(`space_insufficient`). Only a server at a loopback address or a socket path can be measured.
+For any other, or when the folder is not visible here, the free space is unknown: the page
+states what the restore needs and does not refuse. The write-ahead log of the restore is
+covered only by the reserve, and a restore that still fills the disk is rolled back.
 
 ### Authority and what the restore replaces
 
@@ -163,6 +177,8 @@ ran the real `pg_restore` and `psql` inside the container through the same pipel
   `lint:docs`, `inventory:ownership:check`, `check-copyright`, `migration:check`,
   `test:tooling:migrations` and `git diff --check` pass.
 - Not run in this unit: an image build or the selected deployment drill.
+- Added December 23, 2026: the free space check and the accepted collation warning, with unit
+  and page tests, and a real restore on a database with a changed collation version.
 - Added December 23, 2026: the restore ran on a built image, and its index builds no longer
   use parallel workers, which had left under 1 MB of a default container's shared memory
   free. See the [Phase 0 outcome](uuidv7-phase-0-outcome.md#in-app-restore).

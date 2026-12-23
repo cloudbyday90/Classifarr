@@ -251,6 +251,15 @@ On a run with ten or more copies, a file over `MIGRATION_REHEARSAL_BUDGET_MS` (3
 With fewer copies durations are recorded and the check reads `recorded`. The CI test never
 asserts timing.
 
+### Preparation steps
+
+Every reconciler batch of the main migration is timed, and the receipt keeps the number of
+steps and the slowest one per enrolment (`migration.reconcileSteps`). On a run with ten or more
+copies a step over 1 second fails `preparation_step_time`, naming the enrolment: the
+application stops a statement after 5 seconds, and a fifth of that leaves room for slower
+disks. The remedy is an index in the file that adds the column. With fewer copies, or with
+nothing to prepare, the check reads `recorded`.
+
 ## Interruption
 
 **(a) Every pending file.** On the restored copy, before the migration, each pending file in
@@ -258,7 +267,8 @@ order is started through a runner whose database client terminates its own sessi
 (`pg_terminate_backend(pid, 5000)` from the container's admin connection) once, at a point
 chosen by the seeded generator: before the file's SQL, while it runs (after a random delay
 up to the file's measured duration; if the SQL finishes first, before the ledger row),
-before the ledger row, or before the commit. The ledger and catalog must be unchanged by
+before the ledger row, or before the commit. If the SQL finishes while its session is being
+terminated, the attempt waits for the termination, so it cannot commit first. The ledger and catalog must be unchanged by
 the attempt, a rerun must apply the file, and after the last file the ledger and catalog
 must equal the uninterrupted run's, and the evidence digests the source's.
 
@@ -315,7 +325,7 @@ and over-budget flag, holds, reconcile ticks and evidence requests; both interru
 records; and every check with `passed`, `failed`, `skipped` or `recorded`.
 
 Checks: `source_matches_pinned_release`, `id_fields_declared`, `amplified_references_resolve` (k > 1),
-`migration_time_budget`, `ledger_complete`, `evidence_unchanged_by_migration`,
+`migration_time_budget`, `preparation_step_time`, `ledger_complete`, `evidence_unchanged_by_migration`,
 `references_after_migration`, `restore_matches_source`, `restore_matches_pinned_release`,
 `restore_ledger`, `evidence_unchanged_by_restore`, `restore_counts_and_references`,
 `interruption_pending_files`, `interruption_gated_boundaries`, and

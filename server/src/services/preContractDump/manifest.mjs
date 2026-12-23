@@ -12,7 +12,11 @@ import { isAttestationId, isDumpId } from './storage.mjs';
  */
 export const PRE_CONTRACT_DUMP_CONTRACT = 'classifarr.pre-contract-dump.v1';
 export const PRE_CONTRACT_ATTESTATION_CONTRACT = 'classifarr.pre-contract-attestation.v1';
-/** Evidence must be this recent when the update applies. The automatic re-run follows within seconds. */
+/**
+ * Evidence must be this recent when the update applies. The automatic re-run follows within
+ * seconds of a backup's completion, which is where the time starts: a slow backup is as good as a
+ * quick one, because nothing but its own bookkeeping writes in upgrade maintenance.
+ */
 export const PRE_CONTRACT_EVIDENCE_FRESHNESS_MS = 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -26,6 +30,7 @@ const dumpManifestSchema = z.strictObject({
   contract: z.literal(PRE_CONTRACT_DUMP_CONTRACT),
   dumpId: z.string().refine(isDumpId),
   createdAt: instant,
+  completedAt: instant,
   bytes: count.positive(),
   sha256: hex64,
   serverVersionNum: count,
@@ -99,7 +104,8 @@ const invalid = reason => Object.freeze({ valid: false, reason });
 function checkIdentityAndAge(record, identity, now, freshnessMs) {
   if (record.ledgerDigest !== identity?.ledgerDigest) return invalid('ledger_changed');
   if (record.heldBefore !== identity?.heldBefore) return invalid('different_contract');
-  const age = now.getTime() - Date.parse(record.createdAt);
+  // An attestation has one time; a backup's age counts from when it was finished and verified.
+  const age = now.getTime() - Date.parse(record.completedAt ?? record.createdAt);
   if (age < -CLOCK_SKEW_MS) return invalid('created_in_future');
   if (age > freshnessMs) return invalid('stale');
   return null;
@@ -108,7 +114,7 @@ function checkIdentityAndAge(record, identity, now, freshnessMs) {
 /**
  * Whether a dump is the contract's admission evidence. Valid means: the manifest parses; both
  * verifications are `ok`; the dump file exists with the recorded byte length; `ledgerDigest`
- * equals the current ledger's; `heldBefore` is the gated file about to run; and `createdAt`
+ * equals the current ledger's; `heldBefore` is the gated file about to run; and `completedAt`
  * is within the freshness window. The hash was verified when the dump was written and is not
  * recomputed here.
  *

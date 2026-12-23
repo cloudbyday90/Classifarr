@@ -41,13 +41,14 @@ beforeEach(() => {
   listRestoreCandidates.mockResolvedValue([candidate]);
 });
 
-function service({ environment = {}, canRestart = () => true, appliedAt = { [HELD]: '2026-12-13T11:00:00.000Z' }, rows = [] } = {}) {
+function service({ environment = {}, canRestart = () => true, appliedAt = { [HELD]: '2026-12-13T11:00:00.000Z' }, rows = [],
+  freeBytes = 1e12 } = {}) {
   const database = createRestoreWorkDatabase({ ledger: LEDGER, appliedAt, rows });
   const restart = jest.fn();
   const scheduled = [];
   const log = logger();
   const restore = createPreContractRestoreService({ database, storage: { root: '/app/data/schema-upgrade-backups' }, environment,
-    canRestart, restart, releaseMap: () => null, logger: log, now: () => new Date('2026-12-13T12:00:00.000Z'),
+    readFreeBytes: async () => freeBytes, canRestart, restart, releaseMap: () => null, logger: log, now: () => new Date('2026-12-13T12:00:00.000Z'),
     schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }) });
   return { database, restart, scheduled, log, restore };
 }
@@ -98,6 +99,18 @@ describe('normal mode: request, then restart', () => {
     expect((await s.restore.confirmRestart({ ...action, revision: 1 }, {})).outcome).toBe('unchanged');
     expect((await s.restore.cancel({ ...action, revision: 1 }, {})).outcome).toBe('unavailable');
     expect(s.scheduled).toHaveLength(1);
+  });
+
+  test('a request without enough free space is refused before any restart, and the card shows both numbers', async () => {
+    const needed = Math.ceil(4096 * 1.2) + 1024 ** 3;
+    const action = { workKind: 'pre_contract_restore', workKey: DUMP_ID, revision: 0, confirmation: '0a1b2c3d' };
+    const full = service({ freeBytes: needed - 1 });
+    expect((await full.restore.readStatus()).candidates[0].space).toEqual({ neededBytes: needed, availableBytes: needed - 1 });
+    expect(await full.restore.request(action, {})).toEqual({ outcome: 'space_insufficient', work: null });
+    expect(full.database.row(DUMP_ID)).toBeNull();
+    const unknown = service({ freeBytes: null });
+    expect((await unknown.restore.readStatus()).candidates[0].space).toEqual({ neededBytes: needed, availableBytes: null });
+    expect((await unknown.restore.request(action, {})).outcome).toBe('changed');
   });
 
   test('cancel withdraws a waiting request on the revision shown', async () => {
@@ -374,6 +387,7 @@ describe('upgrade restore routes', () => {
     [{ outcome: 'not_found', work: null }, 404, 'UPGRADE_WORK_NOT_FOUND'],
     [{ outcome: 'unavailable', work: null }, 409, 'UPGRADE_WORK_ACTION_UNAVAILABLE'],
     [{ outcome: 'confirmation_mismatch', work: null }, 400, 'UPGRADE_RESTORE_CONFIRMATION_REQUIRED'],
+    [{ outcome: 'space_insufficient', work: null }, 409, 'UPGRADE_RESTORE_SPACE_INSUFFICIENT'],
   ])('a %j result answers %s', async (outcome, status, code) => {
     expect((await request(fixture({ outcome }).app).post('/api/upgrade/restore/start').send(BODY).expect(status)).body.code).toBe(code);
   });

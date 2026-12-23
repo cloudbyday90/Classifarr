@@ -18,6 +18,7 @@ const FAILURES = Object.freeze({
   not_found: [404, 'UPGRADE_WORK_NOT_FOUND', 'This backup cannot be restored here.'],
   unavailable: [409, 'UPGRADE_WORK_ACTION_UNAVAILABLE', 'The backup restore cannot be changed now.'],
   confirmation_mismatch: [400, 'UPGRADE_RESTORE_CONFIRMATION_REQUIRED', 'Type the backup\'s short id exactly as shown.'],
+  space_insufficient: [409, 'UPGRADE_RESTORE_SPACE_INSUFFICIENT', 'There is not enough free disk space to restore this backup.'],
 });
 
 /**

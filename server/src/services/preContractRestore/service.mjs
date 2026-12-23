@@ -9,6 +9,7 @@ import { createPreContractStorage } from '../preContractDump/storage.mjs';
 import { checkRestoreAvailability, isRestoreConfirmation, listRestoreCandidates, readRecentlyApplied, restoreShortId,
   RESTORE_SHORT_ID_LENGTH } from './availability.mjs';
 import { describeRestoreTarget, readReleaseMigrationMap } from './releaseMap.mjs';
+import { assessRestoreSpace, describeRestoreSpace, readDatabaseFreeBytes } from './space.mjs';
 import { changeRestoreWork, OPEN_RESTORE_STATUSES, readRestoreRows } from './workRow.mjs';
 
 /** A backup is offered in normal mode while the update it preceded was applied this many days ago or less. */
@@ -32,7 +33,7 @@ const RESTART_DELAY_MS = 750;
  */
 export function createPreContractRestoreService({ database = defaultDatabase, storage = createPreContractStorage(),
   environment = process.env, platform = process.platform, tools, run, canExecute, releaseMap = () => readReleaseMigrationMap(),
-  canRestart = canRequestRegisteredShutdown, restart = () => requestRegisteredShutdown('restore_requested', UPGRADE_RESTORE_RESTART_EXIT),
+  readFreeBytes = () => readDatabaseFreeBytes({ database }), canRestart = canRequestRegisteredShutdown, restart = () => requestRegisteredShutdown('restore_requested', UPGRADE_RESTORE_RESTART_EXIT),
   now = () => new Date(), monotonicNow = () => performance.now(), logger = createLogger('PreContractRestore'),
   schedule = (callback, delayMs) => setTimeout(callback, delayMs) }) {
   let availability = null;
@@ -82,6 +83,7 @@ export function createPreContractRestoreService({ database = defaultDatabase, st
   /** The card's restore section. */
   async function readStatus() {
     const [rows, candidates, ready] = await Promise.all([readRestoreRows(database), readCandidates(), readAvailability()]);
+    const freeBytes = candidates.length ? await readFreeBytes() : null;
     const open = rows.find(row => OPEN_RESTORE_STATUSES.includes(row.status)) ?? null;
     const canRestartNow = !restarting && open?.status === 'pending' && canRestart();
     return {
@@ -91,6 +93,7 @@ export function createPreContractRestoreService({ database = defaultDatabase, st
       offerDays: RESTORE_OFFER_DAYS,
       shortIdLength: RESTORE_SHORT_ID_LENGTH,
       candidates: candidates.map(candidate => ({ ...candidate, target: { ...candidate.target, releases: [...candidate.target.releases] },
+        space: describeRestoreSpace({ databaseBytes: candidate.databaseBytes, freeBytes }),
         revision: rows.find(row => row.workKey === candidate.dumpId)?.revision ?? 0 })),
       request: presentRequest(open),
       restarting,
@@ -113,6 +116,13 @@ export function createPreContractRestoreService({ database = defaultDatabase, st
     const candidate = (await readCandidates()).find(item => item.dumpId === action.workKey);
     if (!candidate) return { outcome: 'not_found', work: null };
     if (!isRestoreConfirmation(candidate.dumpId, action.confirmation)) return { outcome: 'confirmation_mismatch', work: null };
+    // Refused here rather than after a restart; upgrade maintenance checks again before it writes.
+    const space = assessRestoreSpace({ databaseBytes: candidate.databaseBytes, freeBytes: await readFreeBytes() });
+    if (!space.enough) {
+      warn('There is not enough free disk space to restore the backup', { dumpId: candidate.dumpId, neededBytes: space.neededBytes,
+        availableBytes: space.availableBytes });
+      return { outcome: 'space_insufficient', work: null };
+    }
     const by = userOf(user);
     const details = { heldBefore: candidate.heldBefore, ledgerDigest: candidate.ledgerDigest, ledgerCount: candidate.ledgerCount,
       bytes: candidate.bytes, databaseBytes: candidate.databaseBytes, dumpCreatedAt: candidate.createdAt,

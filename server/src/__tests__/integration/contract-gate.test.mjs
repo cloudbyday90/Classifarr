@@ -171,7 +171,8 @@ describe('the contract gate on a disposable template0 database', () => {
   async function backUp(minutesOld = 1, heldBefore = CONTRACT) {
     const createdAt = new Date(Date.now() - minutesOld * 60_000);
     const current = await ledger();
-    manifests.push(buildDumpManifest({ dumpId: newEntryId('pcd', createdAt), createdAt: createdAt.toISOString(), bytes: 4096,
+    manifests.push(buildDumpManifest({ dumpId: newEntryId('pcd', createdAt), createdAt: createdAt.toISOString(),
+      completedAt: createdAt.toISOString(), bytes: 4096,
       sha256: 'f'.repeat(64), serverVersionNum: 180004, pgDumpVersion: '18.4', databaseBytes: 1_000_000,
       ledgerCount: current.length, ledgerDigest: computeLedgerDigest(current), heldBefore, buildRevision: 'unknown',
       tableDataEntries: 3, verification: { list: 'ok', readThrough: 'ok' } }));

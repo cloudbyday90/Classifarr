@@ -20,7 +20,7 @@ export async function readRestoreManifest(storage, dumpId) {
   if (!manifest || manifest.dumpId !== dumpId) return { manifest: null, reasonId: 'manifest_invalid' };
   let file = null;
   try { file = await storage.stat(`${dumpId}.dump`); } catch { file = null; }
-  const validity = isDumpValidForContract({ manifest, file, now: new Date(Date.parse(manifest.createdAt)),
+  const validity = isDumpValidForContract({ manifest, file, now: new Date(Date.parse(manifest.completedAt)),
     identity: { heldBefore: manifest.heldBefore, ledgerDigest: manifest.ledgerDigest }, freshnessMs: Number.POSITIVE_INFINITY });
   if (!validity.valid) return { manifest, reasonId: VALIDITY_REASONS[validity.reason] ?? 'manifest_invalid' };
   return { manifest, reasonId: null };

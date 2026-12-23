@@ -44,6 +44,17 @@ describe('upgrade restore panel', () => {
     expect(wrapper.find('[data-test="restore-open"]').exists()).toBe(false)
   })
 
+  it('shows the free space a restore needs when there is too little', async () => {
+    const [candidate] = restore().candidates
+    const withSpace = availableBytes => restore({ candidates: [{ ...candidate, space: { neededBytes: 2 * 1024 ** 3, availableBytes } }] })
+    wrapper = mount(UpgradeRestorePanel, { props: { restore: withSpace(1024 ** 3) } })
+    expect(wrapper.get('[data-test="restore-space"]').text()).toMatch(/needs 2\.0 GiB of free disk space for the database; 1\.0 GiB is free now/)
+    await wrapper.setProps({ restore: withSpace(null) })
+    expect(wrapper.get('[data-test="restore-space"]').text()).toMatch(/cannot see the free disk space/)
+    await wrapper.setProps({ restore: withSpace(3 * 1024 ** 3) })
+    expect(wrapper.find('[data-test="restore-space"]').exists()).toBe(false)
+  })
+
   it('while restoring: progress and Stop and roll back; the request revision is sent', async () => {
     wrapper = mount(UpgradeRestorePanel, { props: { restore: restore({
       request: { workKey: DUMP_ID, revision: 3, status: 'running', requestedBy: 'admin' },

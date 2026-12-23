@@ -330,6 +330,7 @@ function memoryStorage(manifests) {
 }
 
 const manifest = (overrides = {}) => buildDumpManifest({ dumpId: 'pcd-20261212T115500Z-0a1b2c3d', createdAt: minutesAgo(5).toISOString(),
+  completedAt: minutesAgo(5).toISOString(),
   bytes: 4096, sha256: 'f'.repeat(64), serverVersionNum: 180004, pgDumpVersion: '18.4', databaseBytes: 1_000_000,
   ledgerCount: LEDGER.length, ledgerDigest: DIGEST, heldBefore: FILE, buildRevision: 'unknown', tableDataEntries: 4,
   verification: { list: 'ok', readThrough: 'ok' }, ...overrides });
@@ -373,7 +374,7 @@ describe('the runner gate admission', () => {
   });
 
   test('a stale dump holds with dump_stale', async () => {
-    const { result } = await admitWith({ work: RECONCILED, manifests: [manifest({ createdAt: minutesAgo(61).toISOString() })] });
+    const { result } = await admitWith({ work: RECONCILED, manifests: [manifest({ completedAt: minutesAgo(61).toISOString() })] });
     expect(result.reasons).toEqual(['dump_stale']);
   });
 

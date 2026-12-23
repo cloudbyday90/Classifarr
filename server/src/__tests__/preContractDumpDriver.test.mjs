@@ -86,11 +86,11 @@ beforeEach(async () => {
 afterEach(async () => { await fs.rm(path.dirname(root), { recursive: true, force: true }); });
 
 /** A fake verified backup: the files a real one leaves, with a valid manifest. */
-const writeBackup = async ({ dumpId, heldBefore = HELD, ledgerDigest = DIGEST, createdAt = clock().toISOString(), bytes = 64 }) => {
+const writeBackup = async ({ dumpId, heldBefore = HELD, ledgerDigest = DIGEST, createdAt = clock().toISOString(), completedAt = createdAt, bytes = 64 }) => {
   await storage.prepare();
   // 0600 like a real backup: on POSIX the storage refuses files others can read.
   await fs.writeFile(path.join(root, `${dumpId}.dump`), Buffer.alloc(bytes, 1), { mode: 0o600 });
-  const manifest = buildDumpManifest({ dumpId, createdAt, bytes, sha256: 'e'.repeat(64), serverVersionNum: 180004,
+  const manifest = buildDumpManifest({ dumpId, createdAt, completedAt, bytes, sha256: 'e'.repeat(64), serverVersionNum: 180004,
     pgDumpVersion: '18.4', databaseBytes: 1000, ledgerCount: 2, ledgerDigest, heldBefore, buildRevision: 'unknown',
     tableDataEntries: 10, verification: { list: 'ok', readThrough: 'ok' } });
   await storage.writeJsonAtomic(`${dumpId}.manifest.json`, manifest);
@@ -370,6 +370,56 @@ describe('administrator cancel and replay', () => {
     expect(await s.driver.runIfDue(target())).toEqual({ ran: false, reason: 'not_due' });
   });
 
+  /** A backup held inside its first check (the tools' versions) until `go` is called. */
+  function heldInPreconditions(options = {}) {
+    let go;
+    const gate = new Promise(resolve => { go = resolve; });
+    const run = jest.fn(async (...args) => { await gate; return versionRun(...args); });
+    return { ...setup({ run, ...options }), run, go };
+  }
+
+  test('a restore stops a backup that is still getting ready: nothing is taken or counted, and it runs after the restore', async () => {
+    const s = heldInPreconditions();
+    const running = s.driver.runIfDue(target());
+    await until(() => s.run.mock.calls.length === 1);
+    expect(s.driver.isRunning()).toBe(false);
+    const stopped = s.driver.interrupt();
+    // The version check itself is told to stop, so the restore does not wait for it.
+    expect(s.run.mock.calls[0][2].signal.aborted).toBe(true);
+    s.go();
+    await stopped;
+    expect(await running).toEqual({ ran: false, reason: 'interrupted' });
+    expect(s.take).not.toHaveBeenCalled();
+    expect(s.database.row).toMatchObject({ status: 'pending', reason_id: null, attempts: 0 });
+    expect((await s.driver.runIfDue(target())).outcome).toBe('complete');
+  });
+
+  test('a restore that arrives while the backup is being marked as running stops it before pg_dump starts', async () => {
+    const s = setup({ takeDump: jest.fn() });
+    const { query } = s.database;
+    let stopped;
+    s.database.withTransaction.mockImplementation(async work => {
+      const result = await work({ query });
+      if (s.database.row?.status === 'running' && !stopped) stopped = s.driver.interrupt();
+      return result;
+    });
+    expect(await s.driver.runIfDue(target())).toEqual({ ran: true, outcome: 'stopped' });
+    await stopped;
+    expect(s.take).not.toHaveBeenCalled();
+    expect(s.database.row).toMatchObject({ status: 'pending', reason_id: 'dump_interrupted', attempts: 0 });
+  });
+
+  test('stopping the process also ends a backup that is getting ready', async () => {
+    const s = heldInPreconditions();
+    const running = s.driver.runIfDue(target());
+    await until(() => s.run.mock.calls.length === 1);
+    const stopped = s.driver.stop();
+    s.go();
+    await stopped;
+    expect(await running).toEqual({ ran: false, reason: 'interrupted' });
+    expect(s.take).not.toHaveBeenCalled();
+  });
+
   test('actions for another file, or an unknown row, are not found', async () => {
     const s = setup();
     for (const name of ['cancel', 'retry', 'deleteOldest', 'attest']) {
@@ -404,8 +454,26 @@ describe('administrator attestation', () => {
     expect(s.driver.status().attestation).toEqual({ attestedAt: attestation.createdAt, username: 'admin' });
   });
 
+  test.each(['dump_timeout', 'dump_failed', 'verify_read_failed'])('after %s the administrator may confirm their own backup once automatic retries are used up', async reasonId => {
+    const s = setup({ takeDump: jest.fn(async () => { throw new PreContractDumpError(reasonId); }) });
+    const user = { userId: '7', username: 'admin' };
+    const attestable = () => s.driver.actions().find(entry => entry.id === 'attest').available;
+    await s.driver.runIfDue(target());
+    if (reasonId !== 'dump_timeout') {
+      expect(attestable()).toBe(false);
+      expect((await s.driver.attest(action(s.driver, { confirmation: 'I HAVE A BACKUP' }), user)).outcome).toBe('conflict');
+      for (const wait of [60_000, 120_000, 240_000]) { clock.advance(wait); await s.driver.runIfDue(target()); }
+    }
+    expect(s.driver.status()).toMatchObject({ status: 'failed', reasonId });
+    expect(attestable()).toBe(true);
+    const attested = await s.driver.attest(action(s.driver, { confirmation: 'I HAVE A BACKUP' }), user);
+    expect(attested).toMatchObject({ outcome: 'changed', work: { status: 'complete', evidence: 'attestation', unavailableReason: reasonId } });
+    expect((await readPreContractEvidence({ storage, identity: { heldBefore: HELD, ledgerDigest: DIGEST },
+      attestation: attestationFromWorkRow(attested.work), now: clock() })).status).toBe('valid');
+  });
+
   test('refused while Classifarr can take its own backup', async () => {
-    const s = setup({ takeDump: jest.fn(async () => { throw new PreContractDumpError('dump_timeout'); }) });
+    const s = setup({ takeDump: jest.fn(async () => { throw new PreContractDumpError('no_space_left'); }) });
     await s.driver.runIfDue(target());
     expect(s.driver.actions().find(entry => entry.id === 'attest')).toEqual({ id: 'attest', available: false, unavailableReason: 'backup_possible' });
     expect((await s.driver.attest(action(s.driver, { confirmation: 'I HAVE A BACKUP' }), { userId: '1', username: 'a' })).outcome)

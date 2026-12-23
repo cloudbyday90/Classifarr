@@ -6,8 +6,12 @@ import { compatibleMaintenanceEnvironment } from './embeddedCompatibleMaintenanc
 import { RESTORE_VERIFICATION_REQUIRED_EXIT, RESTORE_VERIFICATION_REQUIRED_MESSAGE } from '../utils/schemaMaintenanceFailure.mjs';
 import { SCHEMA_MAINTENANCE_HELD_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 
-/** One pre-runtime assessment using today's identity; not privilege separation. */
-export function startCompatibleStartupMaintenance({ spawnFn = spawn, report = () => {},
+/**
+ * One pre-runtime assessment using today's identity; not privilege separation. The worker gets a
+ * fixed environment and the one setting it shares with the application: where upgrade backups
+ * are kept. Without it a backup taken elsewhere is never found, and every start holds again.
+ */
+export function startCompatibleStartupMaintenance({ spawnFn = spawn, report = () => {}, environment = process.env,
   uid = process.getuid?.(), gid = process.getgid?.(), platform = process.platform,
 } = {}) {
   if (platform !== 'linux') throw new Error('compatible_startup_worker_environment_invalid');
@@ -16,7 +20,8 @@ export function startCompatibleStartupMaintenance({ spawnFn = spawn, report = ()
     cwd: '/app', shell: false, stdio: ['pipe', 'pipe', 'pipe'],
     timeout: 900_000, killSignal: 'SIGKILL',
     env: { ...compatibleMaintenanceEnvironment(),
-      POSTGRES_POOL_MAX: '1', POSTGRES_CONN_TIMEOUT_MS: '5000', POSTGRES_STATEMENT_TIMEOUT_MS: '5000' },
+      POSTGRES_POOL_MAX: '1', POSTGRES_CONN_TIMEOUT_MS: '5000', POSTGRES_STATEMENT_TIMEOUT_MS: '5000',
+      ...(environment.SCHEMA_UPGRADE_BACKUP_DIR ? { SCHEMA_UPGRADE_BACKUP_DIR: environment.SCHEMA_UPGRADE_BACKUP_DIR } : {}) },
   });
   const observed = observeEmbeddedMaintenance(child);
   return { ...observed, done: observed.done.then(result => {

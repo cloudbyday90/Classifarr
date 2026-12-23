@@ -7,8 +7,8 @@ import { ATTESTATION_CONFIRMATION, attestationFromWorkRow, attestationRowFields,
 import { removeAttempt, takeVerifiedDump } from './job.mjs';
 import { PRE_CONTRACT_EVIDENCE_FRESHNESS_MS, readBuildRevision, readPreContractEvidence } from './manifest.mjs';
 import { assessDumpConnection, assessDumpTools, PRE_CONTRACT_DUMP_TOOLS, probeDumpTools, readDumpCatalog } from './readiness.mjs';
-import { DUMP_RETRY_BACKOFF_MS, isDumpPreconditionReason, isDumpTransientReason, isDumpUnavailableReason,
-  MAX_DUMP_ATTEMPTS, PreContractDumpError } from './reasons.mjs';
+import { DUMP_RETRY_BACKOFF_MS, isDumpAttestableReason, isDumpPreconditionReason, isDumpTransientReason, MAX_DUMP_ATTEMPTS,
+  PreContractDumpError } from './reasons.mjs';
 import { oldestDeletableByAdministrator, planDumpRetention, PRE_CONTRACT_DUMP_SOAK_DAYS } from './retention.mjs';
 import { createPreContractStorage } from './storage.mjs';
 import { changePreContractDumpWork, ensurePreContractDumpWork, readPreContractDumpWork, readSoakedContracts,
@@ -42,6 +42,8 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
   let target = null;
   let row = null;
   let job = null;
+  // The check in progress, from its preconditions to the end of its backup: `{ controller, settled }`.
+  let starting = null;
   let oldest = null;
 
   // Upgrade maintenance keeps its log off the database: container log only.
@@ -135,9 +137,9 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
     warn('An upgrade backup was deleted', { dumpId: dump.dumpId, heldBefore: dump.heldBefore, why });
   }
 
-  async function checkPreconditions(identity) {
+  async function checkPreconditions(identity, signal) {
     try { await storage.prepare(); } catch { return { ok: false, reasonId: 'storage_unavailable' }; }
-    const probe = await probeDumpTools({ platform, tools, run, canExecute });
+    const probe = await probeDumpTools({ platform, tools, run, canExecute, signal });
     if (!probe.ok) return { ok: false, reasonId: probe.reason };
     const connection = assessDumpConnection(database.pool?.options);
     if (!connection.ok) return { ok: false, reasonId: connection.reason };
@@ -168,16 +170,17 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
         () => warn('Upgrade maintenance could not save the backup progress'));
   }
 
-  async function runJob(started, pre, identity) {
-    const controller = new AbortController();
+  async function runJob(started, pre, identity, controller) {
     let settle;
     const current = { controller, workKey: started.workKey, revision: started.revision, phase: 'dump', dumpId: null,
       bytesWritten: 0, startedAt: monotonicNow(), timeLimitMs: pre.timeLimitMs, databaseBytes: pre.catalog.databaseBytes,
-      cancelledBy: null, settled: new Promise(resolve => { settle = resolve; }) };
+      cancelledBy: controller.signal.aborted ? 'stop' : null, settled: new Promise(resolve => { settle = resolve; }) };
     job = current;
-    logger.info('Taking the pre-contract backup', { heldBefore: identity.heldBefore, databaseBytes: pre.catalog.databaseBytes,
-      timeLimitMs: pre.timeLimitMs });
     try {
+      // Stopped between the check and here: the row already says running, so it is put back below.
+      if (controller.signal.aborted) throw new PreContractDumpError('cancelled_by_administrator', { cancelled: true });
+      logger.info('Taking the pre-contract backup', { heldBefore: identity.heldBefore, databaseBytes: pre.catalog.databaseBytes,
+        timeLimitMs: pre.timeLimitMs });
       const manifest = await takeDump({ storage, tools, toolVersion: pre.probe.pgDump.version, connection: database.pool.options,
         catalog: pre.catalog, identity, buildRevision: readBuildRevision(environment), timeLimitMs: pre.timeLimitMs,
         signal: controller.signal, run, now,
@@ -227,7 +230,19 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
    */
   async function runIfDue(next) {
     target = next ?? target;
-    if (stopped || job || !target) return { ran: false, reason: 'not_due' };
+    if (stopped || job || starting || !target) return { ran: false, reason: 'not_due' };
+    let settle;
+    const controller = new AbortController();
+    starting = { controller, settled: new Promise(resolve => { settle = resolve; }) };
+    try {
+      return await startIfDue(controller);
+    } finally {
+      starting = null;
+      settle();
+    }
+  }
+
+  async function startIfDue(controller) {
     const identity = identityOf(target);
     let current = await ensurePreContractDumpWork(database, { workKey: identity.heldBefore, domain: target.domain,
       ledgerDigest: identity.ledgerDigest, ledgerCount: identity.ledgerCount });
@@ -254,11 +269,14 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
     }
     let pre;
     try {
-      pre = await checkPreconditions(identity);
+      pre = await checkPreconditions(identity, controller.signal);
     } catch {
+      if (controller.signal.aborted) return { ran: false, reason: 'interrupted' };
       warn('Upgrade maintenance could not check whether the backup can start; it checks again shortly');
       return { ran: false, reason: 'check_failed' };
     }
+    // Stopped meanwhile: nothing is saved (a stopped tool check is no reason) and no attempt counts.
+    if (controller.signal.aborted) return { ran: false, reason: 'interrupted' };
     if (!pre.ok) {
       await recordPrecondition(current, pre.reasonId, pre.details);
       await refreshOldest();
@@ -272,7 +290,7 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
         timeLimitMs: pre.timeLimitMs, neededBytes: pre.admission.neededBytes, availableBytes: pre.admission.availableBytes } }) });
     if (started.outcome !== 'changed') return { ran: false, reason: 'conflict' };
     current = started.work;
-    return runJob(current, pre, identity);
+    return runJob(current, pre, identity, controller);
   }
 
   const forTarget = action => Boolean(target) && action.workKey === target.heldBefore;
@@ -345,7 +363,8 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
 
   /**
    * Records the administrator's attestation, bound to this update and ledger. Only while the
-   * backup cannot run here (`dump_unavailable`), with the exact typed confirmation.
+   * backup cannot run here, did not finish in time or failed after its automatic retries, with the
+   * exact typed confirmation.
    */
   async function attest(action, user) {
     if (!forTarget(action)) return { outcome: 'not_found', work: null };
@@ -354,7 +373,7 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
     const result = await changePreContractDumpWork(database, { workKey: action.workKey, revision: action.revision,
       from: ['failed'], settled: work => work.status === 'complete' && work.evidence === 'attestation',
       change: current => {
-        if (!isDumpUnavailableReason(current.reasonId)) return null;
+        if (!isDumpAttestableReason(current.reasonId)) return null;
         attestation = newPreContractAttestation({ identity: identityOf(target), user, unavailableReason: current.reasonId,
           buildRevision: readBuildRevision(environment), now });
         return { status: 'complete', reasonId: null, attempts: 0,
@@ -403,8 +422,15 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
       entry('cancel', status === 'pending' || status === 'running', 'nothing_running'),
       entry('retry', status === 'failed' || status === 'cancelled', 'nothing_to_retry'),
       entry('delete_oldest', status === 'failed' && row.reasonId === 'storage_full' && Boolean(oldest), 'storage_not_full'),
-      entry('attest', status === 'failed' && isDumpUnavailableReason(row.reasonId), 'backup_possible'),
+      entry('attest', status === 'failed' && isDumpAttestableReason(row.reasonId), 'backup_possible'),
     ];
+  }
+
+  /** Ends the backup, or the check that would start it, and resolves once neither runs any more. */
+  function abort() {
+    if (job) job.cancelledBy = 'stop';
+    starting?.controller.abort();
+    return starting?.settled ?? Promise.resolve();
   }
 
   /** The backup's saved and live state for the page, or null when no update needs one. */
@@ -449,18 +475,15 @@ export function createPreContractDumpDriver({ database, storage = createPreContr
     status,
     isRunning: () => Boolean(job),
     /**
-     * Aborts a running backup before a restore, without stopping the driver: it is saved as
-     * pending without counting an attempt, and the next check after the restore decides again.
+     * Aborts a backup before a restore, without stopping the driver. A running one is saved as
+     * pending without counting an attempt; one still checking whether it can start does not start.
+     * The next check after the restore decides again.
      */
-    interrupt() {
-      if (job) { job.cancelledBy = 'stop'; job.controller.abort(); }
-      return job?.settled ?? Promise.resolve();
-    },
-    /** Aborts a running backup; it is saved as pending without counting an attempt. */
+    interrupt: abort,
+    /** The same when the process stops; no later check starts one. */
     stop() {
       stopped = true;
-      if (job) { job.cancelledBy = 'stop'; job.controller.abort(); }
-      return job?.settled ?? Promise.resolve();
+      return abort();
     },
   };
 }

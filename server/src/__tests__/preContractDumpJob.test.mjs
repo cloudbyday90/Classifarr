@@ -241,6 +241,18 @@ describe('one verified backup', () => {
       now: new Date('2026-12-11T12:30:00.000Z') }).valid).toBe(true);
   });
 
+  test('a backup that took hours is current when it finishes: its age counts from the end of the verification', async () => {
+    await storage.prepare();
+    let time = Date.parse('2026-12-11T12:00:00.000Z');
+    const run = fakeRun({ dump: async file => { await fs.writeFile(file, ARCHIVE); time += 50 * 60_000; }, read: async () => { time += 40 * 60_000; } });
+    const manifest = await take({ run, now: () => new Date(time) });
+    expect(manifest).toMatchObject({ createdAt: '2026-12-11T12:00:00.000Z', completedAt: '2026-12-11T13:30:00.000Z' });
+    const file = await storage.stat(`${DUMP_ID}.dump`);
+    const validAt = at => isDumpValidForContract({ manifest, file, identity: IDENTITY, now: new Date(at) });
+    expect(validAt('2026-12-11T14:29:00.000Z')).toEqual({ valid: true, reason: null });
+    expect(validAt('2026-12-11T14:31:00.000Z')).toEqual({ valid: false, reason: 'stale' });
+  });
+
   test.each([
     ['verification', { run: fakeRun({ list: 'garbage' }) }, 'verify_list_failed'],
     ['the dump', { run: fakeRun({ dump: async () => { throw toolError({ failure: 'timeout' }); } }) }, 'dump_timeout'],

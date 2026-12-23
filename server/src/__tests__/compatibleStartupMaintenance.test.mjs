@@ -34,6 +34,13 @@ test.each([[0, 'already_active'], [10, 'installed'], [20, 'deferred'], [75, null
   if (status) expect(f.report).toHaveBeenCalledWith(status, 'shared_identity', 'query_profiling');
   else expect(f.report).toHaveBeenCalledTimes(1);
 });
+test('the schema worker looks for upgrade backups where the application saves them', () => {
+  const start = values => { const f = fixture(); startCompatibleStartupMaintenance({ ...f, ...context, environment: values }); return f.spawnFn.mock.calls[0][2].env; };
+  const custom = start({ SCHEMA_UPGRADE_BACKUP_DIR: '/backups/schema-upgrade-backups', API_KEY_SECRET: 'private', BACKUP_DIR: '/elsewhere' });
+  expect(custom.SCHEMA_UPGRADE_BACKUP_DIR).toBe('/backups/schema-upgrade-backups');
+  expect(Object.keys(custom)).toEqual([...Object.keys(start({})), 'SCHEMA_UPGRADE_BACKUP_DIR']);
+  for (const value of [undefined, '']) expect(start({ SCHEMA_UPGRADE_BACKUP_DIR: value })).not.toHaveProperty('SCHEMA_UPGRADE_BACKUP_DIR');
+});
 test.each(['output_overflow', 'spawn_error', 'signal', 'stream_error'])('never hides child lifecycle failure %s', async kind => {
   const f = fixture(), job = startCompatibleStartupMaintenance({ ...f, ...context });
   if (kind === 'output_overflow') f.child.stderr.emit('data', Buffer.alloc(65537));

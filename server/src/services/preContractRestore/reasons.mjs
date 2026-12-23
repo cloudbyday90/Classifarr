@@ -32,6 +32,7 @@ export const RESTORE_UNUSABLE_REASONS = Object.freeze([
 
 /** The restore ran or was about to and did not complete; the database is unchanged and Retry is offered. */
 export const RESTORE_RUN_REASONS = Object.freeze([
+  'space_insufficient',
   'restore_failed',
   'restore_timeout',
   'restore_interrupted',

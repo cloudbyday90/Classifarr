@@ -22,14 +22,14 @@ progress and every decision an administrator has to make on the upgrade page. Th
 | --- | --- |
 | Dump runs only when the next pending file is gated and declares `requires=dump` | `pendingDumpGate` in `upgradeHoldAssessment.mjs` |
 | Verified by `pg_restore --list` (TOC parses, one `TABLE DATA` per base table counted before the dump), a full read-through to `/dev/null`, and a streamed SHA-256 | `verify.mjs` |
-| `isDumpValidForContract` checks manifest, both verifications, file length, ledger digest, held file and a 60-minute freshness window | `manifest.mjs` |
+| `isDumpValidForContract` checks manifest, both verifications, file length, ledger digest, held file and a freshness window of 60 minutes from when the backup was complete | `manifest.mjs` |
 | 0600 files in a 0700 directory, unencrypted, atomic writes with fsync and directory fsync on Linux; manifest last; manifest authoritative, row mirrors | `storage.mjs`, `job.mjs`, `workRow.mjs` |
 | At most two dumps; the third only after the oldest's contract was applied 14 days ago; otherwise `storage_full` with an administrator delete | `retention.mjs`, `driver.mjs` |
 | Free space at least `pg_database_size × 1.2 + 1 GiB` | `diskAdmission.mjs` |
 | Time bound `max(10 min, size / 2 MiB/s)` capped at 60 min, SIGKILL, partial removed | `diskAdmission.mjs`, `postgresToolChild.mjs`, `dump.mjs` |
 | Cancel aborts, deletes the partial, records cancelled; transient failures retried three times with backoff | `driver.mjs` |
 | Actions use the replay contract (work key and revision) | `workRow.mjs`, `routes/upgradeBackupActions.mjs` |
-| `dump_unavailable` with a specific reason and an attestation bound to one contract | `reasons.mjs`, `attestation.mjs` |
+| An attestation bound to one contract, where the dump cannot run, timed out or used up its retries | `reasons.mjs`, `attestation.mjs` |
 
 ## The tool child
 
@@ -42,6 +42,14 @@ child before it settles. `ingestionRepairBackup.mjs` re-exports it as
 `classifyStderr`, which keeps only a fixed class (`no_space`) of the first stderr chunk,
 never its text. Rejections now carry `failure` (`cancelled`, `timeout`, `stderr`,
 `output_limit`, `sink`, `spawn`, `exit`, `empty`) and `spawnCode`.
+
+**One accepted warning.** `stderrFilter` lets a caller accept named output; only the dump
+uses it, with `services/postgresToolWarnings.mjs`. PostgreSQL 18 prints a three-line warning
+at every connection to a database whose recorded collation version differs from the operating
+system's, and `client_min_messages` does not silence it (reproduced with the real tools). The
+filter accepts exactly those three lines, each matched whole. Any other text, an unfinished
+line at the end or a line over 1,024 characters still stops the child as `stderr`. The dump
+itself is unaffected by the mismatch and is verified as always.
 
 ## Commands and environment
 
@@ -64,7 +72,9 @@ dominate the size; the disk admission assumes no compression.
 `resolvePreContractDumpRoot(env)` returns `SCHEMA_UPGRADE_BACKUP_DIR` when set, else
 `/app/data/schema-upgrade-backups`, beside `/app/data/backups` and the PostgreSQL data
 directory in the host-mounted appdata (the same derivation as `BACKUP_DIR` and
-`LOG_DIR`). `prepare()` creates only the directory itself (mode 0700, never parents),
+`LOG_DIR`). The standard image starts its maintenance worker with a fixed environment, so
+`embeddedCompatibleStartupMaintenance.mjs` passes this one setting on; without it the worker
+would look in the default folder, never find the backup and hold every start again. `prepare()` creates only the directory itself (mode 0700, never parents),
 then refuses a symlink, a path that resolves elsewhere, another owner or any group or
 other permission bits (`storage_unavailable`). Files are created with
 `O_EXCL | O_NOFOLLOW` and mode 0600. Names follow one grammar,
@@ -96,6 +106,7 @@ limit and the cancellation signal.
   "contract": "classifarr.pre-contract-dump.v1",
   "dumpId": "pcd-20261211T120000Z-0a1b2c3d",
   "createdAt": "2026-12-11T12:00:00.000Z",
+  "completedAt": "2026-12-11T12:04:10.000Z",
   "bytes": 48213404,
   "sha256": "<64 hex>",
   "serverVersionNum": 180007,
@@ -110,7 +121,8 @@ limit and the cancellation signal.
 }
 ```
 
-`ledgerDigest` is the SHA-256 of `classifarr.schema-ledger.v1\n` followed by the applied
+`completedAt` is taken after both verifications, when the manifest is written, and may not be
+earlier than `createdAt`. `ledgerDigest` is the SHA-256 of `classifarr.schema-ledger.v1\n` followed by the applied
 migration file names sorted by code unit and joined with newlines, so it never depends
 on a database collation.
 
@@ -121,7 +133,9 @@ on a database collation.
 dump file (or null), the contract identity `{ heldBefore, ledgerDigest }`, the clock and
 the freshness window (60 minutes). Reasons in order: `manifest_invalid`, `unverified`,
 `file_missing`, `length_mismatch`, `ledger_changed`, `different_contract`,
-`created_in_future` (more than 5 minutes ahead), `stale`. The hash is not recomputed;
+`created_in_future` (more than 5 minutes ahead), `stale`. The age counts from `completedAt`:
+a dump and its verification may take longer than the window itself. An attestation's age
+counts from when it was given. The hash is not recomputed;
 it was verified when the dump was written. `readPreContractEvidence` evaluates every
 manifest in the directory, plus an attestation (below), and reports `valid`, `stale` or
 `none` with the newest valid evidence, never throwing.
@@ -177,6 +191,10 @@ check starts; the status route reads the driver's live state.
    retries wait for Retry. A process stop saves `pending` with `dump_interrupted`
    without counting an attempt.
 
+One `AbortController` covers all of it, from the preconditions on. A restore or a process stop
+aborts it wherever it is: during the preconditions nothing is saved and no dump starts, so a
+restore never waits for a whole backup.
+
 ## Retention
 
 At most two dumps are kept. Dumps for the identity about to run do not count and are
@@ -197,9 +215,15 @@ and to each verification tool run. A full disk reported by `pg_dump` or by a wri
 
 ## Attestation
 
-Offered only while the row is failed with a `dump_unavailable` reason:
-`platform_unsupported`, `pg_dump_missing`, `pg_dump_older_than_server`,
-`role_cannot_read_all_tables`, `connection_unsupported` or `storage_unavailable`. The
+Offered only while the row is failed with one of these reasons (`isDumpAttestableReason`):
+
+- the dump cannot run here: `platform_unsupported`, `pg_dump_missing`,
+  `pg_dump_older_than_server`, `role_cannot_read_all_tables`, `connection_unsupported` or
+  `storage_unavailable`;
+- it reached its time limit: `dump_timeout`;
+- it kept failing: a transient reason after its automatic retries.
+
+Not for a cancel, a full disk or full retention: those are for the administrator to clear. The
 administrator types `I HAVE A BACKUP`. The attestation (`classifarr.pre-contract-attestation.v1`:
 id, time, held file, ledger digest and count, build revision, user id and name, the
 unavailable reason and the fixed statement) is stored in the work row, which becomes
@@ -236,7 +260,7 @@ The upgrade page gains "Database backup for this update": the live progress line
 where backups are kept in plain words with the unencrypted note, the reason in fixed
 copy, needed and free disk space, Cancel backup and Retry, a two-step "Delete oldest
 upgrade backup" that names the backup and states the consequence, and, where the dump
-cannot run, the cause and the attestation form with the typed phrase. Unavailable
+cannot run or did not complete, the cause and the attestation form with the typed phrase. Unavailable
 actions keep their explanation in the Actions section.
 
 ## Ownership

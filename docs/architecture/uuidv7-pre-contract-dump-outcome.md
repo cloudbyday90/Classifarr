@@ -91,6 +91,13 @@ and a numeric container user are not available.
   created and the backup reports `storage_unavailable` until the layout provides an
   app-owned `schema-upgrade-backups` folder. A maintenance child running as the
   database identity cannot read the 0700 directory either.
+- **Update (review corrections, December 23, 2026):** the 60 minutes count from the end of the
+  backup (`completedAt`, a new required manifest field; no released version wrote a manifest
+  without it). The collation version warning no longer fails a backup. An administrator can
+  confirm their own backup after a timeout or exhausted retries too. A restore stops a backup
+  that is still checking its preconditions. The standard image passes
+  `SCHEMA_UPGRADE_BACKUP_DIR` to its maintenance worker. See the
+  [design](uuidv7-pre-contract-dump-design.md).
 - **Readiness card:** `checkPreContractDumpReadiness` runs every cheap check without
   taking a backup.
 - **Update (pre-update backup restore):** the layout now provisions an app-owned

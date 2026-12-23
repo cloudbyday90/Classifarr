@@ -1,5 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { spawn } from 'node:child_process';
+import { createCollationWarningFilter } from '../postgresToolWarnings.mjs';
 
 const failure = (cause, spawnCode = null) => Object.assign(new Error('restore_process_failed'), { failure: cause, spawnCode });
 
@@ -13,7 +14,8 @@ const failure = (cause, spawnCode = null) => Object.assign(new Error('restore_pr
  * it takes any end of input as success and would commit half a backup when this process dies.
  * Without the `COMMIT`, the server rolls back once psql is gone.
  *
- * Any stderr from either child, a failed exit, a spawn error, cancellation, the time limit or
+ * Any stderr from either child (but not the server's collation version warning, which psql prints
+ * when it connects), a failed exit, a spawn error, cancellation, the time limit or
  * too much psql output kills BOTH children with SIGKILL, so the transaction is rolled back
  * unless psql already had its `COMMIT`. The call joins both children before it settles. No
  * stderr text is kept; the rejection carries only `failure` (`cancelled`, `timeout`, `stderr`,
@@ -31,10 +33,10 @@ export async function runRestorePipeline({ source, apply, preamble = '', signal,
     failed = true;
     for (const child of children) child.kill('SIGKILL');
   };
-  const start = ({ command, args, environment }, stdin) => {
+  const start = ({ command, args, environment }, stdin, warnings = null) => {
     const child = spawnFn(command, args, { shell: false, env: environment, stdio: [stdin, 'pipe', 'pipe'], windowsHide: true });
     children.push(child);
-    child.stderr.on('data', () => stop('stderr'));
+    child.stderr.on('data', chunk => { if (!warnings?.accept(chunk)) stop('stderr'); });
     const closed = new Promise(resolve => {
       child.once('error', error => {
         if (spawnCode === null && typeof error?.code === 'string') spawnCode = error.code;
@@ -46,7 +48,8 @@ export async function runRestorePipeline({ source, apply, preamble = '', signal,
   };
 
   // psql first, so nothing the source writes is lost; its stdout carries only result rows.
-  const target = start(apply, 'pipe');
+  const warnings = createCollationWarningFilter();
+  const target = start(apply, 'pipe', warnings);
   const reader = start(source, 'ignore');
   let printed = 0;
   target.child.stdout.on('data', chunk => {
@@ -67,6 +70,7 @@ export async function runRestorePipeline({ source, apply, preamble = '', signal,
     if (!failed) target.child.stdin.end('COMMIT;\n');
     else target.child.stdin.destroy();
     const applyOk = await target.closed;
+    if (!failed && !warnings.finish()) stop('stderr');
     if (!applyOk && !failed) stop('exit');
   } finally {
     // Join both before the caller releases locks or decides the outcome.

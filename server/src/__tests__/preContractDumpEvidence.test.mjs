@@ -26,7 +26,7 @@ const minutesAgo = minutes => new Date(NOW.getTime() - minutes * 60_000).toISOSt
 
 function manifestFields(overrides = {}) {
   return {
-    dumpId: 'pcd-20261211T115500Z-0a1b2c3d', createdAt: minutesAgo(5), bytes: 4096, sha256: 'f'.repeat(64),
+    dumpId: 'pcd-20261211T115500Z-0a1b2c3d', createdAt: minutesAgo(5), completedAt: overrides.createdAt ?? minutesAgo(5), bytes: 4096, sha256: 'f'.repeat(64),
     serverVersionNum: 180004, pgDumpVersion: '18.4', databaseBytes: 10_000_000, ledgerCount: 2, ledgerDigest: DIGEST,
     heldBefore: HELD, buildRevision: 'unknown', tableDataEntries: 12, verification: { list: 'ok', readThrough: 'ok' },
     ...overrides,
@@ -66,18 +66,18 @@ describe('isDumpValidForContract', () => {
     ['length_mismatch', { file: { bytes: 4095 } }],
     ['ledger_changed', { identity: { ...IDENTITY, ledgerDigest: computeLedgerDigest([...LEDGER, 'x.sql']) } }],
     ['different_contract', { identity: { ...IDENTITY, heldBefore: '20990102_000000_other.sql' } }],
-    ['created_in_future', { manifest: { ...manifest, createdAt: new Date(NOW.getTime() + 6 * 60_000).toISOString() } }],
-    ['stale', { manifest: { ...manifest, createdAt: minutesAgo(61) } }],
+    ['created_in_future', { manifest: { ...manifest, completedAt: new Date(NOW.getTime() + 6 * 60_000).toISOString() } }],
+    ['stale', { manifest: { ...manifest, completedAt: minutesAgo(61) } }],
   ])('%s: %j', (reason, change) => {
     expect(isDumpValidForContract({ manifest, file, identity: IDENTITY, now: NOW, ...change })).toEqual({ valid: false, reason });
   });
 
   test('the freshness window defaults to 60 minutes and can be set; small clock skew is tolerated', () => {
     expect(PRE_CONTRACT_EVIDENCE_FRESHNESS_MS).toBe(3_600_000);
-    const old = { ...manifest, createdAt: minutesAgo(59) };
+    const old = { ...manifest, createdAt: minutesAgo(300), completedAt: minutesAgo(59) };
     expect(isDumpValidForContract({ manifest: old, file, identity: IDENTITY, now: NOW }).valid).toBe(true);
     expect(isDumpValidForContract({ manifest: old, file, identity: IDENTITY, now: NOW, freshnessMs: 30 * 60_000 }).reason).toBe('stale');
-    const skewed = { ...manifest, createdAt: new Date(NOW.getTime() + 4 * 60_000).toISOString() };
+    const skewed = { ...manifest, completedAt: new Date(NOW.getTime() + 4 * 60_000).toISOString() };
     expect(isDumpValidForContract({ manifest: skewed, file, identity: IDENTITY, now: NOW }).valid).toBe(true);
   });
 

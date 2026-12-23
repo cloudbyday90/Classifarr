@@ -18,7 +18,8 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
   until the restore is done or cancelled. The backup is checked again before
   anything is written, and the whole database is replaced in one transaction
   with progress and cancel; any failure leaves the database as it was and
-  offers a retry. Afterwards the update stays held until an administrator
+  offers a retry. It does not start when the bundled database's disk has too
+  little free space, and shows both numbers. Afterwards the update stays held until an administrator
   retries it. Adds `GET /api/system/upgrade-restore`, `POST
   /api/system/upgrade-restore/request`, `restart` and `cancel` (administrator
   access sessions only, no API keys, CSRF, `no-store`) and
@@ -63,7 +64,7 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
   kept consistent, checks that protected records do not change by a byte, takes
   and restores a backup, interrupts migrations to check that they recover, and
   writes a local receipt with per-file timings. At ten copies a file over 30
-  seconds fails the run. It never connects to a running installation, and the
+  seconds, or a preparation step over 1 second, fails the run. It never connects to a running installation, and the
   database test job runs a small version of it.
 - **Checked apply for updates that change existing data** — Such an update is
   now applied only after Classifarr checks again, right before each attempt,
@@ -86,8 +87,10 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
   not encrypted, at most two), the disk space needed and the time limit.
   Administrators can cancel, retry, delete the oldest kept backup, or, where
   Classifarr cannot run the backup tools, confirm a backup taken by other means
-  by typing a fixed phrase. Adds `POST /api/upgrade/backup/cancel`, `retry`,
-  `delete-oldest` and `attest` (administrator access sessions only, no API keys,
+  by typing a fixed phrase, also after a backup reached its time limit or kept
+  failing. The hour counts from when the backup finished, and
+  `SCHEMA_UPGRADE_BACKUP_DIR` moves the folder. Adds
+  `POST /api/upgrade/backup/cancel`, `retry`, `delete-oldest` and `attest` (administrator access sessions only, no API keys,
   CSRF, 10 requests a minute, each naming the item and the revision shown) and a
   `backup` object in `GET /api/upgrade/status`. No update requires a backup yet.
 - **Upgrade preparation work** — Classifarr can prepare existing records for a

@@ -40,7 +40,7 @@ const pendingRow = (extra = {}) => ({ work_kind: 'pre_contract_restore', work_ke
 const admin = { userId: '7', username: 'admin' };
 
 /** A database whose restore pipeline replaces the ledger and the work table with the backup's. */
-function setup({ rows = [pendingRow()], restore = 'commit', lock = true } = {}) {
+function setup({ rows = [pendingRow()], restore = 'commit', lock = true, freeBytes = 1e12 } = {}) {
   const database = createRestoreWorkDatabase({ ledger: AFTER_LEDGER, rows });
   const session = { query: jest.fn(async sql => {
     if (/pg_try_advisory_lock/.test(sql)) return { rows: [{ acquired: lock }] };
@@ -69,13 +69,14 @@ function setup({ rows = [pendingRow()], restore = 'commit', lock = true } = {}) 
   });
   const hooks = { prepare: jest.fn(async () => {}), resume: jest.fn(), onWriteStart: jest.fn(async () => {}), onWriteEnd: jest.fn() };
   const logger = { warn: jest.fn(), info: jest.fn() };
+  const space = { freeBytes };
   const driver = createPreContractRestoreDriver({ database, storage: { root: '/app/data/schema-upgrade-backups', path: name => `/backups/${name}` },
     runPipeline: run, logger, releaseMap: () => null, runnerFactory: () => ({ getMigrationFiles: () => [...AFTER_LEDGER],
       fs: { readFileSync: () => '-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0\n'
         + '-- classifarr-migration: class=contract domain=users\n' }, path: { join: (...parts) => parts.join('/') },
       migrationsDir: '/migrations' }),
-    sleep: async () => {}, cancelSettleMs: 1000, ...hooks });
-  return { database, session, run, hooks, logger, driver };
+    sleep: async () => {}, cancelSettleMs: 1000, readFreeBytes: async () => space.freeBytes, ...hooks });
+  return { database, session, run, hooks, logger, driver, space };
 }
 
 beforeEach(() => {
@@ -143,6 +144,38 @@ test('a backup that fails verification is not restored and is marked unusable', 
   const retry = await driver.start({ workKey: DUMP_ID, revision: database.row(DUMP_ID).revision, confirmation: '0a1b2c3d' }, admin);
   expect(retry.outcome).toBe('unavailable');
   expect(hooks.resume).toHaveBeenCalledTimes(1);
+});
+
+test('without enough free space a requested restore stops before it writes, shows both numbers and runs once there is room', async () => {
+  const needed = Math.ceil(manifest.databaseBytes * 1.2) + 1024 ** 3;
+  const { driver, database, run, hooks, logger, space } = setup({ freeBytes: needed - 1 });
+  await driver.refresh({ heldBefore: null });
+  expect(driver.status().candidates[0].space).toEqual({ neededBytes: needed, availableBytes: needed - 1 });
+  expect(await driver.runPending()).toEqual({ ran: true, outcome: 'failed', reasonId: 'space_insufficient' });
+  expect(run).not.toHaveBeenCalled();
+  expect(writeRestoreMarker).not.toHaveBeenCalled();
+  expect(hooks.onWriteStart).not.toHaveBeenCalled();
+  expect(database.row(DUMP_ID)).toMatchObject({ status: 'failed', reason_id: 'space_insufficient' });
+  expect(driver.status().request).toMatchObject({ reasonId: 'space_insufficient', unusable: false });
+  expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('free disk space'),
+    { dumpId: DUMP_ID, neededBytes: needed, availableBytes: needed - 1 }, { skipDbPersist: true });
+
+  // The page's own start is refused the same way, and saves nothing.
+  const again = { workKey: DUMP_ID, revision: database.row(DUMP_ID).revision, confirmation: '0a1b2c3d' };
+  expect((await driver.start(again, admin)).outcome).toBe('space_insufficient');
+  expect(database.row(DUMP_ID).status).toBe('failed');
+  space.freeBytes = needed;
+  expect((await driver.start(again, admin)).outcome).toBe('changed');
+  for (let index = 0; index < 50 && driver.isRunning(); index += 1) await new Promise(resolve => { setImmediate(resolve); });
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(driver.status().result).toMatchObject({ outcome: 'restored' });
+});
+
+test('a database whose disk Classifarr cannot see is restored; the page is told that the space is unknown', async () => {
+  const { driver } = setup({ freeBytes: null });
+  await driver.refresh({ heldBefore: null });
+  expect(driver.status().candidates[0].space).toMatchObject({ availableBytes: null, neededBytes: expect.any(Number) });
+  expect(await driver.runPending()).toEqual({ ran: true, outcome: 'restored' });
 });
 
 test('cancel during verification stops it before anything is written', async () => {
