@@ -133,8 +133,8 @@ budget becomes meaningful on the real dump and with the first files that touch d
 
 ## Follow-ups
 
-- **Real dump run (next unit, with approval):** run `--dump <file>` at k = 10 and record
-  timings; the synthetic numbers above say nothing about the budget.
+- **Real dump run: done on December 23, 2026.** Timings, findings and the changes they led
+  to are in the [Phase 0 outcome](uuidv7-phase-0-outcome.md#rehearsal-on-real-data).
 - **Evidence order after a key swap:** digests order rows by the primary key. When a phase
   moves a table's primary key to `uid`, hash that table by its legacy key column instead,
   or the digest changes with no byte changed.

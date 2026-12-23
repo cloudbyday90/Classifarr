@@ -32,7 +32,7 @@ From the user's decisions of 2026-12-12 ("Rebuild instead of migrate"):
 | Rebuild is a named exception with a strict rule: only data that is disposable or re-fetchable and that nothing kept points at (no receipts, History or evidence JSON links, Discord controls, archives, external surfaces that need old IDs) | Program record, "Program decisions"; `manifestRebuildRules.mjs` |
 | Loss scope: the lossless and stated-loss tables, each confirmed by a reader and writer check when its phase starts; a wrong guess moves the table back to migrate | No packaged table is marked in this unit |
 | `media_server_items` migrates | Program record |
-| Pilot: migrate `error_log`, `app_log`, `task_queue_cleanup_history`; rebuild `rag_logs` | Program record, Scope and Phasing |
+| Pilot: migrate `error_log`, `task_queue_cleanup_history`; rebuild `rag_logs` and, since December 23, 2026, `app_log` (first settled as migrate; no code writes it) | Program record, Scope and Phasing |
 | Same safety net as a contract: verified automatic backup, held instead of crashed, in-app restore built before the first rebuild ships | The class runs through the contract gate |
 | A gated `rebuild` class requiring the backup; the lint allows emptying only marked tables; a new lint refuses emptying or dropping tables in any other program file | `migrationClass.mjs`, `scripts/migration-rules.mjs` |
 | One release, no expand and contract split | The class needs no reconcile domain |

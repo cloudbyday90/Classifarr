@@ -8411,6 +8411,90 @@
           "note": "trace.mjs:64-71,83; same fallback for pass2[*].library_name and library_counts.pass1/pass2[*].library_name (trace.mjs:105)"
         },
         {
+          "path": "$.classification_details.rag_evidence.pass2[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The same 'Library #<id>' fallback for a match without a library name (trace.mjs sanitizeLibraryName)."
+        },
+        {
+          "path": "$.classification_details.rag_evidence.library_counts.pass1[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The same 'Library #<id>' fallback for a match without a library name (trace.mjs sanitizeLibraryName)."
+        },
+        {
+          "path": "$.classification_details.rag_evidence.library_counts.pass2[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The same 'Library #<id>' fallback for a match without a library name (trace.mjs sanitizeLibraryName)."
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.pass1[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.pass2[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.library_counts.pass1[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.library_counts.pass2[*].library_name",
+          "target": "libraries.id",
+          "encoding": "embedded_text",
+          "format": "Library #<id> (only when the match has no name)",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
+        },
+        {
           "path": "$.classification_details.rag_loop_trace.retrieval_evidence.pass1[*].library_id",
           "target": "libraries.id",
           "encoding": "number",
@@ -8421,6 +8505,42 @@
             "server/src/utils/ragLoop/trace.mjs"
           ],
           "note": "trace.mjs:201; persistence :394; same object as rag_evidence, so .pass2[*].library_id, .library_counts.pass1[*].library_id, .library_counts.pass2[*].library_id and the 'Library #<id>' library_name fallbacks also occur under $.classification_details.rag_loop_trace.retrieval_evidence"
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.pass2[*].library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRagLoopService.mjs",
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.library_counts.pass1[*].library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRagLoopService.mjs",
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
+        },
+        {
+          "path": "$.classification_details.rag_loop_trace.retrieval_evidence.library_counts.pass2[*].library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationRagLoopService.mjs",
+            "server/src/utils/ragLoop/trace.mjs"
+          ],
+          "note": "The object also stored as classification_details.rag_evidence (trace.mjs sanitizeRetrievalEvidence)."
         },
         {
           "path": "$.classification_details.decision_trace.outcome.library_id",
@@ -9285,6 +9405,18 @@
           "note": "policyIntentRuntimeReadPath.mjs:104 (fixed attribute key, id value); also under $.policyResult.policyIntentReadTrace.attributes"
         },
         {
+          "path": "$.policyResult.policyIntentReadTrace.attributes[\"classifarr.policy.read.policy_id\"]",
+          "target": "library_policies.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyIntentRuntimeReadPath.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
           "path": "$.policyResult.ranked[*].native_intent_runtime.purposeEvidence.policyId",
           "target": "library_policies.id",
           "encoding": "number",
@@ -9295,6 +9427,19 @@
             "server/src/services/policyPurposeMatchEvidence.mjs"
           ],
           "note": "policyNativeIntentRuntimeEvaluator.mjs:102; policyPurposeMatchEvidence.mjs:32; also $.policyResult.nativeIntentRuntime.purposeEvidence.policyId (policyDecisionBuilder.mjs:58)"
+        },
+        {
+          "path": "$.policyResult.nativeIntentRuntime.purposeEvidence.policyId",
+          "target": "library_policies.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyNativeIntentRuntimeEvaluator.mjs",
+            "server/src/services/policyPurposeMatchEvidence.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
         },
         {
           "path": "$.policyResult.ranked[*].native_intent_runtime.purposeEvidence.libraryId",
@@ -9308,6 +9453,18 @@
           "note": "policyPurposeMatchEvidence.mjs:33; also $.policyResult.nativeIntentRuntime.purposeEvidence.libraryId"
         },
         {
+          "path": "$.policyResult.nativeIntentRuntime.purposeEvidence.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyPurposeMatchEvidence.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.purpose_evidence.policyId",
           "target": "library_policies.id",
           "encoding": "number",
@@ -9317,6 +9474,18 @@
             "server/src/services/policyCandidateDiagnostics.mjs"
           ],
           "note": "policyCandidateDiagnostics.mjs:211; also $.policyResult.candidateDiagnostics.purpose_evidence.policyId (policyDecisionBuilder.mjs:55)"
+        },
+        {
+          "path": "$.policyResult.candidateDiagnostics.purpose_evidence.policyId",
+          "target": "library_policies.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyCandidateDiagnostics.mjs",
+            "server/src/services/policyDecisionBuilder.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
         },
         {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.purpose_evidence.libraryId",
@@ -9330,6 +9499,18 @@
           "note": "policyPurposeMatchEvidence.mjs:33; also $.policyResult.candidateDiagnostics.purpose_evidence.libraryId"
         },
         {
+          "path": "$.policyResult.candidateDiagnostics.purpose_evidence.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyPurposeMatchEvidence.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.policy_constraints.policy_id",
           "target": "library_policies.id",
           "encoding": "number",
@@ -9341,6 +9522,43 @@
           "note": "policyConstraintSemantics.mjs:484; also $.policyResult.candidateDiagnostics.policy_constraints.policy_id"
         },
         {
+          "path": "$.policyResult.candidateDiagnostics.policy_constraints.policy_id",
+          "target": "library_policies.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyConstraintSemantics.mjs",
+            "server/src/services/policyDecisionBuilder.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
+          "path": "$.policyResult.ranked[*].native_intent_runtime.constraintDiagnostics.policy_id",
+          "target": "library_policies.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyConstraintSemantics.mjs",
+            "server/src/services/policyNativeIntentRuntimeEvaluator.mjs"
+          ],
+          "note": "The same constraint evaluation as candidate_diagnostics.policy_constraints, kept by policyNativeIntentRuntimeEvaluator.mjs."
+        },
+        {
+          "path": "$.policyResult.nativeIntentRuntime.constraintDiagnostics.policy_id",
+          "target": "library_policies.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyConstraintSemantics.mjs",
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyNativeIntentRuntimeEvaluator.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.policy_constraints.library_id",
           "target": "libraries.id",
           "encoding": "number",
@@ -9350,6 +9568,43 @@
             "server/src/services/policyConstraintSemantics.mjs"
           ],
           "note": "policyConstraintSemantics.mjs:485; also $.policyResult.candidateDiagnostics.policy_constraints.library_id"
+        },
+        {
+          "path": "$.policyResult.candidateDiagnostics.policy_constraints.library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyConstraintSemantics.mjs",
+            "server/src/services/policyDecisionBuilder.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
+          "path": "$.policyResult.ranked[*].native_intent_runtime.constraintDiagnostics.library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyConstraintSemantics.mjs",
+            "server/src/services/policyNativeIntentRuntimeEvaluator.mjs"
+          ],
+          "note": "The same constraint evaluation as candidate_diagnostics.policy_constraints, kept by policyNativeIntentRuntimeEvaluator.mjs."
+        },
+        {
+          "path": "$.policyResult.nativeIntentRuntime.constraintDiagnostics.library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyConstraintSemantics.mjs",
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyNativeIntentRuntimeEvaluator.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
         },
         {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.rag_evidence_quality.library_id",
@@ -9364,6 +9619,19 @@
           "note": "ragEvidenceQualityGate.mjs:204; policyEngineSourceScoring.mjs:148,171; also $.policyResult.candidateDiagnostics.rag_evidence_quality.library_id"
         },
         {
+          "path": "$.policyResult.candidateDiagnostics.rag_evidence_quality.library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/policyEngineSourceScoring.mjs",
+            "server/src/services/ragEvidenceQualityGate.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.rag_evidence_quality.top_match.library_id",
           "target": "libraries.id",
           "encoding": "number",
@@ -9375,6 +9643,18 @@
           "note": "ragEvidenceQualityGate.mjs:170,209; also under $.policyResult.candidateDiagnostics"
         },
         {
+          "path": "$.policyResult.candidateDiagnostics.rag_evidence_quality.top_match.library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/ragEvidenceQualityGate.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
+        },
+        {
           "path": "$.policyResult.ranked[*].candidate_diagnostics.rag_evidence_quality.matches[*].library_id",
           "target": "libraries.id",
           "encoding": "number",
@@ -9384,6 +9664,18 @@
             "server/src/services/ragEvidenceQualityGate.mjs"
           ],
           "note": "ragEvidenceQualityGate.mjs:170,210; also under $.policyResult.candidateDiagnostics"
+        },
+        {
+          "path": "$.policyResult.candidateDiagnostics.rag_evidence_quality.matches[*].library_id",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/policyDecisionBuilder.mjs",
+            "server/src/services/ragEvidenceQualityGate.mjs"
+          ],
+          "note": "Copy of the top-ranked candidate, stored whole with the live policy result (policyDecisionBuilder.mjs normalizeResult and buildPolicyDecision)."
         },
         {
           "path": "$.policyResult.constraintConflicts[*].policy_id",
@@ -9465,13 +9757,40 @@
             "server/src/services/policyEngineEvaluation.mjs"
           ],
           "note": "policyEngineEvaluation.mjs:217 holds the same object later projected to classification_details (inventoryRankingShadow.mjs:77-85,104-116); baselineLibraryId and combinedLibraryId likewise under $.policyResult.inventoryRankingShadow"
+        },
+        {
+          "path": "$.policyResult.inventoryRankingShadow.baselineLibraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/inventoryRankingShadow.mjs",
+            "server/src/services/policyEngineEvaluation.mjs"
+          ],
+          "note": "The choice of the comparison run, or null when it abstained (inventoryRankingShadow.mjs); a copy is also stored under classification_details.inventory_ranking_shadow."
+        },
+        {
+          "path": "$.policyResult.inventoryRankingShadow.combinedLibraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/inventoryRankingShadow.mjs",
+            "server/src/services/policyEngineEvaluation.mjs"
+          ],
+          "note": "The choice of the comparison run, or null when it abstained (inventoryRankingShadow.mjs); a copy is also stored under classification_details.inventory_ranking_shadow."
         }
       ],
       "nonReferenceKeys": [
         "$..correlation_id",
+        "$..linked_correlation_id",
+        "$..parent_span_id",
         "$..purposeEvidence.tmdbId",
         "$..purpose_evidence.tmdbId",
         "$..reasonId",
+        "$..root_span_id",
         "$..sourceId",
         "$..source_id",
         "$..span_id",
@@ -9481,14 +9800,23 @@
         "$.cast[*].cast_id",
         "$.cast[*].credit_id",
         "$.cast[*].id",
+        "$.classification_details.candidate_adjudication.semantic_outcome_calibration_status_id",
+        "$.classification_details.candidate_adjudication.semantic_retrieval_status_id",
+        "$.classification_details.candidate_contrastive_evidence.provenance_id",
         "$.classification_details.current_policy_review.policy.ranked[*].revision",
         "$.classification_details.decision_trace.trace_id",
         "$.classification_details.destination_decision.tmdbId",
         "$.classification_details.inventory_ranking_shadow.queryHash",
         "$.classification_details.inventory_ranking_shadow.snapshotId",
+        "$.classification_details.inventory_ranking_shadow_reason_id",
+        "$.classification_details.inventory_ranking_shadow_status_id",
         "$.classification_details.manual_routing_attempt_id",
         "$.classification_details.manual_routing_intent.tmdbId",
         "$.classification_details.parse_diagnostics.repair_provenance.source.provider_id",
+        "$.classification_details.policy_candidate_correction_signal_snapshot.evidence_source_states[*].state_id",
+        "$.classification_details.policy_candidate_correction_signal_snapshot.score_margin_band_id",
+        "$.classification_details.rag_loop_trace.stage_spans[*].trace_id",
+        "$.classification_details.rag_loop_trace.trace_context.trace_id",
         "$.classification_details.route_safety.blocking_gates[*].id",
         "$.classification_details.route_safety.primary_gate.id",
         "$.discord_message_id",
@@ -9497,6 +9825,8 @@
         "$.inventory_recovery_case_id",
         "$.inventory_tmdb.tmdb_id",
         "$.media.tmdbId",
+        "$.policyResult.inventoryRankingShadow.snapshotId",
+        "$.policyResult.inventoryRankingShadowReasonId",
         "$.production_companies[*].id",
         "$.request_id",
         "$.tmdbId",
@@ -10521,8 +10851,10 @@
       ],
       "nonReferenceKeys": [
         "$..attemptId",
+        "$..candidate_tmdb_id",
         "$..caseId",
         "$..channelId",
+        "$..conflicting_provider_ids",
         "$..episodeId",
         "$..eventTypeId",
         "$..expectedMessageId",
@@ -10530,7 +10862,9 @@
         "$..failureReasonId",
         "$..failureReference",
         "$..failureStageId",
+        "$..incidentId",
         "$..interactionMessageId",
+        "$..ledgerStatusId",
         "$..reasonId",
         "$..requestId",
         "$..request_id",

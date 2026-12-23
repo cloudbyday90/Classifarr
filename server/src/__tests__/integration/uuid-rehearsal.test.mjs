@@ -13,7 +13,7 @@ import { createRunId, toReceiptJson, validateReceipt } from '../../scripts/uuidR
  * Durations are recorded in the receipt but never asserted here.
  */
 
-const EXPECTED_CHECKS = ['source_matches_pinned_release', 'amplified_references_resolve', 'migration_time_budget', 'ledger_complete',
+const EXPECTED_CHECKS = ['source_matches_pinned_release', 'id_fields_declared', 'amplified_references_resolve', 'migration_time_budget', 'ledger_complete',
   'evidence_unchanged_by_migration', 'references_after_migration', 'restore_matches_source', 'restore_matches_pinned_release',
   'restore_ledger', 'evidence_unchanged_by_restore', 'restore_counts_and_references', 'interruption_pending_files',
   'interruption_gated_boundaries'];
@@ -35,6 +35,10 @@ test('the synthetic rehearsal at two copies passes every check, keeps a valid re
   for (const surface of ['discord_notification_deliveries', 'classification_queue_decision_witnesses', 'classification_retry_lineage_proofs']) {
     expect(receipt.source.supplements[surface].status).toBe('supplemented');
   }
+  // Every synthetic row is scanned for ID-like JSON fields the manifest does not list.
+  expect(receipt.idScan.columns).toBeGreaterThan(100);
+  expect(receipt.idScan.rows).toBeGreaterThan(0);
+  expect(receipt.idScan.incomplete).toEqual([]);
   expect(receipt.fidelity.selfReferences).toEqual(['content_presets.based_on_preset_id', 'policy_intents.replaced_by_intent_id']);
   expect(receipt.fidelity.vectorIndexesRebuilt).toEqual(['classification_embeddings.idx_embeddings_hnsw',
     'classification_embeddings.idx_embeddings_image_hnsw']);

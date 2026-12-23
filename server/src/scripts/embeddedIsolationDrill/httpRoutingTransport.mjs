@@ -34,6 +34,9 @@ export function fixtureSession(response) {
   return { cookie: cookies.join('; '), 'x-csrf-token': csrf };
 }
 
+/** The start-up health check asks Radarr and Sonarr once each (healthArrProbe.mjs). */
+export const HEALTH_READS_PER_START = 2;
+
 export async function startRoutingProvider({ holdAfterAdd, healthChecks = false, hideAccepted = false } = {}) {
   const counts = { tmdb: 0, movieReads: 0, tvReads: 0, movieAdds: 0, tvAdds: 0, unexpected: 0 };
   if (healthChecks) counts.healthReads = 0;

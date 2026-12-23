@@ -26,11 +26,13 @@ export function restoreTimeLimitMs(databaseBytes) {
  * psql's libpq environment: the pool's parameters, nothing inherited, and the session limits
  * lifted for this connection only (the restore is bounded by the pipeline's own timer).
  * Notices (such as what `DROP SCHEMA ... CASCADE` removed) stay on the server, so stderr only
- * carries real problems.
+ * carries real problems. Indexes are built without parallel workers: those share their build
+ * memory through /dev/shm, and a container's default 64 MB leaves almost no room beside the
+ * default maintenance_work_mem. A build that runs out of it fails the whole restore.
  */
 export function restoreConnectionEnvironment(connection, { serverMajor = 18 } = {}) {
   const limits = ['statement_timeout=0', 'lock_timeout=0', 'idle_in_transaction_session_timeout=0', 'client_min_messages=warning',
-    ...(serverMajor >= 17 ? ['transaction_timeout=0'] : [])];
+    'max_parallel_maintenance_workers=0', ...(serverMajor >= 17 ? ['transaction_timeout=0'] : [])];
   return { ...dumpConnectionEnvironment(connection), PGAPPNAME: RESTORE_APPLICATION_NAME,
     PGOPTIONS: limits.map(setting => `-c ${setting}`).join(' ') };
 }

@@ -240,9 +240,12 @@ export async function supplementEmptySurfaces(pool) {
       for (const [index, { historyId, taskId }] of pairs.entries()) {
         const replaced = index % 2 === 0 && pairs.length > 1;
         const replacement = replaced ? pairs[(index + 1) % pairs.length].historyId : null;
+        const { rows: [item] } = await client.query('SELECT media_type, tmdb_id FROM classification_history WHERE id = $1', [historyId]);
+        // The shape prepareRetryLineageProof stores: the History and task IDs live in columns, not here.
+        const proof = { version: 1, item: { mediaType: item.media_type, tmdb: item.tmdb_id, tvdb: null }, requests: [], webhooks: [] };
         await client.query(`INSERT INTO classification_retry_lineage_proofs (task_id, source_classification_id, evidence,
           replacement_classification_id, completed_claim_token) VALUES ($1, $2, $3::jsonb, $4, $5)`,
-        [taskId, historyId, JSON.stringify({ version: 1, sourceClassificationId: historyId }), replacement,
+        [taskId, historyId, JSON.stringify(proof), replacement,
           replaced ? uuidFrom(`claim-${taskId}`) : null]);
       }
       result.classification_retry_lineage_proofs = { status: 'supplemented', rows: pairs.length };

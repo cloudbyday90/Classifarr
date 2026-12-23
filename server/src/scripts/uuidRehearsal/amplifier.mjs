@@ -2,6 +2,7 @@
 import pg from 'pg';
 import { computeGroupSteps, offsetOverflowIssues, resolveAmplifierPlan } from './amplifierPlan.mjs';
 import { readLiveCatalog } from './catalogShape.mjs';
+import { HARNESS_INDEX_BUILD_SETTINGS } from './rehearsalContainer.mjs';
 
 /**
  * Executes the amplifier plan on a rehearsal database: k − 1 copies of every row of every
@@ -220,11 +221,13 @@ export async function amplifyDatabase({ pool, manifest, hints, copies, monotonic
             [`public.${quote(key.sequence)}`]);
         }
         const indexStarted = monotonicNow();
+        for (const [name, value] of Object.entries(HARNESS_INDEX_BUILD_SETTINGS)) await client.query(`SET ${name} = '${value}'`);
         for (const index of indexes) await client.query(index.definition);
         timings.vectorIndexMs = Math.round(monotonicNow() - indexStarted);
         rebuilt = indexes.map(index => `${index.table_name}.${index.index_name}`);
       } finally {
         await client.query('RESET session_replication_role');
+        for (const name of Object.keys(HARNESS_INDEX_BUILD_SETTINGS)) await client.query(`RESET ${name}`);
         await client.query("SELECT set_config('classifarr.ingestion_protocol', '', false)");
         await client.query(`DROP SCHEMA IF EXISTS ${HELPER_SCHEMA} CASCADE`);
       }

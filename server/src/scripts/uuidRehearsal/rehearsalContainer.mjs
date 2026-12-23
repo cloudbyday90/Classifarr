@@ -13,6 +13,18 @@ import { createPgvectorReplayContainer } from '../pgvectorReplayContainer.mjs';
 export const REHEARSAL_IMAGE = 'pgvector/pgvector:0.8.7-pg18';
 export const ADMIN_DATABASE = 'uuid_rehearsal_admin';
 export const DUMP_DIRECTORY = '/tmp/uuid-rehearsal';
+/**
+ * For the harness's own index builds only (its copy load and its restores): one worker, whose
+ * memory is private instead of the container's 64 MB /dev/shm, with enough of it for ten copies.
+ * The rehearsed migrations keep the server's defaults, so they meet the limits a real install has.
+ */
+export const HARNESS_INDEX_BUILD_SETTINGS = Object.freeze({ max_parallel_maintenance_workers: '0', maintenance_work_mem: '1GB' });
+const HARNESS_PGOPTIONS = Object.entries(HARNESS_INDEX_BUILD_SETTINGS).map(([name, value]) => `-c ${name}=${value}`).join(' ');
+const CONNECT_TIMEOUT_MS = 5_000;
+const CONNECT_ATTEMPTS = 5;
+// pg-pool gives its two connection timeouts no code, only these messages.
+const UNANSWERED = 'Connection terminated due to connection timeout';
+const POOL_BUSY = 'timeout exceeded when trying to connect';
 const DATABASE_NAME = /^uuid_rehearsal_[a-z0-9_]{1,40}$/;
 const DUMP_NAME = /^[a-z0-9_]{1,40}\.dump$/;
 const ROLE = 'rehearsal';
@@ -44,6 +56,36 @@ export async function connectTolerant(pool) {
     return release(destroy);
   };
   return client;
+}
+
+/**
+ * On Docker Desktop a new connection is now and then accepted, never answered, and reset after
+ * 30 seconds. A new connection that has had no answer in time is dropped
+ * and opened again: nothing was sent on it, so no statement can run twice. Every other failure
+ * is reported as it is, and a caller waiting for a busy pool keeps waiting.
+ */
+export function retryUnansweredConnections(pool, { attempts = CONNECT_ATTEMPTS, onRetry = () => {} } = {}) {
+  const connect = pool.connect.bind(pool);
+  const open = async () => {
+    let unanswered = 0;
+    for (;;) {
+      try {
+        return await connect();
+      } catch (error) {
+        if (error?.message === POOL_BUSY) continue;
+        unanswered += 1;
+        if (error?.message !== UNANSWERED || unanswered >= attempts) throw error;
+        onRetry();
+      }
+    }
+  };
+  // pool.query checks its client out through this callback form.
+  pool.connect = callback => {
+    if (!callback) return open();
+    open().then(client => callback(undefined, client, client.release), error => callback(error, undefined, () => {}));
+    return undefined;
+  };
+  return pool;
 }
 
 /** Wraps a pool as the migration runner's `dbClient` (query plus withTransaction). */
@@ -79,14 +121,19 @@ export async function startRehearsalContainer({ createContainer = createPgvector
     .withDatabase(ADMIN_DATABASE).withUsername(ROLE).withPassword(password)
     .withCommand(['postgres', '-c', 'shared_preload_libraries=pg_stat_statements'])
     .start();
-  const config = { host: container.getHost(), port: container.getPort(), user: ROLE, password };
+  const config = { host: container.getHost(), port: container.getPort(), user: ROLE, password, connectionTimeoutMillis: CONNECT_TIMEOUT_MS };
   const pools = new Set();
-  const adminPool = new pg.Pool({ ...config, database: ADMIN_DATABASE, max: 2 });
-  adminPool.on('error', () => {});
-  pools.add(adminPool);
+  let connectionRetries = 0;
+  const createPool = (database, max) => {
+    const pool = retryUnansweredConnections(new pg.Pool({ ...config, database, max }), { onRetry: () => { connectionRetries += 1; } });
+    pool.on('error', () => {});
+    pools.add(pool);
+    return pool;
+  };
+  const adminPool = createPool(ADMIN_DATABASE, 2);
 
-  const exec = async (command, { allowFailure = false } = {}) => {
-    const result = await container.exec(command, { env: { PGPASSWORD: password } });
+  const exec = async (command, { allowFailure = false, env = {} } = {}) => {
+    const result = await container.exec(command, { env: { ...env, PGPASSWORD: password } });
     if (result.exitCode !== 0 && !allowFailure) {
       throw new Error(`${command[0]} failed inside the rehearsal container (exit ${result.exitCode}): ${String(result.output).slice(-600)}`);
     }
@@ -99,11 +146,11 @@ export async function startRehearsalContainer({ createContainer = createPgvector
     image: REHEARSAL_IMAGE,
     containerId: container.getId(),
     adminPool,
+    /** How many new connections went unanswered and were opened again. */
+    connectionRetries: () => connectionRetries,
     exec,
     pool(database, { max = 4 } = {}) {
-      const pool = new pg.Pool({ ...config, database: rehearsalDatabaseName(database), max });
-      pool.on('error', () => {});
-      pools.add(pool);
+      const pool = createPool(rehearsalDatabaseName(database), max);
       const end = pool.end.bind(pool);
       pool.end = async () => {
         pools.delete(pool);
@@ -149,7 +196,8 @@ export async function startRehearsalContainer({ createContainer = createPgvector
       return { name, bytes: BigInt(size), sha256: digest, tableDataEntries };
     },
     async restoreDump(database, name) {
-      await exec(['pg_restore', '--exit-on-error', '--no-owner', '--no-privileges', ...connection(database), dumpPath(name)]);
+      await exec(['pg_restore', '--exit-on-error', '--no-owner', '--no-privileges', ...connection(database), dumpPath(name)],
+        { env: { PGOPTIONS: HARNESS_PGOPTIONS } });
     },
     async removeDump(name) {
       await exec(['rm', '-f', dumpPath(name)]);

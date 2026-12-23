@@ -17,6 +17,7 @@ import { amplifyDatabase } from './amplifier.mjs';
 import { DEFAULT_REFERENCE_AMPLIFIER_PATH, loadReferenceAmplifier } from './amplifierHints.mjs';
 import { decideDiskAdmission, formatBytes, measureRehearsalFreeBytes } from './diskAdmission.mjs';
 import { compareEvidenceHashes, hashImmutableEvidence, immutableEvidenceColumns } from './evidenceHashes.mjs';
+import { assessIdScan, scanJsonIdFields } from './idScan.mjs';
 import { catalogDifference, readPgDumpVersion, runGatedBoundaryInterruptions, runPendingFileInterruptions } from './interruption.mjs';
 import { REHEARSAL_MIGRATIONS_DIR, createRehearsalEvidenceReader, filteredMigrationFileSystem, migrateToCompletion } from './migrationStep.mjs';
 import { createReceipt } from './receipt.mjs';
@@ -31,7 +32,7 @@ import { captureVerificationSnapshot, compareSnapshots, rebuiltTables, summarize
  *    ledger replayed by the real runner (for the synthetic source, every file before the
  *    key-replacement files).
  * 2. Source: the synthetic installation on a copy of the reference, or the dump restored.
- * 3. Supplement empty surfaces, admit disk, amplify to `copies` copies.
+ * 3. Supplement empty surfaces, scan stored JSON for unlisted ID fields, admit disk, amplify to `copies` copies.
  * 4. Evidence digests, a verification snapshot, then a verified pre-migration dump.
  * 5. The real migration runner with the contract gate and reconciler, to completion; per-file
  *    durations; on 10 or more copies a file over the rehearsal budget fails the run.
@@ -244,6 +245,11 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
         difference ? `catalog line ${difference.line}: ${difference.left} | ${difference.right}` : 'The source catalog equals the previous-release reference');
     }
 
+    // Stored JSON against the manifest, on the source: copies would only repeat it.
+    receipt.idScan = await timed('id_scan', () => scanJsonIdFields(pool, manifest));
+    const idScan = assessIdScan(receipt.idScan);
+    check('id_fields_declared', idScan.status, idScan.detail);
+
     // Disk admission on the restored size, before any copy is made.
     receipt.sizes.sourceDatabaseBytes = await handle.databaseBytes(SOURCE_DB);
     const free = await measure();
@@ -422,6 +428,7 @@ export async function runUuidRehearsal({ source, copies, seed, interruption = tr
   } finally {
     receipt.timings.total = Math.max(0, Math.round(monotonicNow() - runStarted));
     receipt.finishedAt = now().toISOString();
+    receipt.connectionRetries = handle?.connectionRetries?.() ?? 0;
     for (const pool of [...pools]) {
       try {
         await pool.end();

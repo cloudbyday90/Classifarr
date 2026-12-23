@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { collectIdLikeKeyPaths, jsonPathMatches } from './jsonPaths.mjs';
+import { collectIdLikeKeyPaths, jsonPathCovers } from './jsonPaths.mjs';
 import { JSON_ID_KEY } from './manifestSchema.mjs';
 
 /**
@@ -38,11 +38,8 @@ export function declaredPatterns(entry, jsonByKey) {
     ])];
 }
 
-const covered = (patterns, observed) => patterns.some(pattern => jsonPathMatches(pattern, observed));
-const seen = (pattern, observedPaths) => {
-    const candidates = [pattern, pattern.endsWith('[*]') ? pattern.slice(0, -3) : null].filter(Boolean);
-    return [...observedPaths].some(observed => candidates.some(candidate => jsonPathMatches(candidate, observed)));
-};
+const covered = (patterns, observed) => patterns.some(pattern => jsonPathCovers(pattern, observed));
+const seen = (pattern, observedPaths) => [...observedPaths].some(observed => jsonPathCovers(pattern, observed));
 
 /** Compare sampled values of one column with its declared patterns. Pure, for unit tests. */
 export function analyseSampledValues(entry, values, jsonByKey = new Map()) {

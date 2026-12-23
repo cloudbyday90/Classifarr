@@ -118,7 +118,7 @@ describe('restore tool', () => {
     expect(environment).not.toHaveProperty('PGPASSWORD_LEAK_CHECK');
     expect(environment.PGAPPNAME).toBe(RESTORE_APPLICATION_NAME);
     expect(environment.PGOPTIONS).toBe('-c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0 '
-      + '-c client_min_messages=warning -c transaction_timeout=0');
+      + '-c client_min_messages=warning -c max_parallel_maintenance_workers=0 -c transaction_timeout=0');
     expect(restoreConnectionEnvironment({ host: '127.0.0.1', user: 'u', database: 'd' }, { serverMajor: 16 }).PGOPTIONS)
       .not.toContain('transaction_timeout');
   });

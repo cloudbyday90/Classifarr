@@ -27,6 +27,9 @@ const hex64 = z.string().regex(/^[a-f0-9]{64}$/);
 const checkId = z.string().regex(/^[a-z][a-z0-9_]{2,63}$/);
 const digestEntry = z.strictObject({ status: z.enum(['hashed', 'absent']), rows: count, sha256: hex64.nullable() });
 
+const scannedColumn = z.strictObject({ column: z.string().max(130), phase: z.number().int().min(1).max(8) });
+const scannedFields = z.array(scannedColumn.extend({ fields: z.array(z.string()).min(1) }));
+
 const checkSchema = z.strictObject({
   id: checkId,
   status: z.enum(CHECK_STATUSES),
@@ -74,6 +77,8 @@ export const receiptSchema = z.strictObject({
     baselineLedgerDigest: hex64.nullable(),
     pendingMigrations: z.array(z.string()),
   }),
+  idScan: z.strictObject({ columns: count, rows: count, absent: z.array(z.string()), opaque: z.array(z.string()),
+    incomplete: z.array(scannedColumn), undeclared: scannedFields, numberedMembers: scannedFields }).nullable(),
   disk: z.strictObject({
     admitted: z.boolean(),
     freeBytes: count.nullable(),
@@ -97,6 +102,7 @@ export const receiptSchema = z.strictObject({
   }).nullable(),
   sizes: z.record(z.string(), count),
   timings: z.record(z.string(), count),
+  connectionRetries: count,
   counts: z.strictObject({
     beforeMigration: z.record(z.string(), count),
     afterMigration: z.record(z.string(), count),
@@ -181,10 +187,12 @@ export function createReceipt({ runId, startedAt, source, copies, seed }) {
     identifiers: { sourceCommit: 'unknown', image: '', containerId: null, serverVersion: null, pgDumpVersion: null, extensions: [],
       pinnedRelease: { tag: '', commit: '0'.repeat(40) }, referenceManifestSha256: '0'.repeat(64),
       amplifierHintsSha256: '0'.repeat(64), baselineLedgerCount: 0, baselineLedgerDigest: null, pendingMigrations: [] },
+    idScan: null,
     disk: null,
     fidelity: null,
     sizes: {},
     timings: {},
+    connectionRetries: 0,
     counts: { beforeMigration: {}, afterMigration: {}, afterRestore: {} },
     evidence: { immutableEntries: 0, externalOnly: [], beforeMigration: {}, afterMigration: {}, afterRestore: {} },
     migration: { budgetMs: 0, budgetEnforced: false, files: [], rounds: 0, holds: [], reconcileTicks: 0, evidenceRequests: [] },

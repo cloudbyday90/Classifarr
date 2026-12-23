@@ -51,7 +51,7 @@ async function primaryKeyColumns(client, table) {
   return rows.map(row => row.name);
 }
 
-async function columnExists(client, table, column) {
+export async function columnExists(client, table, column) {
   const { rows } = await client.query(`SELECT 1 FROM pg_catalog.pg_attribute a
     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relname = $1 AND a.attname = $2 AND a.attnum > 0 AND NOT a.attisdropped`, [table, column]);

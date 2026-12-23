@@ -66,20 +66,31 @@ export function jsonPathMatches(pattern, observedPath) {
     return matchesFrom(parseJsonPath(pattern), 0, parseJsonPath(observedPath), 0);
 }
 
+/** `jsonPathMatches`, or the observed member is the list whose elements `pattern` (ending in `[*]`) declares. */
+export function jsonPathCovers(pattern, observedPath) {
+    return jsonPathMatches(pattern, observedPath) ||
+        (pattern.endsWith('[*]') && jsonPathMatches(pattern.slice(0, -3), observedPath));
+}
+
 const keySegment = key => (PLAIN_KEY.test(key) ? `.${key}` : `["${key}"]`);
 
 /**
  * Walk a parsed JSON value and return the observed paths whose last member
  * name satisfies `isIdKey`. Array positions become `[*]`. The walk is bounded
  * by depth and node count; names that cannot be written in the dialect (for
- * example names containing a double quote) are skipped.
+ * example names containing a double quote) are skipped. `onLimit` is called when
+ * a bound stops the walk, so a caller can report an incomplete result.
  */
-export function collectIdLikeKeyPaths(value, isIdKey, { maxDepth = 24, maxNodes = 20000 } = {}) {
+export function collectIdLikeKeyPaths(value, isIdKey, { maxDepth = 24, maxNodes = 20000, onLimit = () => {} } = {}) {
     const found = new Set();
     let visited = 0;
     const walk = (node, path, depth) => {
         visited += 1;
-        if (visited > maxNodes || depth > maxDepth || node === null || typeof node !== 'object') return;
+        if (node === null || typeof node !== 'object') return;
+        if (visited > maxNodes || depth > maxDepth) {
+            onLimit();
+            return;
+        }
         if (Array.isArray(node)) {
             for (const element of node) walk(element, `${path}[*]`, depth + 1);
             return;

@@ -59,7 +59,9 @@ imports the application runtime, as the other rehearsal entry points do.
    `supplementEmptySurfaces` adds Discord deliveries (and an outbox row for those still
    sending), queue decision witnesses and retry lineage proofs where the source has none,
    always pointing at History rows and tasks that exist. The source catalog must equal the
-   reference catalog (`source_matches_pinned_release`).
+   reference catalog (`source_matches_pinned_release`). Then `idScan.mjs` reads every
+   stored value of every listed JSON column and names ID-like fields the reference manifest
+   does not list (`id_fields_declared`, below).
 3. **Disk admission**, then **amplification** to `k` copies (below).
 4. **Before the migration:** evidence digests, a verification snapshot, the extension
    versions, and a verified custom-format dump (`pg_dump -Fc`, its size, SHA-256 and
@@ -150,13 +152,13 @@ Transform kinds, all deterministic per source value and copy:
 
 ### Tables that are not amplified
 
-68 tables are `amplify: false`, each with a reason; 67 exist before the key replacement
-files (the 68th is `schema_upgrade_work`). They keep their rows, and copies that reference
+70 tables are `amplify: false`, each with a reason; 69 exist before the key replacement
+files (the 70th is `schema_upgrade_work`). They keep their rows, and copies that reference
 them point at the originals.
 
 | Category | Count | Why |
 | --- | --- | --- |
-| `singleton` | 22 | One row by construction (fixed-value key or a check), such as `classification_history_totals` |
+| `singleton` | 24 | One row by construction (fixed-value key or a check), such as `classification_history_totals` |
 | `configuration` | 24 | One row per fixed name or provider, such as `settings`, `notification_config`, provider configs and policy controls |
 | `slot` | 11 | One row per time bucket or measured slot, such as `ai_usage_monthly`; copies would collide on the bucket |
 | `external_key` | 6 | Unique on an external identifier a copy cannot change, such as `classification_evidence` (TMDB) and `media_requests` (Overseerr) |
@@ -186,6 +188,50 @@ transaction. Surfaces stored only outside the database (6) are listed in the rec
 external only. Digests are taken before the migration, after it and after the restore; a
 changed digest, row count or presence fails `evidence_unchanged_by_*` naming
 `table.column`.
+
+## Memory for index builds
+
+A Docker container has 64 MB of `/dev/shm` by default, and PostgreSQL shares a parallel
+index build's memory through it. The harness's own index builds (after the copy load, and in
+`restoreDump`) therefore use no parallel workers and 1 GB of private memory
+(`HARNESS_INDEX_BUILD_SETTINGS`). The container and the rehearsed migrations keep the
+defaults, so a migration that needs more than a real container offers fails here too.
+
+## Connections that get no answer
+
+On Docker Desktop a new connection to the container's published port is now and then
+accepted, never answered, and reset after 30 seconds. Two real-data runs ended that way, and
+so did a run on an empty database. On December 23, 2026 one measurement saw it on 4 of 3,113
+connections, on every address form, and two later ones on none of 10,077. Where such a
+connection is lost was not established.
+
+Every pool of the harness therefore drops a new connection that has had no answer for five
+seconds and opens another, at most five times (`retryUnansweredConnections`). No statement
+has been sent at that point, so none can run twice. Refused connections and connections lost
+later are reported as before. The receipt counts the retries in `connectionRetries`.
+
+## Unlisted ID fields
+
+The catalog diff proves that every JSON column is listed, not that every path inside it is.
+`scanJsonIdFields` closes part of that gap with the source's own data (added December 23,
+2026, after v0.49.7 brought seven new History paths that no test had flagged):
+
+- Every non-null value is read with a cursor in a read-only transaction, before
+  amplification. Opaque columns are skipped and columns an older database lacks are listed
+  as absent.
+- A member whose name looks like an ID and that no declared path or `nonReferenceKeys`
+  entry covers fails `id_fields_declared` for phases 1, 3 and 4 (the pilot, the queue and
+  History), whose paths are fully reviewed. For later phases it is only reported, because
+  their review is still to come. A value too deep or too large to walk counts as a finding.
+- Objects that use numbers as member names are listed for review only: they can be keyed by
+  an ID, or by a year or a score.
+- The receipt's `idScan` names fields, never values. A member name that is free text or a
+  number is written as `.*`; only plain names and the application's own `classifarr.…`
+  attribute names are kept.
+- A declared list (`$.library_ids[*]`) also covers the member that holds it.
+
+The scan sees only fields the source's data contains, so each phase still reviews its
+writers by reading the code.
 
 ## Verification
 
@@ -268,7 +314,7 @@ evidence digests at each stage; verification totals; migration files with durati
 and over-budget flag, holds, reconcile ticks and evidence requests; both interruption
 records; and every check with `passed`, `failed`, `skipped` or `recorded`.
 
-Checks: `source_matches_pinned_release`, `amplified_references_resolve` (k > 1),
+Checks: `source_matches_pinned_release`, `id_fields_declared`, `amplified_references_resolve` (k > 1),
 `migration_time_budget`, `ledger_complete`, `evidence_unchanged_by_migration`,
 `references_after_migration`, `restore_matches_source`, `restore_matches_pinned_release`,
 `restore_ledger`, `evidence_unchanged_by_restore`, `restore_counts_and_references`,

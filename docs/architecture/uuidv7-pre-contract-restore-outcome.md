@@ -70,8 +70,12 @@ statement and lock timeouts lifted for its own connection and notices kept on th
   random part, not the first 8, which are the same `pcd-2026` for every backup.
 - **JWT secret captured before the restore.** Upgrade maintenance reads the active
   signing secret before the restore starts and verifies sessions with it while the
-  restore holds the tables, so a signed-in administrator keeps seeing progress. Sign-in
-  and session renewal answer 503 `UPGRADE_RESTORE_RUNNING` until it ends. Review note:
+  restore holds the tables, so an administrator whose session outlives the confirmed
+  restart keeps seeing progress. That is a "remember me" session: every other session
+  ends when the process restarts. The page then renews it, which answers 503
+  `UPGRADE_RESTORE_RUNNING` like sign-in until the restore ends, so it says a backup is
+  being restored and asks for a sign-in afterwards if the restored database no longer
+  knows the session. Review note:
   the captured secret stays in use until upgrade maintenance restarts, so sessions issued
   before the restore keep working there even if the backup holds an older secret. Only
   administrators can reach upgrade maintenance, so this was accepted.
@@ -153,5 +157,7 @@ ran the real `pg_restore` and `psql` inside the container through the same pipel
 - Server lint, type check, `lint:knip`, `lint:knip:production`; client lint;
   `lint:docs`, `inventory:ownership:check`, `check-copyright`, `migration:check`,
   `test:tooling:migrations` and `git diff --check` pass.
-- Not run: an image build or the selected deployment drill (no image builds in this
-  unit).
+- Not run in this unit: an image build or the selected deployment drill.
+- Added December 23, 2026: the restore ran on a built image, and its index builds no longer
+  use parallel workers, which had left under 1 MB of a default container's shared memory
+  free. See the [Phase 0 outcome](uuidv7-phase-0-outcome.md#in-app-restore).

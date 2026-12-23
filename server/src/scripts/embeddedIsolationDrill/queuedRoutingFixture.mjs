@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startRoutingProvider } from './httpRoutingTransport.mjs';
+import { HEALTH_READS_PER_START, startRoutingProvider } from './httpRoutingTransport.mjs';
 import { startRuntime, waitForRuntime, stopRuntime } from './processes.mjs';
 import { crashRoutingRuntime } from './interruptedRoutingFixture.mjs';
 
@@ -56,7 +56,8 @@ export async function runQueuedRoutingFixture({ data, providerFactory = startRou
     }
     stage = 'counts';
     assert.deepEqual(accepted, ['movie', 'tv']);
-    assert.deepEqual(provider.counts, { tmdb: 0, movieReads: 1, tvReads: 1, movieAdds: 1, tvAdds: 1, healthReads: 24, unexpected: 0 });
+    assert.deepEqual(provider.counts, { tmdb: 0, movieReads: 1, tvReads: 1, movieAdds: 1, tvAdds: 1,
+      healthReads: 3 * HEALTH_READS_PER_START, unexpected: 0 });
     await stop(runtime); runtime = null;
     await data('disable');
     return { acceptedAdds: 2, duplicateAdds: 0, replayReads: 0, recoveredCommands: 2, syntheticDeadlineAdvances: 2 };

@@ -71,9 +71,10 @@ counts come from one small instance and are not a sizing study.
 
 - **Scope.** All 114 keys. Release N ships expand and code conversion, and
   release N+1 ships the PK swap (contract). The committed scope is Phase 0 plus
-  the Phase 1 pilot through contract and soak: migrate `error_log`, `app_log`
-  and `task_queue_cleanup_history`; rebuild `rag_logs`. The program is then
-  reassessed.
+  the Phase 1 pilot through contract and soak: migrate `error_log` and
+  `task_queue_cleanup_history`; rebuild `rag_logs` and `app_log`. The program
+  is then reassessed. (`app_log` moved from migrate to rebuild on December 23,
+  2026: no code writes it, and it is empty on both instances checked.)
 - **Rebuild instead of migrate (named exception, 2026-12-12).** A table may be
   rebuilt (emptied and given a UUIDv7 key in place) instead of migrated only under
   a strict rule: its data is disposable or re-fetchable, and nothing kept points at
@@ -169,7 +170,7 @@ counts come from one small instance and are not a sizing study.
 | Phase | Scope |
 | --- | --- |
 | 0 | Foundations; no table converted |
-| 1 | Pilot: migrate `error_log`, `app_log`, `task_queue_cleanup_history`; rebuild `rag_logs`; through contract and soak |
+| 1 | Pilot: migrate `error_log`, `task_queue_cleanup_history`; rebuild `rag_logs`, `app_log`; through contract and soak |
 | 2 | Remaining internal-only leaves |
 | 3 | Queue, including gateway `source_task_id` |
 | 4 | Classification History, Discord marker `v2`, frame `v4` |
@@ -243,7 +244,7 @@ Smaller mismatches recorded by the Phase 0 spec:
 | P0-12 | [Upgrade readiness](uuidv7-upgrade-readiness-design.md): CI lifecycle drill on test-only tables through the real runner, gate, reconciler, backup and restore, including a one-shot skip-release upgrade and interruptions; gated-first ordering checked in CI against the newest release tag (no runtime hold, so skipped releases still upgrade); System page readiness card with scheduled read-only checks, one Command Center alert on blockers, and an administrator backup rehearsal that is verified and deleted; `upgrade_readiness` kind in `schema_upgrade_work` ([outcome](uuidv7-upgrade-readiness-outcome.md)) | P0-9, P0-11 |
 | P0-12b | [Rebuild class](uuidv7-rebuild-class-design.md): gated `rebuild` runner class (one release; always requires the verified dump, no reconcile domain or precondition block) through the contract gate; `strategy: rebuild` manifest marker, refused on any table something points at, with no packaged table marked; rebuild-file lint (only TRUNCATE, ALTER and index/comment/sequence statements on marked tables) and a destructive-statement lint for every other program file (no TRUNCATE, DROP TABLE or unfiltered DELETE); rebuild boundaries in the rehearsal tool and the CI drill ([outcome](uuidv7-rebuild-class-outcome.md)) | P0-9, P0-11, P0-12 |
 | P0-12c | [In-app pre-contract restore](uuidv7-pre-contract-restore-design.md): administrator request on the System page with typed short-id confirmation and restart (exit 84); startup holds with `restore_requested` before applying anything; upgrade maintenance re-verifies the kept backup, then replaces the database in one psql transaction (drop and recreate `public` with its owner and access list, then the backup's SQL), with progress, cancel and roll back on any failure; backup records re-written and the gate cancelled afterwards; release map generated from tags in CI; `pre_contract_restore` kind in `schema_upgrade_work`; selected deployment keeps backups but refuses restore (follow-up) ([outcome](uuidv7-pre-contract-restore-outcome.md)) | P0-9, P0-12, P0-12b |
-| P0-13 | Phase 0 outcome and pilot entry check | all |
+| P0-13 | [Phase 0 outcome and pilot entry check](uuidv7-phase-0-outcome.md): rehearsal on a real copy at ten copies with a scan for unlisted ID fields, drills and the in-app restore on a built image, pass or fail pilot entry list | all |
 
 ## Legacy Discord clarification controls
 
