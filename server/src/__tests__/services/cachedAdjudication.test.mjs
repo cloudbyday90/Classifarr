@@ -7,7 +7,7 @@ import { readCachedAdjudicationReport } from '../../services/cachedAdjudicationR
 import { captureCachedAdjudication } from '../../services/cachedAdjudicationCapture.mjs';
 import { projectAdjudicationConfig } from '../../services/cachedAdjudicationRepository.mjs';
 import { runOperatorCorrectionPolicyEvaluation } from '../../scripts/runOperatorCorrectionPolicyEvaluation.mjs';
-import { sourcePairFixture } from '../fixtures/sourceDescriptionPairFixture.mjs';
+import { sourcePairFixture, sourcePairIdentity } from '../fixtures/sourceDescriptionPairFixture.mjs';
 import { fingerprintAutomaticSourcePairInputs } from '../../services/automaticSourcePairComputation.mjs';
 import { evaluationHistoryCase } from '../../services/evaluationHistoryContract.mjs';
 
@@ -144,7 +144,7 @@ test('admission is bounded, deterministic, interleaves both media and does not c
 
 function captureFixture() {
   const { config, source, request, batch } = fixture();
-  const snapshot = { inputs: { source: { ...sourcePairFixture(), ...source } } };
+  const snapshot = { inputs: { source: { ...sourcePairFixture(), ...source }, identity: sourcePairIdentity } };
   const dependencies = { repository: { readState: jest.fn(async () => null), readSnapshot: jest.fn(async () => structuredClone(snapshot)) },
     readConfig: jest.fn(async () => config), save: jest.fn(),
     withAdmission: (callback, { signal }) => callback(signal), runThread: jest.fn(async supplied => capturePlan([request], supplied)) };

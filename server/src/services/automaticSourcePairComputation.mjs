@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { createHash } from 'node:crypto';
 import { describeInventorySnapshotDigests } from './inventoryDescriptionSnapshotDigests.mjs';
+import { updateInventoryVectorFingerprint } from './inventoryVectorFingerprint.mjs';
 import { evaluateSourceDescriptionPair } from './sourceDescriptionPairedEvaluation.mjs';
 import { freezeAutomaticSourcePairCohort, AUTOMATIC_SOURCE_PAIR_OPTIONS } from './automaticSourcePairCohort.mjs';
 import { projectAutomaticSourcePairReport, readAutomaticSourcePairReport } from './automaticSourcePairReport.mjs';
@@ -21,15 +22,19 @@ export function computeAutomaticSourcePair(snapshot, state, { evaluate = evaluat
   return { fingerprint, report, unchanged, cohort: frozen.cohort, cohortCreatedAt: frozen.cohortCreatedAt };
 }
 
-/** Logical evidence identity; Map transport order is not evidence drift. */
+/**
+ * Logical evidence identity; Map transport order is not evidence drift. Vectors are hashed as exact
+ * numbers rather than JSON text: this also runs on the main thread, where the text form took most of a second.
+ */
 export function fingerprintAutomaticSourcePairInputs(snapshot, frozen) {
   const { source, identity, configuration } = snapshot.inputs;
-  const hash = createHash('sha256').update(JSON.stringify({ revision: 'automatic_source_pair.v3:cached_adjudication_v3:history_v3:fold_purpose_v1',
+  const hash = createHash('sha256').update(JSON.stringify({ revision: 'automatic_source_pair.v3:cached_adjudication_v3:history_v3:fold_purpose_v1:vector_float64_v1',
     identity, configuration, cohort: frozen.cohort, cohortCreatedAt: frozen.cohortCreatedAt,
     adjudicationConfig: source.adjudicationConfig, adjudicationBatch: adjudicationBatchDigest(source.adjudicationBatch),
     adjudicationSelectionOffset: source.adjudicationSelectionOffset ?? 0,
     policies: source.policies, policySourceRevisions: source.policySourceRevisionRows,
-    snapshot: describeInventorySnapshotDigests(source, source.vectors) }));
+    snapshot: describeInventorySnapshotDigests(source, new Map()), vectors: source.vectors.size }));
+  updateInventoryVectorFingerprint(hash, source.vectors, identity.dimensions);
   for (const row of source.rows) hash.update(JSON.stringify(row)).update('\n');
   for (const row of source.operatorFeedbackRows) hash.update(JSON.stringify(row)).update('\n');
   return hash.digest('hex');

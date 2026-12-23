@@ -5,7 +5,7 @@ import { createFinalizationFixtureBudget as createAdjudicationBudgetRepository }
 import { captureCachedAdjudication } from '../../services/cachedAdjudicationCapture.mjs';
 import { readCachedAdjudication, projectAdjudicationConfig } from '../../services/cachedAdjudicationRepository.mjs';
 import { adjudicationDigest } from '../../services/cachedAdjudicationContract.mjs';
-import { sourcePairFixture } from '../fixtures/sourceDescriptionPairFixture.mjs';
+import { sourcePairFixture, sourcePairIdentity } from '../fixtures/sourceDescriptionPairFixture.mjs';
 import { gapDirectedCaptureFixture, syntheticCaptureIdentity, syntheticCaptureResponse } from '../fixtures/gapDirectedCaptureFixture.mjs';
 
 let database, budget, fixture, snapshot, config;
@@ -18,7 +18,7 @@ beforeEach(async () => {
   config = { primary_provider: 'ollama', ollama_host: 'localhost', ollama_model: 'test:latest' };
   fixture.source.adjudicationConfig = projectAdjudicationConfig(config);
   snapshot = { observedAt: new Date().toISOString(), inputs: { source: { ...sourcePairFixture(300),
-    adjudicationSelectionOffset: 0, adjudicationConfig: fixture.source.adjudicationConfig } } };
+    adjudicationSelectionOffset: 0, adjudicationConfig: fixture.source.adjudicationConfig }, identity: sourcePairIdentity } };
 });
 
 function dependencies(revision, generate, onPublished = jest.fn()) {

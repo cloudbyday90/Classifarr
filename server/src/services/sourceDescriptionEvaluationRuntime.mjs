@@ -1,5 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { readDescriptionBenchmarkSnapshot, decodeDescriptionBenchmarkSnapshot } from './inventoryDescriptionBenchmarkRepository.mjs';
+import { readDescriptionBenchmarkSnapshot, projectDescriptionBenchmarkSnapshot } from './inventoryDescriptionBenchmarkRepository.mjs';
+import { decodeInventoryDescriptionVectorBatches } from './inventoryDescriptionVectorDecoding.mjs';
 import { INVENTORY_OUTCOME_LABEL_SQL, INVENTORY_OUTCOME_LABEL_LIMIT } from './inventoryOutcomeLabels.mjs';
 import { loadFreshInventoryPolicyRuntime, FRESH_POLICY_CONFIG_SQL } from './freshInventoryPolicyRuntime.mjs';
 import { resolveLocalStudyEmbeddingConfig } from './localStudyEmbeddingClient.mjs';
@@ -25,8 +26,10 @@ export async function readSourceDescriptionEvaluationSnapshot(client, identity, 
   return { snapshot, config, operatorFeedbackRows, ...policyReplay };
 }
 
-export function decodeSourceDescriptionEvaluationSnapshot(captured, identity) {
-  return { ...decodeDescriptionBenchmarkSnapshot(captured.snapshot, identity, Boolean(captured.policies)), rows: captured.snapshot.rows,
+/** Runs after the read transaction closes, in batches: the application's main thread also calls this. */
+export async function decodeSourceDescriptionEvaluationSnapshot(captured, identity, { signal } = {}) {
+  const vectors = await decodeInventoryDescriptionVectorBatches(captured.snapshot.vectorRows, identity, { signal });
+  return { ...projectDescriptionBenchmarkSnapshot(captured.snapshot, vectors, Boolean(captured.policies)), rows: captured.snapshot.rows,
     config: captured.config, operatorFeedbackRows: captured.operatorFeedbackRows,
     ...(captured.policies ? { policies: captured.policies, policySourceRevisionRows: captured.policySourceRevisionRows } : {}) };
 }

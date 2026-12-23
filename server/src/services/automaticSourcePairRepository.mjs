@@ -50,9 +50,9 @@ export function createAutomaticSourcePairRepository(database) {
       const { rows: [clock] } = await client.query('SELECT transaction_timestamp()::text AS observed_at');
       return { observedAt: clock.observed_at, captured, identity, configuration: descriptionConfigDigest(configKey), adjudicationConfig, adjudicationBatch,
         adjudicationSelectionOffset: budget?.selection_offset ?? 0, adjudicationBudgetRevision: budget?.revision ?? 0, sweepCursor };
-    }, signal, true).then(({ observedAt, captured, identity, configuration, adjudicationConfig, adjudicationBatch, adjudicationSelectionOffset, adjudicationBudgetRevision, sweepCursor }) => {
+    }, signal, true).then(async ({ observedAt, captured, identity, configuration, adjudicationConfig, adjudicationBatch, adjudicationSelectionOffset, adjudicationBudgetRevision, sweepCursor }) => {
       signal?.throwIfAborted();
-      const { config: _config, ...source } = decodeSourceDescriptionEvaluationSnapshot(captured, identity);
+      const { config: _config, ...source } = await decodeSourceDescriptionEvaluationSnapshot(captured, identity, { signal });
       return { observedAt, adjudicationBudgetRevision, sweepCursor,
         inputs: { source: { ...source, adjudicationConfig, adjudicationBatch, adjudicationSelectionOffset }, identity, configuration } };
     }),

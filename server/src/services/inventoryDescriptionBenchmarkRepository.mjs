@@ -43,8 +43,13 @@ export async function readDescriptionBenchmarkSnapshot(client, identity, include
   return { corpus, libraries, vectorRows, rows, ...provenance, ...(includeSourceItems ? { includeSourceItems } : {}) };
 }
 
-export function decodeDescriptionBenchmarkSnapshot({ corpus, libraries, vectorRows, rows, trainingExclusions, includeSourceItems = false }, identity, includeEvaluationMetadata = false) {
-  return { corpus, libraries, vectors: decodeInventoryDescriptionVectorRows(vectorRows, identity),
+export function decodeDescriptionBenchmarkSnapshot(snapshot, identity, includeEvaluationMetadata = false) {
+  return projectDescriptionBenchmarkSnapshot(snapshot, decodeInventoryDescriptionVectorRows(snapshot.vectorRows, identity), includeEvaluationMetadata);
+}
+
+/** For callers that decode the captured vector rows in batches first. */
+export function projectDescriptionBenchmarkSnapshot({ corpus, libraries, rows, trainingExclusions, includeSourceItems = false }, vectors, includeEvaluationMetadata = false) {
+  return { corpus, libraries, vectors,
     ...(trainingExclusions === undefined ? {} : { trainingExclusions }),
     candidateMetadata: collectInventoryCandidateMetadata(rows, includeSourceItems ? inventorySourceDescriptionKey : undefined),
     ...(includeEvaluationMetadata ? { evaluationRows: rows } : {}) };

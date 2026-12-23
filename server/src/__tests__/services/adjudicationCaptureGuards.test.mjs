@@ -2,14 +2,14 @@
 import { expect, jest, test } from '@jest/globals';
 import { captureCachedAdjudication } from '../../services/cachedAdjudicationCapture.mjs';
 import { projectAdjudicationConfig } from '../../services/cachedAdjudicationRepository.mjs';
-import { sourcePairFixture } from '../fixtures/sourceDescriptionPairFixture.mjs';
+import { sourcePairFixture, sourcePairIdentity } from '../fixtures/sourceDescriptionPairFixture.mjs';
 import { gapDirectedCaptureFixture, syntheticCaptureIdentity, syntheticCaptureResponse } from '../fixtures/gapDirectedCaptureFixture.mjs';
 
 function fixture() {
   const replay = gapDirectedCaptureFixture(25);
   const config = { primary_provider: 'ollama', ollama_host: 'localhost', ollama_model: 'test:latest' };
   replay.source.adjudicationConfig = projectAdjudicationConfig(config);
-  const snapshot = { inputs: { source: { ...sourcePairFixture(), adjudicationConfig: replay.source.adjudicationConfig } } };
+  const snapshot = { inputs: { source: { ...sourcePairFixture(), adjudicationConfig: replay.source.adjudicationConfig }, identity: sourcePairIdentity } };
   const client = { inspect: jest.fn(async () => syntheticCaptureIdentity), generate: jest.fn(async ({ onGenerationCall }) => {
     await onGenerationCall(); return syntheticCaptureResponse();
   }) };

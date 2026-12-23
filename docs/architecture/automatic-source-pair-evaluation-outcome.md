@@ -131,3 +131,33 @@ post-release correction results to prioritize scorer changes.
 Follow-through: [automatic frozen policy replay](automatic-policy-replay-outcome.md)
 now extends this same worker and checkpoint with paired deterministic policy
 outcomes. It does not add another scheduler or change live routing.
+
+## Main-thread pauses (2026-12-22)
+
+Slow task-claim warnings on an installation with 7,588 cached 1,024-dimensional
+vectors all fell inside runs of this worker, while PostgreSQL executed the same
+claims in about 1 ms. A read-only timing of each step there showed the
+application's main thread held for 0.96–1.02 s: about 0.7 s fingerprinting (nearly
+all of it writing vectors as JSON text), 0.2–0.25 s validating the frozen cohort,
+and about 0.08 s starting the evaluation thread. Decoding vectors held it for a
+further 0.27 s beforehand.
+
+- The input fingerprint now hashes vectors as exact float64 values through the
+  existing `inventoryVectorFingerprint.mjs` helper. Its revision string changed, so
+  stored fingerprints, the sweep scope and history revisions rotate once. Cached
+  adjudication is keyed by request and is unaffected. An active quality study is
+  bound to the evidence revision and drifts, as with any inventory change.
+- Vectors are decoded 256 rows at a time, still after the read transaction closes.
+- Preparation yields to the event loop before and between its steps, and rethrows
+  the signal's own abort reason so a deadline is still reported as a deadline.
+
+The complete path was timed on a local copy of a similar library (7,594 vectors),
+once with each version:
+
+| Longest main-thread pause | Before | After |
+| --- | --- | --- |
+| Preparing a run | 1,561 ms | 429 ms |
+| Final re-check | 2,609 ms | 257 ms |
+
+The longest remaining step is cohort validation. It is one synchronous pass over
+the inventory and grows with library size.

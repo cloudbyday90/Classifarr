@@ -1,9 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { readAutomaticSourcePairReport } from './automaticSourcePairReport.mjs';
 import { fingerprintAutomaticSourcePairInputs } from './automaticSourcePairComputation.mjs';
+import { freezeAutomaticSourcePairCohort } from './automaticSourcePairCohort.mjs';
 import { ADJUDICATION_PAIR_LIMIT } from './cachedAdjudicationContract.mjs';
 import { selectSourcePairSweepSnapshot, planSourcePairSweepAdvance, sameSourcePairSweepCursor } from './sourcePairCoverageSweep.mjs';
 import { EVALUATION_FAILURE_STAGE as stage, withoutStageObservation } from './automaticEvaluationFailureStage.mjs';
+import { yieldEventLoop } from '../utils/yieldEventLoop.mjs';
 
 /** Internal scheduling intent, never inference permission or a public report field. */
 export function planSourcePairWindowAdvance(report, revision, selectionOffset) {
@@ -23,7 +25,13 @@ export function planSourcePairWindowAdvance(report, revision, selectionOffset) {
 export function createProgressingSourcePairEvaluation({ repository, evaluate }) {
   return async (snapshot, state, signal, during = withoutStageObservation) => {
     await during(stage.QUALITY, () => repository.collectQuality?.(snapshot, signal));
-    const selected = selectSourcePairSweepSnapshot(snapshot, state);
+    // Each step below holds the main thread; yield between them so they never add up to one long pause.
+    await yieldEventLoop(signal);
+    const frozen = snapshot.sweepCursor
+      ? freezeAutomaticSourcePairCohort(snapshot.inputs.source, state, snapshot.observedAt) : undefined;
+    await yieldEventLoop(signal);
+    const selected = selectSourcePairSweepSnapshot(snapshot, state, frozen);
+    await yieldEventLoop(signal);
     const result = await evaluate(selected, state, signal);
     signal.throwIfAborted();
     const replayWindow = planSourcePairWindowAdvance(result.report, snapshot.adjudicationBudgetRevision,
@@ -36,7 +44,9 @@ export function createProgressingSourcePairEvaluation({ repository, evaluate }) 
       signal.throwIfAborted();
       return current;
     });
+    await yieldEventLoop(signal);
     const fresh = selectSourcePairSweepSnapshot(current, state, result);
+    await yieldEventLoop(signal);
     if (fingerprintAutomaticSourcePairInputs(fresh, result) !== result.fingerprint ||
         (snapshot.sweepCursor && !sameSourcePairSweepCursor(snapshot.sweepCursor, current.sweepCursor))) return result;
     const captureCurrent = replayWindow && current.adjudicationBudgetRevision === replayWindow.revision &&

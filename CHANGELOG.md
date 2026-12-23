@@ -11,11 +11,21 @@ Archived changelogs: [December 2026 v0.49.7 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Automatic comparison** — The first run after upgrading re-evaluates the current
+  sample and restarts its pass through the titles, as a library change already does.
+  Saved AI answers and earlier history remain. An active quality study ends and must
+  be started again.
 - **Code scanning** — Update the OSV scanner action to `2.8.0`.
 - **Development tooling** — Update TypeScript to `7.1.2` in the root and server
   workspaces, and ESLint, Knip and testcontainers in the server. Update vue-tsc
   to `3.4.3` in the client and remove the local compiler patch it replaces.
   Automatic client dependency updates work again.
+
+### Fixed
+
+- **Responsiveness** — Automatic comparison runs no longer hold up the application
+  for a second or more on large libraries. Requests and queued tasks continue while
+  a run prepares and re-checks its data.
 
 ### Security
 
