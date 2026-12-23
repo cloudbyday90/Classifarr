@@ -23,7 +23,7 @@ function fixture(fault) {
   });
   return { data, counts, close,
     providerFactory: jest.fn(async options => { expect(options.hideAccepted).toBe(true); accepted = options.holdAfterAdd; return { counts, close }; }),
-    start: jest.fn(() => { running = true; counts.healthReads += 8; return { child: {} }; }),
+    start: jest.fn(() => { running = true; counts.healthReads += 2; return { child: {} }; }),
     ready: jest.fn(async () => {
       if (!expired) return;
       const row = rows.find(value => value.media_type === expired);

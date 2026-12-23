@@ -2,6 +2,85 @@
 
 > The UI and release notes use labels such as `v0.49.7-beta`. Package files use `0.49.7-beta`.
 
+## Unreleased
+
+### Before upgrading
+
+- PostgreSQL 18 or newer is required. The default Docker image already runs
+  PostgreSQL 18 and upgrades an existing PostgreSQL 17 data directory
+  automatically. If Classifarr uses an external PostgreSQL server, upgrade it
+  to 18 or newer first. System Information and Command Center show a warning
+  when the connected server is older. See
+  [PostgreSQL version compatibility](docs/POSTGRESQL.md#minimum-postgresql-version).
+- If a database update cannot be applied yet, for example on an older
+  PostgreSQL server, Classifarr starts in upgrade maintenance mode instead of
+  stopping. The web page explains why the update is waiting, and after an
+  administrator signs in it shows the steps and what happens next. Normal
+  features stay off until the update is applied. The health check keeps
+  returning HTTP 200, so the container is not restarted. Classifarr checks
+  again every 30 seconds and continues on its own once nothing holds the
+  update. See [Upgrade maintenance mode](docs/migrations.md#upgrade-maintenance-mode).
+- Before an update that changes existing data in a way that cannot simply be
+  undone, Classifarr backs up the whole database on its own and verifies the
+  backup; the update continues only with a verified backup made for it in the
+  last 60 minutes. The upgrade page shows the progress, where the backup is
+  kept (the `schema-upgrade-backups` folder in Classifarr's data folder) and any
+  problem, with Cancel backup and Retry. The backup needs free disk space of
+  about 1.2 times the database size plus 1 GiB and is not encrypted. At most two
+  backups are kept; the page offers to delete the oldest when it cannot be
+  removed automatically yet, and says what that gives up. Where Classifarr cannot
+  take its own backup, an administrator can confirm on the page that a current
+  backup was taken by other means. This release contains no such update yet. See
+  [Database backup before an update](docs/migrations.md#database-backup-before-an-update).
+- An update that changes existing data is applied only when the records it
+  changes are prepared and a verified backup made for it exists; Classifarr
+  checks this again by itself before every attempt. If an attempt does not
+  finish, for example because new records still need preparing or it ran out of
+  time, it is rolled back and held instead of stopping the container. The
+  upgrade page shows the reason, the database error code and how many records
+  were affected. Classifarr prepares those records again and tries once more on
+  its own, waits 1 and then 2 minutes after other failures, and after the third
+  failed attempt waits for an administrator to select Retry the update. An
+  administrator can also select Cancel applying the update. This release
+  contains no such update yet. See
+  [Applying an update that changes existing data](docs/migrations.md#applying-an-update-that-changes-existing-data).
+
+### See upgrade readiness before an update needs it
+
+- The System page shows administrators an **Upgrade readiness** card. Every six
+  hours Classifarr checks that a future update could take its backup and apply:
+  the PostgreSQL version, the backup tools, read access to every table, free
+  space for the backup and the preparation of existing records, with the time of
+  the last upgrade backup for reference. Command Center shows one alert while
+  something would hold a future update. **Rehearse upgrade backup now** takes and
+  verifies a full backup exactly as an update would, shows its progress, can be
+  cancelled and then deletes it; it is never kept as an upgrade backup. See
+  [Upgrade readiness](docs/migrations.md#upgrade-readiness).
+
+### Restore the backup taken before an update
+
+- Administrators can restore the database backup Classifarr keeps before an
+  update that changes existing data, from the web interface, for example to undo
+  that update. The System page shows a **Restore the pre-update backup** card
+  for backups of updates applied in the last 14 days, and the upgrade
+  maintenance page offers the same restore. Each shows when the backup
+  was taken, its size, what is lost (everything saved after it) and which
+  Classifarr release matches the restored database. The administrator types the
+  backup's 8-character short id to confirm; from the System page Classifarr then
+  restarts, after a second confirmation, and restores in upgrade maintenance mode.
+  The backup is checked again first and the database is replaced in one
+  transaction, so a failure, timeout or **Stop and roll back** leaves it
+  unchanged. Afterwards the update stays cancelled until an administrator selects
+  Retry the update. Restoring needs a database account allowed to replace the
+  whole database, as in the default image. Installations whose database updates
+  are applied by a separate maintenance process cannot restore from the web
+  interface yet. With `CLASSIFARR_SCHEMA_MAINTENANCE=external`, Classifarr also
+  does not take the backup, so an update that needs one cannot be applied there
+  yet. This release contains no update that takes such a backup. See
+  [Restoring the backup taken before an update](docs/migrations.md#restoring-the-backup-taken-before-an-update).
+
+---
+
 ## v0.49.7-beta
 
 **Follow a retry from the original History row to the record it saved.**

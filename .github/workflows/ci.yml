@@ -37,6 +37,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The migration release order check compares new files with the previous release tag.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -52,6 +55,9 @@ jobs:
 
       - name: Validate migration naming
         run: npm run migration:check
+
+      - name: Test migration program rule lint
+        run: npm run test:tooling:migrations
 
       - name: Install server dependencies
         run: |
@@ -288,6 +294,10 @@ jobs:
         run: |
           mkdir -p data
           echo "test_password_for_ci" > data/postgres_password
+
+      # The image names the release to run after a pre-update backup restore from this table.
+      - name: Write the release migration map
+        run: node scripts/generate-release-migration-map.mjs --require
 
       # No credentials for PRs, tags, forks, or dispatches from other branches.
       - name: Authenticate Docker Hub pulls (requires DOCKERHUB_PULL_TOKEN)
@@ -655,6 +665,12 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Every release tag's migration set goes into the release migration map.
+
+      # Dependency-free; build-push-action uses this checkout as its context, so the image copies the map.
+      - name: Write the release migration map
+        run: node scripts/generate-release-migration-map.mjs --require
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4

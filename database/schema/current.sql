@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-20T03:09:49.006Z
--- Latest Migration: 20261219_180000_retry_result_check.sql
+-- Generated: 2026-12-23T01:58:51.141Z
+-- Latest Migration: 20261222_120100_add_schema_upgrade_work.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -269,6 +269,57 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+
+
+--
+-- Name: classifarr_backfill_uuidv7(timestamp with time zone, bigint, bytea); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea) RETURNS uuid
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+    unix_ms bigint;
+    random_bits bigint;
+BEGIN
+    IF created_at IS NULL OR ordinal IS NULL OR entropy IS NULL THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 arguments must not be NULL; pass the backfill ceiling for a missing creation time'
+            USING ERRCODE = '22004';
+    END IF;
+    IF NOT isfinite(created_at) THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 created_at must be finite'
+            USING ERRCODE = '22008';
+    END IF;
+    unix_ms := floor(extract(epoch FROM created_at AT TIME ZONE 'UTC') * 1000)::bigint;
+    IF unix_ms < 0 OR unix_ms > 281474976710655 THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 created_at % is outside the 48-bit Unix millisecond range', created_at
+            USING ERRCODE = '22008';
+    END IF;
+    IF ordinal < 0 OR ordinal > 4294967295 THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 ordinal % is outside 0 to 4294967295; it never wraps into the next millisecond', ordinal
+            USING ERRCODE = '22003';
+    END IF;
+    IF octet_length(entropy) <> 6 THEN
+        RAISE EXCEPTION 'classifarr_backfill_uuidv7 entropy must be exactly 6 bytes, got %', octet_length(entropy)
+            USING ERRCODE = '22023';
+    END IF;
+    random_bits := ('x' || encode(entropy, 'hex'))::bit(48)::bigint & 4398046511103;
+    RETURN (
+        lpad(to_hex(unix_ms), 12, '0')
+        || to_hex(28672 | (ordinal >> 20))
+        || to_hex(32768 | ((ordinal >> 6) & 16383))
+        || lpad(to_hex(((ordinal & 63) << 42) | random_bits), 12, '0')
+    )::uuid;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea) IS 'Backfill-only UUIDv7: Unix millisecond of created_at (UTC), a 0-based per-millisecond ordinal (0 to 4294967295, never wraps) and 6 entropy bytes. Never a column default. Its order is display convenience only, not commit or replay authority.';
 
 
 --
@@ -8936,6 +8987,68 @@ COMMENT ON TABLE public.scheduler_execution_receipts IS 'Fixed aggregate schedul
 
 
 --
+-- Name: schema_upgrade_work; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.schema_upgrade_work (
+    work_kind text NOT NULL,
+    work_key text NOT NULL,
+    domain text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    rows_total bigint,
+    rows_done bigint DEFAULT 0 NOT NULL,
+    rows_unresolved bigint DEFAULT 0 NOT NULL,
+    resume_after jsonb,
+    backfill_ceiling timestamp with time zone,
+    reason_id text,
+    attempts integer DEFAULT 0 NOT NULL,
+    revision bigint DEFAULT 0 NOT NULL,
+    last_fill_at timestamp with time zone,
+    verified_at timestamp with time zone,
+    started_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT schema_upgrade_work_ceiling_check CHECK (((work_kind = 'key_backfill'::text) = (backfill_ceiling IS NOT NULL))),
+    CONSTRAINT schema_upgrade_work_complete_check CHECK (((status <> 'complete'::text) OR ((verified_at IS NOT NULL) AND (completed_at IS NOT NULL) AND ((last_fill_at IS NULL) OR (verified_at > last_fill_at))))),
+    CONSTRAINT schema_upgrade_work_counts_check CHECK (((rows_done >= 0) AND (rows_unresolved >= 0) AND (attempts >= 0) AND (revision >= 0) AND ((rows_total IS NULL) OR (rows_total >= 0)))),
+    CONSTRAINT schema_upgrade_work_domain_check CHECK ((domain ~ '^[a-z][a-z0-9_]{0,62}$'::text)),
+    CONSTRAINT schema_upgrade_work_key_check CHECK ((work_key ~ '^[A-Za-z0-9_.+:-]{1,200}$'::text)),
+    CONSTRAINT schema_upgrade_work_kind_check CHECK ((work_kind = ANY (ARRAY['key_backfill'::text, 'reference_reconcile'::text, 'pre_contract_dump'::text, 'contract_gate'::text, 'upgrade_readiness'::text, 'pre_contract_restore'::text]))),
+    CONSTRAINT schema_upgrade_work_reason_check CHECK (((reason_id IS NULL) OR (reason_id ~ '^[a-z][a-z0-9_]{1,63}$'::text))),
+    CONSTRAINT schema_upgrade_work_resume_check CHECK (((resume_after IS NULL) OR ((jsonb_typeof(resume_after) = 'object'::text) AND (pg_column_size(resume_after) <= 2048)))),
+    CONSTRAINT schema_upgrade_work_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'paused'::text, 'complete'::text, 'failed'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: TABLE schema_upgrade_work; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.schema_upgrade_work IS 'Saved upgrade preparation state (key backfill, reference reconcile, dump mirror, contract gate, upgrade readiness, pre-update backup restore). Operational; not in the configuration backup and never a key replacement target.';
+
+
+--
+-- Name: COLUMN schema_upgrade_work.resume_after; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.schema_upgrade_work.resume_after IS 'Reconciler keyset position over the enrolled table, saved with each committed batch. Not a link; never resolved after contract.';
+
+
+--
+-- Name: COLUMN schema_upgrade_work.backfill_ceiling; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.schema_upgrade_work.backfill_ceiling IS 'Key backfill only: the expand transaction''s now() - 1 ms, written once by the expand file. Every backfilled uid is clamped to it; the reconciler never substitutes its own clock.';
+
+
+--
+-- Name: COLUMN schema_upgrade_work.revision; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.schema_upgrade_work.revision IS 'Changes on every status transition. Pause and resume name the revision they saw, so a late or repeated request cannot act on a newer attempt.';
+
+
+--
 -- Name: settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -12649,6 +12762,14 @@ ALTER TABLE ONLY public.scheduled_tasks
 
 ALTER TABLE ONLY public.scheduler_execution_receipts
     ADD CONSTRAINT scheduler_execution_receipts_pkey PRIMARY KEY (task_class, outcome_id, receipt_version, duration_bucket);
+
+
+--
+-- Name: schema_upgrade_work schema_upgrade_work_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schema_upgrade_work
+    ADD CONSTRAINT schema_upgrade_work_pkey PRIMARY KEY (work_kind, work_key);
 
 
 --
@@ -19300,6 +19421,8 @@ FROM unnest(ARRAY[
     '20261219_120000_task_queue_source_classification_link.sql',
     '20261219_150000_retire_pending_history_status.sql',
     '20261219_150100_stale_decision_rerun_progress.sql',
-    '20261219_180000_retry_result_check.sql'
+    '20261219_180000_retry_result_check.sql',
+    '20261222_120000_add_backfill_uuidv7_constructor.sql',
+    '20261222_120100_add_schema_upgrade_work.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

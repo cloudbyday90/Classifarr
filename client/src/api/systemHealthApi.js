@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { apiClient, getDataRequest } from './core'
+import { apiClient, getDataRequest, unwrapResponseData } from './core'
 
 /** Raw readiness/status fields plus per-service freshness/effectiveStatus and freshnessPolicy.
  * Receiving this response does not mean its cached provider observations are fresh.
@@ -34,7 +34,9 @@ export function getSystemServicesHealth() {
   return getDataRequest('/system/health/services')
 }
 
-/** Unwrapped status; pgvector.selection carries validated, scoped startup evidence. */
+/** Unwrapped status; pgvector.selection carries validated, scoped startup evidence.
+ * postgres is { versionNum, major, minimumMajor, supported } for the connected server, or null when unreadable.
+ */
 export function getSystemStatus() {
   return getDataRequest('/system/status')
 }
@@ -43,6 +45,76 @@ export function getImageIndexProgress() {
   return getDataRequest('/stats/image-index-progress')
 }
 
+/** Administrator access session only: `{ work, step }`, saved upgrade preparation work. */
+export function getUpgradeWork() {
+  return getDataRequest('/system/upgrade-work')
+}
+
+/**
+ * Pause one work row. The body names the row and the revision shown; an older revision
+ * answers 409 with the current row.
+ * @param {{ workKind: string, workKey: string, revision: number }} work
+ */
+export function pauseUpgradeWork({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-work/pause', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
+/** @param {{ workKind: string, workKey: string, revision: number }} work */
+export function resumeUpgradeWork({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-work/resume', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
+/** Administrator access session only: the upgrade readiness checks, blockers and backup rehearsal. */
+export function getSchemaUpgradeReadiness() {
+  return getDataRequest('/system/upgrade-readiness')
+}
+
+/**
+ * Start a backup rehearsal. The body names the rehearsal and the revision shown (0 when none
+ * was ever run); a repeated request while one is waiting or running changes nothing.
+ * @param {{ workKind: string, workKey: string, revision: number }} rehearsal
+ */
+export function startUpgradeBackupRehearsal({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-readiness/rehearsal/start', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
+/** @param {{ workKind: string, workKey: string, revision: number }} rehearsal */
+export function cancelUpgradeBackupRehearsal({ workKind, workKey, revision }) {
+  return apiClient.post('/system/upgrade-readiness/rehearsal/cancel', { workKind, workKey, revision }).then(unwrapResponseData)
+}
+
+/**
+ * Administrator access session only: kept backups of updates applied in the last 14 days that
+ * can be restored, the saved restore request and its actions.
+ */
+export function getUpgradeRestore() {
+  return getDataRequest('/system/upgrade-restore')
+}
+
+/**
+ * Ask to restore a kept backup. The body names the backup, the revision of its saved request
+ * (0 when there is none) and the typed short id; Classifarr restores it after a restart.
+ * @param {{ workKey: string, revision: number, confirmation: string }} restore
+ */
+export function requestUpgradeRestore({ workKey, revision, confirmation }) {
+  return apiClient.post('/system/upgrade-restore/request', { workKind: 'pre_contract_restore', workKey, revision, confirmation })
+    .then(unwrapResponseData)
+}
+
+/**
+ * Restart Classifarr to run the requested restore; answers `{ restart: { exitCode } }` before it stops.
+ * @param {{ workKey: string, revision: number }} restore
+ */
+export function restartForUpgradeRestore({ workKey, revision }) {
+  return apiClient.post('/system/upgrade-restore/restart', { workKind: 'pre_contract_restore', workKey, revision })
+    .then(unwrapResponseData)
+}
+
+/** @param {{ workKey: string, revision: number }} restore */
+export function cancelUpgradeRestore({ workKey, revision }) {
+  return apiClient.post('/system/upgrade-restore/cancel', { workKind: 'pre_contract_restore', workKey, revision })
+    .then(unwrapResponseData)
+}
 export function refreshSystemHealth() {
   return apiClient.post('/system/health/refresh')
 }
@@ -60,6 +132,16 @@ const systemHealthApi = {
   getSystemHealth,
   getSystemStatus,
   getImageIndexProgress,
+  getUpgradeWork,
+  pauseUpgradeWork,
+  resumeUpgradeWork,
+  getSchemaUpgradeReadiness,
+  startUpgradeBackupRehearsal,
+  cancelUpgradeBackupRehearsal,
+  getUpgradeRestore,
+  requestUpgradeRestore,
+  restartForUpgradeRestore,
+  cancelUpgradeRestore,
   refreshSystemHealth,
   resetOmdbCircuitBreaker,
   browseFolders,

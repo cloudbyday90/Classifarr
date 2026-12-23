@@ -1,0 +1,645 @@
+{
+  "contract": "classifarr.reference-amplifier.v1",
+  "gap": 1000,
+  "tables": {
+    "adjudication_capture_budget": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "ai_provider_capability_metrics": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One aggregate row per provider, model and authority mode; copies would double-count one bucket."
+    },
+    "ai_usage_monthly": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One aggregate row per month and provider; copies would collide on the bucket key."
+    },
+    "app_settings": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Key-value application settings keyed by a fixed setting name; not in the reference manifest."
+    },
+    "arr_profiles_cache": {
+      "amplify": false,
+      "category": "external_key",
+      "reason": "A cache keyed by the Arr instance's own profile identifiers, which a copy cannot change."
+    },
+    "audit_log": {
+      "uniqueTransforms": [
+        {
+          "column": "metadata",
+          "key": "requestId",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "automatic_destination_evaluation": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "automatic_evaluation_history": {
+      "uniqueTransforms": [
+        {
+          "column": "result_key",
+          "kind": "hex"
+        }
+      ]
+    },
+    "automatic_evidence_gap_audit": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "automatic_purpose_evaluation": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "automatic_source_pair_evaluation": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "automatic_source_pair_sweep": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "cached_adjudication_batch": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "candidate_bound_verification_capability_receipts": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One receipt per configuration revision, unique on the revision number, which copies cannot repeat."
+    },
+    "classification_evidence": {
+      "amplify": false,
+      "category": "external_key",
+      "reason": "Item-exact evidence is unique per TMDB identifier and media type; a copy would need a different external identifier."
+    },
+    "classification_history": {
+      "uniqueTransforms": [
+        {
+          "column": "pending_identity_key",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "classification_history_totals": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "classification_provider_circuits": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One circuit row per provider dependency key; the key set is fixed by the application."
+    },
+    "classification_recovery_probe_state": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "comparison_incident_ledger": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "confidence_settings": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Settings keyed by a fixed setting name; copies would collide on the name."
+    },
+    "confidence_thresholds": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One row per confidence tier; the tier set is fixed by the application."
+    },
+    "custom_preset_save_requests": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "database_health_transition_state": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "discord_delivery_verification_guard": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "discord_notification_deliveries": {
+      "uniqueTransforms": [
+        {
+          "column": "nonce",
+          "kind": "token",
+          "prefix": "cf_",
+          "length": 22
+        }
+      ]
+    },
+    "discord_provider_cooldown": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "embedding_provider_availability": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "enrichment_retry_cooldowns": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One cooldown row per provider dependency; not in the reference manifest."
+    },
+    "error_log": {
+      "uniqueTransforms": [
+        {
+          "column": "error_id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "event_loop_delay_receipts": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One counter row per receipt version and delay bucket."
+    },
+    "feedback_review_references": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "held_out_semantic_study_lifecycle_reaudit_state": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "State rows keyed by a fixed state key of the study lifecycle."
+    },
+    "held_out_semantic_study_lifecycle_source_checkpoint": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "State rows keyed by a fixed state key of the study lifecycle."
+    },
+    "image_index_reconciliation_state": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "ingestion_recovery_progress": {
+      "uniqueTransforms": [
+        {
+          "column": "request_id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "inventory_description_representation_checkpoint": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "inventory_description_retry_journal": {
+      "uniqueTransforms": [
+        {
+          "column": "description_hash",
+          "kind": "hex"
+        }
+      ]
+    },
+    "inventory_description_vector_cache": {
+      "uniqueTransforms": [
+        {
+          "column": "description_hash",
+          "kind": "hex"
+        }
+      ]
+    },
+    "inventory_observation_activity": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One counter row per hour slot."
+    },
+    "label_presets": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Label presets unique per category and name; the preset catalogue is configuration."
+    },
+    "learned_corrections": {
+      "amplify": false,
+      "category": "external_key",
+      "reason": "Unique per TMDB identifier and media type; a copy would need a different external identifier."
+    },
+    "learning_patterns": {
+      "amplify": false,
+      "category": "external_key",
+      "reason": "Unique per TMDB identifier, media type and pattern type; a copy would need a different external identifier."
+    },
+    "libraries": {
+      "uniqueTransforms": [
+        {
+          "column": "name",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "library_observation_points": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One row per sample slot of the observation ring."
+    },
+    "library_observation_samples": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One row per hour slot; its library list is a sampled set, not a per-library row."
+    },
+    "library_observation_sampling_state": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "media_identity_review_previews": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "media_requests": {
+      "amplify": false,
+      "category": "external_key",
+      "reason": "Unique per Overseerr request identifier, an external value a copy cannot change."
+    },
+    "media_server": {
+      "uniqueTransforms": [
+        {
+          "column": "client_identifier",
+          "kind": "suffix"
+        },
+        {
+          "column": "url",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "notification_config": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One row per notification type."
+    },
+    "ollama_verification_capability_test_outcomes": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One counter row per day and status."
+    },
+    "omdb_config": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Provider configuration; shares a polymorphic group with the other provider configurations, which stay at 1x."
+    },
+    "omdb_request_pacing": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "pattern_analysis_config": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "policy_authoring_proposals": {
+      "uniqueTransforms": [
+        {
+          "column": "proposal_reference",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "policy_authorized_outcome_source_event_receipts": {
+      "uniqueTransforms": [
+        {
+          "column": "source_event_id",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "policy_candidate_correction_policy_change_decision_records": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Keyed by a fixed control key, one record per observation hypothesis."
+    },
+    "policy_candidate_correction_policy_change_outcome_observations": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Keyed by a fixed control key, one observation per hypothesis."
+    },
+    "policy_candidate_correction_review_corpus_captures": {
+      "uniqueTransforms": [
+        {
+          "column": "capture_id",
+          "kind": "hex"
+        }
+      ]
+    },
+    "policy_candidate_correction_review_corpus_controls": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Keyed by a fixed control key."
+    },
+    "policy_candidate_correction_review_projections": {
+      "uniqueTransforms": [
+        {
+          "column": "snapshot_id",
+          "kind": "hex"
+        }
+      ]
+    },
+    "policy_change_review_history_aggregates": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One aggregate row per period and decision."
+    },
+    "policy_change_review_history_controls": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Keyed by a fixed control key."
+    },
+    "policy_feedback_sources": {
+      "amplify": false,
+      "category": "constraint_bound_evidence",
+      "reason": "A check binds the stored outcome snapshot's classification identifier to the row key, so an offset copy would violate it."
+    },
+    "policy_identity_evidence_admissions": {
+      "uniqueTransforms": [
+        {
+          "column": "source_event_id",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "policy_initial_intent_establishments": {
+      "uniqueTransforms": [
+        {
+          "column": "idempotency_key",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "policy_library_rebuild_execution_gates": {
+      "uniqueTransforms": [
+        {
+          "column": "idempotency_key",
+          "kind": "hex",
+          "prefix": "policy:library_rebuild_acceptance:"
+        },
+        {
+          "column": "transition_fingerprint",
+          "kind": "hex"
+        }
+      ]
+    },
+    "policy_migration_verification_runs": {
+      "uniqueTransforms": [
+        {
+          "column": "idempotency_key",
+          "kind": "hex",
+          "prefix": "policy:migration_verification:"
+        }
+      ]
+    },
+    "policy_native_intent_change_receipts": {
+      "uniqueTransforms": [
+        {
+          "column": "idempotency_key",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "policy_native_intent_reconciliation_alert_states": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One row per alert type."
+    },
+    "policy_native_intent_reconciliation_controls": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Keyed by a fixed control identifier."
+    },
+    "policy_native_intent_reconciliation_restore_gates": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Keyed by a fixed gate identifier."
+    },
+    "policy_native_intent_reconciliation_runs": {
+      "uniqueTransforms": [
+        {
+          "column": "run_key",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "policy_profile_refresh_outbox": {
+      "uniqueTransforms": [
+        {
+          "column": "source_event_id",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "policy_purpose_outcome_supplements": {
+      "amplify": false,
+      "category": "constraint_bound_evidence",
+      "reason": "A check binds the stored event key text to the row's classification identifier, so an offset copy would violate it."
+    },
+    "policy_runtime_historic_route_safety_refresh_receipts": {
+      "uniqueTransforms": [
+        {
+          "column": "receipt_id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "policy_runtime_pending_question_cleanup_audits": {
+      "uniqueTransforms": [
+        {
+          "column": "replay_receipt",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "policy_tuning_cohorts": {
+      "uniqueTransforms": [
+        {
+          "column": "fingerprint",
+          "kind": "hex"
+        }
+      ]
+    },
+    "post_upgrade_tasks": {
+      "amplify": false,
+      "category": "upgrade_bookkeeping",
+      "reason": "Records which one-time upgrade tasks ran; copies would claim tasks that never ran."
+    },
+    "profile_refresh_worker_progress": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "provider_credential_probes": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One probe row per provider configuration, and the provider configurations stay at 1x."
+    },
+    "quality_evidence_study": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "queue_identity_repair_previews": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "queue_identity_repair_receipts": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "queue_startup_performance_receipts": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One counter row per operation and bucket combination."
+    },
+    "queue_vacuum_recovery_state": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "reclassification_move_operations": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        },
+        {
+          "column": "resource_key",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "refresh_tokens": {
+      "uniqueTransforms": [
+        {
+          "column": "token_hash",
+          "kind": "hex"
+        }
+      ]
+    },
+    "retry_result_check_progress": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "scheduler_execution_receipts": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One counter row per task class, outcome and bucket."
+    },
+    "schema_migrations": {
+      "amplify": false,
+      "category": "upgrade_bookkeeping",
+      "reason": "The migration ledger; the rehearsal compares it, it never clones it."
+    },
+    "schema_upgrade_work": {
+      "amplify": false,
+      "category": "upgrade_bookkeeping",
+      "reason": "Upgrade work rows keyed by work kind and key; the migration under test owns them."
+    },
+    "settings": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Key-value settings keyed by a fixed setting name."
+    },
+    "source_catalog_mappings": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
+    "source_identity_evidence_replay_observations": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One observation row per day."
+    },
+    "stale_decision_rerun_progress": {
+      "amplify": false,
+      "category": "singleton",
+      "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
+    },
+    "tavily_config": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "Provider configuration; shares a polymorphic group with the other provider configurations, which stay at 1x."
+    },
+    "users": {
+      "uniqueTransforms": [
+        {
+          "column": "username",
+          "kind": "suffix"
+        }
+      ]
+    },
+    "web_search_provider_cache": {
+      "amplify": false,
+      "category": "external_key",
+      "reason": "A cache keyed by a digest of the provider query; copies would collide on the key."
+    },
+    "web_search_provider_calibration_policies": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One policy row per purpose."
+    },
+    "web_search_provider_config": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One row per provider key, a fixed set."
+    },
+    "web_search_provider_pacing": {
+      "amplify": false,
+      "category": "configuration",
+      "reason": "One pacing row per provider key, a fixed set."
+    },
+    "web_search_provider_route_decisions": {
+      "uniqueTransforms": [
+        {
+          "column": "route_id",
+          "kind": "uuid"
+        }
+      ]
+    }
+  }
+}

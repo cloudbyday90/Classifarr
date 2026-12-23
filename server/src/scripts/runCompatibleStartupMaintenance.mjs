@@ -2,6 +2,7 @@
 import { assertCompatibleWorkerEnvironment } from '../bootstrap/embeddedCompatibleWorkerBoundary.mjs';
 import { runDatabaseProfilingMaintenance } from '../services/databaseProfilingMaintenance.mjs';
 import { RESTORE_VERIFICATION_REQUIRED_EXIT, SchemaRestoreVerificationRequiredError } from '../utils/schemaMaintenanceFailure.mjs';
+import { readHeldOutcome, SCHEMA_MAINTENANCE_HELD_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 
 export async function runCompatibleStartupMaintenance({ environment = process.env,
   context = { uid: process.getuid?.(), gid: process.getgid?.(), platform: process.platform,
@@ -23,6 +24,8 @@ export async function runCompatibleStartupMaintenance({ environment = process.en
       code = RESTORE_VERIFICATION_REQUIRED_EXIT;
     }
     if (schema?.status === 'deferred') code = 75;
+    // A held upgrade is not a failure; profiling waits for the normal runtime.
+    else if (readHeldOutcome(schema)) code = SCHEMA_MAINTENANCE_HELD_EXIT;
     else if (schema?.status === 'complete') {
       const result = await run({ database });
       code = { already_active: 0, installed: 10, deferred: 20 }[result?.status] ?? 1;

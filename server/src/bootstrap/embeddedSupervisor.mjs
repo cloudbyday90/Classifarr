@@ -2,12 +2,23 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { waitForEmbeddedExit } from './embeddedChildProcess.mjs';
 import { watchEmbeddedDatabase } from './embeddedDatabaseMonitor.mjs';
+import { SCHEMA_MAINTENANCE_HELD_EXIT, UPGRADE_READY_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 
-/** No restart or maintenance loop. Docker owns restart policy; this owns drain order. */
+const exitedWith = (result, code) => result?.signal === null && result.code === code;
+
+/**
+ * Docker owns restart policy; this owns drain order. One deliberate exception: a held
+ * upgrade. Maintenance that exits SCHEMA_MAINTENANCE_HELD_EXIT starts the upgrade
+ * maintenance child instead of the application. When that child exits
+ * UPGRADE_READY_EXIT, this supervisor re-runs schema maintenance once, in process,
+ * and then starts the application. The budget is one re-run per supervisor start:
+ * a second hold stays in upgrade maintenance, and a second ready exit ends the
+ * supervisor so the container's restart policy decides. No other failure is retried.
+ */
 export async function runEmbeddedSupervisor({
   database, startApplication, processRef = process, report: diagnostic = () => {},
   delay = sleep, waitForExit = waitForEmbeddedExit, startMaintenance = null,
-  attachRuntimeMaintenance = null,
+  attachRuntimeMaintenance = null, startUpgradeApplication = null,
   maintenanceTimeoutMs = 200_000,
   maintenanceOnly = false,
 }) {
@@ -15,6 +26,8 @@ export async function runEmbeddedSupervisor({
     && (typeof startMaintenance !== 'function' || startApplication != null || attachRuntimeMaintenance != null))) {
     throw new Error('maintenance_only_composition_invalid');
   }
+  if (startUpgradeApplication !== null && (typeof startUpgradeApplication !== 'function'
+    || typeof startMaintenance !== 'function' || maintenanceOnly)) throw new Error('upgrade_composition_invalid');
   const monitor = new AbortController();
   const adoption = new AbortController();
   const report = (...args) => { try { diagnostic(...args); } catch { /* diagnostics cannot interrupt cleanup */ } };
@@ -32,6 +45,7 @@ export async function runEmbeddedSupervisor({
   processRef.on('SIGTERM', onTerm);
   processRef.on('SIGINT', onInt);
   let application;
+  let applicationKind;
   let maintenance;
   let maintenanceStopped = true;
   let watching;
@@ -39,37 +53,73 @@ export async function runEmbeddedSupervisor({
   let failed = false;
   let applicationStopped = true;
   let runtimeMaintenance, runtimeMaintenanceStopped = true;
+  let rerunsLeft = 1;
+  // Resolves 'normal' or 'upgrade', or null when a host stop cancelled the run.
+  const maintain = async () => {
+    maintenance = startMaintenance();
+    maintenanceStopped = false;
+    report('maintenance_started');
+    // A host signal cancels the handoff. No normal process exists in this phase.
+    const result = await waitForExit(Promise.race([
+      maintenance.done, stopped.then(() => null),
+    ]), maintenanceTimeoutMs);
+    if (!result) return null;
+    maintenanceStopped = true;
+    if (startUpgradeApplication && exitedWith(result, SCHEMA_MAINTENANCE_HELD_EXIT)) {
+      report('maintenance_held');
+      return 'upgrade';
+    }
+    if (result.code !== 0 || result.signal !== null) throw new Error('maintenance_failed');
+    report('maintenance_completed');
+    return 'normal';
+  };
+  // Starts synchronously. The promise resolves true only when the upgrade child exits ready while a re-run remains.
+  const launch = kind => {
+    let resolve;
+    const ready = new Promise(done => { resolve = done; });
+    const upgrade = kind === 'upgrade';
+    const onFatal = () => requestStop({ reason: 'application_failure', failed: true });
+    applicationKind = kind;
+    application = upgrade ? startUpgradeApplication({ onFatal, rerunAvailable: rerunsLeft > 0 }) : startApplication({ onFatal });
+    applicationStopped = false;
+    application.done.then(
+      result => {
+        const readyExit = upgrade && exitedWith(result, UPGRADE_READY_EXIT);
+        // A ready exit that races a host stop is clean; the stop is already draining.
+        if (readyExit && request) return;
+        if (readyExit && rerunsLeft > 0) { resolve(true); return; }
+        resolve(false);
+        requestStop({ reason: readyExit ? 'upgrade_rerun_exhausted' : 'application_exit',
+          failed: readyExit || result.code !== 0 || result.signal !== null });
+      },
+      () => requestStop({ reason: 'application_exit_unconfirmed', failed: true }),
+    );
+    if (!upgrade && attachRuntimeMaintenance) {
+      runtimeMaintenance = attachRuntimeMaintenance(application, () => requestStop({ reason: 'maintenance_exit_unconfirmed', failed: true }));
+      runtimeMaintenanceStopped = false;
+    }
+    watching ??= watchEmbeddedDatabase({ database, signal: monitor.signal, requestStop, delay, report });
+    report(upgrade ? 'upgrade_maintenance' : 'supervising');
+    return ready;
+  };
   try {
     await database.adopt({ signal: adoption.signal });
     adopted = true;
-    if (!request && startMaintenance) {
-      maintenance = startMaintenance();
-      maintenanceStopped = false;
-      report('maintenance_started');
-      // A host signal cancels the handoff. No normal process exists in this phase.
-      const result = await waitForExit(Promise.race([
-        maintenance.done, stopped.then(() => null),
-      ]), maintenanceTimeoutMs);
-      if (result) {
-        maintenanceStopped = true;
-        if (result.code !== 0 || result.signal !== null) throw new Error('maintenance_failed');
-        report('maintenance_completed');
-        if (maintenanceOnly) requestStop({ reason: 'maintenance_completed', failed: false });
-      }
+    let next = request ? null : 'normal';
+    if (next && startMaintenance) {
+      next = await maintain();
+      if (next && maintenanceOnly) requestStop({ reason: 'maintenance_completed', failed: false });
     }
-    if (!request) {
-      application = startApplication({ onFatal: () => requestStop({ reason: 'application_failure', failed: true }) });
-      applicationStopped = false;
-      application.done.then(
-        result => requestStop({ reason: 'application_exit', failed: result.code !== 0 || result.signal !== null }),
-        () => requestStop({ reason: 'application_exit_unconfirmed', failed: true }),
-      );
-      if (attachRuntimeMaintenance) {
-        runtimeMaintenance = attachRuntimeMaintenance(application, () => requestStop({ reason: 'maintenance_exit_unconfirmed', failed: true }));
-        runtimeMaintenanceStopped = false;
-      }
-      watching = watchEmbeddedDatabase({ database, signal: monitor.signal, requestStop, delay, report });
-      report('supervising');
+    while (next && !request) {
+      const ready = launch(next);
+      // The application never exits ready; only the upgrade child can lead to a re-run.
+      if (next === 'normal' || !await Promise.race([stopped.then(() => false), ready])) break;
+      // The upgrade child has exited ready and is joined; nothing else runs during the re-run.
+      application = null;
+      applicationStopped = true;
+      rerunsLeft -= 1;
+      report('upgrade_ready');
+      next = await maintain();
     }
     await stopped;
     // A cancelled one-shot restore is not a completed restoration, even if drained cleanly.
@@ -102,7 +152,9 @@ export async function runEmbeddedSupervisor({
         application.signal('SIGTERM');
         const result = await waitForExit(application.done, 15_000);
         applicationStopped = true;
-        if (result.code !== 0 || result.signal !== null) failed = true;
+        // A ready exit that raced a host stop is a clean upgrade child exit.
+        const cleanReady = applicationKind === 'upgrade' && exitedWith(result, UPGRADE_READY_EXIT);
+        if ((result.code !== 0 || result.signal !== null) && !cleanReady) failed = true;
       } catch {
         failed = true;
         report('application_drain_failed');

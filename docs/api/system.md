@@ -132,6 +132,23 @@ remain available. Its additive `selection` object contains `status` and `report`
 `GET /api/rag/status` exposes the same object as `pgvectorSelection`, alongside
 its existing flat pgvector fields. No new mutation endpoint is introduced.
 
+`postgres` describes the PostgreSQL server Classifarr is connected to, next to
+the existing display string `postgresVersion`:
+
+```json
+{
+  "postgresVersion": "18.7",
+  "postgres": { "versionNum": 180007, "major": 18, "minimumMajor": 18, "supported": true }
+}
+```
+
+`versionNum` is the server's `server_version_num`. `supported` is `true` when
+`major` is at least `minimumMajor`; there is no upper bound. `postgres` is `null`
+when the version cannot be read; the rest of the response is unaffected. When
+`supported` is `false`, System Information shows a warning and Command Center
+shows one alert linking to it. See
+[PostgreSQL version compatibility](../POSTGRESQL.md#minimum-postgresql-version).
+
 | Selection status | Meaning |
 | --- | --- |
 | `current_process` | Reporter and database-start time match this reader; legacy settings agree |
@@ -164,6 +181,593 @@ presence proves which native binary a database session loaded. The API diagnosti
 above are unchanged. See the
 [presentation design](../architecture/system-information-simplification-design.md)
 and [compatibility/health separation design](../architecture/pgvector-health-separation-design.md).
+
+### GET /api/upgrade/status
+
+Served only in [upgrade maintenance mode](../migrations.md#upgrade-maintenance-mode),
+where it is the one API path besides sign-in and `GET /api/setup/status` that is
+not answered with 503 `UPGRADE_MAINTENANCE_ACTIVE`. The upgrade maintenance page
+polls it every 10 seconds.
+
+**Authentication:** An administrator access session (sign-in cookie or bearer
+token). API keys, refresh tokens and scoped tokens are refused with 403, and no
+session is 401. Without an administrator in the database the route answers 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, as sign-in does. Query parameters are refused with
+400. Responses are `Cache-Control: no-store`, and each client is limited to 20
+requests a minute (429).
+
+**Success Response (200):**
+```json
+{
+  "mode": "upgrade",
+  "state": "held",
+  "reasons": [
+    { "id": "postgres_version_unsupported",
+      "postgres": { "versionNum": 170004, "major": 17, "minimumMajor": 18, "supported": false } }
+  ],
+  "heldBefore": "20261211_120000_example.sql",
+  "steps": [
+    { "id": "reconcile", "status": "running", "progress": { "done": 400, "total": 1000 },
+      "updatedAt": "2026-12-11T11:59:30.000Z", "lastError": null },
+    { "id": "backup", "status": "pending", "progress": null, "updatedAt": null, "lastError": null },
+    { "id": "verify", "status": "pending", "progress": null, "updatedAt": null, "lastError": null },
+    { "id": "apply", "status": "pending", "progress": null, "updatedAt": null, "lastError": null }
+  ],
+  "progress": { "stepsComplete": 0, "stepsTotal": 4 },
+  "lastError": null,
+  "work": [
+    { "workKind": "key_backfill", "workKey": "media_items.id", "domain": "media", "mode": "fill_own_uid",
+      "status": "running", "rowsTotal": 1000, "rowsDone": 400, "rowsUnresolved": 0, "reasonId": null,
+      "attempts": 0, "revision": 3, "verifiedAt": null, "startedAt": "2026-12-11T11:59:00.000Z",
+      "updatedAt": "2026-12-11T11:59:30.000Z", "completedAt": null, "enrolled": true, "saved": true,
+      "actions": { "pause": true, "resume": false } }
+  ],
+  "backup": null,
+  "apply": null,
+  "actions": [
+    { "id": "cancel", "available": false, "unavailableReason": "nothing_running" },
+    { "id": "retry", "available": false, "unavailableReason": "nothing_to_retry" },
+    { "id": "delete_oldest", "available": false, "unavailableReason": "storage_not_full" },
+    { "id": "attest", "available": false, "unavailableReason": "backup_possible" },
+    { "id": "cancel_apply", "available": false, "unavailableReason": "apply_not_waiting" },
+    { "id": "retry_apply", "available": false, "unavailableReason": "apply_nothing_to_retry" },
+    { "id": "pause", "available": true, "unavailableReason": null },
+    { "id": "resume", "available": false, "unavailableReason": "nothing_paused" }
+  ],
+  "rerun": "supervisor",
+  "check": {
+    "intervalMs": 30000,
+    "lastCheckedAt": "2026-12-11T12:00:00.000Z",
+    "nextCheckAt": "2026-12-11T12:00:30.000Z",
+    "lastFailedAt": null,
+    "failure": null
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `held`, or `ready` once nothing holds the update and the process is ending so maintenance can run again |
+| `reasons[].id` | One of the fixed hold reasons listed in [migrations](../migrations.md#upgrade-maintenance-mode); each has fixed copy in the page. `postgres_version_unsupported` also carries the connected server's `postgres` object, shaped like the one from `GET /api/system/status` |
+| `heldBefore` | The first update not applied, `current.sql` for a database without migration history, or `null` |
+| `steps[]` | `reconcile`, `backup`, `verify`, `apply`, in order. `status` is `pending`, `running`, `paused`, `complete`, `failed` or `cancelled`; `progress` is `null` or `{ done, total }`; `lastError` is `null` or `{ reasonId, at }` with an [upgrade work reason](#upgrade-work-reasons) for `reconcile`, a [backup reason](#upgrade-backup-reasons) for `backup` and `verify`, or a hold reason for `apply`. The `reconcile` step summarizes `work`; `backup` and `verify` follow the `backup` object; `apply` follows the `apply` object |
+| `lastError` | `null` or `{ step, reasonId, at }`: the last problem of the backup or its verification, with a [backup reason](#upgrade-backup-reasons), or else of the `apply` step, with a hold reason |
+| `work[]` | Upgrade preparation work, as in [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work). Empty when nothing is enrolled |
+| `backup` | `null` unless the next update to apply needs a verified database backup first; then the [backup object](#the-backup-object) |
+| `apply` | `null` unless the next update to apply is one that changes existing data; then the [apply object](#the-apply-object) |
+| `restore` | The [restore object](#the-restore-object): kept backups taken before an update that can be restored here, the open restore request, a restore in progress and the last result |
+| `actions[]` | Administrator actions with `available` and, when unavailable, `unavailableReason`. `cancel`, `retry`, `delete_oldest` and `attest` act on the backup through the [backup routes](#post-apiupgradebackupcancel-retry-delete-oldest-and-attest) (`unavailableReason` `nothing_running`, `nothing_to_retry`, `storage_not_full`, `backup_possible`). `cancel_apply` and `retry_apply` act on the `apply` step through the [apply routes](#post-apiupgradeapplycancel-and-post-apiupgradeapplyretry) (`unavailableReason` `apply_not_waiting`, `apply_nothing_to_retry`). `start_restore`, `cancel_restore` and `retry_restore_records` act on the `restore` object through the [restore routes](#post-apiupgraderestorestart-cancel-and-retry-records). `pause` and `resume` act on one `work` item each, through the routes below |
+| `rerun` | `supervisor`: the Docker image runs maintenance once more and starts normally. `restart`: the process ends and the update continues at the next start |
+| `check` | The read-only check for a cleared hold: its interval, last success, next run, and `failure: "assessment_failed"` with `lastFailedAt` when the last check could not finish |
+
+The unauthenticated `GET /api/setup/status` in this mode returns only
+`{ setupRequired: false, operatingMode: "upgrade", upgradeReasons: [...] }`.
+
+### POST /api/upgrade/work/pause and POST /api/upgrade/work/resume
+
+Served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE` and `no-store` rules as `GET /api/upgrade/status`.
+They also need the CSRF token every `/api` change needs, and each client is
+limited to 10 actions a minute (429). The body and the answers are the same as
+[the normal runtime routes](#post-apisystemupgrade-workpause-and-post-apisystemupgrade-workresume).
+A change starts a check at once, so a resumed item continues without waiting
+for the next 30-second check. Once the update is ready the routes answer 409
+`UPGRADE_WORK_ACTION_UNAVAILABLE`.
+
+#### The backup object
+
+When the next update to apply is marked as needing a backup, Classifarr backs up the
+whole database automatically and verifies the backup before the update continues.
+See [migrations](../migrations.md#database-backup-before-an-update).
+
+```json
+{
+  "workKind": "pre_contract_dump",
+  "workKey": "20261211_120000_example.sql",
+  "revision": 4,
+  "status": "running",
+  "phase": "dump",
+  "reasonId": null,
+  "attempts": 0,
+  "maxAttempts": 4,
+  "nextAttemptAt": null,
+  "bytesWritten": 1572864,
+  "databaseBytes": 52428800,
+  "elapsedMs": 65000,
+  "timeLimitMs": 600000,
+  "neededBytes": 1136852582,
+  "availableBytes": 21474836480,
+  "location": "/app/data/schema-upgrade-backups",
+  "evidence": null,
+  "oldest": null,
+  "attestation": null,
+  "confirmationPhrase": "I HAVE A BACKUP",
+  "freshnessMinutes": 60
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `workKey`, `revision` | The update the backup is for, and the revision every backup action must name |
+| `status` | `pending` (starts at the next check, or waits until `nextAttemptAt` to retry), `running`, `complete`, `failed` or `cancelled` |
+| `phase` | While running: `dump` (writing the backup) or `verify` (reading it back) |
+| `reasonId` | `null` or a [backup reason](#upgrade-backup-reasons) |
+| `attempts`, `maxAttempts` | Attempts in a row; a transient failure is retried automatically until `maxAttempts` |
+| `bytesWritten`, `databaseBytes`, `elapsedMs`, `timeLimitMs` | Live progress while running: bytes written so far, the database size, the time since the start and the limit after which the backup is stopped |
+| `neededBytes`, `availableBytes` | Free disk space the backup needs (database size × 1.2 + 1 GiB) and what was free at the last check |
+| `location` | The folder the backups are written to |
+| `evidence` | `null`, or `{ kind: "dump" or "attestation", id, createdAt }` once the update may continue |
+| `oldest` | With `storage_full`: the oldest kept backup, `{ dumpId, createdAt, heldBefore, bytes }`, that `delete_oldest` would remove |
+| `attestation` | `null`, or `{ attestedAt, username }` once an administrator confirmed a backup taken by other means |
+| `confirmationPhrase` | The exact phrase `attest` needs |
+| `freshnessMinutes` | How long a backup or confirmation stays valid for the update |
+
+#### Upgrade backup reasons
+
+| Reason | Meaning | What happens |
+| --- | --- | --- |
+| `platform_unsupported`, `pg_dump_missing`, `pg_dump_older_than_server`, `role_cannot_read_all_tables`, `connection_unsupported`, `storage_unavailable` | Classifarr cannot take its own backup on this installation | Checked again at every check; an administrator may confirm a backup taken by other means (`attest`) |
+| `space_insufficient` | Not enough free disk space before the start | Starts on its own once enough space is free |
+| `storage_full` | Two backups are kept and the oldest belongs to an update applied less than 14 days ago | An administrator may delete the oldest (`delete_oldest`) |
+| `no_space_left` | The disk filled up during the backup | Waits for `retry` |
+| `dump_timeout` | The backup did not finish within its time limit | Waits for `retry` |
+| `dump_failed`, `dump_interrupted`, `verify_list_failed`, `verify_table_count_mismatch`, `verify_read_failed`, `storage_write_failed` | The backup or its verification failed | Retried automatically after 1, 2 and 4 minutes, then waits for `retry` |
+| `cancelled_by_administrator` | An administrator cancelled the backup | Waits for `retry` |
+
+### POST /api/upgrade/backup/cancel, retry, delete-oldest and attest
+
+`POST /api/upgrade/backup/cancel`, `POST /api/upgrade/backup/retry`,
+`POST /api/upgrade/backup/delete-oldest` and `POST /api/upgrade/backup/attest` are
+served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, CSRF and `no-store` rules as the pause and resume routes.
+Each client is limited to 10 backup actions a minute (429). Query parameters are refused
+with 400.
+
+**Body:** exactly `{ "workKind": "pre_contract_dump", "workKey": "<backup.workKey>",
+"revision": <backup.revision> }`, plus `"dumpId": "<backup.oldest.dumpId>"` for
+`delete-oldest` and `"confirmation": "I HAVE A BACKUP"` for `attest`. Any other field or
+shape is 400.
+
+| Route | Available when | Effect |
+| --- | --- | --- |
+| `cancel` | The backup is pending or running | Stops the backup tool, removes the partial file and answers after it stopped. The update stays held until `retry` |
+| `retry` | The backup failed or was cancelled | Starts again with a fresh retry budget |
+| `delete-oldest` | The backup waits with `storage_full` | Deletes the named oldest backup (never one for the update about to run). Afterwards the database can no longer be restored to how it was before that earlier update |
+| `attest` | Classifarr cannot take its own backup here | Records that the administrator has a current backup taken by other means. It applies to this update and the current schema only, expires after `freshnessMinutes`, and is saved with the administrator and the time in the backup record and the container log |
+
+**Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
+for an action already done answers `changed: false`. 409
+`UPGRADE_WORK_REVISION_CONFLICT` when the backup changed since it was shown (also when
+`delete-oldest` names a backup that is no longer the oldest), 404
+`UPGRADE_WORK_NOT_FOUND` when no backup is needed for that update, 409
+`UPGRADE_WORK_ACTION_UNAVAILABLE` once the update is ready, and 400
+`UPGRADE_BACKUP_CONFIRMATION_REQUIRED` when `confirmation` is not the exact phrase.
+`work` is `{ workKind, workKey, status, reasonId, attempts, revision, updatedAt }`. A
+change starts a check at once.
+
+#### The apply object
+
+An update that changes existing data is applied only after everything it depends on is
+in place: existing records are prepared, a verified backup exists, and nothing else holds
+it. Classifarr then applies it in one step that is rolled back completely if it does not
+finish. See [migrations](../migrations.md#applying-an-update-that-changes-existing-data).
+
+```json
+{
+  "workKind": "contract_gate",
+  "workKey": "20261211_120000_example.sql",
+  "revision": 5,
+  "status": "failed",
+  "reasonId": "contract_attempt_failed",
+  "attempts": 1,
+  "maxAttempts": 3,
+  "failure": "timeout",
+  "sqlstate": "57014",
+  "referenceId": null,
+  "check": null,
+  "count": null,
+  "retryAt": "2026-12-11T12:01:00.000Z",
+  "waitingForAdministrator": false,
+  "updatedAt": "2026-12-11T12:00:00.000Z",
+  "appliedAt": null
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `workKey`, `revision` | The update, and the revision every apply action must name |
+| `status` | `pending` (applied once nothing holds it), `failed` (the last attempt did not complete and was rolled back), `cancelled` (an administrator cancelled it) or `complete` |
+| `reasonId` | `null`, `contract_precondition_failed`, `contract_attempt_failed` or `operator_confirmation_required` |
+| `attempts`, `maxAttempts` | Failed or started attempts since the last `retry_apply`. After `maxAttempts` (3) Classifarr stops trying on its own |
+| `failure` | Why the last attempt did not complete: `precondition` (a final check found records that still need preparation), `timeout`, `lock_timeout`, `database_busy`, `connection_lost`, `sql_error`, or `interrupted` (for example by a restart) |
+| `sqlstate` | The five-character PostgreSQL error code of the last failure, or `null`. The saved migration report has the details |
+| `referenceId`, `check`, `count` | With `failure: "precondition"`: the reference the final check counted (a `table.column` name from the reference manifest), what it counted (`uid_missing`, `reference_uid_missing`, `reference_uid_mismatch` or `reference_orphaned`) and how many. Only values in this fixed form are kept |
+| `retryAt` | When the next automatic attempt may start (1 minute after the first failure, 2 minutes after the second), or `null` |
+| `waitingForAdministrator` | `true` when only `retry_apply` continues the update: after `maxAttempts` failures, or after `cancel_apply` |
+| `appliedAt` | When the update was applied, or `null` |
+
+A failed final check also starts the preparation of existing records again for the
+records it names; the update is tried again, without waiting, once that preparation is
+complete. Other failures are tried again after `retryAt`.
+
+### POST /api/upgrade/apply/cancel and POST /api/upgrade/apply/retry
+
+Served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, CSRF and `no-store` rules as the pause and resume routes.
+Each client is limited to 10 apply actions a minute (429). Query parameters are refused
+with 400.
+
+**Body:** exactly `{ "workKind": "contract_gate", "workKey": "<apply.workKey>",
+"revision": <apply.revision> }`. Any other field or shape is 400.
+
+| Route | Available when | Effect |
+| --- | --- | --- |
+| `cancel` | The update waits to be applied, or waits for an automatic retry | Classifarr does not apply it on its own. It stays held with `operator_confirmation_required` until `retry` |
+| `retry` | The update failed or was cancelled | Applies it again as soon as nothing else holds it, with a fresh budget of `maxAttempts` |
+
+**Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
+for an action already done answers `changed: false`. 409 `UPGRADE_WORK_REVISION_CONFLICT`
+when the update changed since it was shown, 404 `UPGRADE_WORK_NOT_FOUND` when the update
+named is not the one waiting, and 409 `UPGRADE_WORK_ACTION_UNAVAILABLE` once the update is
+ready. `work` is `{ workKind, workKey, status, reasonId, attempts, revision, updatedAt }`. A
+change starts a check at once, and the administrator's account is written to the
+container log.
+
+#### The restore object
+
+Before an update that changes existing data, Classifarr keeps a verified backup of the
+whole database (see [the backup object](#the-backup-object)). The restore puts the
+database back to how it was when that backup was taken, for example when an update
+must be undone. See [migrations](../migrations.md#restoring-the-backup-taken-before-an-update).
+
+```json
+{
+  "available": true,
+  "unavailableReason": null,
+  "location": "/app/data/schema-upgrade-backups",
+  "shortIdLength": 8,
+  "candidates": [
+    { "dumpId": "pcd-20261213T100000Z-0a1b2c3d", "shortId": "0a1b2c3d", "createdAt": "2026-12-13T10:00:00.000Z",
+      "bytes": 52428800, "heldBefore": "20261213_000000_example.sql", "revision": 0,
+      "target": { "mapAvailable": true, "releases": ["v0.49.6-beta"], "release": "v0.49.6-beta",
+        "heldBefore": "20261213_000000_example.sql", "buildRevision": "0123abc" } }
+  ],
+  "request": null,
+  "running": null,
+  "result": null,
+  "actions": [
+    { "id": "start_restore", "available": true, "unavailableReason": null },
+    { "id": "cancel_restore", "available": false, "unavailableReason": "nothing_to_cancel" },
+    { "id": "retry_restore_records", "available": false, "unavailableReason": "records_saved" }
+  ],
+  "buildRevision": "4567def"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `available`, `unavailableReason` | Whether Classifarr can restore here, and otherwise a [restore reason](#upgrade-restore-reasons) of the first group |
+| `candidates[]` | Kept, verified backups taken right before the update now held, before an update already applied, or named by the open request. `shortId` is the last 8 characters of `dumpId`, which the administrator types to confirm; `revision` is the revision of the backup's saved request (0 for none), which `start` names |
+| `candidates[].target` | Which Classifarr release matches the restored database: `release` when exactly one published release ends where the backup was taken, otherwise `null`, with `releases` listing any matches. `mapAvailable` is `false` when the image was built without its release list; `buildRevision` is the revision of the image that took the backup |
+| `request` | `null` or the open (or last shown) restore: `status` `pending`, `running`, `complete`, `failed` or `cancelled`, `reasonId`, `unusable` (the backup itself cannot be restored), `origin` (`normal` when asked for on the System page, `upgrade` from this page), `requestedBy`, `requestedAt`, `failedPhase` and the backup's `heldBefore`, `dumpCreatedAt` and `bytes` |
+| `running` | `null` or `{ workKey, phase, elapsedMs, timeLimitMs, cancel }`. `phase` is `verify` (the backup is checked again), `restore` (the database is replaced in one transaction) or `records`; `cancel` is `cancel`, `stop_and_roll_back` or `null` |
+| `result` | `null` or the last restore of this process: `outcome` `restored` or `unknown`, `heldBefore`, `target` and `recordsSaved` |
+
+A pending, running or failed restore request holds every start with the hold reason
+`restore_requested` until it completes or an administrator cancels it. While the
+restore runs, sign-in and session renewal answer 503 `UPGRADE_RESTORE_RUNNING`; the
+status keeps being served to a signed-in administrator.
+
+#### Upgrade restore reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `platform_unsupported` | Classifarr restores only from its Linux container image |
+| `pg_dump_missing` | The PostgreSQL tools the restore needs are missing |
+| `pg_dump_older_than_server` | The PostgreSQL tools are older than the database server |
+| `connection_unsupported` | The connection uses settings the tools cannot use |
+| `role_cannot_replace_database` | The database account is not a superuser, so it cannot replace the whole database (for example a separate, restricted runtime account) |
+| `database_outside_public` | The database holds other schemas, publications or large objects that a restore would leave behind or break |
+| `schema_maintenance_external` | Database updates are applied by a separate maintenance process |
+| `storage_unavailable` | The backup folder cannot be read or is not private |
+| `restore_check_failed` | The check could not run; it runs again shortly |
+| `manifest_invalid`, `unverified`, `file_missing`, `length_mismatch`, `hash_mismatch`, `list_failed`, `table_count_mismatch`, `update_not_packaged` | The backup is not usable: its description is damaged, it was never verified, its file is missing, changed or unreadable, it lacks tables, or this image does not package the update it was taken for. Retry does not help |
+| `restore_failed`, `restore_timeout`, `restore_interrupted`, `restore_busy`, `cancelled_by_administrator`, `restore_outcome_unknown` | The restore did not take effect and was rolled back: an error, its time limit, a restart, another task holding the database, an administrator's cancel, or a result that proved unchanged on a later check. The database is unchanged |
+| `records_not_saved` | The database was restored, but the restore records could not be saved yet |
+
+### POST /api/upgrade/restore/start, cancel and retry-records
+
+Served only in upgrade maintenance mode, with the same authentication, 503
+`UPGRADE_SIGN_IN_UNAVAILABLE`, CSRF and `no-store` rules as the pause and resume routes.
+Each client is limited to 6 restore actions a minute (429). Query parameters are refused
+with 400.
+
+**Body:** exactly `{ "workKind": "pre_contract_restore", "workKey": "<dumpId>",
+"revision": <revision shown> }`, and for `start` also `"confirmation": "<short id>"` (at
+most 64 characters; compared without case and surrounding spaces). Any other field or
+shape is 400.
+
+| Route | Available when | Effect |
+| --- | --- | --- |
+| `start` | A backup is offered and nothing is restoring | Saves the request and starts at once: the backup is verified again (manifest, length, SHA-256 and its table list), then the `public` schema is dropped and recreated and the backup is restored into it in one transaction. Retrying a failed restore is a new `start` |
+| `cancel` | A request waits or failed, or a restore runs | Withdraws the request, or stops the running verification or restore. A stopped restore is rolled back; the answer comes after both tools are stopped, or after 15 seconds |
+| `retry-records` | The database was restored but the records were not saved | Writes the restore row, the cancelled update record and the backup rows again |
+
+**Answers:** 200 `{ "accepted": true, "changed": true, "work": {...} }`; a repeated request
+answers `changed: false`. 400 `UPGRADE_RESTORE_CONFIRMATION_REQUIRED` when the typed short
+id does not match, 409 `UPGRADE_WORK_REVISION_CONFLICT` when the restore changed since it
+was shown, 404 `UPGRADE_WORK_NOT_FOUND` when the backup is not offered, and 409
+`UPGRADE_WORK_ACTION_UNAVAILABLE` otherwise. `work` is `{ workKind, workKey, status,
+reasonId, attempts, revision, updatedAt }`. The administrator's account and the backup id
+are written to the container log and saved in the restore record.
+
+After a restore the database is back to how it was before `heldBefore`, and the update
+that followed it is saved as cancelled (`operator_confirmation_required`): the running
+image does not apply it again until an administrator selects Retry. To keep the
+restored database, start the release named by `target`.
+### GET /api/system/upgrade-work
+
+Saved upgrade preparation work. Before some updates, Classifarr prepares
+existing records in small background batches: it gives each row its new key,
+then copies those keys into the rows that link to it, and checks the result. An
+update that needs this work stays held until the work is complete. The System
+page shows an **Upgrade preparation** card while there is saved work, and
+Command Center shows one alert while any item has failed.
+
+**Authentication:** An administrator access session only. API keys, refresh
+tokens, scoped tokens and other roles are refused with 403. Query parameters
+are refused with 400. Responses are `Cache-Control: no-store`, and each client
+is limited to 20 requests a minute (429).
+
+**Success Response (200):**
+```json
+{
+  "work": [
+    { "workKind": "reference_reconcile", "workKey": "classification_log.media_id", "domain": "media",
+      "mode": "fill_reference", "status": "failed", "rowsTotal": 5000, "rowsDone": 5000, "rowsUnresolved": 2,
+      "reasonId": "unresolved_references", "attempts": 0, "revision": 7,
+      "verifiedAt": "2026-12-11T12:00:00.000Z", "startedAt": "2026-12-11T11:00:00.000Z",
+      "updatedAt": "2026-12-11T12:00:00.000Z", "completedAt": null, "enrolled": true, "saved": true,
+      "actions": { "pause": false, "resume": true } }
+  ],
+  "step": { "id": "reconcile", "status": "failed", "progress": { "done": 5000, "total": 5000 },
+    "updatedAt": "2026-12-11T12:00:00.000Z", "lastError": { "reasonId": "unresolved_references", "at": "2026-12-11T12:00:00.000Z" } }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `workKind` | `key_backfill` (a table's new keys) or `reference_reconcile` (links to them) |
+| `workKey` | `table.column`; with `workKind`, it names the item |
+| `status` | `pending`, `running`, `paused`, `complete`, `failed` or `cancelled` |
+| `rowsTotal`, `rowsDone` | Rows the current pass checks and has checked; `rowsTotal` is `null` before the first batch |
+| `rowsUnresolved` | Links to rows that no longer exist |
+| `reasonId` | `null` or an [upgrade work reason](#upgrade-work-reasons) |
+| `attempts` | Failed batches in a row; the fifth stops the item as `failed` |
+| `revision` | Changes on every status change; send it with an action |
+| `verifiedAt` | When the last check of the whole table ran; `complete` means a check that started after the last change |
+| `saved` | `false` for an item that has no saved row yet |
+| `actions` | Whether `pause` and `resume` apply now |
+
+At most 500 items are listed. Batches run every 30 seconds, at most 20 batches
+of 500 rows within 5 seconds per run, and not while a restore or schema
+maintenance holds the database.
+
+#### Upgrade work reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `database_busy` | A lock or serialization conflict rolled the last batch back; it is retried |
+| `batch_timeout` | The last batch hit its time limit and was rolled back; it is retried |
+| `database_unavailable` | The connection was lost during the last batch; it is retried |
+| `uid_conflict` | The last batch produced a duplicate key and was rolled back; it is retried |
+| `batch_failed` | Any other batch failure; it is retried |
+| `backfill_ceiling_missing` | The update that should have set up this key backfill did not; applying it again sets it up |
+| `unresolved_references` | Rows link to rows that no longer exist, and the link must not dangle; the update stays held |
+| `paused_by_administrator` | An administrator paused the item |
+
+### POST /api/system/upgrade-work/pause and POST /api/system/upgrade-work/resume
+
+Pause or resume one item. A paused item stays paused across restarts and keeps
+any update that needs it held, with the hold reason `reconcile_paused`. Resume
+also restarts a `failed` item. Authentication and response headers are as for
+`GET /api/system/upgrade-work`; the CSRF token is required, and each client is
+limited to 10 actions a minute (429).
+
+**Request body:** exactly these three fields.
+
+```json
+{ "workKind": "key_backfill", "workKey": "media_items.id", "revision": 3 }
+```
+
+`revision` is the one the administrator saw. The change applies only while the
+item still has that revision, so a late or repeated request can never act on a
+newer attempt.
+
+| Answer | Meaning |
+| --- | --- |
+| 200 `{ "accepted": true, "changed": true, "work": {...} }` | Changed; `work` carries the new revision |
+| 200 `{ "accepted": true, "changed": false, "work": {...} }` | Already in the requested state |
+| 409 `UPGRADE_WORK_REVISION_CONFLICT` | The item changed since it was shown; `work` is its current state |
+| 404 `UPGRADE_WORK_NOT_FOUND` | No such item |
+| 400 | Any other body or query parameters |
+
+### GET /api/system/upgrade-readiness
+
+The saved upgrade readiness checks and the backup rehearsal, for the System
+page's **Upgrade readiness** card. The checks run five minutes after start and
+then every six hours through the scheduler; this endpoint only reads their saved
+result. Command Center shows one alert while `blockers` is not empty.
+
+**Authentication:** as for [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work):
+an administrator access session only, no query parameters, `Cache-Control:
+no-store`, 20 requests a minute.
+
+**Success Response (200):**
+```json
+{
+  "checkedAt": "2026-12-12T06:00:00.000Z",
+  "blockers": ["space_insufficient"],
+  "items": [
+    { "id": "postgres_version", "state": "ok", "reasonId": null, "details": { "serverVersion": "18.4", "minimumMajor": 18 } },
+    { "id": "backup_tools", "state": "ok", "reasonId": null, "details": { "pgDumpVersion": "18.4", "serverMajor": 18 } },
+    { "id": "table_access", "state": "ok", "reasonId": null, "details": {} },
+    { "id": "free_space", "state": "blocked", "reasonId": "space_insufficient",
+      "details": { "neededBytes": 3650722201, "availableBytes": 1073741824, "databaseBytes": 2147483648 } },
+    { "id": "reconcile", "state": "ok", "reasonId": "nothing_to_prepare", "details": {} },
+    { "id": "last_backup", "state": "info", "reasonId": null, "details": { "createdAt": "2026-12-10T08:00:00.000Z" } },
+    { "id": "backup_rehearsal", "state": "info", "reasonId": "rehearsal_never_run", "details": {} }
+  ],
+  "location": "/app/data/schema-upgrade-backups",
+  "rehearsal": { "workKind": "upgrade_readiness", "workKey": "backup_rehearsal", "revision": 0, "status": null,
+    "reasonId": null, "phase": null, "failedPhase": null, "bytesWritten": null, "databaseBytes": null, "elapsedMs": null,
+    "timeLimitMs": null, "durationMs": null, "tableDataEntries": null, "startedAt": null, "completedAt": null,
+    "updatedAt": null, "canStart": true, "canCancel": false }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `checkedAt` | When the saved checks ran; `null` before the first run |
+| `blockers` | Reason ids of the checks with state `blocked` |
+| `items[].id` | `postgres_version`, `backup_tools`, `table_access`, `free_space`, `reconcile`, `last_backup`, `backup_rehearsal`, in this order |
+| `items[].state` | `ok`, `blocked` (would hold a future update), `notice` (needs a look), `info` (for reference) or `unknown` (not checked yet, or the check could not run) |
+| `items[].reasonId` | `null` or a [readiness reason](#upgrade-readiness-reasons) |
+| `items[].details` | Numbers and versions only: server and tool versions, byte counts, area counts, or the last backup's or rehearsal's time |
+| `location` | The backup folder the rehearsal and update backups use |
+| `rehearsal` | The rehearsal's saved status, with live progress while it runs. `status` is `null` (never run), `pending`, `running`, `complete`, `failed` or `cancelled`; `reasonId` is `null` or a [rehearsal reason](#upgrade-readiness-reasons). A rehearsal left `pending` or `running` by a stopped process is shown as `failed` with `rehearsal_interrupted` |
+
+#### Upgrade readiness reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `postgres_version_unsupported` | Blocks: the server is older than PostgreSQL 18 |
+| `pg_dump_missing` | Blocks: the backup tools are missing |
+| `pg_dump_older_than_server` | Blocks: the backup tools are older than the server |
+| `role_cannot_read_all_tables` | Blocks: the database account cannot read every table, schema or row |
+| `space_insufficient` | Blocks: the backup folder has less free space than the database size times 1.2 plus 1 GiB |
+| `platform_unsupported` | Notice: backups can only be checked inside the Linux container |
+| `connection_unsupported` | Notice: the connection uses settings the backup tools cannot use; an update asks for a backup taken another way |
+| `storage_unavailable` | Notice: the backup folder cannot be used |
+| `nothing_to_prepare`, `reconcile_complete`, `reconcile_in_progress`, `reconcile_needs_attention` | Record preparation per area: nothing enrolled, all prepared, still running, or paused or failed somewhere |
+| `backup_never_taken` | No verified upgrade backup is in the backup folder |
+| `rehearsal_never_run` | No rehearsal has run |
+| `check_failed` | The check could not run; it runs again at the next check |
+
+A rehearsal that does not complete carries one of the backup reasons
+`platform_unsupported`, `pg_dump_missing`, `pg_dump_older_than_server`,
+`role_cannot_read_all_tables`, `connection_unsupported`, `storage_unavailable`,
+`space_insufficient`, `no_space_left`, `dump_timeout`, `dump_failed`,
+`verify_list_failed`, `verify_table_count_mismatch`, `verify_read_failed`,
+`storage_write_failed` or `cancelled_by_administrator` (see
+[upgrade backup reasons](#upgrade-backup-reasons)), or `maintenance_active` (a
+restore or schema maintenance held the database), `rehearsal_interrupted`
+(Classifarr stopped during it), `rehearsal_not_admitted` (the scheduler had no
+room for it) or `rehearsal_check_failed` (its checks could not run).
+
+### POST /api/system/upgrade-readiness/rehearsal/start and POST /api/system/upgrade-readiness/rehearsal/cancel
+
+Start or cancel a backup rehearsal: a full backup and its verification, run as a
+scheduler task and deleted when it finishes. It is never kept, never counts toward
+the kept upgrade backups and is never upgrade evidence. It holds the runtime
+maintenance lock in shared mode, so a restore or schema maintenance cannot start
+under it, and it is bounded by the backup time limit (10 to 60 minutes by database
+size). Authentication and response headers are as for the status; the CSRF token
+is required, and each client is limited to 10 actions a minute (429).
+
+**Request body:** exactly these three fields; `revision` is the one shown (0 when
+no rehearsal has ever run).
+
+```json
+{ "workKind": "upgrade_readiness", "workKey": "backup_rehearsal", "revision": 4 }
+```
+
+| Answer | Meaning |
+| --- | --- |
+| 200 `{ "accepted": true, "changed": true, "work": {...} }` | Started (`pending`, then `running`) or cancelled; `work` carries the new revision. Cancel answers after the tool is stopped and its file removed, or after 15 seconds |
+| 200 `{ "accepted": true, "changed": false, "work": {...} }` | Start while one is waiting or running, or cancel of a cancelled one: nothing changed |
+| 409 `UPGRADE_REHEARSAL_REVISION_CONFLICT` | The rehearsal changed since it was shown; `work` is its current state |
+| 404 `UPGRADE_REHEARSAL_NOT_FOUND` | Cancel when no rehearsal ever ran |
+| 400 | Any other body or query parameters |
+
+### GET /api/system/upgrade-restore
+
+The System page's **Restore the pre-update backup** card. It lists kept,
+verified backups taken before an update that was applied in the last 14 days. Nothing
+is restored in the normal runtime: an administrator saves a restore request and
+confirms a restart, and the restore runs in upgrade maintenance at the next start.
+
+**Authentication:** as for [`GET /api/system/upgrade-work`](#get-apisystemupgrade-work):
+an administrator access session only, no query parameters, `Cache-Control:
+no-store`, 20 requests a minute.
+
+**Success Response (200):**
+```json
+{
+  "available": true,
+  "unavailableReason": null,
+  "location": "/app/data/schema-upgrade-backups",
+  "offerDays": 14,
+  "shortIdLength": 8,
+  "candidates": [
+    { "dumpId": "pcd-20261213T100000Z-0a1b2c3d", "shortId": "0a1b2c3d", "createdAt": "2026-12-13T10:00:00.000Z",
+      "bytes": 52428800, "heldBefore": "20261213_000000_example.sql", "appliedAt": "2026-12-13T10:05:00.000Z",
+      "revision": 0, "target": { "mapAvailable": true, "releases": ["v0.49.6-beta"], "release": "v0.49.6-beta",
+        "heldBefore": "20261213_000000_example.sql", "buildRevision": "0123abc" } }
+  ],
+  "request": null,
+  "restarting": false,
+  "actions": [
+    { "id": "request_restore", "available": true, "unavailableReason": null },
+    { "id": "restart_to_restore", "available": false, "unavailableReason": "nothing_requested" },
+    { "id": "cancel_restore", "available": false, "unavailableReason": "nothing_requested" }
+  ]
+}
+```
+
+Fields are as in [the restore object](#the-restore-object), plus `appliedAt` (when the
+update was applied), `offerDays` and `restarting` (a confirmed restart is under way).
+`request` is the open request: `pending`, or `failed` after a restore that did not take
+effect. Where Classifarr cannot restore, `available` is `false` with a
+[restore reason](#upgrade-restore-reasons); installations whose database updates are
+applied by a separate maintenance process report `schema_maintenance_external`.
+
+### POST /api/system/upgrade-restore/request, restart and cancel
+
+Authentication and response headers are as for the status; the CSRF token is required,
+and each client is limited to 6 actions a minute (429).
+
+**Body:** exactly `{ "workKind": "pre_contract_restore", "workKey": "<dumpId>",
+"revision": <revision shown> }`, and for `request` also `"confirmation": "<short id>"`.
+
+| Route | Effect |
+| --- | --- |
+| `request` | Saves a `pending` restore request after the typed short id. From then on every start holds in upgrade maintenance with `restore_requested`, where the restore runs on its own |
+| `restart` | For the `pending` request at the revision shown: answers `{ ..., "restart": { "exitCode": 84 } }`, then ends Classifarr through its normal graceful shutdown. The container's restart policy starts it again, now in upgrade maintenance |
+| `cancel` | Withdraws a `pending` or `failed` request |
+
+Answers and error codes are as for [the upgrade maintenance restore routes](#post-apiupgraderestorestart-cancel-and-retry-records).
+---
 
 ### GET /api/system/health
 

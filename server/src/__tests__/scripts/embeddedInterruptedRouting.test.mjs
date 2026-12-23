@@ -49,7 +49,7 @@ function harness(fault) {
   });
   return { counts, close, stop, data, events, request,
     providerFactory: async options => { hold = options.holdAfterAdd; return { counts, close }; },
-    start: () => { starts++; counts.healthReads += 8; if (fault === 'restart' && starts === 2) rows = []; return { child: {} }; },
+    start: () => { starts++; counts.healthReads += 2; if (fault === 'restart' && starts === 2) rows = []; return { child: {} }; },
     ready: async () => {},
     crash: async () => { events.push('crash'); rejectRequest(new Error('connection_closed')); },
   };

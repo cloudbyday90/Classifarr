@@ -53,3 +53,10 @@ retain their existing contracts.
 The follow-up now guards Discord delivery admission and includes the
 maximum BIGINT receipt on the first review page.
 [Discord delivery History ID outcome](discord-delivery-history-id-outcome.md)
+
+## December 11 follow-up
+
+The user decided to replace every sequence-backed primary key with UUIDv7.
+The [program record](uuidv7-key-replacement-program-design.md) keeps this
+inventory's rules: retained provenance keeps its stored representation, and
+full-data recovery needs evidence beyond the configuration archive.

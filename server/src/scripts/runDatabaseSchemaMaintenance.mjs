@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { SchemaRestoreVerificationRequiredError, RESTORE_VERIFICATION_REQUIRED_EXIT,
   RESTORE_VERIFICATION_REQUIRED_MESSAGE } from '../utils/schemaMaintenanceFailure.mjs';
+import { readHeldOutcome, SCHEMA_MAINTENANCE_HELD_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 
 export async function runSchemaMaintenanceCommand({
   args = process.argv.slice(2),
@@ -20,7 +21,8 @@ export async function runSchemaMaintenanceCommand({
     try {
       const result = await runDatabaseSchemaMaintenance({ database });
       output(JSON.stringify(result));
-      exitCode = result.status === 'complete' ? 0 : 75;
+      // A held upgrade is distinct from a busy lock: nothing from the hold on was applied.
+      exitCode = result.status === 'complete' ? 0 : readHeldOutcome(result) ? SCHEMA_MAINTENANCE_HELD_EXIT : 75;
     } catch (error) {
       if (!(error instanceof SchemaRestoreVerificationRequiredError)) throw error;
       output(RESTORE_VERIFICATION_REQUIRED_MESSAGE);

@@ -23,6 +23,8 @@ function setup(overrides = {}) {
     if (sql.startsWith('SELECT filename')) return { rows: state.ledger.map(filename => ({ filename })) };
     if (sql.includes('AS gate_table')) return { rows: [{ gate_table: state.gateTable ? 'gates' : null }] };
     if (sql.startsWith('SELECT gate_state')) return { rows: state.gate ? [{ gate_state: state.gate }] : [] };
+    // A program migration is packaged, so readiness reads the server version.
+    if (sql.includes('server_version_num')) return { rows: [{ version_num: 180007 }] };
     return { rows: [] };
   });
   const database = { pool: { connect: jest.fn().mockResolvedValue(client), end: jest.fn() } };
@@ -142,6 +144,30 @@ test('lost pinned session never reconnects or commits', async () => {
   expect(s.client.query).not.toHaveBeenCalledWith('ROLLBACK');
   expect(s.database.pool.connect).toHaveBeenCalledTimes(1);
   expect(s.client.listenerCount('error')).toBe(0);
+});
+
+test('a held update whose gated attempt ended the session returns the hold without reading the ledger again', async () => {
+  const s = setup({ ledger: files.slice(0, -1) });
+  const held = { status: 'held', heldBefore: files.at(-1), reasons: ['contract_attempt_failed'], applied: 0, total: files.length - 1 };
+  s.runner.run.mockImplementation(async () => {
+    const adapter = s.runnerFactory.mock.calls[0][0].dbClient;
+    // transaction_timeout terminates the session: the file's transaction is gone with it.
+    // The runner saw the failure and returns the hold, as applyGatedMigration does.
+    await expect(adapter.withTransaction(async () => { s.client.emit('error', new Error('terminating connection')); }))
+      .rejects.toThrow('terminating connection');
+    return held;
+  });
+  await expect(s.maintain()).resolves.toEqual(held);
+  const ledgerReads = s.client.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT filename'));
+  expect(ledgerReads).toHaveLength(1);
+  expect(s.client.release).toHaveBeenCalledWith(true);
+});
+test('a held update on a healthy session still verifies the ledger and the restore gate afterwards', async () => {
+  const s = setup({ ledger: files.slice(0, -1) });
+  const held = { status: 'held', heldBefore: files.at(-1), reasons: ['contract_precondition_failed'], applied: 0, total: files.length - 1 };
+  s.runner.run.mockResolvedValue(held);
+  await expect(s.maintain()).resolves.toEqual(held);
+  expect(s.client.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT filename'))).toHaveLength(2);
 });
 
 test('rollback failure preserves the original error and forbids further work on the session', async () => {

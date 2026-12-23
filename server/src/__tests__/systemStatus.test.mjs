@@ -77,13 +77,16 @@ describe('System Status Endpoint', () => {
       })
       .mockResolvedValueOnce({
         rows: [{ extversion: '0.8.6' }]
-      });
+      })
+      .mockResolvedValueOnce({ rows: [{ version_num: 180004 }] });
 
     const response = await request(app)
       .get('/api/system/status')
       .set('Authorization', 'Bearer test-token');
 
     expect(response.status).toBe(200);
+    expect(response.body.postgres).toEqual({ versionNum: 180004, major: 18, minimumMajor: 18, supported: true });
+    expect(db.query).toHaveBeenLastCalledWith("SELECT current_setting('server_version_num')::int AS version_num");
     expect(response.body.pgvector).toEqual({
       build: 'multi',
       selectedVariant: 'avx2',
@@ -100,6 +103,7 @@ describe('System Status Endpoint', () => {
     db.query
       .mockRejectedValueOnce(new Error('settings table missing'))
       .mockRejectedValueOnce(new Error('connection failed'))
+      .mockRejectedValueOnce(new Error('connection failed'))
       .mockRejectedValueOnce(new Error('connection failed'));
 
     const response = await request(app)
@@ -109,7 +113,28 @@ describe('System Status Endpoint', () => {
     expect(response.status).toBe(200);
     expect(response.body.pgvector).toBeNull();
     expect(response.body.postgresVersion).toBeNull();
+    expect(response.body.postgres).toBeNull();
     expect(response.body.pgvectorVersion).toBeNull();
+  });
+
+  test('reports a server below the minimum as unsupported without failing the status read', async () => {
+    db.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ pg_version: 'PostgreSQL 17.4 on x86_64-pc-linux-gnu' }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ version_num: 170004 }] });
+    const response = await request(app).get('/api/system/status');
+    expect(response.status).toBe(200);
+    expect(response.body.postgresVersion).toBe('17.4');
+    expect(response.body.postgres).toEqual({ versionNum: 170004, major: 17, minimumMajor: 18, supported: false });
+  });
+
+  test.each([[{ rows: [] }], [{ rows: [{ version_num: 'not a number' }] }]])('reports an unreadable server version as null: %j', async versionResult => {
+    db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce(versionResult);
+    const response = await request(app).get('/api/system/status');
+    expect(response.status).toBe(200);
+    expect(response.body.postgres).toBeNull();
   });
 
   test('projects current startup evidence without leaking unknown persisted fields', async () => {

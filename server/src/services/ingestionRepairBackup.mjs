@@ -1,46 +1,15 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, lstat, readdir, open, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { constants } from 'node:fs';
+import { runPostgresToolChild } from './postgresToolChild.mjs';
 // The storage root is trusted composition, never HTTP input; private directories and random
 // exclusive filenames below it are checked before writes. No caller-supplied filename exists.
 /* eslint-disable security/detect-non-literal-fs-filename */
 
-/** Bounded, shell-free subprocess; no stderr or connection details escape. */
-export async function runRepairBackupChild(command, args, { environment, onChunk = async () => {},
-  signal, spawnFn = spawn, timeoutMs = 60_000, maxBytes = 256 * 1024 * 1024 } = {}) {
-  let child, bytes = 0, failed = false, storageCode;
-  const stop = () => { failed = true; child?.kill('SIGKILL'); };
-  if (signal?.aborted) throw new Error('backup_cancelled');
-  child = spawnFn(command, args, { shell: false, env: environment, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  // Warnings can mean an incomplete export; refuse without retaining sensitive output.
-  child.stderr.on('data', stop);
-  const closed = new Promise(resolveClose => {
-    child.once('error', () => { failed = true; });
-    child.once('close', (code, exitSignal) => resolveClose(code === 0 && exitSignal === null));
-  });
-  const timer = setTimeout(stop, timeoutMs);
-  signal?.addEventListener('abort', stop, { once: true });
-  try {
-    for await (const chunk of child.stdout) {
-      bytes += chunk.length;
-      if (bytes > maxBytes || failed) { stop(); break; }
-      await onChunk(chunk);
-    }
-  } catch (error) {
-    if (['ENOSPC', 'EACCES', 'EPERM'].includes(error?.code)) storageCode = error.code;
-    stop();
-  }
-  finally {
-    const succeeded = await closed; // Join before releasing locks or admitting another repair.
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', stop);
-    if (!succeeded || failed || !bytes) throw Object.assign(new Error('backup_process_failed'), { code: storageCode });
-  }
-  return bytes;
-}
+/** Bounded, shell-free subprocess; no stderr or connection details escape. Shared with the pre-contract backup. */
+export const runRepairBackupChild = runPostgresToolChild;
 
 export function createIngestionRepairBackup({ root = '/app/data/ingestion-repair-backups',
   platform = process.platform, run = runRepairBackupChild } = {}) {

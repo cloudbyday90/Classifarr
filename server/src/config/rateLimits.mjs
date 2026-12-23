@@ -99,6 +99,55 @@ export const libraryObservationHealthLimiterConfig = {
   legacyHeaders: false,
 };
 
+/** Upgrade maintenance status (per IP, per minute). The upgrade page polls every 10 seconds. */
+export const upgradeStatusLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 20,
+  message: { error: 'Too many upgrade status requests, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
+/** Upgrade preparation pause and resume (per IP, per minute), in upgrade maintenance and the normal runtime. */
+export const upgradeWorkActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many upgrade preparation actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
+/** Upgrade backup cancel, retry, delete-oldest and attest (per IP, per minute), in upgrade maintenance. */
+export const upgradeBackupActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many upgrade backup actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
+/** Upgrade apply-step cancel and retry (per IP, per minute), in upgrade maintenance. */
+export const upgradeApplyActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many upgrade apply actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
+/**
+ * Pre-update backup restore: request, cancel and the record retry (per IP, per minute), in
+ * upgrade maintenance and the normal runtime. The normal runtime's restore status is read
+ * at the status rate.
+ */
+export const upgradeRestoreActionLimiterConfig = {
+  windowMs: 60 * 1000,
+  max: 6,
+  message: { error: 'Too many backup restore actions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+};
+
 /** Database-health aggregate reads (per IP, per 15 minutes). */
 export const databaseHealthSummaryLimiterConfig = {
   windowMs: 15 * 60 * 1000,

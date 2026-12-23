@@ -5,9 +5,11 @@ import { runEmbeddedSupervisor } from './embeddedSupervisor.mjs';
 /** Trusted composition inside a held journal lease; never a saved-template mode.
  * The adapter owns bounded start/adopt and cleanup of a partial start. The caller
  * must terminate the container on failure rather than release it for new work.
+ * Normal mode may compose startUpgradeApplication: a held schema update then starts
+ * upgrade maintenance, with the shared supervisor's one maintenance re-run on ready.
  */
 export async function runSelectedEmbeddedStartup({ journal, binding, verify, database,
-  startMaintenance, startApplication, attachRuntimeMaintenance = null,
+  startMaintenance, startApplication, attachRuntimeMaintenance = null, startUpgradeApplication = null,
   processRef = process, report = () => {},
   maintenanceOnly = false, restoreHttp = false,
 }) {
@@ -16,6 +18,7 @@ export async function runSelectedEmbeddedStartup({ journal, binding, verify, dat
     || (restoreHttp ? maintenanceOnly || startMaintenance !== null || attachRuntimeMaintenance !== null
       : typeof startMaintenance !== 'function')
     || (maintenanceOnly ? startApplication != null || attachRuntimeMaintenance != null : typeof startApplication !== 'function')
+    || (startUpgradeApplication !== null && (typeof startUpgradeApplication !== 'function' || restoreHttp || maintenanceOnly))
     || !['adopt', 'check', 'stop'].every(key => typeof database?.[key] === 'function')) {
     throw new Error('selected_startup_composition_invalid');
   }
@@ -34,7 +37,7 @@ export async function runSelectedEmbeddedStartup({ journal, binding, verify, dat
       check: options => database.check(options),
       stop: () => database.stop(),
     },
-    startMaintenance, startApplication, attachRuntimeMaintenance,
+    startMaintenance, startApplication, attachRuntimeMaintenance, startUpgradeApplication,
     processRef, report, maintenanceTimeoutMs: 920_000, maintenanceOnly,
   });
 }

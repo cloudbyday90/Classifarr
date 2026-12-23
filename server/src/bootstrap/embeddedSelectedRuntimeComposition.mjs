@@ -25,5 +25,8 @@ export function selectedRuntimeComposition({ mode, identities, request = null, c
     startMaintenance: () => startMaintenance({ operation: mode === 'normal' ? 'schema' : 'restore',
       identity: database, request, report }),
     startApplication: mode === 'normal' ? () => startApplication({ identity: application, configuration: applicationConfiguration }) : null,
+    // Held schema update: upgrade maintenance under the same application identity and settings.
+    startUpgradeApplication: mode === 'normal' ? ({ rerunAvailable }) => startApplication({ identity: application,
+      configuration: applicationConfiguration, upgradeMaintenance: rerunAvailable === true ? 'rerun' : 'final' }) : null,
   };
 }

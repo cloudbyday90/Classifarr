@@ -19,6 +19,12 @@
 
     <ImageIndexProgressCard />
 
+    <UpgradePreparationCard />
+
+    <UpgradeReadinessCard />
+
+    <UpgradeRestoreCard />
+
     <!-- Health Checks -->
     <Card>
       <template #header>
@@ -427,6 +433,14 @@
           </div>
         </div>
 
+        <p
+          v-if="postgresPresentation.unsupported"
+          class="md:col-span-2 text-sm text-yellow-300 break-words"
+          data-testid="postgres-version-warning"
+        >
+          {{ postgresPresentation.message }}
+        </p>
+
         <PgvectorStartupPanel
           v-if="systemStatus.pgvector || systemStatus.pgvectorVersion"
           class="md:col-span-2"
@@ -488,9 +502,13 @@ import Button from '@/components/common/Button.vue'
 import Spinner from '@/components/common/Spinner.vue'
 import ImageIndexProgressCard from '@/components/system/ImageIndexProgressCard.vue'
 import PgvectorStartupPanel from '@/components/system/PgvectorStartupPanel.vue'
+import UpgradePreparationCard from '@/components/system/UpgradePreparationCard.vue'
+import UpgradeReadinessCard from '@/components/system/UpgradeReadinessCard.vue'
+import UpgradeRestoreCard from '@/components/system/UpgradeRestoreCard.vue'
 import SystemHealthSummary from '@/components/system/SystemHealthSummary.vue'
 import HealthFreshnessNote from '@/components/system/HealthFreshnessNote.vue'
 import { applyHealthObservation } from '@/utils/healthObservationFreshness'
+import { getPostgresVersionPresentation } from '@/utils/postgresVersionPresentation'
 import api from '@/api'
 import { getServiceIcon } from '@/utils/serviceIcons'
 import { getStatusConfig, getLatencyClass, calculateTrend, getTrendArrow, getTrendTooltip } from '@/utils/healthStatus'
@@ -534,8 +552,12 @@ const systemStatus = ref({
   platform: 'N/A',
   arch: 'N/A',
   memoryUsage: { heapUsed: 0 },
+  postgresVersion: null,
+  postgres: null,
   pgvector: null
 })
+
+const postgresPresentation = computed(() => getPostgresVersionPresentation(systemStatus.value.postgres, systemStatus.value.postgresVersion))
 
 const filteredServices = computed(() => {
   let services = healthServices.value

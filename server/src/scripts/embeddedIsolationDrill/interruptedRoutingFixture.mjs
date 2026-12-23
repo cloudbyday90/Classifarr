@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
-import { fixtureRequest, fixtureSession, startRoutingProvider } from './httpRoutingTransport.mjs';
+import { fixtureRequest, fixtureSession, HEALTH_READS_PER_START, startRoutingProvider } from './httpRoutingTransport.mjs';
 import { startRuntime, waitForRuntime, stopRuntime } from './processes.mjs';
 
 async function bounded(promise, milliseconds, code) {
@@ -98,7 +98,7 @@ export async function runInterruptedRoutingFixture({ data,
     assert.deepEqual(provider.counts, counts, 'cooldown_contacted_provider');
     stage = 'counts';
     assert.deepEqual(provider.counts, { tmdb: 0, movieReads: 2, tvReads: 2, movieAdds: 1, tvAdds: 1,
-      healthReads: 32, unexpected: 0 });
+      healthReads: 4 * HEALTH_READS_PER_START, unexpected: 0 });
     await stop(runtime); runtime = null;
     await data('disable');
     return { interruptedAdds: 2, duplicateAdds: 0, verifiedObservations: 2, preservedCooldowns: 2 };
