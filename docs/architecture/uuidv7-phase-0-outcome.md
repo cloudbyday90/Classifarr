@@ -130,12 +130,11 @@ on both instances, so its files are not expected to come near the 30 s budget.
 | 5 | The drills above pass on a built image | Pass |
 | 6 | The in-app restore works on a built image | Pass |
 | 7 | Full tests and checks pass on the branch, and CI passes on its pull request | Pass |
-| 8 | Phase 0 is released on its own, with the PostgreSQL 18 requirement in the notes | Open |
+| 8 | Phase 0 is released on its own, with the PostgreSQL 18 requirement in the notes | Pass ([v0.50.0-beta](release-0.50.0-beta-outcome.md)) |
 | 9 | Seven days on the production instance without a failed start, an unexpected upgrade hold or a new error from the upgrade checks, with no blocker on the readiness card | Open |
 | 10 | The six later review findings above are corrected | Pass |
 
-Rows 1 to 6 allow pilot development. Rows 8 and 9 are still needed before the pilot's first
-release.
+Rows 1 to 6 allow pilot development. Row 9 is still needed before the pilot's first release.
 
 ### Work the pilot starts with
 
