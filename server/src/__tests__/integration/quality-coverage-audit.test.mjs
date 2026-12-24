@@ -1,15 +1,16 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { beforeEach, expect, test } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getPool } from './setup.mjs';
 import { assertNodeFixtureExited, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
+import { usePrivateStudyPaths } from '../helpers/privateStudyPaths.mjs';
 import { qualitySnapshot } from '../fixtures/sourcePairQualityFixture.mjs';
 import { prepareSourcePairQualityProtocol } from '../../services/sourcePairQualityProtocol.mjs';
 import { createQualityEvidenceRepository } from '../../services/qualityEvidenceRepository.mjs';
 import { readQualityCoverageAudit } from '../../services/qualityCoverageAuditRepository.mjs';
 import { readPrivateStudyJsonFile } from '../../scripts/privateStudyFileBoundary.mjs';
 
+const privatePath = usePrivateStudyPaths();
 const database = { withTransaction: async callback => {
   const client = await getPool().connect();
   try { await client.query('BEGIN'); const result = await callback(client); await client.query('COMMIT'); return result; }
@@ -95,7 +96,7 @@ test('all reads share a snapshot even when another connection changes the budget
 });
 
 test('real CLI returns exit 2 for a valid incomplete audit and never overwrites its artifact', async () => {
-  const connection = getPool().options, path = `.tmp/quality-audit-cli-${randomUUID()}.json`;
+  const connection = getPool().options, path = privatePath('quality-audit-cli', '.json');
   const env = { ...process.env, NODE_ENV: 'test', POSTGRES_HOST: connection.host, POSTGRES_PORT: String(connection.port),
     POSTGRES_DB: connection.database, POSTGRES_USER: connection.user, POSTGRES_PASSWORD: connection.password };
   const script = fileURLToPath(new URL('../../scripts/runQualityEvidenceStudy.mjs', import.meta.url));

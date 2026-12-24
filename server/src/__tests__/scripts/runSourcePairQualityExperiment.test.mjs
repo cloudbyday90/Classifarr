@@ -1,6 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterEach, expect, jest, test } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runSourcePairQualityCommand } from '../../scripts/runSourcePairQualityExperiment.mjs';
 import { readPrivateStudyJsonFile } from '../../scripts/privateStudyFileBoundary.mjs';
@@ -8,7 +7,9 @@ import { qualitySnapshot, qualityReferences } from '../fixtures/sourcePairQualit
 import { prepareSourcePairQualityProtocol } from '../../services/sourcePairQualityProtocol.mjs';
 import { executeSourcePairQualityExperiment } from '../../services/sourcePairQualityExperiment.mjs';
 import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
+import { usePrivateStudyPaths } from '../helpers/privateStudyPaths.mjs';
 
+const privatePath = usePrivateStudyPaths();
 const saved = Object.fromEntries(['LOG_LEVEL', 'FILE_LOGGING_ENABLED', 'PGOPTIONS'].map(key => [key, process.env[key]]));
 afterEach(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
 
@@ -22,7 +23,7 @@ test.each([[], ['--prepare'], ['--bad'], ['--output-file'], ['--prepare', '--pre
 
 test('private protocol creation is exclusive; receipts omit names, case identifiers and paths', async () => {
   const protocol = prepareSourcePairQualityProtocol(qualitySnapshot()).protocol;
-  const output = `.tmp/quality-command-${randomUUID()}.json`;
+  const output = privatePath('quality-command', '.json');
   const evaluate = jest.fn(async () => {
     expect(process.env.LOG_LEVEL).toBe('fatal'); expect(process.env.FILE_LOGGING_ENABLED).toBe('false');
     expect(process.env.PGOPTIONS).toContain('default_transaction_read_only=on'); return protocol;

@@ -1,6 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterEach, expect, jest, test } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runQualityEvidenceStudyCommand } from '../../scripts/runQualityEvidenceStudy.mjs';
 import { readPrivateStudyJsonFile } from '../../scripts/privateStudyFileBoundary.mjs';
@@ -10,7 +9,9 @@ import { emptyQualityEvidence } from '../../services/qualityEvidenceContract.mjs
 import { reportQualityEvidence } from '../../services/qualityEvidenceReport.mjs';
 import { buildQualityCoverageAudit } from '../../services/qualityCoverageAudit.mjs';
 import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
+import { usePrivateStudyPaths } from '../helpers/privateStudyPaths.mjs';
 
+const privatePath = usePrivateStudyPaths();
 const saved = Object.fromEntries(['LOG_LEVEL', 'FILE_LOGGING_ENABLED', 'PGOPTIONS'].map(key => [key, process.env[key]]));
 afterEach(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
 const protocol = prepareSourcePairQualityProtocol(qualitySnapshot()).protocol;
@@ -35,7 +36,7 @@ test('start uses the already saved frozen protocol; receipt contains no case ide
 });
 
 test('report artifact creation is private and exclusive', async () => {
-  const path = `.tmp/quality-study-${randomUUID()}.json`;
+  const path = privatePath('quality-study', '.json');
   const result = { version: 'quality_study_report.v1', studyState: 'active', report: reportQualityEvidence(emptyQualityEvidence(protocol), protocol) };
   const options = { argv: ['--report', '--output-file', path], evaluate: async () => result };
   await runQualityEvidenceStudyCommand(options);
@@ -68,7 +69,7 @@ test('CLI import is silent and failure output omits private data', async () => {
 test('audit uses read-only connections, exclusive private output, and fixed guidance', async () => {
   const result = buildQualityCoverageAudit({ observedAt: protocol.createdAt,
     capabilities: { study: false, cache: false, evaluation: false, budget: false } });
-  const path = `.tmp/quality-audit-${randomUUID()}.json`, reference = { private: 'not echoed in receipt' };
+  const path = privatePath('quality-audit', '.json'), reference = { private: 'not echoed in receipt' };
   const evaluate = jest.fn(async input => {
     expect(process.env.PGOPTIONS).toContain('default_transaction_read_only=on');
     expect(input).toEqual({ operation: 'audit', protocol: null, reference }); return result;

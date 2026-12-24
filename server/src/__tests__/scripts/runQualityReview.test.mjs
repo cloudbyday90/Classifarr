@@ -1,6 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { expect, jest, test } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runQualityReviewCommand } from '../../scripts/runQualityReview.mjs';
 import { qualityReviewFailure, qualityReviewReceiptFile } from '../../scripts/qualityReviewCommandArguments.mjs';
@@ -8,7 +7,9 @@ import { readPrivateStudyJsonFile, writePrivateStudyJsonFile } from '../../scrip
 import { writeOrVerifyPrivateStudyJsonFile } from '../../scripts/privateStudyFileReplay.mjs';
 import { qualityReviewFixture, qualityTestSubmission } from '../fixtures/qualityReviewFixture.mjs';
 import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, assertNodeFixtureSucceeded, runNodeFixture } from '../helpers/nodeFixtureProcess.mjs';
+import { usePrivateStudyPaths } from '../helpers/privateStudyPaths.mjs';
 
+const privatePath = usePrivateStudyPaths();
 const common = ['--protocol-file', '.tmp/protocol.json', '--packet-file', '.tmp/packet.json', '--output-file', '.tmp/reference.json'];
 const primary = ['--reviewer-one-file', '.tmp/one.json', '--reviewer-two-file', '.tmp/two.json'];
 function memory() {
@@ -94,7 +95,7 @@ test('private replay never treats access failures, malformed existing content or
 });
 
 test('fresh CLI uses no database, emits safe exit codes and preserves private files', async () => {
-  const input = qualityReviewFixture(300, new Date().toISOString()), base = `.tmp/quality-review-cli-${randomUUID()}`;
+  const input = qualityReviewFixture(300, new Date().toISOString()), base = privatePath('quality-review-cli');
   const paths = { protocol: `${base}/protocol.json`, packet: `${base}/packet.json`, one: `${base}/one.json`, two: `${base}/two.json`, reference: `${base}/reference.json` };
   await Promise.all([
     writePrivateStudyJsonFile(paths.protocol, input.protocol), writePrivateStudyJsonFile(paths.packet, input.packet),
