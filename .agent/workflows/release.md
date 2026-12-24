@@ -316,15 +316,17 @@ release design:
    without the Latest badge. The maintainer chose full-release status, keeping
    the beta identifier, for
    [v0.49.5-beta](../../docs/architecture/release-0.49.5-beta-design.md),
-   [v0.49.6-beta](../../docs/architecture/release-0.49.6-beta-design.md) and
-   [v0.49.7-beta](../../docs/architecture/release-0.49.7-beta-design.md).
+   [v0.49.6-beta](../../docs/architecture/release-0.49.6-beta-design.md),
+   [v0.49.7-beta](../../docs/architecture/release-0.49.7-beta-design.md) and
+   [v0.50.0-beta](../../docs/architecture/release-0.50.0-beta-design.md).
 2. **Automatic Docker Hub retention.** By default `cleanup-old-releases` keeps
    the newest five version tags and deletes older ones after promotion. Read
    the live tag list and tell the maintainer exactly which tags it would
-   delete. The maintainer chose to skip it for v0.49.6-beta and v0.49.7-beta.
+   delete. The maintainer chose to skip it for v0.49.6-beta,
+   v0.49.7-beta and v0.50.0-beta.
 
 Both exceptions are scoped to one exact tag, and the current scope is
-`v0.49.7-beta`. A new tag gets the defaults unless the scope is moved. To repeat
+`v0.50.0-beta`. A new tag gets the defaults unless the scope is moved. To repeat
 a choice, retarget the exact tag in all of the following, in one reviewed
 `main` commit before tagging, and let CI pass on that SHA:
 

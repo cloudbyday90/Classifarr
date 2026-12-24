@@ -176,10 +176,10 @@ describe('checkReleaseCandidatePublicationWorkflow', () => {
     const step = workflow.jobs['release-candidate-publication'].steps.find(
       candidate => candidate.name === 'Create and verify immutable GitHub release'
     );
-    step.run = step.run.replace('"v0.49.7-beta" ]]', 'v*-beta ]]');
+    step.run = step.run.replace('"v0.50.0-beta" ]]', 'v*-beta ]]');
 
     expect(() => validateReleaseCandidatePublicationWorkflow(workflow))
-      .toThrow('GitHub Latest designation must stay scoped to v0.49.7-beta.');
+      .toThrow('GitHub Latest designation must stay scoped to v0.50.0-beta.');
   });
 
   test('rejects generic package-version deletion for the multi-platform image', () => {

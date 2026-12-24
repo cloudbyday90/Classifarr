@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { jest } from '@jest/globals';
+import { ContractGateChangedError } from '../services/contractGate.mjs';
 import { describeServerVersion } from '../services/databaseServerVersion.mjs';
 import {
     compareMigrations,
@@ -393,7 +394,6 @@ describe('the contract gate in the runner', () => {
     });
 
     test('an administrator Cancel that wins the race holds with operator_confirmation_required and saves no failure', async () => {
-        const { ContractGateChangedError } = await import('../services/contractGate.mjs');
         const gate = stubGate({ lockForApply: async () => { throw new ContractGateChangedError('operator_confirmation_required'); } });
         const { runner, statements } = createRecordingRunner({ ...files, contractGate: gate, returnHeldOutcome: true });
         await expect(runner.run()).resolves.toMatchObject({ status: 'held', reasons: ['operator_confirmation_required'] });

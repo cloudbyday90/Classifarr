@@ -1012,7 +1012,7 @@ jobs:
 
           release_args=()
           publish_args=()
-          if [[ "$RELEASE_TAG" == "v0.49.7-beta" ]]; then
+          if [[ "$RELEASE_TAG" == "v0.50.0-beta" ]]; then
             # Maintainer-approved sidebar designation for this version only.
             publish_args+=(--latest)
           elif [[ "$RELEASE_TAG" == *-* ]]; then
@@ -1063,8 +1063,8 @@ jobs:
   cleanup-old-releases:
     name: Cleanup Old Docker Hub Tags
     runs-on: ubuntu-latest
-    # The maintainer skipped automatic Docker Hub retention for v0.49.7-beta.
-    if: startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v0.49.7-beta'
+    # The maintainer skipped automatic Docker Hub retention for v0.50.0-beta.
+    if: startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v0.50.0-beta'
     needs: [docker-release, release-candidate-publication, promote-published-latest]
     permissions: {}
 
