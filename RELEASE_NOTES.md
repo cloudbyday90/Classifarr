@@ -1,86 +1,88 @@
 # Classifarr Release Notes
 
-> The UI and release notes use labels such as `v0.49.7-beta`. Package files use `0.49.7-beta`.
+> The UI and release notes use labels such as `v0.50.0-beta`. Package files use `0.50.0-beta`.
 
-## Unreleased
+## v0.50.0-beta
+
+**Classifarr now requires PostgreSQL 18. When a database update has to wait,
+a page explains why instead of the container stopping.**
+The default Docker image already includes PostgreSQL 18.
+
+Classifarr reached **23,467 Docker Hub image pulls** on December 24, 2026 (UTC).
+This count excludes GHCR.
+[Live repository statistics](https://hub.docker.com/v2/repositories/cloudbyday90/classifarr/)
 
 ### Before upgrading
 
-- PostgreSQL 18 or newer is required. The default Docker image already runs
-  PostgreSQL 18 and upgrades an existing PostgreSQL 17 data directory
-  automatically. If Classifarr uses an external PostgreSQL server, upgrade it
-  to 18 or newer first. System Information and Command Center show a warning
-  when the connected server is older. See
-  [PostgreSQL version compatibility](docs/POSTGRESQL.md#minimum-postgresql-version).
-- If a database update cannot be applied yet, for example on an older
-  PostgreSQL server, Classifarr starts in upgrade maintenance mode instead of
-  stopping. The web page explains why the update is waiting, and after an
-  administrator signs in it shows the steps and what happens next. Normal
-  features stay off until the update is applied. The health check keeps
-  returning HTTP 200, so the container is not restarted. Classifarr checks
-  again every 30 seconds and continues on its own once nothing holds the
-  update. See [Upgrade maintenance mode](docs/migrations.md#upgrade-maintenance-mode).
-- Before an update that changes existing data in a way that cannot simply be
-  undone, Classifarr backs up the whole database on its own and verifies the
-  backup; the update continues only with a verified backup made for it that
-  finished in the last 60 minutes. The upgrade page shows the progress, where the backup is
-  kept (the `schema-upgrade-backups` folder in Classifarr's data folder) and any
-  problem, with Cancel backup and Retry. The backup needs free disk space of
-  about 1.2 times the database size plus 1 GiB and is not encrypted. At most two
-  backups are kept; the page offers to delete the oldest when it cannot be
-  removed automatically yet, and says what that gives up. Where Classifarr cannot
-  take its own backup, or it keeps failing or takes too long, an administrator can
-  confirm on the page that a current backup was taken by other means. Set
-  `SCHEMA_UPGRADE_BACKUP_DIR` to keep these backups in another folder. This release contains no such update yet. See
-  [Database backup before an update](docs/migrations.md#database-backup-before-an-update).
-- An update that changes existing data is applied only when the records it
-  changes are prepared and a verified backup made for it exists; Classifarr
-  checks this again by itself before every attempt. If an attempt does not
-  finish, for example because new records still need preparing or it ran out of
-  time, it is rolled back and held instead of stopping the container. The
-  upgrade page shows the reason, the database error code and how many records
-  were affected. Classifarr prepares those records again and tries once more on
-  its own, waits 1 and then 2 minutes after other failures, and after the third
-  failed attempt waits for an administrator to select Retry the update. An
-  administrator can also select Cancel applying the update. This release
-  contains no such update yet. See
-  [Applying an update that changes existing data](docs/migrations.md#applying-an-update-that-changes-existing-data).
+- Back up your appdata, PostgreSQL database and encryption keys together.
+  Stop older Classifarr instances that write to the same database. Keep
+  your existing Compose or Unraid mounts, ownership and credentials.
+- **Default Docker image:** nothing else to do. It already runs PostgreSQL 18,
+  and upgrades an older PostgreSQL 17 data folder by itself.
+- **Your own PostgreSQL server:** upgrade it to version 18 or newer first. On
+  an older server Classifarr opens the upgrade page, and normal features stay
+  off until the server is upgraded. See
+  [PostgreSQL version compatibility](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/docs/POSTGRESQL.md#minimum-postgresql-version).
+- Two short startup updates add a table and a function. They do not change
+  any existing record.
+- Going back to an earlier version needs the backup you took before
+  upgrading. An older image refuses a database that this version has updated.
+- An active AI quality study ends with this upgrade. Start it again
+  afterwards. Automatic comparison also evaluates its current sample again
+  on its first run; saved AI answers and earlier history stay.
 
-### See upgrade readiness before an update needs it
+### When a database update has to wait
 
-- The System page shows administrators an **Upgrade readiness** card. Every six
-  hours Classifarr checks that a future update could take its backup and apply:
-  the PostgreSQL version, the backup tools, read access to every table, free
-  space for the backup and the preparation of existing records, with the time of
-  the last upgrade backup for reference. Command Center shows one alert while
-  something would hold a future update. **Rehearse upgrade backup now** takes and
-  verifies a full backup exactly as an update would, shows its progress, can be
-  cancelled and then deletes it; it is never kept as an upgrade backup. See
-  [Upgrade readiness](docs/migrations.md#upgrade-readiness).
+Classifarr used to stop when it could not apply a database update. Now it
+opens an upgrade page that gives the reason in plain words. After an
+administrator signs in, the page also shows the steps and what happens next.
+The container keeps running, and Classifarr checks again every 30 seconds
+and continues by itself once nothing is in the way. While it waits, automatic
+classification, Discord and webhooks are off.
+See [upgrade maintenance mode](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/docs/migrations.md#upgrade-maintenance-mode).
 
-### Restore the backup taken before an update
+### Getting ready for larger updates
 
-- Administrators can restore the database backup Classifarr keeps before an
-  update that changes existing data, from the web interface, for example to undo
-  that update. The System page shows a **Restore the pre-update backup** card
-  for backups of updates applied in the last 14 days, and the upgrade
-  maintenance page offers the same restore. Each shows when the backup
-  was taken, its size, what is lost (everything saved after it) and which
-  Classifarr release matches the restored database. The administrator types the
-  backup's 8-character short id to confirm; from the System page Classifarr then
-  restarts, after a second confirmation, and restores in upgrade maintenance mode.
-  The backup is checked again first and the database is replaced in one
-  transaction, so a failure, timeout or **Stop and roll back** leaves it
-  unchanged. Afterwards the update stays cancelled until an administrator selects
-  Retry the update. The restore needs free disk space of about 1.2 times the
-  database size plus 1 GiB and does not start without it; for an external
-  database server, check this yourself. Restoring needs a database account allowed to replace the
-  whole database, as in the default image. Installations whose database updates
-  are applied by a separate maintenance process cannot restore from the web
-  interface yet. With `CLASSIFARR_SCHEMA_MAINTENANCE=external`, Classifarr also
-  does not take the backup, so an update that needs one cannot be applied there
-  yet. This release contains no update that takes such a backup. See
-  [Restoring the backup taken before an update](docs/migrations.md#restoring-the-backup-taken-before-an-update).
+Later releases will change how records are numbered. This release adds the
+safety steps for that. **It contains no update that uses the backup or restore
+below**, and your record IDs stay the same.
+
+- **Backup first.** Before an update that changes existing data, Classifarr
+  makes a full database backup and checks that it can be read back. It needs
+  free space of about 1.2 times the database size plus 1 GiB. Backups are not
+  encrypted and at most two are kept, in `schema-upgrade-backups` in your data
+  folder. Set `SCHEMA_UPGRADE_BACKUP_DIR` to keep them elsewhere. If
+  Classifarr cannot make one, an administrator can confirm their own.
+- **A way back.** For 14 days after such an update, an administrator can
+  restore that backup from the System page. This replaces the whole
+  database, so everything saved since the backup is lost. It needs similar
+  free space and a database account that may replace the whole database, as
+  in the default image.
+- **Check now.** The new **Upgrade readiness** card on the System page shows
+  whether a future update could go ahead. **Rehearse upgrade backup now**
+  tries a full backup and then deletes it.
+
+If you run database maintenance separately
+(`CLASSIFARR_SCHEMA_MAINTENANCE=external`), Classifarr does not make or restore
+these backups yet. See the
+[backup](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/docs/migrations.md#database-backup-before-an-update),
+[restore](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/docs/migrations.md#restoring-the-backup-taken-before-an-update) and
+[readiness](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/docs/migrations.md#upgrade-readiness) guides.
+
+### Fewer pauses on large libraries
+
+Automatic comparison could freeze the application for a second or more on a
+large library. It now works in short steps, so pages and queued tasks keep
+moving. In a local test with about 7,600 cached vectors, the longest pause
+fell from 2.6 to 0.4 seconds.
+
+### Security updates
+
+The web client uses axios 1.22.0, which fixes GHSA-26pv-57r2-4g6r. Classifarr
+does not use the setup that advisory describes. A development tool was also
+updated for GHSA-67xj-gfww-g738; it is not part of the running application.
+
+[Full changelog and development record](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/CHANGELOG.md)
 
 ---
 

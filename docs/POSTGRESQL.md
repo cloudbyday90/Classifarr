@@ -84,8 +84,8 @@ deployment type. When the server is older than 18:
   alert that links to it.
 - Database updates that need PostgreSQL 18 are not applied, and nothing is
   written for them. Updates for older releases still apply as before.
-- A release that includes such an update does not start normal operation until
-  the server is upgraded. It starts in
+- A release that includes such an update, the first being v0.50.0-beta, does not start
+  normal operation until the server is upgraded. It starts in
   [upgrade maintenance mode](migrations.md#upgrade-maintenance-mode) instead: the
   health check reports `maintenance` with HTTP 200, normal features and
   background work stay off, and the container log names the reason. After
