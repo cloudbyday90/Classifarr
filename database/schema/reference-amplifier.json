@@ -258,6 +258,11 @@
         }
       ]
     },
+    "library_contents_self_checks": {
+      "amplify": false,
+      "category": "slot",
+      "reason": "One row per media type, which is the primary key; copies would collide on it."
+    },
     "library_observation_points": {
       "amplify": false,
       "category": "slot",

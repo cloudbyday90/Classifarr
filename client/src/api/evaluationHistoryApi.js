@@ -14,6 +14,11 @@ export function getPurposeEvaluation() {
   return getDataRequest('/stats/purpose-evaluation')
 }
 
+/** The saved result of testing scoring from library contents, for administrators; this GET never starts a test. */
+export function getLibraryContentsCheck() {
+  return getDataRequest('/stats/library-contents')
+}
+
 export function getEvaluationWorkload() {
   return getDataRequest('/stats/evaluation-workload')
 }
@@ -22,4 +27,4 @@ export function updateEvaluationWorkload(configuration) {
   return apiClient.put('/stats/evaluation-workload', configuration)
 }
 
-export default { getEvaluationHistory, getEvidenceGapAudit, getPurposeEvaluation, getEvaluationWorkload, updateEvaluationWorkload }
+export default { getEvaluationHistory, getEvidenceGapAudit, getPurposeEvaluation, getLibraryContentsCheck, getEvaluationWorkload, updateEvaluationWorkload }

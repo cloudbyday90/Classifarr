@@ -201,6 +201,20 @@ describe('supported classification content', () => {
       current_policy_review: expect.objectContaining({ classification_id: '94', status: 'recorded' }),
     } }), expect.objectContaining({ classification_id: 94 }));
   });
+  test('a saved decision is noted for a later comparison, only while something is there to note it', async () => {
+    const service = createService();
+    const { logClassification } = service.classificationPersistenceService;
+    await service.classify({ media: { tmdbId: 10674 } });
+    expect(logClassification.mock.calls[0]).toHaveLength(3);
+
+    const record = jest.fn();
+    service.readContentsRequestRecorder = () => ({ record });
+    await service.classify({ media: { tmdbId: 10674 } });
+    const [metadata, result, , { onPersisted, ...context }] = logClassification.mock.calls[1];
+    expect(context).toEqual({});
+    onPersisted({ classificationId: 94, status: 'routed' });
+    expect(record).toHaveBeenCalledWith({ classificationId: 94, status: 'routed', metadata, result });
+  });
   test('queue replay returns saved uncertainty without classification, routing or notification', async () => {
     const service = createService();
     const saved = { recovered: true, classification_id: 94, routingOutcome: { routeResult: { routed: false } } };

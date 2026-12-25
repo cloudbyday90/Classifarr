@@ -10,6 +10,7 @@ import { createLiveInventoryDescriptionRepository } from './liveInventoryDescrip
 import { validateEmbedding } from '../utils/embeddingValidation.mjs';
 import { projectLiveInventoryQueryMetadata } from './liveInventoryLearnedProfile.mjs';
 import { rememberRepresentativeQuery } from './inventoryRepresentativeShadowRuntime.mjs';
+import { descriptionVectorMemory } from './libraryContentsVectorMemory.mjs';
 
 function buildRequest(contract, metadata, maxCandidates) {
   const key = inventoryDescriptionIdentity(metadata);
@@ -31,6 +32,7 @@ export function createLiveInventoryDescriptionRetriever({
   repository = createLiveInventoryDescriptionRepository({ withTransaction: callback => db.withTransaction(callback) }),
   createEmbedder = createLocalStudyEmbeddingClient,
   rememberQuery = rememberRepresentativeQuery,
+  vectorMemory = descriptionVectorMemory,
   timeoutMs = 15_000,
   maxCandidates = 3,
 } = {}) {
@@ -55,6 +57,7 @@ export function createLiveInventoryDescriptionRetriever({
           vector = validateEmbedding(batch[0], identity.dimensions).map(Math.fround);
         }
         await verifyDescriptionRepresentation(embedder, identity, signal);
+        vectorMemory.remember(request.hash, { identity, vector, configKey: JSON.stringify(resolved) });
         const candidates = await repository.retrieve({ request, identity, vector, signal });
         const current = resolveLocalStudyEmbeddingConfig(await repository.readConfig());
         if (JSON.stringify(resolved) !== JSON.stringify(current)) throw new Error('live_inventory_description_config_changed');

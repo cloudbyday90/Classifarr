@@ -21,6 +21,7 @@ import { registerMonitoringRoutes } from './statsRouteMonitoring.mjs';
 import { registerEvaluationHistoryRoutes } from './statsRouteEvaluationHistory.mjs';
 import { registerEvidenceGapAuditRoutes } from './statsRouteEvidenceGapAudit.mjs';
 import { registerPurposeEvaluationRoutes } from './statsRoutePurposeEvaluation.mjs';
+import { registerLibraryContentsRoutes } from './statsRouteLibraryContents.mjs';
 import { registerEvaluationWorkloadRoutes } from './statsRouteEvaluationWorkload.mjs';
 
 export function createStatsRouter({ express, db, authenticateTokenOrApiKey, requireAdmin, rateLimit }) {
@@ -29,6 +30,7 @@ export function createStatsRouter({ express, db, authenticateTokenOrApiKey, requ
   registerEvaluationHistoryRoutes(router, { db, requireAdmin, rateLimit });
   registerEvidenceGapAuditRoutes(router, { db, requireAdmin, rateLimit });
   registerPurposeEvaluationRoutes(router, { db, requireAdmin, rateLimit });
+  registerLibraryContentsRoutes(router, { db, requireAdmin, rateLimit });
   registerEvaluationWorkloadRoutes(router, { db, requireAdmin, rateLimit });
   registerClassificationStatsRoutes(router, { db });
   registerCandidateBoundVerificationMetricsRoutes(router, { db });

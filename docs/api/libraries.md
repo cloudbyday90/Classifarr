@@ -343,6 +343,147 @@ curl -X GET http://localhost:21324/api/libraries/pending-suggestions \
 
 ---
 
+### GET /api/stats/library-contents
+
+How well scoring from library contents does on this installation's own libraries.
+Classifarr tests it in the background: it takes titles that the libraries already
+hold, asks where each would go if it were requested now, and counts how often the
+answer is a library that has the title. The title itself is not used for its own
+answer. Nothing here changes where a title goes.
+
+A test runs once a day, after a library sync when the last test is at least six
+hours old, and when a library is added or removed. It is skipped when nothing
+changed. This endpoint only reads the saved result and never starts a test.
+
+**Authentication:** an administrator (JWT), or an API key with `admin` permission.
+Others get `403`. No query parameters are accepted (`400`). The response is
+sent with `Cache-Control: no-store`.
+
+**Success Response (200):**
+```json
+{
+  "version": "library_contents_self_check_status.v1",
+  "checkedAt": "2027-01-02T12:00:00.000Z",
+  "mediaTypes": [
+    {
+      "mediaType": "movie",
+      "status": "complete",
+      "reason": null,
+      "since": "2027-01-02T06:10:00.000Z",
+      "nextCheckAt": "2027-01-03T06:10:00.000Z",
+      "progress": null,
+      "libraries": [{ "id": 1, "name": "Kids Movies" }, { "id": 2, "name": "Movies" }],
+      "testedAt": "2027-01-02T06:10:00.000Z",
+      "confirmedAt": "2027-01-02T06:10:00.000Z",
+      "report": {
+        "version": "library_contents_self_check.v1",
+        "formulaVersion": "library_contents_score_v1",
+        "mediaType": "movie",
+        "libraryIds": [1, 2],
+        "titles": { "total": 1000, "tested": 1000, "comparable": 1000 },
+        "descriptions": { "status": "available", "titles": 990, "prepared": 988 },
+        "contents": { "titles": 1000, "right": 930, "averagePerLibrary": 0.9 },
+        "strong": { "titles": 700, "right": 690 },
+        "categories": { "titles": 240, "right": 228, "rightWithout": 221, "gained": 9, "lost": 2 },
+        "alternatives": {
+          "largestLibrary": { "libraryId": 2, "titles": 1000, "right": 750, "averagePerLibrary": 0.5 },
+          "earlierAnswers": null
+        },
+        "currentScoring": {
+          "status": "compared",
+          "reason": null,
+          "leftOut": ["similar_titles", "learned_patterns", "earlier_placements"],
+          "titles": 300,
+          "current": { "right": 210, "averagePerLibrary": 0.72, "withoutLibrary": 4 },
+          "contents": { "right": 264, "averagePerLibrary": 0.86 }
+        },
+        "operatorAnswers": { "status": "none", "kinds": {} },
+        "bands": [
+          { "from": 0, "to": 40, "titles": 0, "right": 0 },
+          { "from": 40, "to": 60, "titles": 40, "right": 24 },
+          { "from": 60, "to": 85, "titles": 130, "right": 104 },
+          { "from": 85, "to": 95, "titles": 180, "right": 164 },
+          { "from": 95, "to": 100, "titles": 650, "right": 638 }
+        ],
+        "libraries": [
+          {
+            "libraryId": 1, "titles": 250, "small": false, "tested": 250, "right": 210,
+            "levels": [
+              { "level": 85, "titles": 200, "agreed": 188 },
+              { "level": 90, "titles": 180, "agreed": 173 },
+              { "level": 95, "titles": 150, "agreed": 148 },
+              { "level": 98, "titles": 110, "agreed": 110 },
+              { "level": 99, "titles": 80, "agreed": 80 }
+            ],
+            "verified": { "level": 95, "titles": 150, "agreed": 148, "status": "verified", "lowerBound": 0.9605 }
+          }
+        ],
+        "pairs": [
+          { "libraryIds": [1, 2], "titles": [250, 750], "correct": [210, 720], "separable": true, "lowerBound": 0.8723 }
+        ],
+        "sources": [{ "source": "genres", "missing": 3, "failed": 0, "unusable": 0 }]
+      }
+    }
+  ]
+}
+```
+
+`mediaTypes` always has `movie` and then `tv`. The example shows one of them, one
+library and one source.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `never_run`, `running`, `waiting`, `complete`, `not_possible` or `failed` |
+| `reason` | `null` or a [reason](#library-contents-reasons) |
+| `since` | Since when the saved test has been in its state; `null` before the first run |
+| `nextCheckAt` | The time from which a test is due again; `null` before the first run |
+| `progress` | `{ "tested", "total" }` of a test that is running or was interrupted, otherwise `null` |
+| `libraries` | The active libraries of the media type with their current names |
+| `testedAt` | When the titles of `report` were tested; `null` without a report |
+| `confirmedAt` | When Classifarr last saw that `report` still fits the libraries; `null` without a report |
+| `report` | The last report, also while a new test is running, waiting or has failed. `null` when there is none, or when it was made for other libraries or another version of the formula |
+
+The report has numbers and library IDs only. It names no title.
+
+| Field | Meaning |
+| --- | --- |
+| `titles.total` | Different titles in the libraries. Placements that Classifarr made itself count after someone confirmed them or after 14 days |
+| `titles.tested` | Titles that were tested: all of them up to about 22,000. In larger installations a fixed sample, with every small library tested completely or nearly so |
+| `titles.comparable` | Tested titles that are an equal share of every library. Everything that adds up several libraries counts only these |
+| `descriptions` | `titles` with a description, `prepared` descriptions that can be compared, and whether comparing them was `available` or `failed` |
+| `contents` | How many comparable titles were `right`. `averagePerLibrary` is the mean of the libraries' own shares from 0 to 1, or `null` |
+| `strong` | The titles that the score is sure about, and how many of those were right |
+| `categories` | The comparable titles with a content category that could be compared: how many were `right`, how many would be without the category (`rightWithout`), and how many are right only with it (`gained`) or only without it (`lost`) |
+| `alternatives` | The same titles, always answered with one library: the one with the most titles, or the one operators chose most often. `null` when there is none |
+| `currentScoring` | Both ways of scoring on the same titles with the same facts. `leftOut` lists what neither or only a live request gets, so these numbers are lower than for live requests. `withoutLibrary` counts titles that the current scoring had no library for. `{ "status": "not_compared", "reason" }` when there was no comparison: `no_rules`, `no_titles` or `not_available` |
+| `operatorAnswers` | Titles that an operator confirmed or corrected, counted apart from the rest. `status` is `scored`, `none` or `not_readable`. `kinds` has `confirmation` and `correction`, each with `{ "titles", "right" }` for `contents`, `largestLibrary` and `earlierAnswers` |
+| `bands` | How often the score was right by how high it was |
+| `libraries[].right` | Tested titles of this library that were answered with a library that has them |
+| `libraries[].small` | The library has fewer than 30 titles, which is too few to judge by |
+| `libraries[].levels` | Titles that this library was the answer for with at least this score, and how many of them it has |
+| `libraries[].verified` | The lowest level that proved reliable. `status` is `verified`, `not_reliable` or `too_few_titles`; `level` is `null` unless it is `verified` |
+| `pairs` | For two libraries, in the order of `libraryIds`: their tested titles, how many fitted their own library better than the other, and whether the two can be told apart. While one of them has fewer than 30 tested titles, the other decides alone |
+| `sources` | For each fact, the comparable titles that lacked it (`missing`), could not get it (`failed`) or had nothing to compare it with (`unusable`) |
+
+#### Library contents reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `busy` | Waiting: a sync, a request or another background test is running |
+| `memory_pressure`, `memory_unknown` | Waiting: too little free memory, or it could not be measured |
+| `paused` | Waiting: a long test makes room for other work and continues within a minute |
+| `interrupted` | Waiting: Classifarr stopped during the test; it continues where it was |
+| `libraries_changed`, `formula_changed` | Waiting: the last report no longer fits |
+| `no_libraries`, `no_titles` | Not possible: there is nothing to test |
+| `too_much_content` | Not possible: more than 64 libraries, 50,000 titles or 250,000 different facts |
+| `too_many_descriptions` | Not possible: the prepared descriptions need more than 512 MB of memory |
+| `deadline`, `test_failed` | Failed: it is tried again after five minutes, then after longer and longer times up to about five hours |
+| `report_not_readable` | Failed: the saved report cannot be read; the next test replaces it |
+
+**Error Response (503):** `{ "error": "Library contents results are unavailable" }`
+
+---
+
 ## Library Object
 
 ### Field Reference

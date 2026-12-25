@@ -15,6 +15,7 @@ import { tmdbService } from './tmdb.mjs';
 import { ClassificationMetadataFailure } from './classificationMetadataFailure.mjs';
 import { mightBeAnime } from './classificationMetadataServiceShared.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
+import { noteFailedRatingLookup } from '../utils/ratingLookupFailures.mjs';
 import { carryGenreIds, tmdbGenreIds } from '../utils/tmdbGenres.mjs';
 import {
   buildWebSearchResult,
@@ -39,12 +40,12 @@ async function enrichWithTMDBImpl(tmdbId, mediaType) {
     }
 
     detailsRequest = false;
-    const { certification, country: certificationCountry } = await tmdbService.getCertification(tmdbId, mediaType);
+    const { certification, country: certificationCountry, failed: ratingLookupFailed } = await tmdbService.getCertification(tmdbId, mediaType);
     const director_name = mediaType === 'movie'
       ? (details.credits?.crew?.find((crewMember) => crewMember.job === 'Director')?.name || null)
       : (details.created_by?.[0]?.name || null);
 
-    return {
+    const metadata = {
       tmdb_id: tmdbId,
       media_type: mediaType,
       title: details.title || details.name,
@@ -66,6 +67,7 @@ async function enrichWithTMDBImpl(tmdbId, mediaType) {
       cast: Array.isArray(details.credits?.cast) ? details.credits.cast.slice(0, 10) : [],
       director_name,
     };
+    return ratingLookupFailed ? noteFailedRatingLookup(metadata) : metadata;
   } catch (error) {
     throw new ClassificationMetadataFailure(error, detailsRequest, { tmdbId, mediaType });
   }

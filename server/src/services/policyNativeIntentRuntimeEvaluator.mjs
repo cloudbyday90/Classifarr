@@ -44,7 +44,7 @@ function isExplicitAvoidExclusion(rule = {}) {
     (Array.isArray(values.exclude) && values.exclude.length > 0);
 }
 
-function evaluateAvoidRules(rules, item) {
+export function evaluateAvoidRules(rules, item) {
   return asArray(rules).reduce((summary, rule) => {
     if (!rule?.signal_type || !isExplicitAvoidExclusion(rule)) {
       return summary;

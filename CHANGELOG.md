@@ -17,6 +17,12 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
   library were recognized as anime, holiday, stand-up and other categories, which data was
   available, and whether the last check failed. History, Needs Attention and the classify response
   list the categories of a request. They never decide where a title goes.
+- **Scoring from library contents, as a test** — Classifarr can now score a request by what each library
+  already holds. For now it only tests this in the background, once a day and after library syncs, and no
+  title is placed because of it. The Command Center shows how often it picks the right library, beside the
+  current scoring. Libraries shows for each library whether it is reliable enough, or what is missing.
+  Settings → Classification → Confidence says whether content categories help to tell your libraries apart.
+  Requests also get this score, which is kept for 30 days and compared only with a local embedding model.
 - **Age ratings from** — Settings → Metadata → TMDB has a country for age ratings. It stays the
   United States until you change it.
 - **Genre names in policies** — The policy editor warns when Classifarr does not recognize a genre

@@ -85,6 +85,7 @@ import { registerReclassificationBatchSchedule } from './reclassificationBatchSc
 import { registerAutomaticDestinationEvaluationSchedule } from './automaticDestinationEvaluationScheduler.mjs';
 import { registerEvidenceGapAuditSchedule } from './evidenceGapAuditScheduler.mjs';
 import { registerPurposeEvaluationSchedule } from './purposeEvaluationScheduler.mjs';
+import { registerSelfCheckSchedule } from './libraryContentsSelfCheckScheduler.mjs';
 import { registerAutomaticSourcePairSchedule } from './automaticSourcePairScheduler.mjs';
 import { registerOllamaReadinessBackfillSchedule } from './ollamaReadinessBackfillScheduler.mjs';
 import { registerDiscordDeliveryDispatchSchedule } from './discordDeliveryDispatchScheduler.mjs';
@@ -123,6 +124,7 @@ class SchedulerService {
         this.automaticDestinationEvaluationWorker?.stop();
         this.evidenceGapAuditWorker?.stop();
         this.purposeEvaluationWorker?.stop();
+        this.libraryContentsSelfCheckWorker?.stop();
         this.automaticSourcePairWorker?.stop();
         this.inventoryDescriptionRefreshWorker?.stop();
         this.inventoryRepresentativeProfileWorker?.stop();
@@ -165,6 +167,7 @@ class SchedulerService {
         registerAutomaticDestinationEvaluationSchedule(this);
         registerEvidenceGapAuditSchedule(this);
         registerPurposeEvaluationSchedule(this);
+        registerSelfCheckSchedule(this);
         registerAutomaticSourcePairSchedule(this);
         registerOllamaReadinessBackfillSchedule(this);
         registerDiscordDeliveryDispatchSchedule(this);

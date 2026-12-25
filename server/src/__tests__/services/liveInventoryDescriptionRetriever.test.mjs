@@ -19,9 +19,9 @@ function setup() {
     items: [{ description: `PRIVATE voyage ${libraryId}`, similarity: 0.7, sharedAcrossCandidates: false }] }));
   const repository = { readConfig: jest.fn(async () => ({ ...config })), readQueryVector: jest.fn(async () => [1, 0]),
     retrieve: jest.fn(async () => candidates) };
-  const rememberQuery = jest.fn();
-  return { config, identity, candidates, embedder, repository, rememberQuery,
-    retriever: createLiveInventoryDescriptionRetriever({ repository, createEmbedder: () => embedder, rememberQuery }) };
+  const rememberQuery = jest.fn(), vectorMemory = { remember: jest.fn() };
+  return { config, identity, candidates, embedder, repository, rememberQuery, vectorMemory,
+    retriever: createLiveInventoryDescriptionRetriever({ repository, createEmbedder: () => embedder, rememberQuery, vectorMemory }) };
 }
 
 test('captures only the verified complete query and isolates optional observation failure', async () => {
@@ -37,6 +37,15 @@ test('captures only the verified complete query and isolates optional observatio
   expect((await retriever.retrieve({ contract, metadata })).statusId).toBe('partial');
   expect(rememberQuery).not.toHaveBeenCalled();
   expect(embedder.embedBatch).not.toHaveBeenCalled();
+});
+
+test('keeps a verified vector of the request for scoring it later, and none that could not be verified', async () => {
+  const { retriever, vectorMemory, identity, embedder } = setup();
+  await retriever.retrieve({ contract, metadata });
+  expect(vectorMemory.remember.mock.calls).toEqual([[expect.stringMatching(/^[a-f0-9]{64}$/), { identity, vector: [1, 0], configKey: expect.any(String) }]]);
+  embedder.inspect.mockResolvedValueOnce({ ...identity }).mockResolvedValueOnce({ ...identity, digest: 'b'.repeat(64) });
+  expect((await retriever.retrieve({ contract, metadata })).statusId).toBe('unavailable');
+  expect(vectorMemory.remember).toHaveBeenCalledTimes(1);
 });
 
 test('warm retrieval uses the query cache, same representation and every candidate without inference', async () => {

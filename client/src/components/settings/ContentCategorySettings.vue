@@ -85,6 +85,13 @@
       </h3>
 
       <p
+        v-if="benefitText"
+        class="text-sm text-gray-300"
+      >
+        {{ benefitText }}
+      </p>
+
+      <p
         v-if="reportLoading"
         class="text-sm text-gray-400"
       >
@@ -194,7 +201,9 @@ import api from '@/api'
 import Button from '@/components/common/Button.vue'
 import Card from '@/components/common/Card.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import { useLibraryContentsCheck } from '@/composables/useLibraryContentsCheck'
 import { CONTENT_CATEGORY_EVIDENCE, contentCategoryLabel } from '@/utils/contentCategories'
+import { describeCategories } from '@/utils/libraryContentsCheck'
 
 const OPTIONS = Object.freeze([
   { field: 'enabled', label: 'Detect categories for new requests',
@@ -212,10 +221,14 @@ const loading = ref(true)
 const saving = ref(false)
 const report = ref(null)
 const reportLoading = ref(true)
+const { check: contentsCheck, failed: contentsCheckFailed } = useLibraryContentsCheck()
 
 const isSettings = value => OPTIONS.every(({ field }) => typeof value?.[field] === 'boolean')
 const isReport = value => Array.isArray(value?.libraries) && Boolean(value.evidence) && Boolean(value.requests)
 const count = value => Number(value || 0).toLocaleString()
+
+const benefitText = computed(() => (contentsCheckFailed.value
+  ? 'Whether categories help to tell your libraries apart could not be loaded.' : describeCategories(contentsCheck.value)))
 
 const promptState = computed(() => {
   if (!settings.value.in_ai_prompts) return 'The AI is not told about categories.'

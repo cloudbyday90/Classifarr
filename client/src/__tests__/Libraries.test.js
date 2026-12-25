@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import Libraries from '@/views/Libraries.vue'
+import { libraryContentsEntry, libraryContentsReport, libraryContentsResponse, libraryResult } from './fixtures/libraryContentsCheck'
 
 const {
   state,
@@ -46,7 +47,7 @@ const {
   return {
     state,
     makeRef,
-    apiMock: { syncMediaServer: vi.fn() },
+    apiMock: { syncMediaServer: vi.fn(), getLibraryContentsCheck: vi.fn() },
     mockToast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
     mockPush: vi.fn(),
     mockFetchLibraries: vi.fn().mockResolvedValue(),
@@ -186,6 +187,51 @@ describe('Libraries.vue', () => {
     vi.clearAllMocks()
     resetState()
     apiMock.syncMediaServer.mockResolvedValue({})
+    apiMock.getLibraryContentsCheck.mockRejectedValue({ response: { status: 403 } })
+  })
+
+  describe('Library contents', () => {
+    const cardTexts = wrapper => wrapper.findAll('[data-testid="library-card"]').map(card => card.text())
+
+    beforeEach(() => {
+      state.libraries = [
+        { id: 1, name: 'Fixture Attic', media_type: 'movie', priority: 1, is_active: true },
+        { id: 2, name: 'Fixture Barn', media_type: 'movie', priority: 2, is_active: true },
+        { id: 3, name: 'Fixture Cellar', media_type: 'movie', priority: 3, is_active: false },
+      ]
+    })
+
+    it('shows one line for each library that was tested, and reads it again after a sync', async () => {
+      apiMock.getLibraryContentsCheck.mockResolvedValue(libraryContentsResponse(libraryContentsEntry({
+        report: libraryContentsReport({ libraries: [libraryResult(1), libraryResult(2, 12)] }) })))
+      const wrapper = createWrapper()
+      await flushPromises()
+      const [attic, barn, cellar] = cardTexts(wrapper)
+      expect(attic).toContain("Library contents: Reliable enough for automatic placement, but that isn't available yet")
+      expect(barn).toContain('Library contents: Not enough titles yet (12 of 30)')
+      expect(cellar).not.toContain('Library contents')
+
+      apiMock.getLibraryContentsCheck.mockResolvedValue(libraryContentsResponse())
+      await wrapper.find('button').trigger('click')
+      await flushPromises()
+      expect(cardTexts(wrapper)[1]).toContain('Library contents: Reliable enough')
+      wrapper.unmount()
+    })
+
+    it.each([
+      ['refused', () => apiMock.getLibraryContentsCheck.mockRejectedValue({ response: { status: 403 } })],
+      ['unavailable', () => apiMock.getLibraryContentsCheck.mockRejectedValue({ response: { status: 503 } })],
+      ['slow', () => apiMock.getLibraryContentsCheck.mockReturnValue(new Promise(() => {}))],
+    ])('shows the libraries as before while the result is %s', async (_name, answer) => {
+      answer()
+      const wrapper = createWrapper()
+      await flushPromises()
+      expect(wrapper.findAll('[data-testid="library-card"]')).toHaveLength(3)
+      expect(wrapper.text()).not.toContain('Library contents')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(mockToast.error).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
   })
 
   describe('Rendering', () => {

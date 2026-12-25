@@ -433,6 +433,20 @@ describe('logClassification', () => {
     expect(id).toBe(42);
   });
 
+  test('tells the caller about the saved decision once, after it was saved and only when asked to', async () => {
+    const result = { library: { id: 1, name: 'Movies' }, confidence: 80, method: 'ai_analysis', reason: 'Matched movies library' };
+    const onPersisted = jest.fn(() => {
+      expect(db.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO classification_history'))).toBe(true);
+    });
+    await expect(classificationPersistenceService.logClassification(baseMetadata, result, null, { onPersisted })).resolves.toBe(42);
+    expect(onPersisted.mock.calls).toEqual([[{ classificationId: 42, status: expect.any(String) }]]);
+
+    const query = db.query.getMockImplementation();
+    db.query.mockImplementation(sql => (sql.includes('INSERT INTO classification_history') ? Promise.reject(new Error('refused')) : query(sql)));
+    await expect(classificationPersistenceService.logClassification(baseMetadata, result, null, { onPersisted })).rejects.toThrow('refused');
+    expect(onPersisted).toHaveBeenCalledTimes(1);
+  });
+
   test('retains the bound purpose diagnostic in the classifier-owned final candidate projection', async () => {
     const fixture = purposeMatchFixture();
     await classificationPersistenceService.logClassification({ ...baseMetadata, ...fixture.item }, {

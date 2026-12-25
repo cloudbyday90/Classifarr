@@ -4,6 +4,7 @@ import { classificationEvidenceRepository } from './classificationEvidenceReposi
 import { validateBackupRestoreReferences } from './backupRestoreReferences.mjs';
 import { resetEvidenceGapAuditForRestore } from './evidenceGapAuditRestore.mjs';
 import { resetPurposeEvaluationForRestore } from './purposeEvaluationRestore.mjs';
+import { resetLibraryContentsForRestore } from './libraryContentsRestore.mjs';
 import { resetFeedbackReviewReferences } from './feedbackReviewMaintenance.mjs';
 import { restoreLibraryArrMappings } from './backupRestoreDestinations.mjs';
 import {
@@ -160,6 +161,7 @@ export async function restoreAllTables(client, backupData, mode, { createSystemA
   validateBackupRestoreReferences(backupData?.data);
   await resetEvidenceGapAuditForRestore(client);
   await resetPurposeEvaluationForRestore(client);
+  await resetLibraryContentsForRestore(client);
   // Restored configuration must not retain a pre-restore finalization claim.
   await client.query('UPDATE adjudication_capture_budget SET finalization_attempt_id=NULL WHERE singleton=true');
   await resetFeedbackReviewReferences(client);

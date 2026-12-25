@@ -19,6 +19,7 @@
 import { jest } from '@jest/globals';
 import { createNamedMockModule, createLoggerModuleMock, createServiceStubs } from './helpers/mockFactory.mjs';
 import { classificationMetadataFailureLogFields } from '../services/classificationMetadataFailure.mjs';
+import { hasFailedRatingLookup } from '../utils/ratingLookupFailures.mjs';
 
 const mockDatabase = { query: jest.fn() };
 jest.unstable_mockModule('../config/database.mjs', () => createNamedMockModule('pool', mockDatabase));
@@ -330,6 +331,18 @@ describe('enrichWithTMDB', () => {
             const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
             expect(result.certification).toBe('NR');
             expect(result).not.toHaveProperty('certification_country');
+            expect(hasFailedRatingLookup(result)).toBe(false);
+        });
+
+        test('a failed rating lookup leaves the same metadata and can still be told apart', async () => {
+            tmdbService.getMovieDetails.mockResolvedValue(MOVIE_DETAILS_FIXTURE);
+            tmdbService.getCertification.mockResolvedValueOnce({ certification: 'NR', country: null });
+            const unrated = await classificationMetadataService.enrichWithTMDB(1, 'movie');
+            tmdbService.getCertification.mockResolvedValueOnce({ certification: 'NR', country: null, failed: true });
+            const failed = await classificationMetadataService.enrichWithTMDB(1, 'movie');
+            expect(failed).toStrictEqual(unrated);
+            expect(JSON.stringify(failed)).toBe(JSON.stringify(unrated));
+            expect(hasFailedRatingLookup(failed)).toBe(true);
         });
         test('returns null director_name when no Director credit present', async () => {
             const fixture = {

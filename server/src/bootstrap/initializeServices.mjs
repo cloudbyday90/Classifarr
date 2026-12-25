@@ -15,6 +15,7 @@ import { backfillOrchestrator } from '../services/backfillOrchestrator.mjs';
 import * as defaultApiKeyService from '../services/apiKeyService.mjs';
 import { embeddingMigrationService as defaultEmbeddingMigrationService } from '../services/embeddingMigrationService.mjs';
 import * as defaultHealthCheckService from '../services/healthCheckService.mjs';
+import { startContentsRequestScoring as defaultStartContentsRequestScoring } from '../services/libraryContentsRequestRuntime.mjs';
 import { ollamaService as defaultOllamaService } from '../services/ollama.mjs';
 import { schedulerService as defaultSchedulerService } from '../services/scheduler.mjs';
 import { startupService as defaultStartupService } from '../services/startupService.mjs';
@@ -68,6 +69,18 @@ async function initializeDiscordBot(discordBot) {
 
     logger.warn('Discord bot initialization failed:', { error: error.message });
     logger.warn('Continuing without Discord notifications...');
+  }
+}
+
+/** Before the queue, so that the first request it classifies is noted too. */
+function startLibraryContentsScoring(startContentsRequestScoring, database, runtimeWiringStatus) {
+  if (!runtimeWiringStatus.ok) return;
+
+  try {
+    startContentsRequestScoring({ database });
+    logger.info('Library contents scoring started successfully');
+  } catch (error) {
+    logger.warn('Library contents scoring failed to start:', { error: error.message });
   }
 }
 
@@ -252,6 +265,7 @@ export async function initializeServices({
   healthCheckService = defaultHealthCheckService,
   ollamaService = defaultOllamaService,
   schedulerService = defaultSchedulerService,
+  startContentsRequestScoring = defaultStartContentsRequestScoring,
   startupService = defaultStartupService,
   webhookService = defaultWebhookService,
   backfillOrchestratorService = backfillOrchestrator,
@@ -264,6 +278,7 @@ export async function initializeServices({
 
   await revokeStartupSessions(authService);
   await initializeDiscordBot(discordBot);
+  startLibraryContentsScoring(startContentsRequestScoring, database, runtimeWiringStatus);
   startQueueAndScheduler(queueService, schedulerService, runtimeWiringStatus);
   await initializeProviderLock(providerLock);
   startHealthHeartbeat(healthCheckService);

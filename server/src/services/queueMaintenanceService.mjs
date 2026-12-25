@@ -41,6 +41,7 @@ import { pruneFeedbackOutcomeSnapshots } from './feedbackOutcomeSnapshot.mjs';
 import { pruneAuthorizedOutcomeEvaluation } from './authorizedOutcomeEvaluationCapture.mjs';
 import { prunePolicyEvaluationCaptures } from './policyEvaluationCaptureRepository.mjs';
 import { prunePurposeOutcomeSupplements } from './purposeOutcomePersistence.mjs';
+import { closeUnfinishedContentsScores, pruneContentsScores } from './libraryContentsScoreRepository.mjs';
 import { pruneFeedbackReviewReferences } from './feedbackReviewMaintenance.mjs';
 import { inspectQueueVacuum } from './queueVacuumObservation.mjs';
 
@@ -103,6 +104,8 @@ export class QueueMaintenanceService {
         catch { this.logger.warn('Policy evaluation evidence expiry failed; the next maintenance run will retry'); }
         try { await prunePurposeOutcomeSupplements(this.db); }
         catch { this.logger.warn('Purpose outcome evidence expiry failed; the next maintenance run will retry'); }
+        try { await pruneContentsScores(this.db); await closeUnfinishedContentsScores(this.db); }
+        catch { this.logger.warn('Library contents score expiry failed; the next maintenance run will retry'); }
         try { await pruneFeedbackReviewReferences(this.db); }
         catch { this.logger.warn('Prepared feedback review expiry failed; the next maintenance run will retry'); }
     }

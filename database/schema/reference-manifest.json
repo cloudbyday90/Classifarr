@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261224_130100_remove_library_name_from_search_text.sql",
+  "snapshotMigration": "20261226_110000_add_classification_contents_scores.sql",
   "keys": [
     {
       "table": "ai_provider_config",
@@ -1396,6 +1396,23 @@
       "note": "No writer: the table is created by migration 003 but nothing inserts into it; rows are only read and deleted."
     },
     {
+      "id": "classification_contents_scores.classification_id",
+      "table": "classification_contents_scores",
+      "column": "classification_id",
+      "type": "bigint",
+      "kind": "shared_pk",
+      "target": "classification_history.id",
+      "constraint": "classification_contents_scores_classification_id_fkey",
+      "onDelete": "CASCADE",
+      "survivesTargetDeletion": false,
+      "role": "link",
+      "writers": [
+        "server/src/services/libraryContentsScoreRepository.mjs"
+      ],
+      "phase": 4,
+      "state": "legacy"
+    },
+    {
       "id": "classification_correction_outcomes.correction_id",
       "table": "classification_correction_outcomes",
       "column": "correction_id",
@@ -2244,6 +2261,22 @@
       "survivesTargetDeletion": false,
       "role": "link",
       "writers": "unreviewed",
+      "phase": 7,
+      "state": "legacy"
+    },
+    {
+      "id": "library_contents_self_checks.library_ids",
+      "table": "library_contents_self_checks",
+      "column": "library_ids",
+      "type": "integer[]",
+      "kind": "array",
+      "target": "libraries.id",
+      "onDelete": null,
+      "survivesTargetDeletion": true,
+      "role": "diagnostic",
+      "writers": [
+        "server/src/services/libraryContentsSelfCheckRepository.mjs"
+      ],
       "phase": 7,
       "state": "legacy"
     },
@@ -5113,6 +5146,9 @@
       "confidence_after",
       "confidence_before"
     ],
+    "classification_contents_scores": [
+      "attempts"
+    ],
     "classification_embeddings": [
       "embedding_dims",
       "image_embedding_dims",
@@ -5250,6 +5286,9 @@
     "library_arr_mappings": [
       "arr_root_folder_id",
       "quality_profile_id"
+    ],
+    "library_contents_self_checks": [
+      "failure_count"
     ],
     "library_ingestion_state": [
       "attempt_count",
@@ -5711,6 +5750,11 @@
     ]
   },
   "sharedKeys": [
+    {
+      "table": "classification_contents_scores",
+      "column": "classification_id",
+      "reference": "classification_contents_scores.classification_id"
+    },
     {
       "table": "classification_correction_outcomes",
       "column": "correction_id",
@@ -7457,6 +7501,122 @@
         "server/src/services/clarificationQuestionManager.mjs"
       ],
       "note": "Map of option keys (yes/no/english...) to {label, confidence_boost}. Operator-authored JSON; no code interprets ids. The map keys are symbolic, not ids."
+    },
+    {
+      "table": "classification_contents_scores",
+      "column": "request",
+      "type": "jsonb",
+      "phase": 7,
+      "ids": "paths",
+      "writers": [
+        "server/src/services/libraryContentsRequestRecorder.mjs",
+        "server/src/services/libraryContentsScoreRepository.mjs"
+      ],
+      "readers": [
+        "server/src/services/libraryContentsRequestScoring.mjs",
+        "server/src/services/libraryContentsScoreRepository.mjs"
+      ],
+      "paths": [
+        {
+          "path": "$.candidates[*].libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsCandidates.mjs",
+            "server/src/services/libraryContentsRequestRecorder.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsRequestScoring.mjs",
+            "server/src/services/libraryContentsScoreRepository.mjs"
+          ]
+        },
+        {
+          "path": "$.excluded[*].libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsCandidates.mjs",
+            "server/src/services/libraryContentsRequestRecorder.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsScoreRepository.mjs"
+          ]
+        },
+        {
+          "path": "$.decision.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsRequestRecorder.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsScoreRepository.mjs"
+          ]
+        },
+        {
+          "path": "$.decision.leaderLibraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsRequestRecorder.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsScoreRepository.mjs"
+          ]
+        }
+      ],
+      "note": "Kept 30 days; a configuration restore deletes the rows, so no stored ID has to be translated."
+    },
+    {
+      "table": "classification_contents_scores",
+      "column": "result",
+      "type": "jsonb",
+      "phase": 7,
+      "ids": "paths",
+      "writers": [
+        "server/src/services/libraryContentsRequestScoring.mjs",
+        "server/src/services/libraryContentsScoreRepository.mjs"
+      ],
+      "readers": [
+        "server/src/services/libraryContentsScoreRepository.mjs"
+      ],
+      "paths": [
+        {
+          "path": "$.ranking[*].libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsScore.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsScoreRepository.mjs"
+          ]
+        },
+        {
+          "path": "$.candidates[*].libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsScore.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsScoreRepository.mjs"
+          ]
+        }
+      ],
+      "note": "Kept 30 days; a configuration restore deletes the rows, so no stored ID has to be translated."
     },
     {
       "table": "classification_correction_outcomes",
@@ -11161,6 +11321,110 @@
       "type": "jsonb",
       "phase": 7,
       "ids": "unreviewed"
+    },
+    {
+      "table": "library_contents_self_checks",
+      "column": "progress",
+      "type": "jsonb",
+      "phase": 7,
+      "ids": "opaque",
+      "writers": [
+        "server/src/services/libraryContentsReplayCounts.mjs",
+        "server/src/services/libraryContentsSelfCheckRepository.mjs"
+      ],
+      "readers": [
+        "server/src/services/libraryContentsReplay.mjs",
+        "server/src/services/libraryContentsSelfCheckRepository.mjs"
+      ],
+      "note": "Counts of an unfinished test. Library IDs are parts of object keys (counts.libraries, leads, pairs, baselines). Used only while the input fingerprint, which covers the library IDs, is unchanged; otherwise counted again."
+    },
+    {
+      "table": "library_contents_self_checks",
+      "column": "report",
+      "type": "jsonb",
+      "phase": 7,
+      "ids": "paths",
+      "writers": [
+        "server/src/services/libraryContentsReplayReport.mjs",
+        "server/src/services/libraryContentsSelfCheckRepository.mjs"
+      ],
+      "readers": [
+        "server/src/services/libraryContentsReplayReport.mjs",
+        "server/src/services/libraryContentsSelfCheckStatus.mjs"
+      ],
+      "paths": [
+        {
+          "path": "$.libraryIds[*]",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsReplayReport.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsReplayReport.mjs",
+            "server/src/services/libraryContentsSelfCheckStatus.mjs"
+          ]
+        },
+        {
+          "path": "$.libraries[*].libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsReplayReport.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsReplayReport.mjs",
+            "server/src/services/libraryContentsSelfCheckStatus.mjs"
+          ]
+        },
+        {
+          "path": "$.pairs[*].libraryIds[*]",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsReplayReport.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsReplayReport.mjs",
+            "server/src/services/libraryContentsSelfCheckStatus.mjs"
+          ]
+        },
+        {
+          "path": "$.alternatives.largestLibrary.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsReplayReport.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsReplayReport.mjs",
+            "server/src/services/libraryContentsSelfCheckStatus.mjs"
+          ]
+        },
+        {
+          "path": "$.alternatives.earlierAnswers.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsReplayReport.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsReplayReport.mjs",
+            "server/src/services/libraryContentsSelfCheckStatus.mjs"
+          ]
+        }
+      ],
+      "note": "Shown only while library_ids equals the active libraries, and replaced by the next test; a configuration restore deletes the rows."
     },
     {
       "table": "library_custom_rules",

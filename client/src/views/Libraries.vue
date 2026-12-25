@@ -140,6 +140,13 @@
               <span class="text-gray-400">Priority:</span>
               <span>{{ library.priority }}</span>
             </div>
+            <p
+              v-if="contentsLines.get(library.id)"
+              class="wrap-anywhere"
+            >
+              <span class="text-gray-400">Library contents:</span>
+              {{ contentsLines.get(library.id) }}
+            </p>
           </div>
           <LibraryImportLink :library="library" />
         </div>
@@ -154,13 +161,15 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useLibrariesStore } from '@/stores/libraries'
 import { useSyncStatusStore, SYNC_TYPE } from '@/stores/syncStatus'
 import { useToast } from '@/stores/toast'
 import { useServiceRequirements } from '@/composables/useServiceRequirements'
 import { useServiceLockdownDialog } from '@/composables/useServiceLockdownToast'
+import { useLibraryContentsCheck } from '@/composables/useLibraryContentsCheck'
+import { describeLibrary } from '@/utils/libraryContentsCheck'
 import api from '@/api'
 import Card from '@/components/common/Card.vue'
 import Button from '@/components/common/Button.vue'
@@ -182,6 +191,8 @@ const { libraries, loading } = storeToRefs(librariesStore)
 const syncStore = useSyncStatusStore()
 const toast = useToast()
 const discoveryResult = ref(null)
+const { check: contentsCheck, refresh: refreshContentsCheck } = useLibraryContentsCheck()
+const contentsLines = computed(() => new Map(libraries.value.map(library => [library.id, describeLibrary(contentsCheck.value, library)])))
 
 // Service lockdown for media server
 const { canUseFeature: canSyncLibraries, lockdownTooltip, firstUnavailableService } = useServiceRequirements(['mediaServer'])
@@ -212,6 +223,7 @@ const syncLibraries = async () => {
     const result = await api.syncMediaServer()
     discoveryResult.value = result?.data ?? null
     await librariesStore.fetchLibraries()
+    void refreshContentsCheck()
   } catch (error) {
     if (error.response?.status === HTTP_CONFLICT) {
       // Sync already running - show message

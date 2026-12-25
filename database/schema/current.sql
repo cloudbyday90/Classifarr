@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-25T02:13:00.581Z
--- Latest Migration: 20261224_130100_remove_library_name_from_search_text.sql
+-- Generated: 2026-12-25T15:36:01.759Z
+-- Latest Migration: 20261226_110000_add_classification_contents_scores.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -2836,6 +2836,47 @@ ALTER SEQUENCE public.clarification_responses_id_seq OWNED BY public.clarificati
 
 
 --
+-- Name: classification_contents_scores; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.classification_contents_scores (
+    classification_id bigint NOT NULL,
+    media_type text NOT NULL,
+    decided_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    status text NOT NULL,
+    reason_code text,
+    request jsonb NOT NULL,
+    attempts smallint DEFAULT 0 NOT NULL,
+    score_version text,
+    inventory_revision text,
+    result jsonb,
+    finished_at timestamp with time zone,
+    CONSTRAINT classification_contents_scores_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT classification_contents_scores_check CHECK ((isfinite(expires_at) AND (expires_at = (decided_at + '720:00:00'::interval)))),
+    CONSTRAINT classification_contents_scores_decided_at_check CHECK (isfinite(decided_at)),
+    CONSTRAINT classification_contents_scores_finished_at_check CHECK (isfinite(finished_at)),
+    CONSTRAINT classification_contents_scores_inventory_revision_check CHECK ((inventory_revision ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT classification_contents_scores_media_type_check CHECK ((media_type = ANY (ARRAY['movie'::text, 'tv'::text]))),
+    CONSTRAINT classification_contents_scores_reason_code_check CHECK ((reason_code ~ '^[a-z][a-z_]{0,59}$'::text)),
+    CONSTRAINT classification_contents_scores_request_check CHECK (((jsonb_typeof(request) = 'object'::text) AND (octet_length((request)::text) <= 65536))),
+    CONSTRAINT classification_contents_scores_result_check CHECK (((jsonb_typeof(result) = 'object'::text) AND (octet_length((result)::text) <= 65536))),
+    CONSTRAINT classification_contents_scores_score_version_check CHECK (((char_length(score_version) >= 1) AND (char_length(score_version) <= 100))),
+    CONSTRAINT classification_contents_scores_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'scored'::text, 'too_little_evidence'::text, 'not_applicable'::text, 'failed'::text]))),
+    CONSTRAINT classification_contents_scores_status_finished_check CHECK (((status = 'pending'::text) = (finished_at IS NULL))),
+    CONSTRAINT classification_contents_scores_status_reason_check CHECK (((status = ANY (ARRAY['not_applicable'::text, 'failed'::text])) = (reason_code IS NOT NULL))),
+    CONSTRAINT classification_contents_scores_status_result_check CHECK ((((status = ANY (ARRAY['scored'::text, 'too_little_evidence'::text])) = (result IS NOT NULL)) AND ((result IS NULL) = (score_version IS NULL)) AND ((result IS NULL) = (inventory_revision IS NULL))))
+);
+
+
+--
+-- Name: TABLE classification_contents_scores; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.classification_contents_scores IS 'Scoring from library contents beside each decision, for comparison only; removed after 30 days, with its History row or on configuration restore; no configuration backup, routing or learning authority.';
+
+
+--
 -- Name: classification_correction_outcomes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4860,6 +4901,52 @@ CREATE SEQUENCE public.library_arr_mappings_id_seq
 --
 
 ALTER SEQUENCE public.library_arr_mappings_id_seq OWNED BY public.library_arr_mappings.id;
+
+
+--
+-- Name: library_contents_self_checks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_contents_self_checks (
+    media_type text NOT NULL,
+    status text NOT NULL,
+    status_at timestamp with time zone NOT NULL,
+    reason_code text,
+    formula_version text,
+    library_ids integer[],
+    input_fingerprint text,
+    report jsonb,
+    evaluated_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    progress jsonb,
+    heartbeat_at timestamp with time zone,
+    next_check_at timestamp with time zone NOT NULL,
+    failure_count smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT library_contents_self_checks_checked_at_check CHECK (isfinite(checked_at)),
+    CONSTRAINT library_contents_self_checks_evaluated_at_check CHECK (isfinite(evaluated_at)),
+    CONSTRAINT library_contents_self_checks_failure_count_check CHECK (((failure_count >= 0) AND (failure_count <= 7))),
+    CONSTRAINT library_contents_self_checks_formula_version_check CHECK (((char_length(formula_version) >= 1) AND (char_length(formula_version) <= 100))),
+    CONSTRAINT library_contents_self_checks_heartbeat_at_check CHECK (isfinite(heartbeat_at)),
+    CONSTRAINT library_contents_self_checks_input_check CHECK ((((input_fingerprint IS NULL) = (checked_at IS NULL)) AND ((input_fingerprint IS NULL) = (library_ids IS NULL)) AND ((input_fingerprint IS NULL) = (formula_version IS NULL)) AND ((report IS NULL) OR (input_fingerprint IS NOT NULL)))),
+    CONSTRAINT library_contents_self_checks_input_fingerprint_check CHECK ((input_fingerprint ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT library_contents_self_checks_media_type_check CHECK ((media_type = ANY (ARRAY['movie'::text, 'tv'::text]))),
+    CONSTRAINT library_contents_self_checks_next_check_at_check CHECK (isfinite(next_check_at)),
+    CONSTRAINT library_contents_self_checks_progress_check CHECK (((jsonb_typeof(progress) = 'object'::text) AND (octet_length((progress)::text) <= 4194304))),
+    CONSTRAINT library_contents_self_checks_reason_check CHECK (((status = ANY (ARRAY['waiting'::text, 'not_possible'::text, 'failed'::text])) = (reason_code IS NOT NULL))),
+    CONSTRAINT library_contents_self_checks_reason_code_check CHECK ((reason_code ~ '^[a-z][a-z_]{0,59}$'::text)),
+    CONSTRAINT library_contents_self_checks_report_check CHECK (((jsonb_typeof(report) = 'object'::text) AND (octet_length((report)::text) <= 524288))),
+    CONSTRAINT library_contents_self_checks_report_time_check CHECK ((((report IS NULL) = (evaluated_at IS NULL)) AND ((status <> 'complete'::text) OR (report IS NOT NULL)))),
+    CONSTRAINT library_contents_self_checks_running_check CHECK (((status <> 'running'::text) OR (heartbeat_at IS NOT NULL))),
+    CONSTRAINT library_contents_self_checks_status_at_check CHECK (isfinite(status_at)),
+    CONSTRAINT library_contents_self_checks_status_check CHECK ((status = ANY (ARRAY['running'::text, 'waiting'::text, 'complete'::text, 'not_possible'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: TABLE library_contents_self_checks; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.library_contents_self_checks IS 'Replaceable counts from testing the contents score on the titles the libraries hold; for comparison only. No titles, library names, routing or learning authority; no configuration backup; removed on configuration restore.';
 
 
 --
@@ -11048,6 +11135,14 @@ ALTER TABLE ONLY public.clarification_responses
 
 
 --
+-- Name: classification_contents_scores classification_contents_scores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.classification_contents_scores
+    ADD CONSTRAINT classification_contents_scores_pkey PRIMARY KEY (classification_id);
+
+
+--
 -- Name: classification_correction_outcomes classification_correction_outcomes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11605,6 +11700,14 @@ ALTER TABLE ONLY public.library_arr_mappings
 
 ALTER TABLE ONLY public.library_arr_mappings
     ADD CONSTRAINT library_arr_mappings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: library_contents_self_checks library_contents_self_checks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_contents_self_checks
+    ADD CONSTRAINT library_contents_self_checks_pkey PRIMARY KEY (media_type);
 
 
 --
@@ -13295,6 +13398,20 @@ CREATE INDEX idx_clarification_responses_question ON public.clarification_respon
 --
 
 CREATE INDEX idx_classification_automatic_recovery_due ON public.classification_history USING btree (retry_exhausted_at, id) WHERE (((status)::text = 'failed'::text) AND ((method)::text = 'queued_for_retry'::text) AND (library_id IS NULL) AND (retry_recovery_attempts = 0) AND (retry_failure_code IS NOT NULL));
+
+
+--
+-- Name: idx_classification_contents_scores_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_classification_contents_scores_expiry ON public.classification_contents_scores USING btree (expires_at, classification_id);
+
+
+--
+-- Name: idx_classification_contents_scores_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_classification_contents_scores_pending ON public.classification_contents_scores USING btree (classification_id) WHERE (status = 'pending'::text);
 
 
 --
@@ -15991,6 +16108,14 @@ ALTER TABLE ONLY public.clarification_responses
 
 ALTER TABLE ONLY public.clarification_responses
     ADD CONSTRAINT clarification_responses_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.clarification_questions(id);
+
+
+--
+-- Name: classification_contents_scores classification_contents_scores_classification_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.classification_contents_scores
+    ADD CONSTRAINT classification_contents_scores_classification_id_fkey FOREIGN KEY (classification_id) REFERENCES public.classification_history(id) ON DELETE CASCADE;
 
 
 --
@@ -19436,6 +19561,8 @@ FROM unnest(ARRAY[
     '20261222_120000_add_backfill_uuidv7_constructor.sql',
     '20261222_120100_add_schema_upgrade_work.sql',
     '20261224_130000_add_embedding_text_format_version.sql',
-    '20261224_130100_remove_library_name_from_search_text.sql'
+    '20261224_130100_remove_library_name_from_search_text.sql',
+    '20261226_100000_add_library_contents_self_checks.sql',
+    '20261226_110000_add_classification_contents_scores.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

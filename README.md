@@ -46,7 +46,7 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Titles you already placed or corrected go to the same library when they are requested again.
 - An **Ask me before every placement** switch in **Settings → Classification → Confidence**, with the number of placements it held back in the last 30 days.
 - Genres and age ratings are compared by meaning, so policies work with titles, genre names and ratings from other countries and languages. A rating Classifarr cannot read never passes a hard rating limit unnoticed.
-- Content categories, such as anime, concerts and documentaries, shown with each request in History, in Needs Attention and in Discord messages. They are information only and never decide where a title goes. **Settings → Classification → Confidence** shows what was found in each library, which data was available, and whether the last check failed. A switch there, off by default, tells the AI about them.
+- Content categories, such as anime, concerts and documentaries, shown with each request in History, in Needs Attention and in Discord messages. They are information only and never decide where a title goes. **Settings → Classification → Confidence** shows what was found in each library, which data was available, whether the last check failed, and whether categories help to tell your libraries apart. A switch there, off by default, tells the AI about them.
 - An **Age ratings from** country in **Settings → Metadata → TMDB**. It is the United States until you change it.
 - Classification history with profile snapshots and correction workflows.
 - Manual request submission plus direct classify/reclassify endpoints.
@@ -63,6 +63,7 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Command Center home for queue health, alerts, retries, and actions.
 - Live queue stats, failed/pending views, and bulk recovery controls.
 - Detailed logs module with filtering, export, resolve, cleanup, and clear actions.
+- A background test of choosing a library by what your libraries already hold. The Command Center shows how often it is right, beside the current scoring, and **Libraries** shows the result for each library. It is for information only and places no title.
 - System health views for dependencies (database, media servers, AI, metadata providers).
 
 ### 4. Library and Media Orchestration

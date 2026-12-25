@@ -287,7 +287,7 @@ describe('TMDBService', () => {
 
             const result = await tmdbService.getCertification(123, 'movie');
 
-            expect(result).toEqual({ certification: 'NR', country: null });
+            expect(result).toEqual({ certification: 'NR', country: null, failed: true });
             expect(metadataProviderIntegrityService.warnProviderRuntimeFailure).toHaveBeenCalledWith(
                 expect.objectContaining({
                     provider: 'tmdb',

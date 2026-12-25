@@ -322,7 +322,7 @@ export class ClassificationPersistenceService {
     };
   }
 
-  async logClassification(metadata, result, startTime = null, { queueTask = null, persistRetryLineage = null } = {}) {
+  async logClassification(metadata, result, startTime = null, { queueTask = null, persistRetryLineage = null, onPersisted = null } = {}) {
     let heldCurrentReview = holdCurrentPolicyReviewFrame(result, metadata);
     const candidateCapture = buildClassificationCandidateCapture(result);
     const heldPolicyEvaluation = holdPolicyEvaluationCapture(result, metadata);
@@ -517,6 +517,7 @@ export class ClassificationPersistenceService {
       : await this.pendingDecisionLifecycleService.persist(lifecycleInput);
     const classificationId = lifecycleResult.classificationId;
     enrichedMetadata = rememberSavedCurrentPolicyReview(result, enrichedMetadata, classificationId);
+    onPersisted?.({ classificationId, status });
 
     // Diagnostic child evidence is outside the committed classification transaction.
     try {

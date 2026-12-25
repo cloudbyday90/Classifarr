@@ -237,7 +237,7 @@ class TMDBService {
     }
   }
 
-  /** The age rating and the country it belongs to. Without a rating: NR and no country. */
+  /** The age rating and the country it belongs to. Without a rating: NR and no country; `failed` when TMDB did not answer. */
   async getCertification(tmdbId, mediaType) {
     try {
       const apiKey = await this.getApiKey();
@@ -264,7 +264,7 @@ class TMDBService {
         idMetadata: { tmdbId, mediaType },
         dedupeFields: [mediaType],
       });
-      return { certification: 'NR', country: null };
+      return { certification: 'NR', country: null, failed: true };
     }
   }
 

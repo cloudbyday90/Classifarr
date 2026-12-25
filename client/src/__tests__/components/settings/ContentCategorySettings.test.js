@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import api from '@/api'
 import ContentCategorySettings from '@/components/settings/ContentCategorySettings.vue'
+import { libraryContentsResponse, withoutReport } from '../../fixtures/libraryContentsCheck'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/stores/toast', () => ({ useToast: () => toast }))
 vi.mock('@/api', () => ({ default: {
-  getContentCategorySettings: vi.fn(), updateContentCategorySettings: vi.fn(), getContentCategoryReport: vi.fn() } }))
+  getContentCategorySettings: vi.fn(), updateContentCategorySettings: vi.fn(), getContentCategoryReport: vi.fn(),
+  getLibraryContentsCheck: vi.fn() } }))
 
 const DEFAULTS = { enabled: true, include_supporting: false, in_ai_prompts: false }
 const AT = '2026-01-02T03:04:05.000Z'
@@ -34,7 +36,27 @@ describe('Content categories settings', () => {
     vi.resetAllMocks()
     api.getContentCategorySettings.mockResolvedValue({ ...DEFAULTS })
     api.getContentCategoryReport.mockResolvedValue(REPORT)
+    api.getLibraryContentsCheck.mockRejectedValue({ response: { status: 404 } })
   })
+
+  it('says whether categories help to tell libraries apart, with the numbers behind it', async () => {
+    api.getLibraryContentsCheck.mockResolvedValue(libraryContentsResponse())
+    expect((await mountCard()).text()).toContain('Categories help to tell your libraries apart. The last test of scoring from library contents had ' +
+      '240 movies with a category: 228 (95%) got the right library with it, and 208 (87%) without it.')
+    api.getLibraryContentsCheck.mockResolvedValue(libraryContentsResponse(withoutReport('never_run')))
+    expect((await mountCard()).text()).toContain("It isn't known yet whether categories help to tell your libraries apart. Movies: Not tested yet.")
+  })
+
+  it.each([[403, null], [404, null], [503, 'Whether categories help to tell your libraries apart could not be loaded.']])(
+    'keeps the rest of the card when that answers %i', async (status, text) => {
+      api.getLibraryContentsCheck.mockRejectedValue({ response: { status } })
+      const wrapper = await mountCard()
+      expect(wrapper.findAll('[role="switch"]')).toHaveLength(3)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+      if (text) expect(wrapper.text()).toContain(text)
+      else expect(wrapper.text()).not.toContain('tell your libraries apart')
+    })
 
   it('shows three labelled switches with their saved state, the AI one off', async () => {
     const wrapper = await mountCard()

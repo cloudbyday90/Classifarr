@@ -10,7 +10,7 @@
         Evaluation progress
       </h2>
       <button
-        v-if="snapshot || gapAudit || purposeSummary || paused"
+        v-if="snapshot || gapAudit || purposeSummary || contentsCheck || paused"
         type="button"
         :aria-pressed="paused"
         @click="togglePause"
@@ -21,6 +21,12 @@
     <p role="status">
       {{ errorMessage || (isLoading ? 'Loading evaluation history…' : paused ? 'Summary paused.' : '') }}
     </p>
+    <LibraryContentsSummary
+      v-if="contentsAvailable"
+      :check="contentsCheck"
+      :loading="contentsLoading"
+      :failed="contentsFailed"
+    />
     <EvidenceGapAuditSummary
       v-if="gapAuditAvailable"
       :audit="gapAudit"
@@ -108,9 +114,12 @@ import EvidenceGapAuditSummary from './EvidenceGapAuditSummary.vue'
 import { useEvidenceGapAudit } from '@/composables/useEvidenceGapAudit'
 import PurposeEvaluationSummary from './PurposeEvaluationSummary.vue'
 import { usePurposeEvaluation } from '@/composables/usePurposeEvaluation'
+import LibraryContentsSummary from './LibraryContentsSummary.vue'
+import { useLibraryContentsCheck } from '@/composables/useLibraryContentsCheck'
 const { available, paused, snapshot, isLoading, togglePause, errorMessage } = useEvaluationHistory()
 const { available: gapAuditAvailable, snapshot: gapAudit, isLoading: gapAuditLoading, errorMessage: gapAuditError } = useEvidenceGapAudit({ paused, enabled: available })
 const { available: purposeAvailable, snapshot: purposeSummary, isLoading: purposeLoading, errorMessage: purposeError } = usePurposeEvaluation({ paused, enabled: available })
+const { available: contentsAvailable, check: contentsCheck, isLoading: contentsLoading, failed: contentsFailed } = useLibraryContentsCheck({ paused, keepRefreshing: true })
 const latest = computed(() => snapshot.value?.groups[0])
 </script>
 

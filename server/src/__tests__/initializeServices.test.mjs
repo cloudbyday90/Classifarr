@@ -41,6 +41,7 @@ describe('initializeServices', () => {
   let queueService;
   let providerLock;
   let backfillOrchestrator;
+  let startContentsRequestScoring;
   beforeEach(() => {
     jest.resetAllMocks();
     startupService = {
@@ -117,6 +118,8 @@ describe('initializeServices', () => {
       init: jest.fn().mockResolvedValue(),
     };
 
+    startContentsRequestScoring = jest.fn();
+
   });
 
 
@@ -132,6 +135,7 @@ describe('initializeServices', () => {
       libraryProfileService,
       ollamaService,
       schedulerService,
+      startContentsRequestScoring,
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
@@ -144,6 +148,8 @@ describe('initializeServices', () => {
     expect(queueService.startWorker).toHaveBeenCalled();
     expect(schedulerService.init).toHaveBeenCalled();
     expect(schedulerService.startNativeIntentReconciliation).toHaveBeenCalledTimes(1);
+    expect(startContentsRequestScoring).toHaveBeenCalledWith({ database });
+    expect(startContentsRequestScoring.mock.invocationCallOrder[0]).toBeLessThan(queueService.startWorker.mock.invocationCallOrder[0]);
     expect(schedulerService.startPolicyProfileRefreshOutboxWorker).toHaveBeenCalledTimes(1);
     expect(libraryProfileService.generateAllProfiles).not.toHaveBeenCalled();
     expect(schedulerService.startHeldOutSemanticStudyLifecycleReaudit).toHaveBeenCalledTimes(1);
@@ -169,6 +175,7 @@ describe('initializeServices', () => {
       libraryProfileService,
       ollamaService,
       schedulerService,
+      startContentsRequestScoring,
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
@@ -201,6 +208,7 @@ describe('initializeServices', () => {
       libraryProfileService,
       ollamaService,
       schedulerService,
+      startContentsRequestScoring,
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
@@ -211,6 +219,7 @@ describe('initializeServices', () => {
     });
 
     expect(queueService.startWorker).not.toHaveBeenCalled();
+    expect(startContentsRequestScoring).not.toHaveBeenCalled();
     expect(schedulerService.init).not.toHaveBeenCalled();
     expect(schedulerService.startNativeIntentReconciliation).not.toHaveBeenCalled();
     expect(schedulerService.startPolicyProfileRefreshOutboxWorker).not.toHaveBeenCalled();
@@ -224,6 +233,34 @@ describe('initializeServices', () => {
     expect(backfillOrchestrator.init).toHaveBeenCalled();
     expect(webhookService.ensureSecretKey).toHaveBeenCalled();
     expect(ratingNormalizationQueueService.queueStartupBackfill).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the queue when scoring from library contents cannot start', async () => {
+    startContentsRequestScoring.mockImplementation(() => { throw new Error('no timer'); });
+
+    await initializeServices({
+      discordBot,
+      queueService,
+      providerLock,
+      authService,
+      apiKeyService,
+      embeddingMigrationService,
+      healthCheckService,
+      libraryProfileService,
+      ollamaService,
+      schedulerService,
+      startContentsRequestScoring,
+      startupService,
+      webhookService,
+      backfillOrchestratorService: backfillOrchestrator,
+      graphRelationshipBackfillService,
+      ratingNormalizerService: ratingNormalizer,
+      ratingNormalizationQueueService,
+      database,
+    });
+
+    expect(mockLogger.warn).toHaveBeenCalledWith('Library contents scoring failed to start:', { error: 'no timer' });
+    expect(queueService.startWorker).toHaveBeenCalledTimes(1);
   });
 
   it('does not warn when Discord notifications are not configured', async () => {
@@ -240,6 +277,7 @@ describe('initializeServices', () => {
       libraryProfileService,
       ollamaService,
       schedulerService,
+      startContentsRequestScoring,
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
@@ -275,6 +313,7 @@ describe('initializeServices', () => {
       libraryProfileService,
       ollamaService,
       schedulerService,
+      startContentsRequestScoring,
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,

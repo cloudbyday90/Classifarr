@@ -1,14 +1,15 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import EvaluationHistorySummary from '@/components/command-center/EvaluationHistorySummary.vue'
 import { normalizeEvaluationHistory } from '@/utils/evaluationHistorySummary'
 import { evaluationGapDetails, normalizeEvaluationGaps } from '@/utils/evaluationCoverageGaps'
 import api from '@/api'
 import { evaluationActivityFixture } from '../fixtures/evaluationActivity'
+import { libraryContentsResponse, withoutReport } from '../fixtures/libraryContentsCheck'
 
-vi.mock('@/api', () => ({ default: { getEvaluationHistory: vi.fn() } }))
+vi.mock('@/api', () => ({ default: { getEvaluationHistory: vi.fn(), getLibraryContentsCheck: vi.fn() } }))
 const network = vi.hoisted(() => ({ online: null }))
 vi.mock('@vueuse/core', () => ({ useOnline: () => network.online }))
 const group = () => ({ latestAt: '2026-09-25T12:00:00Z', windows: 1, sampled: 60, eligible: 50,
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); network.online = ref(true)
   localStorage.clear()
   api.getEvaluationHistory.mockResolvedValue(report())
+  api.getLibraryContentsCheck.mockRejectedValue({ response: { status: 404 } })
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
 })
@@ -184,4 +186,39 @@ it('pauses all activity fields and discards them on lost access', async () => {
   api.getEvaluationHistory.mockRejectedValue({ response: { status: 403 } })
   await vi.advanceTimersByTimeAsync(300_000)
   expect(wrapper.find('section').exists()).toBe(false)
+})
+
+describe('scoring from library contents', () => {
+  const contents = () => wrapper.find('[aria-labelledby="library-contents-heading"]')
+  const open = async () => { wrapper = mount(EvaluationHistorySummary, { global: { stubs: { RouterLink: RouterLinkStub } } }); await flushPromises() }
+
+  it('is refreshed and paused with the summary around it', async () => {
+    api.getLibraryContentsCheck.mockResolvedValue(libraryContentsResponse(withoutReport('never_run')))
+    await open()
+    expect(contents().text()).toContain('Not tested yet.')
+    await wrapper.get('button').trigger('click')
+    api.getLibraryContentsCheck.mockResolvedValue(libraryContentsResponse())
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(api.getLibraryContentsCheck).toHaveBeenCalledTimes(2)
+    expect(contents().text()).toContain('Not tested yet.')
+    await wrapper.get('button').trigger('click')
+    expect(contents().text()).toContain('930 (93%)')
+  })
+
+  it('neither delays nor breaks the rest while it is slow, unavailable or not offered', async () => {
+    api.getLibraryContentsCheck.mockReturnValue(new Promise(() => {}))
+    await open()
+    expect(contents().text()).toContain('Loading the results…')
+    expect(wrapper.text()).toContain('20 completed comparisons from 50 candidate items')
+    wrapper.unmount()
+    api.getLibraryContentsCheck.mockRejectedValue({ response: { status: 503 } })
+    await open()
+    expect(contents().text()).toContain("The results can't be loaded right now.")
+    expect(wrapper.text()).toContain('20 completed comparisons from 50 candidate items')
+    wrapper.unmount()
+    api.getLibraryContentsCheck.mockRejectedValue({ response: { status: 403 } })
+    await open()
+    expect(contents().exists()).toBe(false)
+    expect(wrapper.text()).toContain('20 completed comparisons from 50 candidate items')
+  })
 })

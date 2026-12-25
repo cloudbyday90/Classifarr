@@ -11,6 +11,7 @@ import {
   isGenreTermCheckable,
   listTmdbGenres,
   normalizeGenreIds,
+  readCatalogueGenres,
   readItemGenres,
   tmdbGenreIds,
 } from '../utils/tmdbGenres.mjs';
@@ -158,5 +159,38 @@ describe('carryGenreIds', () => {
     expect(carryGenreIds({ genre_ids: [] })).toEqual({ genre_ids: [] });
     expect(carryGenreIds({ genre_ids: 'bad' })).toEqual({});
     expect(carryGenreIds(null)).toEqual({});
+  });
+});
+
+describe('readCatalogueGenres', () => {
+  const read = (item, mediaType) => readCatalogueGenres(item, mediaType);
+
+  test("uses TMDB's own list when it is known, even an empty one", () => {
+    expect(read({ genres: ['Tegneserie'], genre_ids: [16, 10762] }, 'tv')).toEqual({ ids: [16, 10762], complete: true, fromCatalogue: true });
+    expect(read({ genres: ['Comedy'], genre_ids: [] }, 'movie')).toEqual({ ids: [], complete: true, fromCatalogue: true });
+  });
+
+  test('reads names in any listed language', () => {
+    expect(read({ genres: ['Komödie', 'Drama'] }, 'movie')).toEqual({ ids: [35, 18], complete: true, fromCatalogue: false });
+  });
+
+  test('turns a name into the genre TMDB uses for the media type', () => {
+    expect(read({ genres: ['Action', 'Adventure', 'Fantasy'] }, 'tv').ids).toEqual([10759, 10765]);
+    expect(read({ genres: ['Action', 'Adventure', 'Fantasy'] }, 'movie').ids).toEqual([28, 12, 14]);
+  });
+
+  test('a genre TMDB never gives to the media type adds nothing and leaves nothing open', () => {
+    expect(read({ genres: ['Romance', 'Drama'] }, 'tv')).toEqual({ ids: [18], complete: true, fromCatalogue: false });
+  });
+
+  test.each([
+    ['an unknown name', ['Comedy', 'Tegneserie'], [35]],
+    ['a combined name for a film', ['Comedy', 'Sci-Fi & Fantasy'], [35]],
+  ])('%s leaves the list open', (_, genres, ids) => {
+    expect(read({ genres }, 'movie')).toEqual({ ids, complete: false, fromCatalogue: false });
+  });
+
+  test('no names at all is an empty list', () => {
+    expect(read({}, 'movie')).toEqual({ ids: [], complete: true, fromCatalogue: false });
   });
 });

@@ -50,6 +50,15 @@ category definitions.
 - **Score wording.** Contents scores are shares of 100 across the candidates, so
   two close candidates read about 52 and 41, not 71 and 66.
 - **Similar titles** are counted out of five, not twenty.
+- **Telling two libraries apart** (section 6.4 of the routing design): the two
+  libraries weigh the same. Adding their titles together let a much larger library
+  pass by being ahead most of the time: libraries with the same contents, split
+  97 to 3, counted as different and received strong matches. A title in both
+  libraries counts against both. While one of the two has fewer than 30 titles,
+  the established library decides alone (approved 2026-12-25): otherwise a single
+  empty library left every other library of its media type without strong matches.
+  The cost is that a title meant for a new library can go to an established one
+  until the new library has titles of its own.
 - **"Close"** means the runner-up holds at least half the leader's score. The
   20-point margin in the question-flow design is withdrawn.
 - **The "ask before every placement" setting** is off on the production
@@ -98,9 +107,6 @@ question that names the unreadable limit.
 
 Left for later stages after stage 1:
 
-- The settings card does not yet say whether content categories tell an
-  installation's libraries apart (section 15.3 of the category design). It needs
-  the verified levels from stage 2.
 - `librariesRouteRuleSuggestSmart.mjs` also guesses from a library's name. Remove
   it in stage 4 with the other library-name guesses.
 

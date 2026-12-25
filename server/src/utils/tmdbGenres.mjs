@@ -197,6 +197,28 @@ export function readItemGenres(item) {
   };
 }
 
+/** Null when TMDB would give this media type one of several genres, so the name decides none of them. */
+function catalogueGenreIds(id, mediaType) {
+  if (hasMediaType(id, mediaType)) return [id];
+  const wider = (combinedGenreIdsByPart.get(id) ?? []).filter(value => hasMediaType(value, mediaType));
+  return wider.length > 0 || !Object.hasOwn(COMBINED_GENRE_PARTS, id) ? wider : null;
+}
+
+/**
+ * The genres TMDB lists for a title, for comparing titles with each other. TMDB's own answer decides when it
+ * is known. Otherwise the media server's names are read as the genres TMDB uses for this media type.
+ * `complete` is false when a name could not be read: a genre missing from `ids` may then still apply.
+ */
+export function readCatalogueGenres(item, mediaType) {
+  const suppliedIds = normalizeGenreIds(item?.genre_ids);
+  if (suppliedIds !== null) return { ids: suppliedIds, complete: true, fromCatalogue: true };
+
+  const read = normalizeMetadataListLower(item?.genres)
+    .map(genreIdForName)
+    .map(id => (id === null ? null : catalogueGenreIds(id, knownMediaType(mediaType))));
+  return { ids: [...new Set(read.flatMap(ids => ids ?? []))], complete: !read.includes(null), fromCatalogue: false };
+}
+
 function reachableGenreIds(id, mediaType) {
   const widerIds = combinedGenreIdsByPart.get(id) ?? [];
   const exact = [id, ...(COMBINED_GENRE_PARTS[id] ?? [])].filter(value => hasMediaType(value, mediaType));

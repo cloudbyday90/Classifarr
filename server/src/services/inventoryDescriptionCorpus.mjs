@@ -7,6 +7,15 @@ import { inventoryCatalogScopeKey } from './inventoryCatalogScope.mjs';
 import { createEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, sourceConflictAuthorityExclusionForMediaServerItem } from './sourceConflictAuthorityGuard.mjs';
 
+/** The stored synopsis of media_server_items `msi`. Every reader must take the same one, or its description hash finds no vector. */
+export const INVENTORY_ITEM_OVERVIEW_SQL = `left(COALESCE(
+      CASE WHEN jsonb_typeof(msi.metadata->'overview')='string' THEN NULLIF(btrim(msi.metadata->>'overview'), '') END,
+      CASE WHEN jsonb_typeof(msi.metadata->'summary')='string' THEN NULLIF(btrim(msi.metadata->>'summary'), '') END,
+      (SELECT CASE WHEN jsonb_typeof(h.metadata->'overview')='string' THEN h.metadata->>'overview' END
+        FROM classification_history h
+        WHERE h.media_type = msi.media_type AND h.tmdb_id = msi.tmdb_id
+        ORDER BY h.created_at DESC, h.id DESC LIMIT 1), ''), 4000)`;
+
 export function buildInventoryDescriptionCorpusSql({ includeCandidateMetadata = false, includeEvaluationMetadata = false, includeReadinessMetadata = false,
   includeCompanyMetadata = false, includeSourceItems = false,
   mediaTypeScoped = false, libraryScoped = false, limit = 50001 } = {}) {
@@ -39,13 +48,7 @@ export function buildInventoryDescriptionCorpusSql({ includeCandidateMetadata = 
       CASE WHEN octet_length((msi.metadata->'inventory_tmdb')::text) <= 100000
         THEN jsonb_build_object('inventory_tmdb', msi.metadata->'inventory_tmdb')
         ELSE '{}'::jsonb END AS evaluation_metadata,` : ''}
-    ${includeSourceItems ? "CASE WHEN scoped_mapping.id IS NOT NULL THEN left(scoped_document->>'overview',4000) ELSE " : ''}left(COALESCE(
-      CASE WHEN jsonb_typeof(msi.metadata->'overview')='string' THEN NULLIF(btrim(msi.metadata->>'overview'), '') END,
-      CASE WHEN jsonb_typeof(msi.metadata->'summary')='string' THEN NULLIF(btrim(msi.metadata->>'summary'), '') END,
-      (SELECT CASE WHEN jsonb_typeof(h.metadata->'overview')='string' THEN h.metadata->>'overview' END
-        FROM classification_history h
-        WHERE h.media_type = msi.media_type AND h.tmdb_id = msi.tmdb_id
-        ORDER BY h.created_at DESC, h.id DESC LIMIT 1), ''), 4000)${includeSourceItems ? ' END' : ''} AS overview
+    ${includeSourceItems ? "CASE WHEN scoped_mapping.id IS NOT NULL THEN left(scoped_document->>'overview',4000) ELSE " : ''}${INVENTORY_ITEM_OVERVIEW_SQL}${includeSourceItems ? ' END' : ''} AS overview
   FROM media_server_items msi
   JOIN libraries l ON l.id = msi.library_id AND l.is_active = true AND l.media_type = msi.media_type
   ${includeSourceItems ? `LEFT JOIN source_catalog_mappings scoped_mapping

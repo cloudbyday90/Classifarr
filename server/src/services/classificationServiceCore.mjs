@@ -100,6 +100,7 @@ export class ClassificationService {
     policyRuntimeQuestionPersistenceAdmissionService,
     classificationRoutingMetadataPersistenceService,
     queuedRoutingReplayGuard,
+    readContentsRequestRecorder = () => null,
   }) {
     this.db = db;
     this.queuedRoutingReplayGuard = queuedRoutingReplayGuard || new QueuedRoutingReplayGuard({ db });
@@ -108,6 +109,7 @@ export class ClassificationService {
     this.contentTypeAnalyzer = contentTypeAnalyzer;
     this.clarificationService = clarificationService;
     this.classificationProgressStageService = classificationProgressStageService;
+    this.readContentsRequestRecorder = readContentsRequestRecorder;
     this.classificationRetryService = classificationRetryService;
     this.classificationEvidenceService = classificationEvidenceService;
     this.classificationMetadataService = classificationMetadataService;
@@ -486,11 +488,15 @@ export class ClassificationService {
       };
       recheckNativeHandoff();
       const runtimeQuestionPersistenceAdmission = this.admitRuntimeQuestionPersistence(result, runtimeQuestionHandoff);
-      const classificationId = queueTask
-        ? await this.logClassification(metadata, result, startTime, {
-          queueTask,
-          ...(runtimeContext.persistRetryLineage ? { persistRetryLineage: runtimeContext.persistRetryLineage } : {}),
-        })
+      const contentsRecorder = this.readContentsRequestRecorder();
+      const persistenceContext = {
+        ...(queueTask ? { queueTask } : {}),
+        ...(queueTask && runtimeContext.persistRetryLineage ? { persistRetryLineage: runtimeContext.persistRetryLineage } : {}),
+        // Notes the saved decision for a comparison in the background. It returns at once and never throws.
+        ...(contentsRecorder ? { onPersisted: saved => contentsRecorder.record({ ...saved, metadata, result }) } : {}),
+      };
+      const classificationId = Object.keys(persistenceContext).length > 0
+        ? await this.logClassification(metadata, result, startTime, persistenceContext)
         : await this.logClassification(metadata, result, startTime);
       await this.persistRagLoopStageEvents({ classificationId, metadata, result });
 

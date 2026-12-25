@@ -22,6 +22,7 @@ import { evaluateItem, evaluatePolicy } from './policyEngineEvaluation.mjs';
 import { createLivePolicyEvaluationCapture } from './policyEvaluationCapture.mjs';
 import { createLivePolicyCandidatePurposeCapture } from './policyCandidatePurposeLiveCapture.mjs';
 import { createLivePolicyRecoveryReference } from './policyRecoverySuggestionLiveReference.mjs';
+import { createContentsEvaluationCollector } from './libraryContentsCandidates.mjs';
 
 export { FORMULA_CONFIDENCE_CAP };
 export {
@@ -67,14 +68,16 @@ class PolicyEngine {
     async getActivePolicies(...args) { return getActivePolicies(...args); }
 
     async evaluateItem(item, options = {}) {
-        return evaluateItem(item, options, {
+        const contentsEvaluations = createContentsEvaluationCollector(item);
+        const result = await evaluateItem(item, options, {
             capturePolicyEvaluation: createLivePolicyEvaluationCapture(item),
             captureCandidatePurpose: createLivePolicyCandidatePurposeCapture(item),
             captureRecoveryReference: createLivePolicyRecoveryReference(item),
             checkAuthoritativeSignals: (...a) => this.checkAuthoritativeSignals(...a),
             getActivePolicies: (...a) => this.getActivePolicies(...a),
-            evaluatePolicy: (...a) => this.evaluatePolicy(...a),
+            evaluatePolicy: async (policy, ...a) => contentsEvaluations.record(policy, await this.evaluatePolicy(policy, ...a)),
         });
+        return contentsEvaluations.attachTo(result);
     }
 
     async evaluatePolicy(policy, item, ragCache = { matches: [], timestamp: Date.now() }, relatedEvidence = []) {
