@@ -3,21 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createPolicyEngineIntegrationFixture } from './createPolicyEngineIntegrationFixture.mjs';
 import { buildPolicyLibraryPolicyRebuildProposalFromRuntimeInput } from '../../services/policyLibraryPolicyRebuild.mjs';
 import { buildPolicyLibraryRebuildAcceptanceTransition } from '../../services/policyLibraryRebuildAcceptanceTransition.mjs';
-import { buildPolicyLibraryRebuildLegacyRemovalInventory } from '../../services/policyLibraryRebuildLegacyRemovalInventory.mjs';
 import { buildPolicyRollbackSnapshotWindow } from '../../services/policyRollbackSnapshotWindow.mjs';
-
-export function buildLibraryRebuildRemovalInventoryFixture() {
-  return buildPolicyLibraryRebuildLegacyRemovalInventory({
-    artifacts: [{
-      path: 'client/src/components/policies/LegacyProfileRefreshPanel.vue',
-      owner: 'policy-builder', decisionId: 'delete_after_migration', verifierKindId: 'representative_replay',
-      replacement: 'Synthetic native intent readiness proof',
-      removalGateIds: ['native_intent_runtime_authority'],
-      rollbackPlan: { snapshotRequired: true, restorePathRequired: true, retentionWindowDays: 30, nativeStorageMigrationAllowed: false },
-      normalWorkflowAllowed: false,
-    }],
-  });
-}
 
 function buildInputs({ policyId, intentId, libraryId, libraryName, now }) {
   const action = {
@@ -94,7 +80,6 @@ export function createLibraryRebuildIdentityFixture(db) {
 
   async function fixture(tag, snapshotId, gateId, {
     captureEventId: requestedCaptureEventId = null,
-    seedVerification = true,
   } = {}) {
     const libraryName = `Rebuild ${tag}`;
     const { policyId, libraryId, mediaServerId } = await createPolicyEngineIntegrationFixture(db, {
@@ -117,9 +102,7 @@ export function createLibraryRebuildIdentityFixture(db) {
       VALUES ($1, 'radarr', $2, 67, '/synthetic/animation', 87)`, [libraryId, arr.rows[0].id]);
     const now = new Date();
     const { proposal, transition } = buildInputs({ policyId, intentId, libraryId, libraryName, now });
-    if (seedVerification) {
-      await seedVerificationReceipt(db, { policyId, intentId, libraryId, transition, now });
-    }
+    await seedVerificationReceipt(db, { policyId, intentId, libraryId, transition, now });
     // Each case owns its sequence range in this disposable suite database.
     for (const [table, id] of [
       ['policy_intent_rollback_snapshots', snapshotId],
@@ -138,5 +121,5 @@ export function createLibraryRebuildIdentityFixture(db) {
     return { policyId, now };
   }
 
-  return { fixture, setNextMigrationEventId, closeRollbackWindow, seedVerification: input => seedVerificationReceipt(db, input) };
+  return { fixture, setNextMigrationEventId, closeRollbackWindow };
 }

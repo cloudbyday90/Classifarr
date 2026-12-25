@@ -17,7 +17,6 @@ const mockClassification = createServiceStubs();
 const mockReclassificationService = createServiceStubs();
 const mockClarificationService = createServiceStubs();
 const mockPatternReinforcementService = createServiceStubs();
-const mockClassificationEvidenceReinforcementService = createServiceStubs(['reinforceOnAccept', 'reinforceOnCorrection']);
 const mockLibraryProfileService = createServiceStubs();
 const mockSignalCollector = { PATTERN_SIGNAL_TYPES: [] };
 
@@ -30,8 +29,6 @@ jest.unstable_mockModule('../services/reclassificationService.mjs', () => create
 jest.unstable_mockModule('../services/clarificationService.mjs', () => createNamedMockModule('clarificationService', mockClarificationService));
 
 jest.unstable_mockModule('../services/patternReinforcementService.mjs', () => createNamedMockModule('patternReinforcementService', mockPatternReinforcementService));
-
-jest.unstable_mockModule('../services/classificationEvidenceReinforcementService.mjs', () => createNamedMockModule('classificationEvidenceReinforcementService', mockClassificationEvidenceReinforcementService));
 
 jest.unstable_mockModule('../services/libraryProfileService.mjs', () => createNamedMockModule('libraryProfileService', mockLibraryProfileService));
 
@@ -61,7 +58,6 @@ describe('Classification history filters', () => {
       classificationOutcomeService: {},
       clarificationService: {},
       classificationEvidenceService: {},
-      classificationEvidenceReinforcementService: {},
       PATTERN_SIGNAL_TYPES,
       createLogger,
       requireReadWrite,

@@ -64,8 +64,6 @@ const mockReclassificationService = createServiceStubs();
 
 const mockPatternReinforcementService = createServiceStubs();
 
-const mockClassificationEvidenceReinforcementService = createServiceStubs();
-
 const mockLibraryProfileService = createServiceStubs();
 
 const mockClassificationRetryService = createServiceStubs(['retryClassifications']);
@@ -89,8 +87,6 @@ jest.unstable_mockModule('../services/classificationOutcomeService.mjs', () => c
 jest.unstable_mockModule('../services/reclassificationService.mjs', () => createNamedMockModule('reclassificationService', mockReclassificationService));
 
 jest.unstable_mockModule('../services/patternReinforcementService.mjs', () => createNamedMockModule('patternReinforcementService', mockPatternReinforcementService));
-
-jest.unstable_mockModule('../services/classificationEvidenceReinforcementService.mjs', () => createNamedMockModule('classificationEvidenceReinforcementService', mockClassificationEvidenceReinforcementService));
 
 jest.unstable_mockModule('../services/libraryProfileService.mjs', () => createNamedMockModule('libraryProfileService', mockLibraryProfileService));
 
@@ -116,7 +112,6 @@ const clarificationService = mockClarificationService;
 const classificationRetryService = mockClassificationRetryService;
 const classificationOutcomeService = mockClassificationOutcomeService;
 const nativePendingRouteOutcomePersistence = mockNativePendingRouteOutcomePersistence;
-const classificationEvidenceReinforcementService = mockClassificationEvidenceReinforcementService;
 const { createLogger } = mockLoggerModule;
 
 function buildClassificationRouter(reclassificationService = {}) {
@@ -128,7 +123,6 @@ function buildClassificationRouter(reclassificationService = {}) {
     classificationOutcomeService,
     clarificationService,
     classificationEvidenceService,
-    classificationEvidenceReinforcementService,
     PATTERN_SIGNAL_TYPES,
     createLogger,
     requireReadWrite,

@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { createLibraryRebuildIdentityFixture } from '../setup/createLibraryRebuildIdentityFixture.mjs';
+import { insertLibraryRebuildCapture } from '../setup/libraryRebuildRows.mjs';
 import { createIntegrationDatabaseModuleMock } from './setup.mjs';
 
 jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDatabaseModuleMock());
@@ -8,7 +9,6 @@ jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDat
 const { default: db } = await import('../../config/database.mjs');
 const { collectBackupSnapshot } = await import('../../services/backupSnapshot.mjs');
 const { clearExistingConfig, restoreAllTables } = await import('../../services/backupRestore.mjs');
-const { persistPolicyLibraryRebuildRollbackSnapshot } = await import('../../services/policyLibraryRebuildSnapshotGate.mjs');
 const { PolicyRollbackSnapshotRetentionService } = await import('../../services/policyRollbackSnapshotRetentionService.mjs');
 
 const sourceId = '9007199254740993';
@@ -38,10 +38,7 @@ async function retentionEvent(id) {
 
 async function capture(tag) {
   const item = await fixture(tag, sourceId, 123, { captureEventId: sourceEventId });
-  expect(await persistPolicyLibraryRebuildRollbackSnapshot(item.args)).toMatchObject({
-    statusId: 'rollback_snapshot_persisted', execution: { migrationEventId: sourceEventId },
-  });
-  return item;
+  expect(await insertLibraryRebuildCapture(db, item)).toMatchObject({ snapshotId: sourceId, migrationEventId: sourceEventId });
 }
 
 async function exportArchive() {
@@ -112,9 +109,9 @@ test('rebinds the exact creation event through replace and re-export while keepi
   expect(await cleanup.cleanup({ now })).toMatchObject({ statusId: 'completed', redactedSnapshotCount: 0 });
 });
 
-test('binds an imported copy on merge without changing the existing capture or its replay', async () => {
+test('binds an imported copy on merge without changing the existing capture', async () => {
   await db.query("SELECT setval(pg_get_serial_sequence('policy_migration_verification_runs', 'id'), $1::bigint, false)", [largeEventId]);
-  const item = await capture('rollback-restore-merge');
+  await capture('rollback-restore-merge');
   const originalCapture = await migrationEvent(sourceEventId);
   const originalSnapshot = await snapshot(sourceId);
   expect(originalCapture.metadata.verificationRunId).toBe(largeEventId);
@@ -123,9 +120,6 @@ test('binds an imported copy on merge without changing the existing capture or i
   expect(await snapshot(sourceId)).toEqual(originalSnapshot);
   expect((await migrationEvent(largeEventId)).metadata).toEqual({
     ...originalCapture.metadata, retentionSnapshotId: '9007199254740992',
-  });
-  expect(await persistPolicyLibraryRebuildRollbackSnapshot(item.args)).toMatchObject({
-    statusId: 'already_persisted', execution: { migrationEventId: sourceEventId },
   });
 
   const now = originalSnapshot.expires_at;

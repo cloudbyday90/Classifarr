@@ -125,7 +125,6 @@ function createService({ handoff, admission } = {}) {
     },
     classificationProgressStageService: {},
     classificationRetryService: {},
-    classificationEvidenceReinforcementService: {},
     classificationEvidenceService: {},
     classificationMetadataService: {
       parseOverseerrPayload: jest.fn().mockReturnValue({

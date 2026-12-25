@@ -207,8 +207,6 @@ jest.unstable_mockModule('../services/ragRetriever.mjs', () => createNamedStubMo
 
 jest.unstable_mockModule('../services/embeddingService.mjs', () => createNamedStubModule('embeddingService'));
 
-jest.unstable_mockModule('../services/classificationEvidenceReinforcementService.mjs', () => createNamedStubModule('classificationEvidenceReinforcementService'));
-
 jest.unstable_mockModule('../services/policyEngine.mjs', () => createNamedStubModule('policyEngine'));
 
 jest.unstable_mockModule('../services/policyQuestionBuilder.mjs', () => createNamedMockModule('policyQuestionBuilder', mockPolicyQuestionBuilder));

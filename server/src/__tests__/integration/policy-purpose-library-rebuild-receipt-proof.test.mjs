@@ -6,8 +6,7 @@ jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDat
 
 const { default: db } = await import('../../config/database.mjs');
 const { createLibraryRebuildIdentityFixture } = await import('../setup/createLibraryRebuildIdentityFixture.mjs');
-const { persistPolicyLibraryRebuildRollbackSnapshot } = await import('../../services/policyLibraryRebuildSnapshotGate.mjs');
-const { applyPolicyLibraryRebuildReplacement } = await import('../../services/policyLibraryRebuildReplacementGate.mjs');
+const { insertLibraryRebuildCapture, insertLibraryRebuildReplacement } = await import('../setup/libraryRebuildRows.mjs');
 const { loadPolicyPurposeEvidenceInventoryRecord } = await import('../../services/policyPurposeEvidenceInventoryPersistence.mjs');
 const { loadPolicyPurposeLifecycleProvenanceReceiptRecords } = await import('../../services/policyPurposeLifecycleProvenanceReceiptPersistence.mjs');
 const { loadHeldOutSemanticStudyLifecycleReauditSourceRecord } = await import('../../services/heldOutSemanticStudyLifecycleReauditSource.mjs');
@@ -30,17 +29,11 @@ async function rebuild(slot, references = {}) {
   await setId('policy_intents', original);
   await setId('policy_migration_verification_runs', run);
   const item = await fixture(`purpose-proof-${slot}`, snapshot, gate, { captureEventId });
-  expect(await persistPolicyLibraryRebuildRollbackSnapshot(item.args)).toMatchObject({
-    statusId: 'rollback_snapshot_persisted',
-    execution: { intentId: original, verificationRunId: run, migrationEventId: captureEventId },
-  });
+  const capture = await insertLibraryRebuildCapture(db, item);
+  expect(capture).toEqual({ intentId: original, verificationRunId: run, snapshotId: snapshot, migrationEventId: captureEventId, gateId: gate });
   await setId('policy_intents', replacement);
   await setNextMigrationEventId(replacementEventId);
-  const applied = await applyPolicyLibraryRebuildReplacement(item.args);
-  expect(applied).toMatchObject({
-    statusId: 'replacement_applied',
-    execution: { gateId: gate, replacementIntentId: replacement, replacementEventId },
-  });
+  expect(await insertLibraryRebuildReplacement(db, item, capture)).toEqual({ gateId: gate, replacementIntentId: replacement, replacementEventId });
   return { ...item, replacement, replacementEventId };
 }
 
@@ -104,9 +97,6 @@ test('verifies large rebuild references before they contribute to any lifecycle 
 
   const filtered = await readReports();
   expect(filtered).toEqual(baseline);
-  expect(await applyPolicyLibraryRebuildReplacement(runOnly.args)).toMatchObject({
-    statusId: 'already_applied',
-  });
   const { rows: [{ count }] } = await db.query(`SELECT COUNT(*)::int AS count
     FROM policy_library_rebuild_execution_gates WHERE state = 'replacement_applied'`);
   expect(count).toBe(7);

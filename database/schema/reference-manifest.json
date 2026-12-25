@@ -6633,40 +6633,32 @@
       "column": "actor_source_id",
       "type": "character varying(40)",
       "class": "symbolic",
-      "writers": [
-        "server/src/services/policyLibraryRebuildSnapshotPersistence.mjs"
-      ],
-      "note": "Actor kind (manual operator), not the user."
+      "writers": [],
+      "note": "Actor kind (manual operator), not the user. No current writer: the code that wrote this table was removed, and stored rows are kept."
     },
     {
       "table": "policy_migration_verification_runs",
       "column": "source_deterministic_order_id",
       "type": "character varying(120)",
       "class": "symbolic",
-      "writers": [
-        "server/src/services/policyMigrationVerificationRunRepository.mjs"
-      ],
-      "note": "CHECK: created_at_desc_id_desc. A constant label, but it names an id-based order that the key change alters."
+      "writers": [],
+      "note": "CHECK: created_at_desc_id_desc. A constant label, but it names an id-based order that the key change alters. No current writer: the code that wrote this table was removed, and stored rows are kept."
     },
     {
       "table": "policy_migration_verification_runs",
       "column": "source_id",
       "type": "character varying(120)",
       "class": "symbolic",
-      "writers": [
-        "server/src/services/policyMigrationVerificationRunRepository.mjs"
-      ],
-      "note": "CHECK source_chk: a single constant."
+      "writers": [],
+      "note": "CHECK source_chk: a single constant. No current writer: the code that wrote this table was removed, and stored rows are kept."
     },
     {
       "table": "policy_migration_verification_runs",
       "column": "verifier_status_id",
       "type": "character varying(120)",
       "class": "symbolic",
-      "writers": [
-        "server/src/services/policyMigrationVerificationRunRepository.mjs"
-      ],
-      "note": "CHECK verifier_chk: three values."
+      "writers": [],
+      "note": "CHECK verifier_chk: three values. No current writer: the code that wrote this table was removed, and stored rows are kept."
     },
     {
       "table": "policy_native_intent_change_receipts",
@@ -7553,7 +7545,6 @@
         "server/src/services/discordCorrectionPersistence.mjs"
       ],
       "readers": [
-        "server/src/services/policyLibraryPendingAnswerEvidenceCollector.mjs",
         "server/src/services/policyRuntimePendingQuestionCleanupInventoryReport.mjs",
         "server/src/services/policyRuntimePendingQuestionCleanupPlan.mjs"
       ],
@@ -13057,7 +13048,6 @@
         "server/src/services/purposeOutcomePersistence.mjs"
       ],
       "parsers": [
-        "server/src/services/policyLibraryOutcomeEvidenceCollector.mjs",
         "server/src/services/purposeOutcomeObservations.mjs"
       ],
       "legacyResolution": "versioned_reader",

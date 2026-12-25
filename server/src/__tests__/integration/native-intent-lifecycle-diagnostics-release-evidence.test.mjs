@@ -139,8 +139,8 @@ beforeAll(() => {
   db = getPool();
 });
 
-describe('Native intent lifecycle diagnostics and release evidence acceptance', () => {
-  test('keeps diagnostics bounded and native runtime available when compatibility retirement is blocked', async () => {
+describe('Native intent lifecycle diagnostics', () => {
+  test('keeps diagnostics bounded and native runtime available while some policies are not converted', async () => {
     const fixtureSecret = `lifecycle-diagnostic-secret-${uniqueSuffix()}`;
     const supportedLibrary = await createLibrary({ label: 'supported' });
     const supportedPolicy = await createPolicy({
@@ -207,26 +207,11 @@ describe('Native intent lifecycle diagnostics and release evidence acceptance', 
 
     const { nativeIntentReconciliationStatusService } =
       await import('../../services/nativeIntentReconciliationStatusService.mjs');
-    const { loadPolicyCompatibilityDeletionReconciliationStateInventory } =
-      await import('../../services/policyCompatibilityDeletionReconciliationStateInventory.mjs');
-    const {
-      POLICY_STORAGE_FINAL_CLOSURE_READOUT_STATUS_IDS,
-      buildPolicyStorageFinalClosureReadout,
-    } = await import('../../services/policyStorageFinalClosureReadout.mjs');
 
-    const [status, retirementInventory, closureReadout] = await Promise.all([
-      nativeIntentReconciliationStatusService.getStatus({
-        dbClient: db,
-        now: '2026-08-08T12:30:00.000Z',
-      }),
-      loadPolicyCompatibilityDeletionReconciliationStateInventory(db, {
-        generatedAt: '2026-08-08T12:30:00.000Z',
-      }),
-      buildPolicyStorageFinalClosureReadout({
-        checkpointArtifact: {},
-        generatedAt: '2026-08-08T12:30:00.000Z',
-      }),
-    ]);
+    const status = await nativeIntentReconciliationStatusService.getStatus({
+      dbClient: db,
+      now: '2026-08-08T12:30:00.000Z',
+    });
 
     expect(status).toEqual(expect.objectContaining({
       statusId: 'attention_required',
@@ -240,40 +225,7 @@ describe('Native intent lifecycle diagnostics and release evidence acceptance', 
     }));
     assertBoundedStatusShape(status);
 
-    expect(retirementInventory).toEqual(expect.objectContaining({
-      statusId: 'blocked_by_requires_maintenance_states',
-      hasNoRequiresMaintenanceStates: false,
-      requiresMaintenanceStateCount: 1,
-      collectionPolicy: {
-        readsCurrentDatabaseState: true,
-        countsOnlyUnresolvedStates: true,
-        includesPolicyIds: false,
-        includesFailureReasons: false,
-        writesDatabase: false,
-        deletesData: false,
-      },
-      sideEffects: {
-        writesDatabase: false,
-        writesFiles: false,
-        mutatesSchema: false,
-        deletesData: false,
-      },
-      validation: expect.objectContaining({ ok: true }),
-    }));
-    expect(closureReadout).toEqual(expect.objectContaining({
-      statusId: POLICY_STORAGE_FINAL_CLOSURE_READOUT_STATUS_IDS.BLOCKED_BY_ARTIFACT_VALIDATION,
-      complete: false,
-      sideEffects: {
-        filesWritten: false,
-        storageChanged: false,
-        gitCommandsRun: false,
-        commandsExecuted: false,
-        manifestWritten: false,
-      },
-      validation: expect.objectContaining({ ok: true }),
-    }));
-
-    const diagnosticOutputs = JSON.stringify({ status, retirementInventory, closureReadout });
+    const diagnosticOutputs = JSON.stringify(status);
     expect(diagnosticOutputs).not.toContain(fixtureSecret);
     expect(diagnosticOutputs).not.toMatch(/"(?:policy|library)(?:_id|Id)"\s*:/u);
     expect(diagnosticOutputs).not.toMatch(

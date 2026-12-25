@@ -19,7 +19,6 @@ const authService = await import('../../services/auth.mjs');
 const { authenticateToken, requireAdmin } = await import('../../middleware/auth.mjs');
 const { classificationOutcomeService } = await import('../../services/classificationOutcomeService.mjs');
 const { classificationEvidenceService } = await import('../../services/classificationEvidenceService.mjs');
-const { classificationEvidenceReinforcementService } = await import('../../services/classificationEvidenceReinforcementService.mjs');
 const { PATTERN_SIGNAL_TYPES } = await import('../../services/signalCollector.mjs');
 const { reclassificationService } = await import('../../services/reclassificationService.mjs');
 const { createLogger } = await import('../../utils/logger.mjs');
@@ -97,7 +96,6 @@ const app = createIntegrationTestApp({
         classificationOutcomeService,
         clarificationService: null,
         classificationEvidenceService,
-        classificationEvidenceReinforcementService,
         PATTERN_SIGNAL_TYPES,
         createLogger: () => logger,
         requireReadWrite,
