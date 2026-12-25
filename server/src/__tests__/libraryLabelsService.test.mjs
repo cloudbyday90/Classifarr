@@ -258,9 +258,16 @@ describe('evaluateSingleCondition', () => {
         expect(evaluateSingleCondition({ year: 2005 }, { field: 'year', operator: 'between', value: '1990,1999' })).toBe(false);
     });
 
-    it('content_type uses nested path', () => {
-        const metadata = { contentAnalysis: { bestMatch: { type: 'anime' } } };
-        expect(evaluateSingleCondition(metadata, { field: 'content_type', operator: 'equals', value: 'anime' })).toBe(true);
+    it('content_type holds for any detected category and for none when nothing was detected', () => {
+        const holds = (contentAnalysis, operator, value) => evaluateSingleCondition({ contentAnalysis }, { field: 'content_type', operator, value });
+        const two = { detections: [{ type: 'anime' }, { type: 'adultAnimation' }], bestMatch: { type: 'anime' } };
+        for (const value of ['anime', 'adultAnimation', 'concert,anime']) expect(holds(two, 'equals', value)).toBe(true);
+        expect(holds(two, 'equals', 'concert')).toBe(false);
+        expect(holds(two, 'not_equals', 'adultAnimation')).toBe(false);
+        for (const nothing of [undefined, { status: 'error' }, { status: 'none', detections: [] }]) {
+            expect(holds(nothing, 'equals', 'anime')).toBe(false);
+            expect(holds(nothing, 'not_equals', 'anime')).toBe(false);
+        }
     });
 
     it('returns false when fieldValue is missing', () => {

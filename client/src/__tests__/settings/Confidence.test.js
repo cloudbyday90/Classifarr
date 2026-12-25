@@ -26,7 +26,11 @@ vi.mock('@/api', () => ({
     getAIConfig: vi.fn(),
     getAIConfigForUpdate: vi.fn(),
     updateAIConfig: vi.fn(),
-    getLatestRagFallbackIncident: vi.fn()
+    getLatestRagFallbackIncident: vi.fn(),
+    getPlacementConfirmation: vi.fn(),
+    getContentCategorySettings: vi.fn(),
+    updateContentCategorySettings: vi.fn(),
+    getContentCategoryReport: vi.fn()
   }
 }))
 
@@ -79,6 +83,44 @@ describe('Confidence Settings', () => {
     vi.clearAllMocks()
     api.updateConfidenceSettings.mockResolvedValue({ data: { success: true } })
     api.updateAIConfig.mockResolvedValue({ data: { success: true } })
+    api.getPlacementConfirmation.mockResolvedValue({ enabled: true, held_back_count: 4, held_back_window_days: 30 })
+  })
+
+  it('shows the ask-first switch without saving it with the other settings', async () => {
+    mockGetRoutes()
+    const wrapper = mount(Confidence)
+    await flushPromises()
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain('It held back 4 placements in the last 30 days.')
+    await wrapper.vm.saveAllSettings()
+    expect(Object.keys(api.updateConfidenceSettings.mock.calls[0][0])).not.toContain('require_all_confirmations')
+    wrapper.unmount()
+  })
+
+  it('lists a category change in the history at once, and shows the earlier setting again after a revert', async () => {
+    const off = { enabled: true, include_supporting: false, in_ai_prompts: false }
+    const change = (id, key, before, after) => ({ id, setting_key: key, old_value: before, new_value: after, changed_at: '2026-01-02T03:04:05Z' })
+    mockGetRoutes()
+    api.getContentCategorySettings.mockResolvedValue(off)
+    api.updateContentCategorySettings.mockResolvedValue({ data: { ...off, in_ai_prompts: true } })
+    const wrapper = mount(Confidence)
+    await flushPromises()
+    api.getConfidenceHistory.mockResolvedValue([
+      change(2, 'content_categories_in_ai_prompts', 'false', 'true'), change(1, 'content_analysis_min_confidence', '75', '60')])
+    await wrapper.get('#content-categories-in_ai_prompts').trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr').map(row => row.text())
+    expect(rows[0]).toMatch(/Content Categories: Tell the AI\s*Disabled\s*Enabled/)
+    expect(rows[1]).toMatch(/Content Categories: Evidence\s*Strong evidence only\s*Weaker evidence included/)
+
+    vi.stubGlobal('confirm', () => true)
+    api.revertConfidenceSetting.mockResolvedValue({})
+    await wrapper.findAll('button').find(button => button.text() === 'Revert').trigger('click')
+    await flushPromises()
+    vi.unstubAllGlobals()
+    expect(api.revertConfidenceSetting).toHaveBeenCalledWith(2)
+    expect(wrapper.get('#content-categories-in_ai_prompts').attributes('aria-checked')).toBe('false')
+    wrapper.unmount()
   })
 
   it('associates visible threshold labels with the native sliders', async () => {

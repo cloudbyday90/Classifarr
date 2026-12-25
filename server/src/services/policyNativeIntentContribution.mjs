@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { nativeIntentLiveBinding } from './policyNativeIntentLiveBinding.mjs';
 import { isPolicyDeclaredNativePurposeRule } from './policyDeclaredPurposeProvenance.mjs';
-import { scoreNativeIntentRule, scoreNativeIntentRules } from './policyNativeIntentRuleScoring.mjs';
+import { scoreNativeIntentRule, scoreNativeIntentRules, scoreNativePurposeRules } from './policyNativeIntentRuleScoring.mjs';
 import { resolvePresetSignalEvidenceMode } from './policySourceEvidenceSemantics.mjs';
 import { FORMULA_CONFIDENCE_CAP } from './policyEngineUtils.mjs';
 import { SIGNAL_SEMANTICS } from '../utils/policySignals.mjs';
@@ -18,7 +18,7 @@ export function recordNativeIntentContribution(runtime, policy, item) {
     const contract = policy.policy_intent_contract;
     const declared = contract.purpose.filter(isPolicyDeclaredNativePurposeRule);
     const mode = contract.review_behavior?.combination_mode || policy.combination_mode;
-    const purposeScore = scoreNativeIntentRules(declared, item, mode);
+    const purposeScore = scoreNativePurposeRules(declared, item, mode).score;
     if (!(purposeScore > 50)) return runtime;
     const helpfulScore = scoreNativeIntentRules(contract.helpful_hints, item, mode);
     const helpfulBoost = helpfulScore > 50 ? Math.min(10, (helpfulScore - 50) * 0.2) : 0;

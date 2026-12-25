@@ -78,4 +78,19 @@ describe('backfillStatusUi — uncovered presentation and tone branches', () => 
     expect(classes.textClass).toBe('text-green-400')
     expect(classes.bannerClass).toContain('green')
   })
+
+  it('shows a neutral check until the server describes the similar-title data update', () => {
+    const waiting = normalizeBackfillModeStatus('text_update', undefined)
+    expect(waiting.presentation).toMatchObject({ statusLabel: 'Checking', tone: 'neutral' })
+    expect(waiting.controls).toMatchObject({ canPause: false, canResume: false })
+
+    const running = normalizeBackfillModeStatus('text_update', {
+      status: 'running',
+      remaining: 3,
+      controls: { canPause: true },
+      presentation: { statusLabel: 'Updating', headline: 'Updating similar-title data', detail: '', tone: 'info' }
+    })
+    expect(running).toMatchObject({ mode: 'text_update', remaining: 3, controls: { canPause: true } })
+    expect(getBackfillToneClasses(running).textClass).toBe('text-blue-400')
+  })
 })

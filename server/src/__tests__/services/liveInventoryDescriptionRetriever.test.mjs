@@ -49,12 +49,12 @@ test('warm retrieval uses the query cache, same representation and every candida
   expect(embedder.inspect).toHaveBeenCalledTimes(2);
 });
 
-test('comparison alone opts into context with the current config; calibration cannot accidentally enable it', async () => {
+test('comparison alone opts into context with the current config', async () => {
   const { retriever, repository } = setup();
   expect((await retriever.retrieve({ contract, metadata, multiScaleContext: 'true' })).statusId).toBe('not_applicable');
   await retriever.retrieve({ contract, metadata, multiScaleContext: true });
   expect(repository.retrieve.mock.calls[0][0].request.contextConfigKey).toContain('test:latest');
-  await retriever.retrieve({ contract, metadata, multiScaleContext: true, matchLibraryId: 1 });
+  await retriever.retrieve({ contract, metadata });
   expect(repository.retrieve.mock.calls[1][0].request.contextConfigKey).toBeUndefined();
 });
 
@@ -82,51 +82,6 @@ test('extra context is capped, deduplicated, marked untrusted and stripped at th
     const remote = projectPolicyCandidateAdjudicationEvidenceForProvider(evidence, provider);
     expect(JSON.stringify(remote)).not.toMatch(/PRIVATE|contextExamples/);
   }
-});
-
-test('confirmation-held retrieval uses cached queries for strict evidence without enabling calibration or generation', async () => {
-  const { retriever, repository, embedder } = setup();
-  for (const queryCacheOnly of ['true', 1, null]) {
-    expect((await retriever.retrieve({ contract, metadata, queryCacheOnly })).statusId).toBe('not_applicable');
-  }
-  expect(repository.readConfig).not.toHaveBeenCalled();
-  const result = await retriever.retrieve({ contract, metadata, matchLibraryId: 2, queryCacheOnly: true });
-  expect(result.statusId).toBe('available');
-  expect(repository.retrieve.mock.calls[0][0].request.neighborCalibration).toBeUndefined();
-  repository.readQueryVector.mockResolvedValue(null);
-  expect(await retriever.retrieve({ contract, metadata, matchLibraryId: 2, queryCacheOnly: true }))
-    .toEqual({ statusId: 'unavailable', candidates: [] });
-  expect(repository.retrieve).toHaveBeenCalledTimes(1);
-  expect(embedder.embedBatch).not.toHaveBeenCalled();
-});
-
-test('shadow calibration requires a cached query and a selected library; it never calls embedding generation', async () => {
-  const { retriever, repository, embedder, candidates } = setup();
-  for (const request of [{ neighborCalibration: true }, { neighborCalibration: 'true', matchLibraryId: 1 }]) {
-    expect((await retriever.retrieve({ contract, metadata, ...request })).statusId).toBe('not_applicable');
-  }
-  expect(repository.readConfig).not.toHaveBeenCalled();
-  expect((await retriever.retrieve({ contract, metadata, matchLibraryId: 1, neighborCalibration: true })).statusId).toBe('available');
-  expect(repository.retrieve.mock.calls[0][0].request.neighborCalibration).toBe(true);
-  candidates[0].neighborCalibration = { private: 'PRIVATE model data' };
-  expect(JSON.stringify(projectLiveInventoryDescriptionEvidence({ ...candidates[0], statusId: 'available' }, true))).not.toContain('PRIVATE model data');
-  repository.readQueryVector.mockResolvedValue(null);
-  expect(await retriever.retrieve({ contract, metadata, matchLibraryId: 1, neighborCalibration: true }))
-    .toEqual({ statusId: 'unavailable', candidates: [] });
-  expect(repository.retrieve).toHaveBeenCalledTimes(1);
-  expect(embedder.embedBatch).not.toHaveBeenCalled();
-});
-
-test('baseline retrieval checks representation after the fit and rejects foreign selected libraries', async () => {
-  const { retriever, repository, embedder } = setup();
-  expect((await retriever.retrieve({ contract, metadata, matchLibraryId: 99 })).statusId).toBe('not_applicable');
-  expect(repository.readConfig).not.toHaveBeenCalled();
-  expect((await retriever.retrieve({ contract, metadata, matchLibraryId: 2 })).statusId).toBe('available');
-  expect(repository.retrieve.mock.calls[0][0].request.matchLibraryId).toBe(2);
-  expect(embedder.inspect).toHaveBeenCalledTimes(3);
-  const original = await embedder.inspect();
-  embedder.inspect.mockResolvedValueOnce(original).mockResolvedValueOnce(original).mockResolvedValueOnce({ ...original, digest: 'b'.repeat(64) });
-  expect((await retriever.retrieve({ contract, metadata, matchLibraryId: 2 })).statusId).toBe('unavailable');
 });
 
 test('only an explicitly bounded internal retriever can compare more than three libraries', async () => {

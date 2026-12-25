@@ -109,7 +109,8 @@ async function writePolicyAuthorizedExactItemMemory({
     libraryId: destination.id,
     createdBy: normalizeString(authorization.actorId, 128) || null,
     client,
-    conflictMode: 'do_nothing',
+    // The newest confirmed decision for a title replaces an earlier one.
+    conflictMode: 'replace_destination',
   });
 
   return {

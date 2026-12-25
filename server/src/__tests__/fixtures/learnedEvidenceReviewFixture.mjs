@@ -1,8 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { consensusFixture } from './policyCandidateConsensusFixture.mjs';
+import { adjudicationFixture } from './policyCandidateAdjudicationFixture.mjs';
 
-export function learnedReviewFixture() {
-  const input = consensusFixture();
+export function learnedReviewFixture(mediaType = 'movie') {
+  const input = adjudicationFixture(mediaType);
   input.policyResult.confidence = 45;
   input.policyResult.decisionDiagnostics = { requires_manual_review: true, reason_code: 'weak_evidence_primary' };
   input.policyResult.ranked.forEach(candidate => {

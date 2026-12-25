@@ -211,7 +211,11 @@ class EmbeddingRouter {
             throw new ValidationError('RAG is not enabled');
         }
 
-        const config = await this.getConfig();
+        const storedConfig = await this.getConfig();
+        // Rebuilding stored vectors must not mix in another model, so it can refuse the fallback.
+        const config = options.allowFallback === false
+            ? { ...storedConfig, ollama_fallback_enabled: false }
+            : storedConfig;
         const mode = config?.embedding_provider_mode || 'same';
 
         if (mode === 'same' && !embeddingCircuitBreaker.isAllowed()) {

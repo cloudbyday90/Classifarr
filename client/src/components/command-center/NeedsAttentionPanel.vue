@@ -57,6 +57,12 @@
       >
         {{ targetedRecheckLine(item) }}
       </p>
+      <p
+        v-if="contentCategoryLine(item.metadata)"
+        class="action-item-diagnostic"
+      >
+        {{ contentCategoryLine(item.metadata) }}
+      </p>
 
       <div
         v-if="isPendingQuestionContextUnavailable(item)"
@@ -314,6 +320,7 @@ import {
   suggestedLibraryLabel as legacySuggestedLibraryLabel,
   targetedRecheckLine,
 } from '@/utils/needsAttention'
+import { contentCategoryLine } from '@/utils/contentCategories'
 import {
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS,
   availablePolicyQuestionAnswerAction,

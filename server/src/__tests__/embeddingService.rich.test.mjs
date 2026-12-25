@@ -66,7 +66,6 @@ jest.unstable_mockModule('../utils/logger.mjs', () => createMockModule(mockLogge
 
 const { embeddingService } = await import('../services/embeddingService.mjs');
 const embeddingAvailabilityService = mockEmbeddingAvailabilityService;
-const embeddingRouter = mockEmbeddingRouter;
 
 describe('EmbeddingService - Rich Embeddings', () => {
     let consoleErrorSpy;
@@ -93,12 +92,6 @@ describe('EmbeddingService - Rich Embeddings', () => {
         embeddingAvailabilityService.resetAvailability.mockResolvedValue(availableStatus);
         embeddingAvailabilityService.markUnavailable.mockResolvedValue(availableStatus);
         embeddingAvailabilityService.runRecoveryProbe.mockResolvedValue(true);
-    });
-
-    describe('EMBEDDING_FORMAT_VERSION', () => {
-        it('should be set to version 2', () => {
-            expect(embeddingService.EMBEDDING_FORMAT_VERSION).toBe(2);
-        });
     });
 
     describe('safeGet', () => {
@@ -372,50 +365,23 @@ describe('EmbeddingService - Rich Embeddings', () => {
             expect(result).toContain('Cast: Robert Downey Jr., Chris Evans, Scarlett Johansson');
             expect(result).toContain('Keywords: superhero, marvel');
             expect(result).toContain('Score: 8.4/10');
-            expect(result).toContain('Classified: Movies');
+            expect(result).not.toContain('Classified:');
             expect(result).toContain('Synopsis: Epic conclusion to the Infinity Saga.');
         });
 
-        it('can omit the historic classification label for a controlled ablation', () => {
+        it('never contains a library name unless an offline study asks for it', () => {
             const metadata = {
-                library_name: 'Comedy and Standup',
+                library_name: 'Invented Shelf',
                 overview: 'A factual disaster documentary.',
-                title: 'Deep Water',
+                title: 'Deep Harbour',
                 year: 2006,
             };
 
-            const defaultText = embeddingService.formatForEmbedding(metadata);
-            const labelFreeText = embeddingService.formatForEmbedding(metadata, {
-                includeClassificationLabel: false,
-            });
-
-            expect(defaultText).toContain('Classified: Comedy and Standup');
-            expect(labelFreeText).not.toContain('Classified: Comedy and Standup');
-            expect(labelFreeText).toContain('Title: Deep Water');
-            expect(labelFreeText).toContain('Synopsis: A factual disaster documentary.');
-        });
-    });
-
-    describe('checkEmbeddingVersionMismatch', () => {
-        it('should detect version mismatch', async () => {
-            embeddingRouter.getConfig.mockResolvedValue({ embedding_format_version: 1 });
-
-            const mismatch = await embeddingService.checkEmbeddingVersionMismatch();
-            expect(mismatch).toBe(true);
-        });
-
-        it('should return false when versions match', async () => {
-            embeddingRouter.getConfig.mockResolvedValue({ embedding_format_version: 2 });
-
-            const mismatch = await embeddingService.checkEmbeddingVersionMismatch();
-            expect(mismatch).toBe(false);
-        });
-
-        it('should handle missing config gracefully', async () => {
-            embeddingRouter.getConfig.mockResolvedValue(null);
-
-            const mismatch = await embeddingService.checkEmbeddingVersionMismatch();
-            expect(mismatch).toBe(true); // Default is 1, current is 2
+            expect(embeddingService.formatForEmbedding(metadata)).not.toContain('Invented Shelf');
+            expect(embeddingService.formatForEmbedding(metadata))
+                .toBe('Title: Deep Harbour | Year: 2006 | Synopsis: A factual disaster documentary.');
+            expect(embeddingService.formatForEmbedding(metadata, { includeClassificationLabel: true }))
+                .toContain('Classified: Invented Shelf');
         });
     });
 });

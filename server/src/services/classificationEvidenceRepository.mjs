@@ -21,6 +21,7 @@ import { createLogger } from '../utils/logger.mjs';
 import { resolveExecutor } from '../utils/dbUtils.mjs';
 import {
   findExactMatch as _findExactMatch,
+  latestOperatorLibrarySql,
   findRelatedEvidence as _findRelatedEvidence,
   listAll as _listAll,
   findById as _findById,
@@ -35,6 +36,29 @@ import {
 } from './classificationEvidencePurge.mjs';
 
 const logger = createLogger('classificationEvidenceRepository');
+
+// 'replace_destination' lets the operator's newest decision win. It writes nothing, and returns
+// no row, when the saved decision already says the same thing and is still current.
+const ITEM_EXACT_CONFLICT_ACTIONS = Object.freeze({
+  update_data: `DO UPDATE SET evidence_data = EXCLUDED.evidence_data,
+                         confidence    = EXCLUDED.confidence,
+                         usage_count   = classification_evidence.usage_count + 1,
+                         updated_at    = NOW()`,
+  replace_destination: `DO UPDATE SET library_id    = EXCLUDED.library_id,
+                         evidence_data = EXCLUDED.evidence_data,
+                         confidence    = EXCLUDED.confidence,
+                         provenance    = EXCLUDED.provenance,
+                         status        = EXCLUDED.status,
+                         created_by    = EXCLUDED.created_by,
+                         source_classification_id = EXCLUDED.source_classification_id,
+                         source_system = EXCLUDED.source_system,
+                         updated_at    = NOW()
+                   WHERE classification_evidence.library_id IS DISTINCT FROM EXCLUDED.library_id
+                      OR classification_evidence.status <> EXCLUDED.status
+                      OR classification_evidence.provenance <> EXCLUDED.provenance
+                      OR classification_evidence.library_id IS DISTINCT FROM ${latestOperatorLibrarySql('classification_evidence', { library: 'library_id', savedAt: 'updated_at' })}`,
+  do_nothing: 'DO NOTHING',
+});
 
 export const RELATED_SCOPES = new Set(['genre', 'studio', 'franchise', 'certification']);
 
@@ -74,12 +98,7 @@ export class ClassificationEvidenceRepository {
     ];
 
     if (isItemExact) {
-      const conflictAction = (conflictMode === 'update_data')
-        ? `DO UPDATE SET evidence_data = EXCLUDED.evidence_data,
-                         confidence    = EXCLUDED.confidence,
-                         usage_count   = classification_evidence.usage_count + 1,
-                         updated_at    = NOW()`
-        : `DO NOTHING`;
+      const conflictAction = ITEM_EXACT_CONFLICT_ACTIONS[conflictMode] || ITEM_EXACT_CONFLICT_ACTIONS.do_nothing;
 
       const result = await executor.query(
         `INSERT INTO classification_evidence

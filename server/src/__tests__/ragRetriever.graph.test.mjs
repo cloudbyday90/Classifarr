@@ -295,6 +295,19 @@ describe('graphSearch', () => {
         expect(params).toContain(999);  // exclusion id ($1)
     });
 
+    it('stays within the media type and leaves out the title itself', async () => {
+        const config = { rag_graph_enabled: true, rag_graph_collection_enabled: true, rag_graph_candidates_limit: 20 };
+
+        await ragRetriever.graphSearch(
+            { collection_id: 77, title: 'Lantern Row', media_type: 'movie', tmdb_id: 42 }, config);
+
+        const [sql, params] = db.query.mock.calls[0];
+        expect(params).toEqual([0, 77, 'movie', 'Lantern Row', 42, 20]);
+        expect(sql).toContain('ch.media_type = $3::text');
+        expect(sql).toContain('ch.tmdb_id = $5::integer');
+        expect(sql).toContain('LIMIT $6');
+    });
+
     it('maps DB rows to correct output shape', async () => {
         const config = {
             rag_graph_enabled: true,

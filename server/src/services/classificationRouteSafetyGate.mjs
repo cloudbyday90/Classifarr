@@ -10,7 +10,7 @@ import {
 } from '../utils/policyDecisionAuthority.mjs';
 import { normalizePolicyDecisionThresholds } from '../utils/policyThresholds.mjs';
 import { requiresProviderRecoveryReview } from './classificationProviderRecovery.mjs';
-import { CONSENSUS_ROUTE_METHOD, hasCandidateConsensusReceipt } from './policyCandidateConsensusReceipt.mjs';
+import { hasRememberedPlacementReceipt, isAlreadyPlacedMethod, isRememberedPlacementMethod } from './rememberedPlacementReceipt.mjs';
 
 export const CLASSIFICATION_ROUTE_SAFETY_VERSION = 'classification.route_safety.v1';
 
@@ -27,7 +27,8 @@ export const CLASSIFICATION_ROUTE_SAFETY_GATE_IDS = Object.freeze({
   FALLBACK_RESULT_REVIEW_REQUIRED: 'fallback_result_review_required',
   LOW_CONFIDENCE_REVIEW_REQUIRED: 'low_confidence_review_required',
   CLARIFICATION_REQUESTED: 'clarification_requested',
-  CONSENSUS_PROVENANCE_REQUIRED: 'consensus_provenance_required',
+  REMEMBERED_PLACEMENT_PROVENANCE_REQUIRED: 'remembered_placement_provenance_required',
+  ALREADY_IN_LIBRARY: 'already_in_library',
 });
 
 const MAX_BLOCKING_GATES = 4;
@@ -145,10 +146,11 @@ export function evaluateClassificationRouteSafety({
   requireAllConfirmations = false,
 } = {}) {
   const normalizedResult = asObject(result);
-  if (hasCandidateConsensusReceipt(normalizedResult) && !requireAllConfirmations &&
-      !normalizedResult.provider_recovery && !isAiAuthorityRoutingBlocked(normalizedResult)) {
-    return { version: CLASSIFICATION_ROUTE_SAFETY_VERSION, automatic_route_allowed: true,
-      primary_gate: null, blocking_gates: [] };
+  if (isAlreadyPlacedMethod(normalizedResult.method) && !normalizedResult.needs_retry && !normalizedResult.needs_clarification) {
+    const gate = buildGate(CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.ALREADY_IN_LIBRARY,
+      'Already in a library', 'This title is already in a library, so there is nothing to send.', null);
+    return { version: CLASSIFICATION_ROUTE_SAFETY_VERSION, automatic_route_allowed: false,
+      primary_gate: gate, blocking_gates: [gate] };
   }
   const effectivePolicyResult = asObject(normalizedResult.policyResult || policyResult);
   const action = policyDecisionAction(effectivePolicyResult);
@@ -159,17 +161,19 @@ export function evaluateClassificationRouteSafety({
   const autoThreshold = policyCandidate
     ? normalizePolicyDecisionThresholds(policyCandidate).autoClassifyThreshold
     : null;
+  const isRemembered = isRememberedPlacementMethod(normalizedResult.method);
   const needsThresholdReview = Boolean(
     normalizedResult.library &&
     normalizedResult.method !== 'policy_auto' &&
+    !isRemembered &&
     (typeof autoThreshold !== 'number' || routeScore === null || routeScore < autoThreshold),
   );
   const gates = [];
 
-  if (normalizedResult.method === CONSENSUS_ROUTE_METHOD && !hasCandidateConsensusReceipt(normalizedResult)) {
-    gates.push(buildGate(CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.CONSENSUS_PROVENANCE_REQUIRED,
-      'Fresh comparison required', 'This comparison no longer has current automatic-routing evidence. Reclassify or choose a destination.',
-      'Fresh comparison required'));
+  if (isRemembered && !hasRememberedPlacementReceipt(normalizedResult)) {
+    gates.push(buildGate(CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.REMEMBERED_PLACEMENT_PROVENANCE_REQUIRED,
+      'Earlier decision could not be verified', 'The earlier decision for this title could not be verified, so confirm the destination or choose another.',
+      'Earlier decision could not be verified'));
   }
 
   if (requiresProviderRecoveryReview(normalizedResult)) {

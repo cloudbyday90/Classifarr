@@ -115,7 +115,7 @@ The RAG surface was recently consolidated. For new integrations, prefer these en
 ### Status and Configuration
 
 - `GET /api/rag/status` — current RAG status, embedding availability, and text/image provider state
-- `GET /api/rag/backfill/status` — normalized manual/idle/scheduled backfill status
+- `GET /api/rag/backfill/status` — normalized manual/idle/scheduled backfill status. `textUpdate` describes the background update of titles stored with older similar-title text: `status` (`off`, `complete`, `running`, `waiting`, `paused` or `unknown`), `reason` when off or waiting, `total`, `done`, `remaining`, `progress`, `skipped`, `lastError`, `retryAt`, `usesRemoteProvider`, `controls`, `presentation` and `keywordSearch` (`status` `complete`, `running`, `waiting` or `unknown`, `checked`, `total`, `lastError`), the one-time update of stored keyword search text, which uses no provider and cannot be paused. `latestRun` never reports either update
 - `GET /api/rag/backfill/config` — canonical backfill configuration read
 - `PUT /api/rag/backfill/config` — canonical backfill configuration write
 
@@ -138,6 +138,8 @@ The RAG surface was recently consolidated. For new integrations, prefer these en
 - `POST /api/rag/backfill/manual/pause` — pause the active manual run
 - `POST /api/rag/backfill/manual/resume` — resume a paused manual run
 - `POST /api/rag/backfill/manual/clear` — clear the current manual run state
+- `POST /api/rag/backfill/text-update/pause` — pause the similar-title data update; the pause survives a restart. Returns `{ success, status }` with the `textUpdate` shape above
+- `POST /api/rag/backfill/text-update/resume` — resume it, or retry at once after failures. Same response
 
 ---
 

@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 
+import { CLASSIFICATION_METHODS } from '../constants/classificationMethods.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
@@ -242,6 +243,21 @@ export function registerHistoryRoutes(router, { db }) {
         total,
         totalPages: Math.ceil(total / normalizedLimit),
       },
+    });
+  }));
+
+  router.get('/history-methods', asyncHandler(async (_req, res) => {
+    const earlierMethods = CLASSIFICATION_METHODS.filter((method) => !method.produced).map((method) => method.value);
+    const saved = await db.query(
+      'SELECT DISTINCT method FROM classification_history WHERE method = ANY($1::text[])',
+      [earlierMethods]
+    );
+    const stillInHistory = new Set(saved.rows.map((row) => row.method));
+
+    res.json({
+      methods: CLASSIFICATION_METHODS
+        .filter((method) => method.produced || stillInHistory.has(method.value))
+        .map(({ value, label }) => ({ value, label })),
     });
   }));
 

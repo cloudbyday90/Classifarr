@@ -25,7 +25,6 @@ const mockEmbeddingService = createServiceStubs(['generateAndStore', 'isProvider
   isProviderBusyError: jest.fn().mockReturnValue(false),
 });
 const mockClassificationOutcomeService = createServiceStubs(['recordOutcome']);
-const mockContentTypeAnalyzer = createServiceStubs(['analyze']);
 const mockRagLogger = createServiceStubs(['logStageEvent', 'logOperation']);
 const mockRagGraphExtractor = createServiceStubs(['extract'], {
   extract: jest.fn().mockReturnValue({
@@ -47,8 +46,6 @@ jest.unstable_mockModule('../config/database.mjs', () => createNamedMockModule('
 jest.unstable_mockModule('../services/embeddingService.mjs', () => createNamedMockModule('embeddingService', mockEmbeddingService));
 
 jest.unstable_mockModule('../services/classificationOutcomeService.mjs', () => createNamedMockModule('classificationOutcomeService', mockClassificationOutcomeService));
-
-jest.unstable_mockModule('../services/contentTypeAnalyzer.mjs', () => createNamedMockModule('contentTypeAnalyzer', mockContentTypeAnalyzer));
 
 jest.unstable_mockModule('../utils/ragLogger.mjs', () => createNamedMockModule('ragLogger', mockRagLogger));
 

@@ -2,6 +2,7 @@
 import { isPolicyDeclaredNativePurposeRule } from './policyDeclaredPurposeProvenance.mjs';
 import { normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
 import { keywordMatchesTerm } from './policyEngineUtils.mjs';
+import { checkGenreRequirement, createGenreMatcher, GENRE_REQUIREMENT_IDS, isGenrePresent } from './policyGenreRules.mjs';
 
 const signals = new Set(['genres', 'keywords', 'studios', 'media_type']);
 const operators = new Set(['require_any', 'require_all', 'include', 'prefer']);
@@ -27,8 +28,8 @@ export function readNativePurposePositiveRule(rule) {
 
 function termMatcher(signalType, item) {
   if (signalType === 'genres') {
-    const genres = normalizeMetadataListLower(item.genres);
-    return term => genres.includes(term);
+    const matchGenre = createGenreMatcher(item);
+    return term => isGenrePresent(matchGenre(term));
   }
   if (signalType === 'keywords') {
     const keywords = normalizeMetadataListLower(item.keywords);
@@ -48,6 +49,13 @@ function termMatcher(signalType, item) {
   return term => mediaType === term;
 }
 
+/** Required genres that cannot be read or checked: neither a match nor a mismatch. An unrecognised name is absent. */
+function hasUndecidedGenres({ signalType, operator, terms }, item) {
+  if (signalType !== 'genres' || operator === 'prefer') return false;
+  const requirement = checkGenreRequirement(terms, createGenreMatcher(item), { all: operator === 'require_all' });
+  return requirement === GENRE_REQUIREMENT_IDS.UNKNOWN || requirement === GENRE_REQUIREMENT_IDS.NOT_CHECKABLE;
+}
+
 /** Null preserves legacy execution; a recognized rule with bad item data scores zero. */
 export function evaluateNativePurposePositiveRule(rule, item = {}) {
   const definition = readNativePurposePositiveRule(rule);
@@ -55,6 +63,10 @@ export function evaluateNativePurposePositiveRule(rule, item = {}) {
   const { signalType, operator, terms, evidenceMode, requiredTerms } = definition;
   try {
     const matches = termMatcher(signalType, item);
+    if (hasUndecidedGenres(definition, item)) {
+      // Neutral, whatever the weight: 50 never counts as a match.
+      return { score: 50, evidenceMode, requiredTerms, matchedRequiredTerms: requiredTerms.filter(matches) };
+    }
     const count = terms.filter(matches).length;
     let score;
     if (operator === 'prefer') score = count === 0 && evidenceMode === 'identity' ? 0 : 50 + (count / terms.length) * 30;

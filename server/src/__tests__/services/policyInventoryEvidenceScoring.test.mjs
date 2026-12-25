@@ -6,16 +6,13 @@ import { projectRankedPolicyCandidates } from '../../services/policyCandidateRan
 import { projectPolicyCandidateDecision } from '../../services/policyCandidateDecisionProjection.mjs';
 import { evaluateItem } from '../../services/policyEngineEvaluation.mjs';
 import { policyDecisionBuilder } from '../../services/policyDecisionBuilder.mjs';
-import { consensusFixture } from '../fixtures/policyCandidateConsensusFixture.mjs';
-import { consensusDependencies } from '../fixtures/policyCandidateConsensusFixture.mjs';
-import { createPolicyCandidateConsensusService } from '../../services/policyCandidateConsensusService.mjs';
-import { hasCandidateConsensusReceipt } from '../../services/policyCandidateConsensusReceipt.mjs';
+import { adjudicationFixture } from '../fixtures/policyCandidateAdjudicationFixture.mjs';
 import { buildPolicyCandidateAdjudicationContract } from '../../services/policyCandidateAdjudicationContract.mjs';
 import { finalizePolicyCandidateAdjudication } from '../../services/policyCandidateAdjudicationResult.mjs';
 import { projectInventoryRankingShadow } from '../../services/inventoryRankingShadow.mjs';
 
 function setup(score = 75) {
-  const fixture = consensusFixture();
+  const fixture = adjudicationFixture();
   const policies = fixture.libraries.map(library => ({ id: library.id, library_id: library.id,
     library_media_type: 'movie', enabled: true, trust_rag: true, rag_weight: .15 }));
   const evaluations = policies.map(policy => ({ policy_id: policy.id, library_id: policy.library_id,
@@ -48,26 +45,17 @@ test('retains 75 instead of discounting to 45; does not add a similarity/confide
   expect(input.retriever.retrieve).toHaveBeenCalledTimes(1);
 });
 
-test('new automatic-band eligibility still requires local consensus, not a direct auto route', async () => {
+test('a score raised into the automatic band by inventory evidence still asks, never routes directly', async () => {
   const input = setup(90);
   const ranked = projectRankedPolicyCandidates(await input.service.apply(input));
-  expect(projectPolicyCandidateDecision({ ranked })).toMatchObject({ action: 'prompt_select',
+  const decision = projectPolicyCandidateDecision({ ranked });
+  expect(decision).toMatchObject({ action: 'prompt_select',
     top: { score: 90, auto_classify_threshold: 85 }, decisionDiagnostics: null });
-});
-
-test('learned score reaches consensus only with unchanged policy evidence and a valid local proposal', async () => {
-  const scoring = setup(90);
-  const ranked = projectRankedPolicyCandidates(await scoring.service.apply(scoring));
-  const input = consensusFixture();
-  input.policyResult = policyDecisionBuilder.buildPolicyDecision(projectPolicyCandidateDecision({ ranked }));
-  input.contract = buildPolicyCandidateAdjudicationContract({ policyResult: input.policyResult, libraries: input.libraries, mediaType: 'movie' });
-  input.result = finalizePolicyCandidateAdjudication(input);
-  expect(hasCandidateConsensusReceipt(input.result)).toBe(false);
-  const service = createPolicyCandidateConsensusService(consensusDependencies(input));
-  expect(hasCandidateConsensusReceipt(await service.resolve(input), { metadata: input.metadata })).toBe(true);
-  const stale = createPolicyCandidateConsensusService({ ...consensusDependencies(input),
-    readPolicy: async () => ({ ...input.policyResult, ranked: projectRankedPolicyCandidates(scoring.evaluations) }) });
-  expect(await stale.resolve(input)).toBe(input.result);
+  const policyResult = policyDecisionBuilder.buildPolicyDecision(decision);
+  const proposal = adjudicationFixture();
+  const contract = buildPolicyCandidateAdjudicationContract({ policyResult, libraries: proposal.libraries, mediaType: 'movie' });
+  expect(finalizePolicyCandidateAdjudication({ ...proposal, policyResult, contract }))
+    .toMatchObject({ method: 'policy_candidate_adjudication', needs_clarification: true, library: { id: 2 } });
 });
 
 test.each([

@@ -43,6 +43,13 @@ describe('ragBackfillHelpers', () => {
             }),
             loadConfig: jest.fn()
         },
+        embeddingTextRebuildService: {
+            getStatus: jest.fn().mockResolvedValue({ status: 'complete', total: 3, done: 3, remaining: 0 })
+        },
+        searchTextRefreshService: {
+            getStatus: jest.fn().mockResolvedValue({ status: 'waiting', checked: 1, total: 3, lastError: null })
+        },
+        presentTextRebuildStatus: jest.fn((status) => ({ type: 'text_update', ...status })),
         presentEmbeddingAvailability: jest.fn((payload) => ({ presented: true, ...payload })),
         presentManualBackfillStatus: jest.fn((status) => ({ type: 'manual', ...status })),
         presentIdleBackfillStatus: jest.fn((status, availability) => ({ type: 'idle', status, availability })),
@@ -52,6 +59,13 @@ describe('ragBackfillHelpers', () => {
 
     test('parseManualBackfillStartOptions accepts limit as batchSize alias', () => {
         expect(parseManualBackfillStartOptions({ limit: '25' })).toEqual({ batchSize: 25 });
+    });
+
+    test('the similar-title data update is presented from its own service', async () => {
+        await expect(buildHelpers().getTextRebuildStatusPayload()).resolves.toEqual({
+            type: 'text_update', status: 'complete', total: 3, done: 3, remaining: 0,
+            keywordSearch: { status: 'waiting', checked: 1, total: 3, lastError: null }
+        });
     });
 
     test('parseManualBackfillStartOptions rejects non-positive batch sizes', () => {
@@ -331,6 +345,7 @@ describe('ragBackfillHelpers', () => {
                 latestRun: { id: 9, type: 'idle', status: 'completed' },
                 startupRecoveryEligible: false,
             }),
+            getTextRebuildStatusPayload: jest.fn().mockResolvedValue({ status: 'running', remaining: 5 }),
             parseManualBackfillStartOptions,
             resolvePresentedBackfillStatuses: jest.fn().mockResolvedValue({
                 embeddingAvailability: { status: 'online' },
@@ -346,6 +361,10 @@ describe('ragBackfillHelpers', () => {
                 }))
                 .mockRejectedValueOnce(new Error('update failed'))
         };
+        const embeddingTextRebuildService = {
+            pause: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('update pause failed')),
+            resume: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('update resume failed'))
+        };
         const presentManualBackfillStatus = jest.fn((status, availability) => ({
             state: status.state,
             availability
@@ -359,6 +378,7 @@ describe('ragBackfillHelpers', () => {
             logger,
             embeddingService,
             manualBackfillService,
+            embeddingTextRebuildService,
             presentManualBackfillStatus,
             helpers
         });
@@ -392,10 +412,21 @@ describe('ragBackfillHelpers', () => {
         });
         expect((await request(app).post('/rag/backfill/manual/clear').expect(500)).body.message).toBe('clear failed');
 
+        for (const action of ['pause', 'resume']) {
+            await request(app).post(`/rag/backfill/text-update/${action}`).expect(200, {
+                success: true,
+                status: { status: 'running', remaining: 5 }
+            });
+            expect(embeddingTextRebuildService[action]).toHaveBeenCalledTimes(1);
+            expect((await request(app).post(`/rag/backfill/text-update/${action}`).expect(500)).body.message)
+                .toBe(`update ${action} failed`);
+        }
+
         await request(app).get('/rag/backfill/status').expect(200, {
             manual: { state: 'running' },
             idle: { state: 'idle' },
             scheduled: { state: 'scheduled' },
+            textUpdate: { status: 'running', remaining: 5 },
             embeddingAvailability: { status: 'online' },
             pending: 12,
             pendingBreakdown: { text: 3, image: 4, total: 7 },

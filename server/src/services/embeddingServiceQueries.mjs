@@ -8,6 +8,7 @@
 
 import { CLASSIFICATION_POSTER_SQL, classificationPosterJoinSql } from './classificationPosterSelection.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS } from './sourceConflictAuthorityGuard.mjs';
+import { EMBEDDING_TEXT_FORMAT_VERSION } from './embeddingServiceFormatters.mjs';
 
 const POSTER_CONDITION = `${CLASSIFICATION_POSTER_SQL} IS NOT NULL`;
 
@@ -155,7 +156,6 @@ export async function getPendingEmbeddings({ db, logger }, { limit = 10, include
                 ch.id,
                 ch.title,
                 ch.media_type,
-                ch.library_name,
                 ch.metadata,
                 ${needsTextExpr} AS needs_text,
                 ${needsImageExpr} AS needs_image
@@ -171,7 +171,6 @@ export async function getPendingEmbeddings({ db, logger }, { limit = 10, include
             id: row.id,
             title: row.title,
             media_type: row.media_type,
-            library_name: row.library_name,
             needsText: row.needs_text === true,
             needsImage: row.needs_image === true,
             metadata: typeof row.metadata === 'string'
@@ -182,6 +181,50 @@ export async function getPendingEmbeddings({ db, logger }, { limit = 10, include
         logger.error('Failed to get pending embeddings', { error: error.message });
         return [];
     }
+}
+
+/** Counts stored titles and those still built from older text or marked for replacement. */
+export async function getTextRebuildCounts({ db }) {
+    const result = await db.query(`
+        SELECT
+            COUNT(*)::integer AS total,
+            COUNT(*) FILTER (
+                WHERE is_stale IS NOT FALSE OR text_format_version IS DISTINCT FROM $1
+            )::integer AS remaining
+        FROM classification_embeddings
+    `, [EMBEDDING_TEXT_FORMAT_VERSION]);
+    const total = Number(result.rows[0]?.total) || 0;
+    const remaining = Number(result.rows[0]?.remaining) || 0;
+    return { total, remaining, done: total - remaining };
+}
+
+/**
+ * Lists titles whose vector needs rebuilding. Rows hidden from search come
+ * first. The rest follow a fixed hash order, so while old and new vectors are
+ * mixed no library, age group or media type is finished ahead of the others.
+ */
+export async function getOutdatedEmbeddingIds({ db }, { limit, excludedIds = [] }) {
+    const result = await db.query(`
+        SELECT classification_id
+        FROM classification_embeddings
+        WHERE (is_stale IS NOT FALSE OR text_format_version IS DISTINCT FROM $1)
+          AND classification_id <> ALL($2::bigint[])
+        ORDER BY (is_stale IS NOT FALSE) DESC, md5(classification_id::text)
+        LIMIT $3
+    `, [EMBEDDING_TEXT_FORMAT_VERSION, excludedIds, limit]);
+    return result.rows.map(row => row.classification_id);
+}
+
+/** Reads the current metadata of one title just before its text is built. */
+export async function getEmbeddingSource({ db }, classificationId) {
+    const result = await db.query(
+        'SELECT title, media_type, metadata FROM classification_history WHERE id = $1',
+        [classificationId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    const metadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    return { ...metadata, title: row.title, media_type: row.media_type };
 }
 
 export async function hasMinimumEmbeddings({ db, embeddingRouter }) {

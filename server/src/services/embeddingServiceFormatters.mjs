@@ -44,11 +44,20 @@ export function extractNames(items, limit = 3) {
 }
 
 /**
- * Formats one media representation for embedding. Historical embedding writes
- * retain their existing default, while offline studies can deliberately remove
- * the prior classification label instead of claiming an ablation happened.
+ * Version of the text that formatForEmbedding produces for stored rows. Raise it
+ * whenever that text changes, so rows built from older text are rebuilt in the
+ * background. Version 2 and earlier rows (stored without a version) ended with
+ * the name of the library the title was placed in; version 3 does not.
  */
-export function formatForEmbedding(metadata, { includeClassificationLabel = true } = {}) {
+export const EMBEDDING_TEXT_FORMAT_VERSION = 3;
+
+/**
+ * Formats one media representation for embedding. The text describes the title
+ * only: a library name would pull similar-title results toward whatever that
+ * library is called. Offline studies can ask for the old label explicitly to
+ * measure its effect; nothing they build is stored.
+ */
+export function formatForEmbedding(metadata, { includeClassificationLabel = false } = {}) {
     const parts = [];
 
     if (metadata.title) {
@@ -126,9 +135,4 @@ export function formatForEmbedding(metadata, { includeClassificationLabel = true
     }
 
     return parts.join(' | ').trim();
-}
-
-/** Produces the exact formatter variant used for a label-free study condition. */
-export function formatForEmbeddingWithoutClassificationLabel(metadata) {
-    return formatForEmbedding(metadata, { includeClassificationLabel: false });
 }

@@ -7,6 +7,7 @@
  */
 import * as defaultDb from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { latestOperatorLibrarySql } from './classificationEvidenceQueries.mjs';
 
 const logger = createLogger('classificationLearnedCorrectionsService');
 
@@ -24,6 +25,15 @@ export class ClassificationLearnedCorrectionsService {
         `SELECT corrected_library_id, corrected_by, title, created_at, user_note
          FROM learned_corrections
          WHERE tmdb_id = $1 AND media_type = $2
+           AND corrected_library_id = ${latestOperatorLibrarySql('learned_corrections', { library: 'corrected_library_id', savedAt: 'created_at' })}
+           AND NOT EXISTS (
+             SELECT 1 FROM classification_evidence newer
+              WHERE newer.scope = 'item_exact'
+                AND newer.tmdb_id = learned_corrections.tmdb_id
+                AND newer.media_type = learned_corrections.media_type
+                AND newer.status = 'active'
+                AND newer.provenance = 'human_confirmed'
+                AND newer.updated_at > learned_corrections.created_at)
          ORDER BY created_at DESC LIMIT 1`,
         [tmdbId, mediaType]
       );

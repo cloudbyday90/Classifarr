@@ -8,7 +8,7 @@
  * (at your option) any later version.
  */
 
-import { scoreNativeIntentRules } from './policyNativeIntentRuleScoring.mjs';
+import { scoreNativeIntentRules, scoreNativePurposeRules } from './policyNativeIntentRuleScoring.mjs';
 import { recordNativeIntentContribution } from './policyNativeIntentContribution.mjs';
 import {
   evaluatePolicyConstraints,
@@ -75,11 +75,13 @@ function buildResult({
   constraintDiagnostics = null,
   eligible = false,
   admissionBasis = null,
+  restsOnUncheckedRule = false,
 } = {}) {
   return {
     statusId,
     eligible,
     ...(admissionBasis ? { admissionBasis } : {}),
+    ...(restsOnUncheckedRule ? { restsOnUncheckedRule } : {}),
     score: Math.max(0, Math.min(score, FORMULA_CONFIDENCE_CAP)),
     purposeScore: Math.max(0, Math.min(purposeScore, FORMULA_CONFIDENCE_CAP)),
     helpfulBoost,
@@ -100,7 +102,11 @@ export function evaluateNativePolicyIntent(policy = {}, item = {}) {
   const finish = input => {
     const runtime = buildResult(input);
     const result = { ...runtime, purposeEvidence: buildPolicyPurposeMatchEvidence({ policy, item, runtime,
-      scoreDeclaredRules: rules => scoreNativeIntentRules(rules, item, contract.review_behavior?.combination_mode || policy.combination_mode) }) };
+      scoreDeclaredRules: rules => {
+        const { score, restsOnUncheckedRule } = scoreNativePurposeRules(rules, item,
+          contract.review_behavior?.combination_mode || policy.combination_mode);
+        return restsOnUncheckedRule ? null : score;
+      } }) };
     return recordNativeIntentContribution(result, policy, item);
   };
 
@@ -141,14 +147,13 @@ export function evaluateNativePolicyIntent(policy = {}, item = {}) {
   const combinationMode = contract.review_behavior?.combination_mode || policy.combination_mode;
   const inferredRules = contract.purpose.filter(isInferredProfilePurposeRule);
   const requiredRules = contract.purpose.filter(rule => !isInferredProfilePurposeRule(rule));
-  const purposeScore = scoreNativeIntentRules(contract.purpose, item, combinationMode);
-  const requiredScore = scoreNativeIntentRules(requiredRules, item, combinationMode);
+  const purposeScore = scoreNativePurposeRules(contract.purpose, item, combinationMode).score;
+  const required = scoreNativePurposeRules(requiredRules, item, combinationMode);
   const inferredScopeMatches = ['movie', 'tv'].includes(item.media_type) &&
     policy.library_media_type === item.media_type && inferredRules.every(rule =>
       rule.signal_type !== 'media_type' || rule.values.require_any.includes(item.media_type));
   if ((inferredRules.length > 0 && !inferredScopeMatches) ||
-      (requiredRules.length > 0 && requiredScore <= 50) ||
-      (inferredRules.length === 0 && purposeScore <= 50)) {
+      (requiredRules.length > 0 && !required.admitted)) {
     return finish({
       statusId: POLICY_NATIVE_INTENT_RUNTIME_STATUS_IDS.PURPOSE_NOT_MATCHED,
       purposeScore,
@@ -174,5 +179,6 @@ export function evaluateNativePolicyIntent(policy = {}, item = {}) {
     constraintDiagnostics,
     eligible: true,
     admissionBasis: inferredRules.length > 0 ? INFERRED_PURPOSE_ADMISSION : null,
+    restsOnUncheckedRule: required.restsOnUncheckedRule,
   });
 }

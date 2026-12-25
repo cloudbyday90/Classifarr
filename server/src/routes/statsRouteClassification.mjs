@@ -2,7 +2,12 @@ import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { sendData } from '../utils/responseHelpers.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
 import { getClassificationQueueHealth } from '../services/classificationQueueStatsService.mjs';
+import {
+  CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS,
+  CLASSIFICATION_DETERMINISTIC_AI_MODE_VERSION,
+} from '../services/classificationDeterministicAiMode.mjs';
 
+const { INVALID_POLICY_DESTINATION, POLICY_RESULT_MISSING } = CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS;
 function createStatsHelpers(db) {
   async function getOverallStats() {
     const result = await db.query(`
@@ -150,6 +155,35 @@ function createStatsHelpers(db) {
     };
   }
 
+  /** Requests that went straight to an operator decision because no policy could propose a library. */
+  async function getRequestsWithoutPolicyCandidate() {
+    const result = await db.query(`
+      SELECT reason, COUNT(*)::integer AS count,
+        COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '30 days')::integer AS last_30d
+      FROM (
+        SELECT history.created_at, CASE
+          WHEN decision.mode->>'reason_code' = $3 THEN $3
+          WHEN capture.reason_id IN ('no_active_policies', 'no_compatible_policies') THEN capture.reason_id
+          WHEN capture.reason_id IN ('complete', 'pool_overflow', 'payload_overflow', 'capture_invalid')
+            THEN 'no_qualifying_evaluations'
+          ELSE 'not_recorded' END AS reason
+        FROM classification_history history
+        CROSS JOIN LATERAL (
+          SELECT history.metadata #> '{classification_details,deterministic_ai_mode}' AS mode
+        ) decision
+        LEFT JOIN classification_policy_evaluation_captures capture ON capture.classification_id = history.id
+        WHERE decision.mode->>'version' = $1
+          AND decision.mode->>'candidate_count' = '0'
+          AND decision.mode->>'reason_code' IN ($2, $3)
+          AND decision.mode->>'policy_action' IS DISTINCT FROM 'auto_classify'
+      ) requests
+      GROUP BY reason
+      ORDER BY count DESC, reason
+    `, [CLASSIFICATION_DETERMINISTIC_AI_MODE_VERSION, INVALID_POLICY_DESTINATION, POLICY_RESULT_MISSING]);
+
+    return result.rows;
+  }
+
   return {
     getOverallStats,
     getStatsByLibrary: async function getStatsByLibrary() {
@@ -172,6 +206,7 @@ function createStatsHelpers(db) {
     getQueueHealth,
     getDailyStats,
     getAiRepairTelemetry,
+    getRequestsWithoutPolicyCandidate,
   };
 }
 
@@ -184,6 +219,7 @@ export function registerClassificationStatsRoutes(router, { db }) {
     getQueueHealth,
     getDailyStats,
     getAiRepairTelemetry,
+    getRequestsWithoutPolicyCandidate,
   } = createStatsHelpers(db);
 
   router.get('/', asyncHandler(async (_req, res) => {
@@ -195,7 +231,9 @@ export function registerClassificationStatsRoutes(router, { db }) {
   }));
 
   router.get('/detailed', asyncHandler(async (_req, res) => {
-    const [overall, byLibrary, byMethod, confidenceDistribution, queueHealth, daily, aiTelemetry] = await Promise.all([
+    const [
+      overall, byLibrary, byMethod, confidenceDistribution, queueHealth, daily, aiTelemetry, withoutPolicyCandidate,
+    ] = await Promise.all([
       getOverallStats(),
       getStatsByLibrary(),
       getStatsByMethod(),
@@ -203,6 +241,7 @@ export function registerClassificationStatsRoutes(router, { db }) {
       getQueueHealth(),
       getDailyStats(30),
       getAiRepairTelemetry(),
+      getRequestsWithoutPolicyCandidate(),
     ]);
 
     return sendData(res, {
@@ -213,6 +252,7 @@ export function registerClassificationStatsRoutes(router, { db }) {
       queueHealth,
       daily,
       aiTelemetry,
+      withoutPolicyCandidate,
     });
   }));
 

@@ -144,8 +144,8 @@ to the 255-call benchmark denominators.
 
 ## Recommendation and next component
 
-Follow-up: [learned-evidence live routing](learned-evidence-live-routing-design.md)
-connects this candidate admission work to fresh, bounded routing qualification.
+Updated 2026-12-24: the automatic route that followed this work was removed. An
+admitted comparison ends as a proposal in the operator's question.
 
 Keep explicit boundaries ahead of retrieval, but use learned library contents
 to compare destinations rather than asking users to declare every library's

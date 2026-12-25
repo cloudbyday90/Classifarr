@@ -57,15 +57,13 @@ export async function runScheduledBackfillLoop(deps) {
           generationResult = await embeddingService.generateAndStore(item.id, {
             ...item.metadata,
             title: item.title,
-            media_type: item.media_type,
-            library_name: item.library_name
+            media_type: item.media_type
           });
         } else if (item.needsImage) {
           generationResult = await embeddingService.generateImageEmbedding(item.id, {
             ...item.metadata,
             title: item.title,
-            media_type: item.media_type,
-            library_name: item.library_name
+            media_type: item.media_type
           });
         }
 

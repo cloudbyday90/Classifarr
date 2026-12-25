@@ -90,8 +90,41 @@ describe('PolicyEngine.scoreCertification', () => {
     expect(policyEngine.scoreCertification({ mode: 'max', max: 'UNRATED' }, { certification: 'PG' })).toBe(50);
   });
 
-  test('returns 0 when item has no certification', () => {
-    expect(policyEngine.scoreCertification({ mode: 'include', include: ['PG'] }, {})).toBe(0);
+  test.each([
+    ['is missing', {}],
+    ['is "not rated"', { certification: 'NR' }],
+    ['is not recognised', { certification: 'XX-UNKNOWN' }],
+  ])('stays neutral in every mode when the rating %s', (_name, item) => {
+    expect(policyEngine.scoreCertification({ mode: 'include', include: ['PG'] }, item)).toBe(50);
+    expect(policyEngine.scoreCertification({ mode: 'exclude', exclude: ['R'] }, item)).toBe(50);
+    expect(policyEngine.scoreCertification({ mode: 'max', max: 'PG' }, item)).toBe(50);
+  });
+
+  test('an empty list stays decided: nothing is included and nothing is excluded', () => {
+    expect(policyEngine.scoreCertification({ mode: 'include', include: [] }, { certification: 'NR' })).toBe(0);
+    expect(policyEngine.scoreCertification({ mode: 'exclude', exclude: [] }, { certification: 'NR' })).toBe(100);
+  });
+
+  test.each([
+    ['0', 'DE', 100], ['6', 'DE', 100], ['12', 'DE', 100], ['16', 'DE', 0], ['L', 'BR', 100], ['18', 'BR', 0],
+    ['U', 'GB', 100], ['18', 'GB', 0], ['de/16', undefined, 0], ['DE-6', undefined, 100],
+  ])('max mode reads the rating %s from %s against a US limit', (certification, certification_country, expected) => {
+    expect(policyEngine.scoreCertification({ mode: 'max', max: 'PG-13' },
+      { media_type: 'movie', certification, certification_country })).toBe(expected);
+  });
+
+  test('a US list understands ratings from another country', () => {
+    const family = { mode: 'include', include: ['G', 'PG'] };
+    expect(policyEngine.scoreCertification(family, { media_type: 'movie', certification: '0', certification_country: 'DE' })).toBe(100);
+    expect(policyEngine.scoreCertification(family, { media_type: 'movie', certification: '18', certification_country: 'DE' })).toBe(0);
+  });
+
+  test.each([
+    ['an adults-only', ['R', 'NC-17', 'TV-MA'], 'TV-14'], ['a young-adult', ['PG-13', 'R', 'TV-14'], 'TV-MA'],
+    ['a teen', ['PG', 'PG-13', 'TV-PG', 'TV-14'], 'TV-Y7'], ['an older-kids', ['PG', 'TV-PG'], 'TV-Y7'],
+  ])('%s list %j that names both US systems gives a series rated %s no points', (_name, include, certification) => {
+    expect(policyEngine.scoreCertification({ mode: 'include', include },
+      { media_type: 'tv', certification, certification_country: 'US' })).toBe(0);
   });
 
   test('returns 0 on unknown mode', () => {
@@ -106,8 +139,57 @@ describe('PolicyEngine.scoreCertification', () => {
 describe('PolicyEngine.scoreGenres', () => {
   const anyItem = (genres) => ({ genres });
 
-  test('returns 0 when required genres are missing and item has no genres', () => {
-    expect(policyEngine.scoreGenres({ require_any: ['Drama'] }, anyItem([]))).toBe(0);
+  test('stays neutral when the item has no readable genres', () => {
+    expect(policyEngine.scoreGenres({ require_any: ['Drama'] }, anyItem([]))).toBe(50);
+    expect(policyEngine.scoreGenres({ require_all: ['Drama'] }, { genre_ids: [] })).toBe(50);
+    expect(policyEngine.scoreGenres({ require_any: ['Drama'], prefer: ['Eigenes Genre'] },
+      anyItem(['Eigenes Genre']))).toBe(50);
+  });
+
+  test('compares genres by TMDB ID, whatever language or spelling either side uses', () => {
+    const film = { media_type: 'movie', genres: ['Science-Fiction', 'Komödie'], genre_ids: [878, 35] };
+    for (const name of ['Science Fiction', 'Sci-Fi', 'sci fi', 'Ciencia ficción', 'Comedy', 'Comédie']) {
+      expect(policyEngine.scoreGenres({ require_any: [name] }, film)).toBe(80);
+      expect(policyEngine.scoreGenres({ exclude: [name] }, film)).toBe(0);
+    }
+    expect(policyEngine.scoreGenres({ require_any: ['Horreur'] }, film)).toBe(0);
+    expect(policyEngine.scoreGenres({ require_all: ['Sci-Fi', 'Comedy'] }, film)).toBe(100);
+  });
+
+  test('still matches a name TMDB does not know by its exact text', () => {
+    expect(policyEngine.scoreGenres({ require_any: ['Eigenes Genre'] }, anyItem(['eigenes genre']))).toBe(80);
+    expect(policyEngine.scoreGenres({ exclude: ['Eigenes Genre'] }, anyItem(['eigenes genre']))).toBe(0);
+  });
+
+  describe('series', () => {
+    const series = { media_type: 'tv', genres: ['Sci-Fi & Fantasy', 'Drama'], genre_ids: [10765, 18] };
+
+    test('a combined genre meets a requirement for one of its parts', () => {
+      expect(policyEngine.scoreGenres({ require_any: ['Fantasy'] }, series)).toBe(80);
+      expect(policyEngine.scoreGenres({ require_any: ['Action'] }, series)).toBe(0);
+    });
+
+    test('a combined genre does not trigger an exclusion of one of its parts', () => {
+      expect(policyEngine.scoreGenres({ exclude: ['Fantasy'] }, series)).toBe(50);
+      expect(policyEngine.scoreGenres({ exclude: ['Sci-Fi & Fantasy'] }, series)).toBe(0);
+    });
+
+    test('genres TMDB does not have for series are neutral, and never confirm a rule', () => {
+      expect(policyEngine.scoreGenres({ require_any: ['Horror', 'Thriller'] }, series)).toBe(50);
+      expect(policyEngine.scoreGenres({ require_any: ['Horror'], prefer: ['Drama'] }, series)).toBe(50);
+      expect(policyEngine.scoreGenres({ require_all: ['Horror', 'Drama'] }, series)).toBe(50);
+      expect(policyEngine.scoreGenres({ require_all: ['Horror', 'Crime'] }, series)).toBe(0);
+      expect(policyEngine.scoreGenres({ require_any: ['Horror', 'Crime'] }, series)).toBe(0);
+      expect(policyEngine.scoreGenres({ exclude: ['Horror'] }, series)).toBe(50);
+    });
+
+    test('a required name nobody recognises is not met', () => {
+      expect(policyEngine.scoreGenres({ require_any: ['Cosy evenings'] }, series)).toBe(0);
+      expect(policyEngine.scoreGenres({ require_any: ['Cosy evenings', 'Horror'], prefer: ['Drama'] }, series)).toBe(0);
+      expect(policyEngine.scoreGenres({ require_all: ['Cosy evenings', 'Drama'] }, series)).toBe(0);
+      expect(policyEngine.scoreGenres({ require_any: ['Cosy evenings', 'Drama'] }, series)).toBe(80);
+      expect(policyEngine.scoreGenres({ exclude: ['Cosy evenings'] }, series)).toBe(50);
+    });
   });
 
   test('returns 50 when item has no genres and config is advisory-only', () => {

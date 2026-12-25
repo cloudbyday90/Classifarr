@@ -6,7 +6,18 @@
  * See LICENSE file for details.
  */
 
+// The server describes every state of the similar-title data update. This only
+// fills the moment before its first answer.
+const TEXT_UPDATE_PRESENTATION = {
+  statusLabel: 'Checking',
+  headline: 'Checking similar-title data',
+  detail: 'The status appears here in a moment.',
+  tone: 'neutral'
+}
+
 function buildPresentation(mode, status) {
+  if (mode === 'text_update') return TEXT_UPDATE_PRESENTATION
+
   const modeLabel = mode.charAt(0).toUpperCase() + mode.slice(1)
 
   switch (status) {

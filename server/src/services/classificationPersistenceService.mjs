@@ -12,7 +12,6 @@ import * as db from '../config/database.mjs';
 import { buildClassificationDestinationDecision } from './classificationDestinationDecision.mjs';
 import { getAutomaticRecoveryFailureCode } from './automaticClassificationRecoveryPolicy.mjs';
 import { embeddingService } from './embeddingService.mjs';
-import { contentTypeAnalyzer } from './contentTypeAnalyzer.mjs';
 import * as ragGraphExtractor from './ragGraphExtractor.mjs';
 import { libraryProfileService } from './libraryProfileService.mjs';
 import { createLogger } from '../utils/logger.mjs';
@@ -579,19 +578,12 @@ export class ClassificationPersistenceService {
       );
     }
 
-    if (enrichedMetadata.contentAnalysis && enrichedMetadata.contentAnalysis.bestMatch) {
-      await contentTypeAnalyzer.analyze(enrichedMetadata, classificationId);
-    }
-
     if (status === 'completed' && result.library) {
       const realtimeEnabled = await this.isRealtimeEmbeddingEnabled();
 
       if (realtimeEnabled) {
         try {
-          await embeddingService.generateAndStore(classificationId, {
-            ...enrichedMetadata,
-            library_name: libraryName,
-          });
+          await embeddingService.generateAndStore(classificationId, enrichedMetadata);
         } catch (embedError) {
           if (embedError.message === 'PROVIDER_OFFLINE') {
             logger.debug('[Embedding] Real-time generation deferred: provider unavailable', {
@@ -615,10 +607,7 @@ export class ClassificationPersistenceService {
       } else {
         setImmediate(async () => {
           try {
-            await embeddingService.generateAndStore(classificationId, {
-              ...enrichedMetadata,
-              library_name: libraryName,
-            });
+            await embeddingService.generateAndStore(classificationId, enrichedMetadata);
           } catch (_embedError) {
             logger.debug('Embedding generation deferred', { id: classificationId });
           }

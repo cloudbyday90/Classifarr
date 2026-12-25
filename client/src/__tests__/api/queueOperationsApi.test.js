@@ -104,7 +104,7 @@ describe('queueOperationsApi', () => {
   })
 
   it('preserves the administrator-only library evaluation aggregate in live stats', async () => {
-    const stats = { queue: {}, libraryEvaluation: { version: 'library_evaluation_summary_v1', status: 'unavailable', routingAffected: false } }
+    const stats = { queue: {}, libraryEvaluation: { version: 'library_evaluation_summary_v2', status: 'unavailable', routingAffected: false } }
     mockGetDataRequest.mockResolvedValueOnce(stats)
     expect(await getLiveStats()).toEqual(stats)
     expect(mockGetDataRequest).toHaveBeenCalledWith('/queue/live-stats')
@@ -117,14 +117,6 @@ describe('queueOperationsApi', () => {
     mockGetDataRequest.mockResolvedValueOnce(stats)
     expect(await getLiveStats()).toBe(stats)
     expect(mockGetDataRequest).toHaveBeenCalledWith('/queue/live-stats')
-    expect(mockPost).not.toHaveBeenCalled()
-  })
-
-  it('passes optional guard reasons through the existing read-only endpoint without extra requests', async () => {
-    const stats = { queue: {}, libraryEvaluation: { guardReasons: { item_unusual: 1 } } }
-    mockGetDataRequest.mockResolvedValueOnce(stats)
-    expect(await getLiveStats()).toBe(stats)
-    expect(mockGetDataRequest).toHaveBeenCalledExactlyOnceWith('/queue/live-stats')
     expect(mockPost).not.toHaveBeenCalled()
   })
 

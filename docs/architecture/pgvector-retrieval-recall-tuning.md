@@ -106,6 +106,35 @@ Implemented in follow-up:
 
 - Exact-search recall audit mode. See `docs/architecture/pgvector-recall-audit-mode.md`.
 
+Added 2026-12-24 with row filters on live search:
+
+- A live search returns only rows of the request's media type and leaves out the
+  title being classified. Identity is media type plus TMDB ID. When the request
+  or a stored row has no TMDB ID, the same title and year count as the same
+  title, and an unknown year matches any year. An unknown media type is not
+  filtered, so a missing value never empties the results.
+- These filters run after the HNSW index has chosen neighbours. The iterative
+  scan normally reads on until enough rows pass, but it stops at
+  `hnsw.max_scan_tuples`, and it can be turned off. When a live search returns
+  fewer rows than requested, it is repeated once in the same transaction with
+  `enable_indexscan` off, which is exact. An installation with only a few
+  titles of one media type therefore pays for one exact scan per search of that
+  type.
+- Graph and full-text retrieval apply the same media-type and identity rules.
+- `classification_history.search_text` holds the title, genres and keywords. The
+  library name and the classification method were removed from it: a genre in an
+  expanded query matched every title in a library whose name contains that word.
+  The SQL function `classification_search_text(title, metadata)` is the only
+  definition of this text, for the trigger and for the refresh of older rows.
+- Older rows are refreshed in the background, not by the migration. An update of
+  this table writes to all of its indexes, so one statement over a large table
+  could exceed the migration time limit and stop the app from starting. The app
+  refreshes 200 rows at a time while idle, for at most 45 seconds a minute, and
+  records completion in `backfill_runs` as `search_text_v1`. Until then an older
+  row can still match by library name; every title stays findable. Change the
+  number in that type when the text rule changes again.
+- Held-out studies keep their own exclusions and are not repeated.
+
 Not implemented in this slice:
 
 - Per-library partial/partitioned vector indexes.

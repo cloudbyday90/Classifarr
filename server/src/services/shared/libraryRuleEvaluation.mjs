@@ -103,9 +103,15 @@ function evaluateScalarCondition(fieldValue, operator, rawValue, normalizedValue
     }
 }
 
+/** Every category reported for the item. Without one the value is missing, so no condition on it holds. */
+function detectedCategoryTypes(metadata) {
+    const types = (metadata.contentAnalysis?.detections ?? []).map(({ type }) => type);
+    return types.length > 0 ? types : null;
+}
+
 export function getMetadataRuleFieldValue(metadata, field) {
     if (field === 'content_type') {
-        return metadata.contentAnalysis?.bestMatch?.type;
+        return detectedCategoryTypes(metadata);
     }
 
     return metadata[field];
@@ -145,7 +151,7 @@ export function buildLibraryRuleContext(metadata, { detectEventTypesFromMetadata
         year: metadata.year ? Number.parseInt(metadata.year, 10) : null,
         title: (metadata.title || '').toLowerCase(),
         overview: (metadata.overview || '').toLowerCase(),
-        content_type: metadata.contentAnalysis?.bestMatch?.type || null,
+        content_type: detectedCategoryTypes(metadata),
         event_type: detectEventTypesFromMetadata(metadata),
     };
 }

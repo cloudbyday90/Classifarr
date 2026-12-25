@@ -173,6 +173,7 @@ function createIntegrationDatabaseFacade() {
             RECLASSIFICATION_BATCH: 2022,
             OLLAMA_READINESS_BACKFILL: 2025,
             MANUAL_ROUTING_CHECK: 2028,
+            EMBEDDING_TEXT_REBUILD: 2031,
         },
     };
 }

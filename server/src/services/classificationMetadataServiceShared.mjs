@@ -1,5 +1,8 @@
-import { normalizeMetadataList, normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
+import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata, mergeOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
+import { captureCatalogueMetadata, mergeGenreIds } from '../utils/catalogueMetadata.mjs';
+import { matchText, normalizeText } from '../utils/evidenceTextMatch.mjs';
+import { detectContentCategories } from './contentCategoryDetector.mjs';
 import { requireRequestIdentity } from './requestIdentityNormalization.mjs';
 
 export function parseOverseerrPayload(payload) {
@@ -17,6 +20,7 @@ export function parseOverseerrPayload(payload) {
 	const year = payload.year || payload.media?.year;
 	const existingMetadata = {
 		...captureOrganizationMetadata(payload),
+		...captureCatalogueMetadata(payload),
 		overview: payload.overview,
 		genres: payload.genres,
 		keywords: payload.keywords,
@@ -39,43 +43,33 @@ export function parseOverseerrPayload(payload) {
 }
 
 export function mightBeAnime(metadata) {
-	const keywords = normalizeMetadataListLower(metadata.keywords);
-	const genres = normalizeMetadataListLower(metadata.genres);
-
-	return (
-		keywords.includes('anime') ||
-		metadata.original_language === 'ja' ||
-		genres.includes('anime') ||
-		keywords.some((keyword) => ['shounen', 'shoujo', 'seinen', 'isekai', 'mecha'].includes(keyword))
-	);
+	return detectContentCategories(metadata).detections.some(({ type }) => type === 'anime');
 }
 
+/** An event type is a set of content categories, or a list of terms where no category exists for it. */
+const EVENT_TYPES = Object.freeze({
+	holiday: { categories: ['holiday', 'halloween'] },
+	sports: { terms: ['nfl', 'nba', 'mlb', 'nhl', 'mls', 'fifa', 'super bowl', 'world series', 'olympics', 'championship', 'playoffs'] },
+	ppv: { terms: ['ufc', 'mma', 'boxing', 'wwe', 'wrestling', 'wrestlemania', 'bellator', 'fight night', 'knockout'] },
+	concert: { categories: ['concert'] },
+	standup: { categories: ['standup'] },
+	awards: { terms: ['oscars', 'academy awards', 'emmys', 'golden globes', 'grammys', 'tony awards', 'bafta', 'red carpet'] },
+});
+
 export function detectEventTypesFromMetadata(metadata) {
-	const normalizedKeywords = normalizeMetadataList(metadata.keywords);
-	const normalizedGenres = normalizeMetadataList(metadata.genres);
-	const textToSearch = [
-		metadata.title || '',
-		metadata.overview || '',
-		...normalizedKeywords,
-		...normalizedGenres,
-	].join(' ').toLowerCase();
+	const categories = new Set(detectContentCategories(metadata).detections.map(({ type }) => type));
+	const texts = [
+		metadata.title,
+		metadata.overview,
+		...normalizeMetadataList(metadata.keywords),
+		...normalizeMetadataList(metadata.genres),
+	].map(normalizeText);
 
-	const eventKeywords = {
-		holiday: ['christmas', 'xmas', 'santa', 'halloween', 'thanksgiving', 'easter', 'hanukkah', 'kwanzaa', 'new years eve', 'holiday'],
-		sports: ['nfl', 'nba', 'mlb', 'nhl', 'mls', 'fifa', 'super bowl', 'world series', 'olympics', 'championship', 'playoffs'],
-		ppv: ['ufc', 'mma', 'boxing', 'wwe', 'wrestling', 'wrestlemania', 'bellator', 'fight night', 'knockout'],
-		concert: ['concert', 'live tour', 'music festival', 'live performance', 'symphony', 'orchestra', 'unplugged'],
-		standup: ['stand-up', 'standup', 'comedy special', 'comedian', 'comedy tour', 'roast', 'improv'],
-		awards: ['oscars', 'academy awards', 'emmys', 'golden globes', 'grammys', 'tony awards', 'bafta', 'red carpet'],
-	};
-
-	const matchedTypes = [];
-	for (const [eventType, keywords] of Object.entries(eventKeywords)) {
-		if (keywords.some((keyword) => textToSearch.includes(keyword))) {
-			matchedTypes.push(eventType);
-		}
-	}
-	return matchedTypes;
+	return Object.entries(EVENT_TYPES)
+		.filter(([, { categories: wanted = [], terms = [] }]) => (
+			wanted.some((type) => categories.has(type)) || terms.some((term) => texts.some((text) => matchText(text, term)))
+		))
+		.map(([eventType]) => eventType);
 }
 
 export function mergeMetadataForRecheck(originalMetadata, enrichedMetadata) {
@@ -128,6 +122,7 @@ export function mergeMetadataForRecheck(originalMetadata, enrichedMetadata) {
 	if (shouldReplaceList('genres')) {
 		merged.genres = enrichedMetadata.genres;
 	}
+	Object.assign(merged, mergeGenreIds(originalMetadata, enrichedMetadata));
 	if (shouldReplaceList('keywords')) {
 		merged.keywords = enrichedMetadata.keywords;
 	}

@@ -69,8 +69,10 @@ export function computeProfileScoreDetails(profile, itemMetadata) {
     let score = 0;
     const rating = itemMetadata.certification || itemMetadata.content_rating;
     const mediaType = itemMetadata.media_type || profile.media_type || inferRatingMediaType(profile, rating);
+    // Profiles hold US ratings, so a rating from another country is compared as its US equivalent.
+    const ratingCountry = itemMetadata.certification ? itemMetadata.certification_country : null;
     const normalizedRating = rating
-        ? ratingNormalizer.normalizeRating(rating, mediaType)
+        ? ratingNormalizer.normalizeRatingFromCountry(rating, ratingCountry, mediaType)
         : rating;
     const itemGenres = normalizeMetadataList(itemMetadata.genres);
     const itemKeywords = normalizeMetadataList(itemMetadata.keywords);

@@ -16,7 +16,8 @@ export async function verifyEmbeddingStorageContract(client) {
       id serial PRIMARY KEY, classification_id integer UNIQUE, embedding vector(3), embedding_dims integer,
       provider text, model text, is_stale boolean DEFAULT false, updated_at timestamptz,
       image_embedding vector(2), image_embedding_dims integer, image_provider text, image_model text,
-      image_embedding_hash text, image_embedding_size integer, image_embedding_source_url text
+      image_embedding_hash text, image_embedding_size integer, image_embedding_source_url text,
+      text_format_version smallint
     ) ON COMMIT DROP`);
     await client.query('CREATE INDEX fixture_embedding_hnsw ON classification_embeddings USING hnsw (embedding vector_cosine_ops)');
     const vector = { embedding: [0.1, 0.2, 0.3], dims: 3, provider: 'fixture', model: 'fixture' };

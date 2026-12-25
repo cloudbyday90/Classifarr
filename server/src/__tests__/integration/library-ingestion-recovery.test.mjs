@@ -7,7 +7,7 @@ import { sourcePageFixture, withSourcePageFixtures } from '../helpers/sourcePage
 import { readPlexSourcePage } from '../../services/mediaServers/shared/sourcePage.mjs';
 import { createIdentityHttpFixture, withinIdentityTestDeadline as within } from '../helpers/identityHttpFixture.mjs';
 import { sourceIdentityRecoveryEvidence } from '../../services/sourceIdentityRecoveryEvidence.mjs';
-jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { analyze: async () => ({ analyzed: false }) } }));
+jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { forBatch: async () => () => ({ analyzed: false }) } }));
 const { MediaSyncService } = await import('../../services/mediaSync.mjs');
 const { createMediaSyncOwnership } = await import('../../services/mediaSyncOwnership.mjs');
 const { MediaSourceObservationStore } = await import('../../services/mediaSourceObservationStore.mjs');

@@ -9,6 +9,8 @@
 import { idleBackfillService } from './idleBackfillService.mjs';
 import { scheduledBackfillService } from './scheduledBackfillService.mjs';
 import { manualBackfillService } from './manualBackfillService.mjs';
+import { embeddingTextRebuildService } from './embeddingTextRebuildService.mjs';
+import { classificationSearchTextRefreshService } from './classificationSearchTextRefreshService.mjs';
 import { idleDetector } from '../utils/idleDetector.mjs';
 import { createLogger } from '../utils/logger.mjs';
 
@@ -16,17 +18,21 @@ const logger = createLogger('BackfillOrchestrator');
 
 /**
  * BackfillOrchestrator
- * Coordinates all backfill modes (real-time, idle, scheduled, manual)
+ * Coordinates all backfill modes (real-time, idle, scheduled, manual) and the
+ * background update of embeddings and keyword search text built from older rules
  */
 class BackfillOrchestrator {
     constructor() {
         this.initialized = false;
+        this.stopped = false;        // Set at shutdown: nothing may start after it
         this.idleListener = null;    // Store reference for cleanup
         this.activeListener = null;  // Store reference for cleanup
         this.recoveryTimer = null;
         this.idleBackfillService = idleBackfillService;
         this.scheduledBackfillService = scheduledBackfillService;
         this.manualBackfillService = manualBackfillService;
+        this.embeddingTextRebuildService = embeddingTextRebuildService;
+        this.searchTextRefreshService = classificationSearchTextRefreshService;
     }
 
     isDetectorEffectivelyIdle(detector = idleDetector) {
@@ -53,6 +59,9 @@ class BackfillOrchestrator {
                 });
                 return false;
             }
+            if (this.stopped) {
+                return false;
+            }
 
             logger.info('Attempting idle backfill reconciliation', { reason });
             await this.idleBackfillService.startIdleBackfill();
@@ -63,6 +72,26 @@ class BackfillOrchestrator {
                 error: error.message,
             });
             return false;
+        }
+    }
+
+    /**
+     * Idle work in order: the short one-time refresh of keyword search text, then
+     * titles without any embedding, then a bounded batch of titles whose
+     * embedding was built from older text. A shutdown can arrive while a step is
+     * still finishing, so each step starts only if that has not happened.
+     */
+    async runIdleWork(reason) {
+        const steps = [
+            () => this.searchTextRefreshService.run(),
+            () => this.maybeStartIdleBackfill(reason),
+            () => this.embeddingTextRebuildService.run(),
+        ];
+        for (const step of steps) {
+            if (this.stopped) {
+                return;
+            }
+            await step();
         }
     }
 
@@ -77,7 +106,7 @@ class BackfillOrchestrator {
                 return;
             }
 
-            void this.maybeStartIdleBackfill('idle_watchdog');
+            void this.runIdleWork('idle_watchdog');
         }, 60_000);
 
         if (typeof this.recoveryTimer?.unref === 'function') {
@@ -94,6 +123,7 @@ class BackfillOrchestrator {
         }
 
         logger.info('Initializing backfill orchestrator');
+        this.stopped = false;
 
         // Set cross-references for status checking
         this.idleBackfillService.setManualBackfillService(this.manualBackfillService);
@@ -107,20 +137,13 @@ class BackfillOrchestrator {
         }
 
         // Create and store new listeners
-        this.idleListener = async () => {
-            // Only start idle backfill if manual backfill is not running
-            const manualStatus = await this.manualBackfillService.getStatus();
-            if (!['running', 'cancelling'].includes(manualStatus.status)) {
-                logger.info('System idle, starting idle backfill');
-                this.idleBackfillService.startIdleBackfill().catch(error => {
-                    logger.error('Idle backfill error', { error: error.message });
-                });
-            }
-        };
+        this.idleListener = () => this.runIdleWork('idle');
 
         this.activeListener = () => {
             logger.info('System active, stopping idle backfill');
             this.idleBackfillService.stopIdleBackfill();
+            this.embeddingTextRebuildService.stop();
+            this.searchTextRefreshService.stop();
         };
 
         // Attach listeners
@@ -132,6 +155,10 @@ class BackfillOrchestrator {
 
         // Initialize scheduled backfill
         await this.scheduledBackfillService.initScheduler();
+        if (this.stopped) {
+            this.scheduledBackfillService.stop();
+            return;
+        }
 
         this.initialized = true;
         this.startRecoveryWatchdog();
@@ -144,10 +171,13 @@ class BackfillOrchestrator {
     }
 
     /**
-     * Shutdown orchestrator
+     * Shutdown orchestrator. It does not wait for a title or page in progress:
+     * stored data stays as it was until a replacement is complete, and the next
+     * start continues with whatever remains.
      */
     shutdown() {
         logger.info('Shutting down backfill orchestrator');
+        this.stopped = true;
 
         // Clean up listeners
         if (this.idleListener) {
@@ -167,6 +197,8 @@ class BackfillOrchestrator {
 
         this.idleBackfillService.stopIdleBackfill();
         this.scheduledBackfillService.stop();
+        this.embeddingTextRebuildService.stop();
+        this.searchTextRefreshService.stop();
 
         this.initialized = false;
     }

@@ -7,6 +7,7 @@ import { createCurrentLibraryCandidateRetriever } from './currentLibraryCandidat
 import { readLibraryProfileObservation } from './libraryProfileQueries.mjs';
 import { createLocalDescriptionBenchmarkClient } from './localDescriptionBenchmarkClient.mjs';
 import { projectInventoryDescription } from './inventoryDescriptionProjection.mjs';
+import { readContentCategorySettings } from './contentCategorySettings.mjs';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const POLICY_SHORTLIST_REPLAY_SOURCE_SQL = `WITH latest AS (SELECT DISTINCT ON (media_type, tmdb_id)
@@ -29,6 +30,7 @@ export function createPolicyShortlistReplayRepository({ withTransaction }) {
       const libraries = (await client.query(`SELECT * FROM libraries WHERE is_active=true
         AND media_type IN ('movie','tv') ORDER BY id LIMIT 65`)).rows;
       const rows = (await client.query(POLICY_SHORTLIST_REPLAY_SOURCE_SQL, [seed])).rows;
+      const includeContentCategories = (await readContentCategorySettings(client)).in_ai_prompts;
       if (rows.length > 300 || libraries.length > 64) throw new Error('policy_replay_source_budget');
       const cases = rows.flatMap(row => {
         const projection = projectInventoryDescription({ metadata: row.metadata });
@@ -40,12 +42,12 @@ export function createPolicyShortlistReplayRepository({ withTransaction }) {
         const metadata = { ...Object.fromEntries(fields.map(key => [key, row.metadata[key]])),
           tmdb_id: row.tmdb_id, media_type: row.media_type, title: row.title.slice(0, 500), year: row.year,
           overview: projection.text };
-        const bestMatch = row.metadata.contentAnalysis?.bestMatch;
-        if (bestMatch) metadata.contentAnalysis = { bestMatch: { type: bestMatch.type, confidence: bestMatch.confidence } };
+        const detections = row.metadata.contentAnalysis?.detections;
+        if (Array.isArray(detections)) metadata.contentAnalysis = { detections: detections.map(({ type, strength, evidence }) => ({ type, strength, evidence })) };
         return [{ metadata, policyResult }];
       });
-      return { config, libraries, cases, retainedIdentities: rows[0]?.retained_identities ?? 0, skippedMetadata: rows.length - cases.length,
-        fingerprint: hash({ config, libraries, rows }) };
+      return { config, libraries, includeContentCategories, cases, retainedIdentities: rows[0]?.retained_identities ?? 0, skippedMetadata: rows.length - cases.length,
+        fingerprint: hash({ config, libraries, includeContentCategories, rows }) };
     });
   } };
 }

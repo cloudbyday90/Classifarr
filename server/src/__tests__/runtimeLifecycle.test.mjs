@@ -107,6 +107,26 @@ describe('runtimeLifecycle', () => {
     expect(exit).toHaveBeenCalledWith(0);
   });
 
+  it.each([
+    ['stops', () => {}],
+    ['continues when it cannot stop', () => { throw new Error('cleanup unavailable'); }],
+  ])('%s background data updates before the queue is released', async (_name, shutdown) => {
+    const handlers = new Map();
+    const queueService = { gracefulShutdown: jest.fn().mockResolvedValue() };
+    const backfillOrchestratorService = { shutdown: jest.fn(shutdown) };
+    const exit = jest.fn();
+    registerProcessHandlers({
+      processRef: { on: (event, handler) => handlers.set(event, handler) },
+      queueService, backfillOrchestratorService, getServer: () => null, logger: { error: jest.fn() }, exit,
+      setTimeoutFn: () => ({ unref() {} }), clearTimeoutFn: jest.fn(),
+    });
+    await handlers.get('SIGTERM')();
+    expect(backfillOrchestratorService.shutdown).toHaveBeenCalledTimes(1);
+    expect(backfillOrchestratorService.shutdown.mock.invocationCallOrder[0])
+      .toBeLessThan(queueService.gracefulShutdown.mock.invocationCallOrder[0]);
+    expect(exit).toHaveBeenCalledWith(0);
+  });
+
   it('closes HTTP admission before queue release completes and coalesces signals', async () => {
     const handlers = new Map();
     let finishQueue;

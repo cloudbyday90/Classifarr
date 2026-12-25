@@ -222,12 +222,18 @@ describe('supported classification content', () => {
     expect(service.classificationRoutingService.routeToArr).not.toHaveBeenCalled();
   });
 
-  test('a non-routing queue decision does not consume routing admission', async () => {
+  test('a non-routing queue decision waits for review without consuming routing admission', async () => {
     const service = createService();
     service.clarificationService.isRequireAllConfirmationsEnabled.mockResolvedValue(true);
+    service.classificationRoutingService.ensureDecisionQuestion = jest.fn(async ({ result }) => {
+      Object.assign(result, { needs_clarification: true, pending_reason: 'Confirm first', policy_question: { question: 'Send it here?' } });
+      return result;
+    });
     await service.classifyQueueTask({ id: 42, claim_token: 'claim' });
     expect(service.queuedRoutingReplayGuard.admit).not.toHaveBeenCalled();
     expect(service.classificationRoutingService.routeToArr).not.toHaveBeenCalled();
+    expect(service.db.query).toHaveBeenCalledWith(expect.stringContaining("status = 'awaiting_decision'"),
+      ['Confirm first', JSON.stringify({ question: 'Send it here?' }), 94, 'policy_auto']);
   });
 
   test.each(['music', 'artist', 'album', 'track', undefined])(

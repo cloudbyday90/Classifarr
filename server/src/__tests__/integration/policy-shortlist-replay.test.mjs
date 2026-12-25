@@ -24,9 +24,10 @@ beforeEach(async () => {
 });
 afterEach(() => { client?.release(true); client = null; });
 
+const DETECTION = { type: 'documentary', strength: 'strong', evidence: [{ kind: 'genre', value: 'documentary' }] };
 const metadata = score => ({ overview: 'Private synopsis', genres: ['Documentary'], api_key: 'Never project this',
   studio: 'Studio example', content_rating: 'PG', certification: 'PG', keywords: ['sailing'],
-  contentAnalysis: { bestMatch: { type: 'documentary', confidence: 80 }, privateField: 'Never project this' },
+  contentAnalysis: { detections: [{ ...DETECTION, privateField: 'Never project this' }], privateField: 'Never project this' },
   source_library_id: 'not authoritative in replay', policyResult: { action: 'manual', confidence: score,
     ranked: [{ library_id: 1, score }, { library_id: 2, score }] } });
 async function add(id, score) {
@@ -41,9 +42,18 @@ test('deduplicates retained policy histories, projects metadata, detects source 
   expect(before.libraries.map(library => library.id)).toEqual([1, 2]);
   expect(before.cases.find(entry => entry.metadata.tmdb_id === 90).policyResult.confidence).toBe(62);
   expect(before.cases[0].metadata).toMatchObject({ studio: 'Studio example', content_rating: 'PG',
-    certification: 'PG', keywords: ['sailing'], contentAnalysis: { bestMatch: { type: 'documentary', confidence: 80 } } });
+    certification: 'PG', keywords: ['sailing'], contentAnalysis: { detections: [DETECTION] } });
+  expect(before.includeContentCategories).toBe(false);
   expect(JSON.stringify(before.cases)).not.toMatch(/api_key|Never project|source_library_id/);
   expect((await repository.read(seed)).fingerprint).toBe(before.fingerprint);
+  await client.query("INSERT INTO settings (key, value) VALUES ('content_categories_in_ai_prompts', 'true')");
+  try {
+    const withLine = await repository.read(seed);
+    expect(withLine.includeContentCategories).toBe(true);
+    expect(withLine.fingerprint).not.toBe(before.fingerprint);
+  } finally {
+    await client.query("DELETE FROM settings WHERE key = 'content_categories_in_ai_prompts'");
+  }
   await client.query('UPDATE ai_provider_config SET configuration_revision=2');
   expect((await repository.read(seed)).fingerprint).not.toBe(before.fingerprint);
   expect((await client.query('SELECT count(*)::integer AS count FROM classification_history')).rows[0].count).toBe(3);

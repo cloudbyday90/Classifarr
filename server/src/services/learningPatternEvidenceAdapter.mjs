@@ -9,6 +9,7 @@ import * as dbModule from '../config/database.mjs';
 import { classificationEvidenceKeyBuilder } from './classificationEvidenceKeyBuilder.mjs';
 import { normalizeMetadataList as _normalizeMetadataList, normalizeMetadataListLower as _normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
 import { resolveExecutor } from '../utils/dbUtils.mjs';
+import { latestOperatorLibrarySql } from './classificationEvidenceQueries.mjs';
 
 export class LearningPatternEvidenceAdapter {
   constructor(deps = {}) {
@@ -33,6 +34,12 @@ export class LearningPatternEvidenceAdapter {
       `SELECT library_id, confidence, pattern_type, media_type, updated_at
        FROM learning_patterns
        WHERE ${where}
+         AND library_id IS NOT DISTINCT FROM ${latestOperatorLibrarySql('learning_patterns', { library: 'library_id', savedAt: 'updated_at' })}
+         AND NOT EXISTS (
+           SELECT 1 FROM classification_evidence current
+            WHERE current.scope = 'item_exact'
+              AND current.tmdb_id = learning_patterns.tmdb_id
+              AND current.media_type = learning_patterns.media_type)
        ORDER BY updated_at DESC LIMIT 1`,
       params
     );

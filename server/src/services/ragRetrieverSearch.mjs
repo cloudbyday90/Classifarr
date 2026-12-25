@@ -2,6 +2,7 @@ import * as db from '../config/database.mjs';
 import { ValidationError } from '../utils/appError.mjs';
 import { embeddingRouter } from './embeddingRouter.mjs';
 import * as ragGraphExtractor from './ragGraphExtractor.mjs';
+import { buildRetrievalIdentityFilter, resolveRetrievalIdentity } from './ragRetrieverIdentity.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { ragLogger } from '../utils/ragLogger.mjs';
 import { formatVectorString } from '../utils/embeddingUtils.mjs';
@@ -71,7 +72,8 @@ export async function graphSearch(metadata, config, options = {}) {
       ? `(${scoreTerms.join(' + ')})`
       : '0';
 
-    params.push(limit);
+    const identityFilter = buildRetrievalIdentityFilter(resolveRetrievalIdentity(metadata), params.length + 1);
+    params.push(...identityFilter.values, limit);
     const sql = `
                 SELECT ch.id AS classification_id, ch.title, ch.media_type, ch.library_id,
                        COALESCE(ch.library_name, l.name) AS library_name,
@@ -81,6 +83,7 @@ export async function graphSearch(metadata, config, options = {}) {
                 LEFT JOIN libraries l ON l.id = ch.library_id
                 WHERE ch.library_id IS NOT NULL
                   AND ch.id != $1
+                  ${identityFilter.sql}
                   AND (${conditions.join(' OR ')})
                 ORDER BY match_score DESC, ch.created_at DESC
                 LIMIT $${params.length}
@@ -126,10 +129,8 @@ export async function fullTextSearch(metadata, limit = 5, options = {}) {
       throw error;
     }
 
-    const baseTerms = [
-      metadata.title,
-      metadata.library_name,
-    ].filter(Boolean);
+    // A library's name is not evidence about the title, so it is never a search term.
+    const baseTerms = [metadata.title].filter(Boolean);
 
     let expansionTermCount = 0;
     let searchTerms;
@@ -166,8 +167,9 @@ export async function fullTextSearch(metadata, limit = 5, options = {}) {
       throw new ValidationError(`Invalid tsQueryFn: ${tsQueryFn}`);
     }
 
+    const identityFilter = buildRetrievalIdentityFilter(resolveRetrievalIdentity(metadata), 3);
     const result = await db.query(`
-                SELECT 
+                SELECT
                     ch.id as classification_id,
                     ch.title,
                     ch.media_type,
@@ -179,9 +181,10 @@ export async function fullTextSearch(metadata, limit = 5, options = {}) {
                 LEFT JOIN libraries l ON l.id = ch.library_id
                 WHERE ch.search_text @@ ${tsQueryFn}('english', $1)
                 AND ch.library_id IS NOT NULL
+                ${identityFilter.sql}
                 ORDER BY text_score DESC
                 LIMIT $2
-            `, [searchTerms, limit]);
+            `, [searchTerms, limit, ...identityFilter.values]);
 
     const matches = result.rows.map((row) => ({
       classificationId: row.classification_id,

@@ -3,6 +3,10 @@
 Date: 2026-09-20. Follows the [design and research](soft-review-adjudication-design.md).
 No release, version change, dependency change or database migration.
 
+Updated 2026-12-24: soft reviews are still compared, but the live resolver that could
+turn an agreeing comparison into an automatic route was removed. The comparison is a
+proposal in the operator's question.
+
 ## Implemented
 
 Fixed an early AI-mode veto that prevented weak-overlap manual outcomes from
@@ -103,10 +107,6 @@ produce a specific reproducible blocker to fix. Do not add another offline score
 retry layer or declaration screen. A decision to disable require-all-confirmations
 is a separate operational choice, not an inferred code fix. The four demonstrated
 neighbor disagreements remain review cases; model agreement alone cannot resolve them.
-
-Follow-up completed: the [live guard outcome](live-routing-guard-diagnostics-outcome.md)
-separates five fully qualified confirmation holds from one unusual-item guard.
-It also identifies the concrete exhausted-retry recovery handoff as the next fix.
 
 Final stack: policy eligibility → bounded advisory comparison → existing learned
 evidence and familiarity checks → fresh one-use server authority → final route gate.

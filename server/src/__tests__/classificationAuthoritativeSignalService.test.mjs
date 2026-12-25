@@ -32,11 +32,16 @@ jest.unstable_mockModule('../services/classificationLearnedCorrectionsService.mj
 jest.unstable_mockModule('../utils/logger.mjs', () => createMockModule(loggerModule));
 
 const { ClassificationAuthoritativeSignalService } = await import('../services/classificationAuthoritativeSignalService.mjs');
+const { hasRememberedPlacementReceipt } = await import('../services/rememberedPlacementReceipt.mjs');
 
 const libraries = [
   { id: 1, name: 'Movies' },
   { id: 2, name: 'Shows' },
 ];
+
+const rememberedTitle = (libraryId, overrides = {}) => ({
+  matched: true, scope: 'item_exact', provenance: 'human_confirmed', libraryId, confidence: 100, ...overrides,
+});
 
 function makeService() {
   return new ClassificationAuthoritativeSignalService({
@@ -97,24 +102,90 @@ describe('ClassificationAuthoritativeSignalService.evaluate', () => {
     expect(contentTypeAnalyzer.analyze).not.toHaveBeenCalled();
   });
 
-  test('stores contentAnalysis and returns exact_match when exact evidence exists', async () => {
-    contentTypeAnalyzer.analyze.mockResolvedValue({
-      analyzed: true,
-      bestMatch: { type: 'anime', confidence: 88 },
-    });
-    classificationEvidenceService.findExactMatch.mockResolvedValue({ libraryId: 2, confidence: 100 });
+  test.each([
+    ['a category', { analyzed: true, status: 'detected', detections: [{ type: 'anime', strength: 'strong', evidence: [{ kind: 'keyword', value: 'anime' }] }] }],
+    ['nothing found', { analyzed: true, status: 'none', detections: [], bestMatch: null }],
+  ])('saves %s and the available evidence with the request, and logs neither text nor a percentage', async (_what, analysis) => {
+    contentTypeAnalyzer.analyze.mockResolvedValue(analysis);
+    const metadata = { title: 'Example', tmdb_id: 101, media_type: 'movie', genre_ids: [16], original_language: 'ja' };
+    await makeService().evaluate({ metadata, mediaType: 'movie', libraries });
+    expect(metadata.contentAnalysis).toEqual({ ...analysis,
+      evidenceAvailable: { genre_ids: true, keywords: false, original_language: true, certificate_band: false } });
+    expect(logger.info).toHaveBeenCalledWith('Content categories evaluated',
+      { status: analysis.status, types: analysis.detections.map(({ type }) => type) });
+  });
+
+  test('saves a failure as a failure and keeps no trace of a switched-off evaluation', async () => {
+    const failure = { analyzed: false, status: 'error', error: 'synthetic failure' };
+    for (const [analysis, expected] of [[failure, failure], [{ analyzed: false, status: 'disabled' }, undefined]]) {
+      contentTypeAnalyzer.analyze.mockResolvedValue(analysis);
+      const metadata = { title: 'Example', tmdb_id: 101, media_type: 'movie' };
+      await makeService().evaluate({ metadata, mediaType: 'movie', libraries });
+      expect(metadata.contentAnalysis).toEqual(expected);
+    }
+  });
+
+  test('returns exact_match when exact evidence exists', async () => {
+    classificationEvidenceService.findExactMatch.mockResolvedValue(rememberedTitle(2));
     const metadata = { title: 'Example', tmdb_id: 101, media_type: 'movie' };
 
     const result = await makeService().evaluate({ metadata, mediaType: 'movie', libraries });
 
-    expect(metadata.contentAnalysis).toEqual({
-      analyzed: true,
-      bestMatch: { type: 'anime', confidence: 88 },
-    });
     expect(result.result.method).toBe('exact_match');
     expect(result.result.library).toEqual(libraries[1]);
   });
 
+  test.each(['exact_match', 'manual_correction'])('proves where a remembered %s placement came from', async method => {
+    if (method === 'exact_match') classificationEvidenceService.findExactMatch.mockResolvedValue(rememberedTitle(2));
+    else classificationLearnedCorrectionsService.checkLearnedCorrections.mockResolvedValue({ corrected_library_id: 2, corrected_by: 'operator' });
+    const metadata = { title: 'Example', tmdb_id: 101, media_type: 'movie' };
+
+    const { result } = await makeService().evaluate({ metadata, mediaType: 'movie', libraries });
+
+    expect(result).toMatchObject({ method, library: libraries[1] });
+    expect(hasRememberedPlacementReceipt(result, { metadata })).toBe(true);
+    expect(hasRememberedPlacementReceipt({ ...result }, { metadata })).toBe(true);
+  });
+
+  test.each(['source_library', 'existing_media'])('does not treat %s as a placement to send', async method => {
+    const metadata = { title: 'Example', tmdb_id: 101, media_type: 'movie', ...(method === 'source_library' ? { source_library_id: 1 } : {}) };
+    mediaSyncLibraryStateService.findExistingMedia.mockResolvedValue({ library_id: 1, library_name: 'Movies' });
+
+    const { result } = await makeService().evaluate({ metadata, mediaType: 'movie', libraries });
+
+    expect(result.method).toBe(method);
+    expect(hasRememberedPlacementReceipt(result, { metadata })).toBe(false);
+  });
+
+  test.each([
+    ['an inactive or deleted library', rememberedTitle(99)],
+    ['a deleted library whose reference was cleared', rememberedTitle(null)],
+    ['a match no operator confirmed', rememberedTitle(2, { provenance: 'mined' })],
+    ['a match for a wider scope than this title', rememberedTitle(2, { scope: 'genre' })],
+    ['a match without any origin', { libraryId: 2, confidence: 100 }],
+  ])('scores normally when memory points at %s', async (_name, memory) => {
+    const relatedEvidence = [{ scope: 'genre', libraryId: 1, confidence: 72 }];
+    classificationEvidenceService.findExactMatch.mockResolvedValue(memory);
+    classificationEvidenceService.collectRelatedEvidence.mockResolvedValue(relatedEvidence);
+
+    const outcome = await makeService().evaluate({
+      metadata: { title: 'Example', tmdb_id: 101, media_type: 'movie' }, mediaType: 'movie', libraries,
+    });
+
+    expect(outcome).toEqual({ result: null, relatedEvidence });
+  });
+
+  test('does not repeat a correction that media sync wrote on its own', async () => {
+    classificationLearnedCorrectionsService.checkLearnedCorrections.mockResolvedValue({
+      corrected_library_id: 2, corrected_by: 'plex_reconciliation',
+    });
+
+    const outcome = await makeService().evaluate({
+      metadata: { title: 'Example', tmdb_id: 101, media_type: 'movie' }, mediaType: 'movie', libraries,
+    });
+
+    expect(outcome.result).toBeNull();
+  });
   test('returns related evidence when no authoritative result exists', async () => {
     const relatedEvidence = [
       { scope: 'genre', libraryId: 1, confidence: 72 },

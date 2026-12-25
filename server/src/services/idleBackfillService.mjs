@@ -127,7 +127,7 @@ class IdleBackfillService {
                         const loopResult = await runIdleBackfillLoop({
                             batchSize: this.batchSize,
                             runId,
-                            isIdle: () => activeIdleDetector.isIdle(),
+                            isIdle: () => this.isRunning && activeIdleDetector.isIdle(),
                             getPendingEmbeddings: (limit) => this.getPendingEmbeddings(limit),
                             getManualBackfillStatus: this.manualBackfillService
                                 ? () => this.manualBackfillService.getStatus()

@@ -33,7 +33,9 @@ vi.mock('../api', () => ({
     startManualBackfill: vi.fn(),
     pauseManualBackfill: vi.fn(),
     resumeManualBackfill: vi.fn(),
-    clearManualBackfill: vi.fn()
+    clearManualBackfill: vi.fn(),
+    pauseTextUpdate: vi.fn(),
+    resumeTextUpdate: vi.fn()
   }
 }));
 
@@ -253,5 +255,141 @@ describe('BackfillTab.vue', () => {
     expect(api.clearManualBackfill).toHaveBeenCalledTimes(1);
 
     wrapper.unmount();
+  });
+
+  describe('similar-title data', () => {
+    const textUpdate = (overrides = {}) => ({
+      status: 'running',
+      total: 200,
+      done: 50,
+      remaining: 150,
+      skipped: 0,
+      progress: 25,
+      lastError: null,
+      retryAt: null,
+      usesRemoteProvider: false,
+      controls: { canPause: true, canResume: false, canRetryNow: false },
+      presentation: { statusLabel: 'Updating', headline: 'Updating similar-title data', detail: '50 of 200', tone: 'info' },
+      ...overrides
+    });
+    const mountWith = async (status) => {
+      mockConfigEndpoints();
+      api.getBackfillStatus.mockResolvedValue({ manual: { status: 'idle' }, embeddingAvailability: { status: 'available' }, textUpdate: status });
+      const wrapper = mountComponent();
+      await flushPromises();
+      return { wrapper, card: wrapper.get('[data-testid="text-update"]') };
+    };
+    const buttonLabels = (card) => card.findAll('button').map((button) => button.text());
+
+    it('shows how many titles are done and how many remain', async () => {
+      const { wrapper, card } = await mountWith(textUpdate());
+
+      expect(card.text()).toContain('Updating similar-title data');
+      expect(card.text()).toContain('50 of 200 updated');
+      expect(card.text()).toContain('150 remaining');
+      expect(card.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('25');
+      expect(card.text()).not.toContain('remote embedding provider');
+      expect(card.text()).not.toContain('Last error');
+      expect(buttonLabels(card)).toEqual(['Pause Update']);
+      wrapper.unmount();
+    });
+
+    it.each([
+      ['running', null],
+      ['waiting', 'invented database error']
+    ])('shows how far the keyword search update is while it is %s', async (status, lastError) => {
+      const { wrapper, card } = await mountWith(textUpdate({ keywordSearch: { status, checked: 400, total: 1200, lastError } }));
+
+      const line = card.get('[data-testid="keyword-search-update"]').text();
+      expect(line).toContain('400 of 1200 titles checked');
+      expect(line.includes('Last error: invented database error')).toBe(lastError !== null);
+      wrapper.unmount();
+    });
+
+    it('gives no count for the keyword search update before its first pass', async () => {
+      const { wrapper, card } = await mountWith(textUpdate({ keywordSearch: { status: 'waiting', checked: 0, total: 0, lastError: null } }));
+
+      const line = card.get('[data-testid="keyword-search-update"]').text();
+      expect(line).toContain('Keyword search data is also updated');
+      expect(line).not.toContain('titles checked');
+      wrapper.unmount();
+    });
+
+    it.each([[undefined], [{ status: 'complete', checked: 0, total: 0, lastError: null }], [{ status: 'unknown', checked: 0, total: 0, lastError: null }]])(
+      'leaves out the keyword search line when nothing is left to show', async (keywordSearch) => {
+        const { wrapper, card } = await mountWith(textUpdate({ keywordSearch }));
+
+        expect(card.find('[data-testid="keyword-search-update"]').exists()).toBe(false);
+        wrapper.unmount();
+      });
+
+    it('shows the waiting reason, last error, next attempt and cost note', async () => {
+      const { wrapper, card } = await mountWith(textUpdate({
+        status: 'waiting',
+        skipped: 4,
+        lastError: 'invented provider error',
+        retryAt: '2031-01-01T10:00:00.000Z',
+        usesRemoteProvider: true,
+        controls: { canPause: true, canResume: false, canRetryNow: true },
+        presentation: { statusLabel: 'Waiting', headline: 'Similar-title data update waiting', detail: 'The last requests failed.', tone: 'warning' }
+      }));
+
+      expect(card.text()).toContain('The last requests failed.');
+      expect(card.text()).toContain('Last error: invented provider error');
+      expect(card.text()).toContain('Next attempt after');
+      expect(card.text()).toContain('4 to retry later');
+      expect(card.text()).toContain('one request to your remote embedding provider');
+      expect(buttonLabels(card)).toEqual(['Pause Update', 'Retry Now']);
+
+      await card.findAll('button')[1].trigger('click');
+      await flushPromises();
+      expect(api.resumeTextUpdate).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it('pauses and resumes the update and reloads the status', async () => {
+      const { wrapper, card } = await mountWith(textUpdate());
+      api.getBackfillStatus.mockResolvedValue({ textUpdate: textUpdate({
+        status: 'paused',
+        controls: { canPause: false, canResume: true, canRetryNow: false }
+      }) });
+
+      await card.get('button').trigger('click');
+      await flushPromises();
+      expect(api.pauseTextUpdate).toHaveBeenCalledTimes(1);
+      expect(buttonLabels(card)).toEqual(['Resume Update']);
+
+      await card.get('button').trigger('click');
+      await flushPromises();
+      expect(api.resumeTextUpdate).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it.each(['pauseTextUpdate', 'resumeTextUpdate'])('reports a failed %s', async (action) => {
+      const canPause = action === 'pauseTextUpdate';
+      const { wrapper, card } = await mountWith(textUpdate({ controls: { canPause, canResume: !canPause, canRetryNow: false } }));
+      api[action].mockRejectedValueOnce(new Error('request failed'));
+
+      await card.get('button').trigger('click');
+      await flushPromises();
+      expect(global.alert).toHaveBeenCalledWith('request failed');
+      wrapper.unmount();
+    });
+
+    it('shows neither progress nor actions when nothing remains', async () => {
+      const { wrapper, card } = await mountWith(textUpdate({
+        status: 'complete',
+        done: 200,
+        remaining: 0,
+        progress: 100,
+        controls: { canPause: false, canResume: false, canRetryNow: false },
+        presentation: { statusLabel: 'Up to date', headline: 'Similar-title data is up to date', detail: '', tone: 'success' }
+      }));
+
+      expect(card.text()).toContain('Similar-title data is up to date');
+      expect(card.find('[role="progressbar"]').exists()).toBe(false);
+      expect(card.findAll('button')).toHaveLength(0);
+      wrapper.unmount();
+    });
   });
 });

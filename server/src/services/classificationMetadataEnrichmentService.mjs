@@ -15,6 +15,7 @@ import { tmdbService } from './tmdb.mjs';
 import { ClassificationMetadataFailure } from './classificationMetadataFailure.mjs';
 import { mightBeAnime } from './classificationMetadataServiceShared.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
+import { carryGenreIds, tmdbGenreIds } from '../utils/tmdbGenres.mjs';
 import {
   buildWebSearchResult,
 } from './classificationMetadataWebSearchShared.mjs';
@@ -38,7 +39,7 @@ async function enrichWithTMDBImpl(tmdbId, mediaType) {
     }
 
     detailsRequest = false;
-    const certification = await tmdbService.getCertification(tmdbId, mediaType);
+    const { certification, country: certificationCountry } = await tmdbService.getCertification(tmdbId, mediaType);
     const director_name = mediaType === 'movie'
       ? (details.credits?.crew?.find((crewMember) => crewMember.job === 'Director')?.name || null)
       : (details.created_by?.[0]?.name || null);
@@ -51,8 +52,10 @@ async function enrichWithTMDBImpl(tmdbId, mediaType) {
       year: details.release_date?.substring(0, 4) || details.first_air_date?.substring(0, 4),
       overview: details.overview,
       genres: details.genres?.map((genre) => genre.name) || [],
+      ...carryGenreIds({ genre_ids: tmdbGenreIds(details) }),
       keywords: details.keywords?.keywords?.map((keyword) => keyword.name) || details.keywords?.results?.map((keyword) => keyword.name) || [],
       certification,
+      ...(certificationCountry ? { certification_country: certificationCountry } : {}),
       rating: details.vote_average,
       popularity: details.popularity,
       original_language: details.original_language,

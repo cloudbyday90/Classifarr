@@ -38,6 +38,8 @@ import {
   pauseManualBackfill,
   resumeManualBackfill,
   clearManualBackfill,
+  pauseTextUpdate,
+  resumeTextUpdate,
 } from '../../api/ragBackfillApi'
 
 describe('ragBackfillApi', () => {
@@ -95,6 +97,16 @@ describe('ragBackfillApi', () => {
     const result = await resumeManualBackfill()
     expect(mockPost).toHaveBeenCalledWith('/rag/backfill/manual/resume')
     expect(result).toEqual({ data: { resumed: true } })
+  })
+
+  it.each([
+    ['pause', pauseTextUpdate],
+    ['resume', resumeTextUpdate],
+  ])('%s for the similar-title data update calls POST with correct URL', async (action, request) => {
+    mockPost.mockResolvedValueOnce({ data: { success: true } })
+    const result = await request()
+    expect(mockPost).toHaveBeenCalledWith(`/rag/backfill/text-update/${action}`)
+    expect(result).toEqual({ data: { success: true } })
   })
 
   it('clearManualBackfill calls POST with correct URL', async () => {

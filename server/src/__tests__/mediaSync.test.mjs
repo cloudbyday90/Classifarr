@@ -64,8 +64,9 @@ const mockGetMediaServerService = jest.fn((type) => {
     }
 });
 
+const mockAnalyze = jest.fn();
 const mockContentTypeAnalyzer = {
-    analyze: jest.fn()
+    forBatch: jest.fn(async () => mockAnalyze)
 };
 jest.unstable_mockModule('../services/contentTypeAnalyzer.mjs', () => createNamedMockModule('contentTypeAnalyzer', mockContentTypeAnalyzer));
 
@@ -97,7 +98,7 @@ describe('MediaSyncService', () => {
         mockEmbyService.getCollections.mockReset();
         mockJellyfinService.getLibraryItems.mockReset();
         mockJellyfinService.getCollections.mockReset();
-        mockContentTypeAnalyzer.analyze.mockReset();
+        mockAnalyze.mockReset();
         mockLogger.info.mockClear();
         mockLogger.warn.mockClear();
         mockLogger.error.mockClear();
@@ -383,6 +384,8 @@ describe('MediaSyncService', () => {
                 expect(await instance.syncLibrary(1, { batchSize: 3 })).toMatchObject({ success: true, processedItems: 9, totalItems: 9 });
                 expect(provider).toHaveBeenCalledTimes(8);
                 expect(instance.upsertMediaItem).toHaveBeenCalledTimes(9);
+                // The category settings are read once per run, whatever the number of titles.
+                expect(mockContentTypeAnalyzer.forBatch.mock.calls).toEqual([[{ force: true }]]);
                 expect(report).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ skippedItemCount: 9 }));
                 expect(sourceObservations.finish).toHaveBeenCalledWith(context);
                 expect(instance.pruneMissingMediaItems).toHaveBeenCalledWith(1, items.map(item => item.external_id));
@@ -457,7 +460,7 @@ describe('MediaSyncService', () => {
             mockPlexService.getLibraryItems.mockResolvedValue([item]);
             mockPlexService.getCollections.mockResolvedValue([]);
             expect(await instance.syncLibrary(1, { incremental: true })).toMatchObject({ success: true, processedItems: 1 });
-            expect(persistIdentityRecovery).toHaveBeenCalledWith(sourceObservations, context, proof);
+            expect(persistIdentityRecovery).toHaveBeenCalledWith(sourceObservations, context, proof, { analyze: mockAnalyze });
             expect(sourceObservations.capture.mock.invocationCallOrder[0]).toBeLessThan(recover.mock.invocationCallOrder[0]);
             expect(instance.upsertMediaItem).toHaveBeenCalledTimes(applied === true ? 0 : 1);
             expect(outcomeQuery).toHaveBeenCalledTimes(applied === true ? 0 : 1);
@@ -526,7 +529,7 @@ describe('MediaSyncService', () => {
 
             mockPlexService.getLibraryItems.mockResolvedValue(mockItems);
             mockPlexService.getCollections.mockResolvedValue([]);
-            mockContentTypeAnalyzer.analyze.mockResolvedValue({ analyzed: false });
+            mockAnalyze.mockResolvedValue({ analyzed: false });
 
             const descriptionRevision = getInventoryDescriptionRefreshRevision();
             const result = await service.syncLibrary(1);
@@ -734,7 +737,7 @@ describe('MediaSyncService', () => {
 
             mockPlexService.getLibraryItems.mockResolvedValue([{ external_id: '1', title: 'Movie 1', tmdb_id: 123, media_type: 'movie' }]);
             mockPlexService.getCollections.mockResolvedValue([]);
-            mockContentTypeAnalyzer.analyze.mockResolvedValue({ analyzed: false });
+            mockAnalyze.mockResolvedValue({ analyzed: false });
 
             const pruneItemsSpy = jest.spyOn(service, 'pruneMissingMediaItems');
             const pruneCollectionsSpy = jest.spyOn(service, 'pruneMissingCollections');
@@ -754,19 +757,19 @@ describe('MediaSyncService', () => {
                 external_id: 'private-source', title: 'Private title', media_type: 'movie',
                 provider_identity_invalid: true, provider_identity_issue: 'conflicting_provider_ids',
                 provider_identity_field: 'tvdb_id'
-            });
+            }, { analyze: mockAnalyze });
             expect(mockLogger.warn).toHaveBeenCalledWith('Skipping media item', {
                 reason: 'invalid_source_identity', identityIssue: 'conflicting_provider_ids',
                 providerFields: ['tvdb_id'], mediaServerId: 1, libraryId: 10,
                 sourceFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/)
             });
             expect(mockDb.query).toHaveBeenCalledTimes(1);
-            expect(mockContentTypeAnalyzer.analyze).not.toHaveBeenCalled();
+            expect(mockAnalyze).not.toHaveBeenCalled();
         });
         it('should skip if library no longer exists', async () => {
             mockDb.query.mockResolvedValue({ rows: [] });
 
-            await service.upsertMediaItem(1, 999, { external_id: 'item-1' });
+            await service.upsertMediaItem(1, 999, { external_id: 'item-1' }, { analyze: mockAnalyze });
 
             expect(mockLogger.warn).toHaveBeenCalledWith(
                 expect.stringContaining('library 999 no longer exists'),
@@ -780,7 +783,7 @@ describe('MediaSyncService', () => {
                 .mockResolvedValueOnce({ rows: [] }) // current source
                 .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // upsert
 
-            mockContentTypeAnalyzer.analyze.mockResolvedValue({
+            mockAnalyze.mockResolvedValue({
                 analyzed: false
             });
 
@@ -794,12 +797,11 @@ describe('MediaSyncService', () => {
                 metadata: { summary: 'Overview' }
             };
 
-            await service.upsertMediaItem(1, 10, item);
+            await service.upsertMediaItem(1, 10, item, { analyze: mockAnalyze });
 
-            expect(mockContentTypeAnalyzer.analyze).toHaveBeenCalledWith(expect.objectContaining({
-                genres: ['Action', 'Comedy'],
-                keywords: [], tags: ['hero'], original_language: null
-            }), null, true);
+            expect(mockAnalyze).toHaveBeenCalledWith(expect.objectContaining({
+                title: 'Test Movie', overview: 'Overview', genres: ['Action', 'Comedy'], media_type: 'movie'
+            }));
 
             const upsertCall = mockDb.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO media_server_items'));
             expect(upsertCall[1][10]).toEqual(['Action', 'Comedy']);
@@ -813,7 +815,7 @@ describe('MediaSyncService', () => {
                 .mockResolvedValueOnce({ rows: [] }) // current source
                 .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // upsert
 
-            mockContentTypeAnalyzer.analyze.mockResolvedValue({
+            mockAnalyze.mockResolvedValue({
                 analyzed: false
             });
 
@@ -825,7 +827,7 @@ describe('MediaSyncService', () => {
                 metadata: {}
             };
 
-            await service.upsertMediaItem(1, 10, item);
+            await service.upsertMediaItem(1, 10, item, { analyze: mockAnalyze });
 
             const upsertCall = mockDb.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO media_server_items'));
             const sqlQuery = upsertCall[0];

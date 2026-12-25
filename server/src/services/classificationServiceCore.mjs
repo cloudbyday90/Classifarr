@@ -9,6 +9,7 @@
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 import { savedCurrentPolicyReviewMetadata } from './currentPolicyReviewFrameLive.mjs';
 import { ClassificationMetadataFailure, classificationMetadataFailureLogFields } from './classificationMetadataFailure.mjs';
+import { mergeCatalogueMetadata } from '../utils/catalogueMetadata.mjs';
 import { mergeOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
 import { holdInvalidSelectedClassificationLibrary, holdSelectedClassificationLibraryForReview } from './classificationSelectedLibrary.mjs';
 import { hasCurrentNativeQuestionHandoffBinding, hasNativeQuestionHandoffBinding } from './nativeQuestionHandoffBinding.mjs';
@@ -25,8 +26,8 @@ import {
   isPolicyDecisionReviewRequired,
 } from '../utils/policyDecisionAuthority.mjs';
 import { isProviderRecoveryRoutingBlocked } from './classificationProviderRecovery.mjs';
-import { CONSENSUS_ROUTE_METHOD, hasCandidateConsensusReceipt } from './policyCandidateConsensusReceipt.mjs';
-import { restoreConsensusReview } from './classificationConsensusReviewRecovery.mjs';
+import { hasRememberedPlacementReceipt, isAlreadyPlacedMethod, isRememberedPlacementMethod } from './rememberedPlacementReceipt.mjs';
+import { restorePlacementReview } from './classificationPlacementReviewRecovery.mjs';
 import { QueuedRoutingReplayGuard } from './queuedRoutingReplayGuard.mjs';
 import { buildQueuedRetryLineagePersistence } from './queuedRetryLineageService.mjs';
 import { requireRequestIdentity } from './requestIdentityNormalization.mjs';
@@ -154,6 +155,10 @@ export class ClassificationService {
   }
 
   buildAutoRouteDecision({ result = {}, metadata, requireAllConfirmations = false, policyAutoThreshold = null } = {}) {
+    if (isAlreadyPlacedMethod(result.method) && !result.needs_retry && !result.needs_clarification) {
+      return { shouldRoute: false, reason: 'already_in_library' };
+    }
+
     if (!result.library) {
       return { shouldRoute: false, reason: 'no_library' };
     }
@@ -174,14 +179,14 @@ export class ClassificationService {
       return { shouldRoute: false, reason: 'ai_authority_advisory' };
     }
 
-    if (result.method === CONSENSUS_ROUTE_METHOD) {
-      return metadata && hasCandidateConsensusReceipt(result, { metadata })
-        ? { shouldRoute: true, reason: 'library_consensus' }
-        : { shouldRoute: false, reason: 'consensus_provenance_required' };
-    }
-
     if (isPolicyDecisionReviewRequired(result.policyResult)) {
       return { shouldRoute: false, reason: 'policy_review_required' };
+    }
+
+    if (isRememberedPlacementMethod(result.method)) {
+      return metadata && hasRememberedPlacementReceipt(result, { metadata })
+        ? { shouldRoute: true, reason: 'remembered_placement' }
+        : { shouldRoute: false, reason: 'remembered_placement_unverified' };
     }
 
     if (isCurrentDeterministicPolicyAuto(result)) {
@@ -209,7 +214,7 @@ export class ClassificationService {
     });
 
     if (!decision.shouldRoute) {
-      await restoreConsensusReview({ classificationId, metadata, result }, {
+      await restorePlacementReview({ classificationId, metadata, result, reason: decision.reason }, {
         db: this.db, ensureDecisionQuestion: options => this.ensureDecisionQuestion(options),
       });
       this.logger.debug('Auto-route skipped for classification result', {
@@ -461,6 +466,7 @@ export class ClassificationService {
 
       if (metadata) {
         Object.assign(metadata, mergeOrganizationMetadata(existingMetadata, metadata));
+        Object.assign(metadata, mergeCatalogueMetadata(existingMetadata, metadata));
         metadata.requested_seasons = existingMetadata.requested_seasons;
         metadata.include_specials = existingMetadata.include_specials;
         metadata.retry_count = existingMetadata.retry_count;
@@ -580,6 +586,7 @@ export class ClassificationService {
         reason: result.reason,
         retry_reason_code: result.retry_reason_code || null,
         bestMatch: metadata.contentAnalysis?.bestMatch,
+        contentCategories: metadata.contentAnalysis?.detections?.map(({ type, strength }) => ({ type, strength })),
       };
     }, runtimeContext?.queueTask?.id ?? overseerrPayload?.taskId);
   }
@@ -725,8 +732,12 @@ export class ClassificationService {
       mediaType,
       libraries,
     });
-    if (authoritativeSignalEvaluation.result) {
-      return authoritativeSignalEvaluation.result;
+    const authoritativeResult = authoritativeSignalEvaluation.result;
+    if (authoritativeResult) {
+      // Asks first when the operator wants every placement confirmed; otherwise adds no question.
+      return isRememberedPlacementMethod(authoritativeResult.method)
+        ? this.ensureDecisionQuestion({ metadata, result: authoritativeResult, libraries })
+        : authoritativeResult;
     }
 
     const relatedEvidence = authoritativeSignalEvaluation.relatedEvidence;

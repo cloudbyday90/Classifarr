@@ -47,12 +47,15 @@ export function createRagBackfillHelpers({
     manualBackfillService,
     scheduledBackfillService,
     idleBackfillService,
+    embeddingTextRebuildService,
+    searchTextRefreshService,
     formatDaysConfig = defaultFormatDaysConfig,
     parseDaysConfig = defaultParseDaysConfig,
     presentEmbeddingAvailability,
     presentManualBackfillStatus,
     presentIdleBackfillStatus,
-    presentScheduledBackfillStatus
+    presentScheduledBackfillStatus,
+    presentTextRebuildStatus
 }) {
     const resolveEmbeddingAvailability = async () => {
         const availability = await embeddingService.getProviderAvailabilityStatus({ refresh: true });
@@ -113,6 +116,7 @@ export function createRagBackfillHelpers({
         const result = await db.query(`
             SELECT id, type, status, total, processed, error, created_at, completed_at
             FROM backfill_runs
+            WHERE type <> 'text_rebuild' AND type NOT LIKE 'search_text%'
             ORDER BY created_at DESC, id DESC
             LIMIT 1
         `);
@@ -205,9 +209,15 @@ export function createRagBackfillHelpers({
         });
     };
 
+    const getTextRebuildStatusPayload = async () => ({
+        ...presentTextRebuildStatus(await embeddingTextRebuildService.getStatus()),
+        keywordSearch: await searchTextRefreshService.getStatus()
+    });
+
     return {
         getBackfillConfigPayload,
         getBackfillHistoryPayload,
+        getTextRebuildStatusPayload,
         getIdleBackfillDiagnostics,
         parseManualBackfillStartOptions,
         resolveEmbeddingAvailability,
@@ -221,6 +231,7 @@ export function registerRagBackfillRoutes({
     logger,
     embeddingService,
     manualBackfillService,
+    embeddingTextRebuildService,
     presentManualBackfillStatus,
     helpers
 }) {
@@ -228,6 +239,7 @@ export function registerRagBackfillRoutes({
         getBackfillConfigPayload,
         getBackfillHistoryPayload,
         getIdleBackfillDiagnostics,
+        getTextRebuildStatusPayload,
         parseManualBackfillStartOptions,
         resolvePresentedBackfillStatuses,
         updateBackfillConfig
@@ -287,6 +299,28 @@ export function registerRagBackfillRoutes({
         }
     ));
 
+    router.post('/backfill/text-update/pause', createRagRoute(
+        async () => {
+            await embeddingTextRebuildService.pause();
+            return { success: true, status: await getTextRebuildStatusPayload() };
+        },
+        {
+            logger,
+            logMessage: 'Failed to pause similar-title data update'
+        }
+    ));
+
+    router.post('/backfill/text-update/resume', createRagRoute(
+        async () => {
+            await embeddingTextRebuildService.resume();
+            return { success: true, status: await getTextRebuildStatusPayload() };
+        },
+        {
+            logger,
+            logMessage: 'Failed to resume similar-title data update'
+        }
+    ));
+
     router.get('/backfill/status', createRagRoute(
         async () => {
             const pending = await manualBackfillService.getPendingCount();
@@ -307,6 +341,7 @@ export function registerRagBackfillRoutes({
                 manual: manualStatus,
                 idle: idleStatus,
                 scheduled: scheduledStatus,
+                textUpdate: await getTextRebuildStatusPayload(),
                 embeddingAvailability,
                 pending,
                 pendingBreakdown,

@@ -10,6 +10,7 @@
 
 import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
+import { captureCatalogueMetadata } from '../utils/catalogueMetadata.mjs';
 import { parsePayload } from '../utils/queueHelpers.mjs';
 import { requireQueueTaskId } from './queueTaskId.mjs';
 import {
@@ -354,6 +355,7 @@ export class QueueMutationService {
 
                 await this.enqueueTask('classification', {
                     ...captureOrganizationMetadata(metadata),
+                    ...captureCatalogueMetadata(metadata),
                     title: item.title,
                     overview: metadata.overview || '',
                     genres: normalizeMetadataList(metadata.genres),

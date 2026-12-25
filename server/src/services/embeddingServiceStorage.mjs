@@ -9,6 +9,7 @@
 import { validateEmbeddingResult } from '../utils/embeddingValidation.mjs';
 import { formatVectorString } from '../utils/embeddingUtils.mjs';
 import { withServiceCatch } from '../utils/serviceCatch.mjs';
+import { EMBEDDING_TEXT_FORMAT_VERSION } from './embeddingServiceFormatters.mjs';
 
 export async function storeImageEmbedding({ db, logger }, classificationId, imageResult, { imageHash, imageSize, posterUrl } = {}) {
     try {
@@ -54,14 +55,15 @@ export async function storeEmbedding({ db, logger }, classificationId, embedding
 
         const result = await db.query(`
             INSERT INTO classification_embeddings
-            (classification_id, embedding, embedding_dims, provider, model)
-            VALUES ($1, $2::vector, $3, $4, $5)
+            (classification_id, embedding, embedding_dims, provider, model, text_format_version)
+            VALUES ($1, $2::vector, $3, $4, $5, $6)
             ON CONFLICT (classification_id)
             DO UPDATE SET
                 embedding = $2::vector,
                 embedding_dims = $3,
                 provider = $4,
                 model = $5,
+                text_format_version = $6,
                 is_stale = false,
                 updated_at = NOW()
             RETURNING id
@@ -70,7 +72,8 @@ export async function storeEmbedding({ db, logger }, classificationId, embedding
             vectorString,
             embeddingResult.dims,
             embeddingResult.provider,
-            embeddingResult.model
+            embeddingResult.model,
+            EMBEDDING_TEXT_FORMAT_VERSION
         ]);
 
         return {
@@ -78,6 +81,39 @@ export async function storeEmbedding({ db, logger }, classificationId, embedding
             dims: embeddingResult.dims,
             provider: embeddingResult.provider
         };
+    });
+}
+
+/**
+ * Replaces one row that still needs the current text, in a single statement: the
+ * old vector stays in place until this one is ready. Returns null without
+ * writing when the row is already current or was removed meanwhile, for example
+ * because the embedding model changed while this vector was being generated.
+ */
+export async function replaceOutdatedEmbedding({ db, logger }, classificationId, embeddingResult) {
+    return withServiceCatch(logger, 'Failed to replace embedding', async () => {
+        validateEmbeddingResult(embeddingResult);
+        const result = await db.query(`
+            UPDATE classification_embeddings
+            SET embedding = $2::vector,
+                embedding_dims = $3,
+                provider = $4,
+                model = $5,
+                text_format_version = $6,
+                is_stale = false,
+                updated_at = NOW()
+            WHERE classification_id = $1
+              AND (is_stale IS NOT FALSE OR text_format_version IS DISTINCT FROM $6)
+            RETURNING id
+        `, [
+            classificationId,
+            formatVectorString(embeddingResult.embedding),
+            embeddingResult.dims,
+            embeddingResult.provider,
+            embeddingResult.model,
+            EMBEDDING_TEXT_FORMAT_VERSION
+        ]);
+        return result.rows[0] ? { id: result.rows[0].id } : null;
     });
 }
 

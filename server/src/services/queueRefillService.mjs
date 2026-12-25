@@ -8,6 +8,7 @@
 
 import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
+import { carryGenreIds } from '../utils/tmdbGenres.mjs';
 import { canonicalMediaType } from './mediaIdentityValues.mjs';
 import { readInventoryTmdbObservation } from './inventoryTmdbObservation.mjs';
 import { readRefillCandidatePage } from './queueRefillCandidates.mjs';
@@ -56,6 +57,7 @@ export class QueueRefillService {
             year: item.year,
             overview: metadata.summary || '',
             genres: normalizeMetadataList(item.genres),
+            ...carryGenreIds(observation),
             keywords: observation?.keywords || [],
             tags: normalizeMetadataList(item.tags),
             content_rating: item.content_rating,

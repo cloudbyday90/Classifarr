@@ -1,11 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { createHash } from 'node:crypto';
-import { expect, jest, test } from '@jest/globals';
+import { expect, test } from '@jest/globals';
 import { inventorySourceDescriptionKey, inventoryDescriptionQueryAliases } from '../../services/inventorySourceDescriptionIdentity.mjs';
 import { prepareInventoryDescriptionCorpus, buildInventoryDescriptionCorpusSql } from '../../services/inventoryDescriptionCorpus.mjs';
 import { inventoryDescriptionQueryExcludedHashes } from '../../services/inventoryDescriptionQueryExclusions.mjs';
 import { buildLiveInventoryLearnedProfiles } from '../../services/liveInventoryLearnedProfile.mjs';
-import { readLiveInventoryDescriptionCorpus, LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL } from '../../services/liveInventoryDescriptionCorpus.mjs';
 
 const row = (overrides = {}) => ({ media_type: 'movie', library_id: 1, media_server_id: 2,
   external_id: 'private-source', tmdb_id: null, overview: 'Source description', genres: ['pattern a'], ...overrides });
@@ -89,19 +88,4 @@ test('query aliases exclude direct possible self evidence and every synopsis cop
   expect(inventoryDescriptionQueryExcludedHashes([rows[3]], { ...request,
     identityAliases: inventoryDescriptionQueryAliases(rows[3]) })).toEqual(new Set(['Query', 'Unrelated'].map(hash)));
   expect(inventoryDescriptionQueryAliases({ imdb_id: {}, tvdb_id: -1 })).toEqual({ imdbId: null, tvdbId: null, sourceKey: null });
-});
-
-test.each([{ matchLibraryId: 1 }, { neighborCalibration: true }])('calibration selects legacy admission before SQL limits: %j', mode => {
-  const client = { query: jest.fn(async () => ({ rows: [] })) };
-  return readLiveInventoryDescriptionCorpus(client, { ...request, ...mode }).then(result => {
-    expect(client.query).toHaveBeenCalledWith(LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL, [expect.any(Number), 'movie']);
-    expect(LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL).not.toContain('msi.tmdb_id IS NULL');
-    expect(result.corpus.documents).toEqual([]);
-  });
-});
-
-test.each(['matchLibraryId', 'neighborCalibration'])('changing the consumer mode during a snapshot fails closed: %s', field => {
-  const input = { ...request };
-  const client = { query: async () => { input[field] = field === 'matchLibraryId' ? 1 : true; return { rows: [row()] }; } };
-  return expect(readLiveInventoryDescriptionCorpus(client, input)).rejects.toThrow('scope_changed');
 });

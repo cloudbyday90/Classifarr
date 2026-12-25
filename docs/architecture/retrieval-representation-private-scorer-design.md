@@ -68,8 +68,8 @@ The prompt treats all retrieved text as untrusted data and permits no tool,
 policy, learning, or routing action.
 
 The scorer derives the two history representations from the same in-memory
-records with `formatForEmbedding` and
-`formatForEmbeddingWithoutClassificationLabel`. It therefore measures the
+records with `formatForEmbedding`, once with `includeClassificationLabel: true`
+and once with `false`. It therefore measures the
 effect of *text shown to the evaluator*, not the effect of re-indexing stored
 vectors. No routing confidence, policy, library placement, or learned profile
 changes as a consequence.

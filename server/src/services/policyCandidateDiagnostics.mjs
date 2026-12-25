@@ -14,7 +14,12 @@ import { readNativeIntentContribution } from './policyNativeIntentContribution.m
 import { isPositiveContribution } from './policyEngineUtils.mjs';
 import { hasPolicyConstraintFailure } from './policyConstraintSemantics.mjs';
 import { INFERRED_PURPOSE_ADMISSION } from './policyInferredPurposeAdmission.mjs';
-import { CANDIDATE_VIABILITY, isWeakPrimaryViability } from './policyCandidateViability.mjs';
+import {
+  CANDIDATE_VIABILITY,
+  isWeakPrimaryViability,
+  UNCHECKED_RULE_REASON,
+  UNRESOLVED_HARD_LIMIT_REASON,
+} from './policyCandidateViability.mjs';
 
 export { CANDIDATE_VIABILITY, isWeakCandidateViability } from './policyCandidateViability.mjs';
 
@@ -67,6 +72,14 @@ export function hasProfileObservedAbsence(profileDiagnostics = null) {
   }
 
   return Object.values(exclusions).some((value) => Array.isArray(value) && value.length > 0);
+}
+
+/** Hard limits that keep titles out of a library; an unknown answer needs an operator. */
+const OPERATOR_DECIDED_LIMITS = new Set(['certifications', 'genres']);
+
+function hasUndecidedHardLimit(constraintDiagnostics) {
+  return Array.isArray(constraintDiagnostics?.unknown) &&
+    constraintDiagnostics.unknown.some((entry) => OPERATOR_DECIDED_LIMITS.has(entry?.signal_type));
 }
 
 export function buildCandidateDiagnostics(policy, scores = {}, agreement = null, details = {}) {
@@ -150,6 +163,12 @@ export function buildCandidateDiagnostics(policy, scores = {}, agreement = null,
   const advisoryReasons = [];
   if (policyConstraintFailed) {
     suppressionReasons.push('policy_constraint_conflict');
+  }
+  if (hasUndecidedHardLimit(constraintDiagnostics)) {
+    suppressionReasons.push(UNRESOLVED_HARD_LIMIT_REASON);
+  }
+  if (constraintDiagnostics?.not_checkable_count > 0 || details.nativeIntentDiagnostics?.restsOnUncheckedRule === true) {
+    suppressionReasons.push(UNCHECKED_RULE_REASON);
   }
   if (profileHardExcluded) {
     suppressionReasons.push('profile_hard_exclusion');

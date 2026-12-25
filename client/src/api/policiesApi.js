@@ -238,6 +238,10 @@ export function getPolicyScopedEvidenceDigest(id) {
   return getDataRequest(`/policies/${id}/evidence-digest`)
 }
 
+export function checkPolicyGenres(mediaType, genres) {
+  return apiClient.post('/policies/genre-checks', { media_type: mediaType, genres })
+}
+
 export function preflightPolicyPurposeCoverage(id, draft) {
   return apiClient.post(`/policies/${id}/native-intent/purpose-coverage/preflight`, {
     policy_intent_draft: draft,
@@ -282,6 +286,7 @@ const policiesApi = {
   getHeldOutSemanticStudyReadiness,
   getPolicyNativeIntentReconciliationPurposeSuggestion,
   getPolicyScopedEvidenceDigest,
+  checkPolicyGenres,
   preflightPolicyPurposeCoverage,
   simulatePolicyCohort,
   previewPolicyDestinationCompetition,

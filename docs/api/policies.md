@@ -252,6 +252,44 @@ Remove a preset from a policy.
 
 ---
 
+### Check Genre Names
+
+**POST** `/api/policies/genre-checks`
+
+Ask which genre names a movie or TV policy can be checked against. The policy
+editor uses this to point out genres that cannot be checked. Nothing is saved.
+
+**Request Body:**
+
+```json
+{
+  "media_type": "tv",
+  "genres": ["Drama", "Horror", "Fantasy", "Cosy evenings"]
+}
+```
+
+- `media_type`: `movie` or `tv`
+- `genres`: 1 to 100 names of at most 120 characters
+
+**Response:**
+
+```json
+{
+  "mediaType": "tv",
+  "checks": [
+    { "genre": "Drama", "statusId": "checkable", "widerGenre": null },
+    { "genre": "Horror", "statusId": "not_available_for_media_type", "widerGenre": null },
+    { "genre": "Fantasy", "statusId": "wider_genre_only", "widerGenre": "Sci-Fi & Fantasy" },
+    { "genre": "Cosy evenings", "statusId": "not_recognized", "widerGenre": null }
+  ]
+}
+```
+
+See [Genres And Age Ratings](../architecture/policy-constraint-semantics.md#genres-and-age-ratings)
+for the effect of each status on a policy.
+
+---
+
 ## Validation Rules
 
 ### Policy Creation/Update

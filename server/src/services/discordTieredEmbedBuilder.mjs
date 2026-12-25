@@ -18,6 +18,7 @@ import {
   resolveSuggestedLibraryName,
 } from './discordNotificationBuilder.mjs';
 import { ragRetriever } from './ragRetriever.mjs';
+import { describeContentCategories } from './contentCategoryText.mjs';
 
 const logger = createLogger('discordTieredEmbedBuilder');
 
@@ -163,13 +164,11 @@ export async function createTieredEmbed(
     logger.info('[Discord] RAG similar items not available:', ragError.message);
   }
 
-  if (metadata.contentAnalysis && metadata.contentAnalysis.bestMatch) {
-    const analysis = metadata.contentAnalysis.bestMatch;
-    fields.push({
-      name: 'Content Type Detected',
-      value: `${analysis.type} (${analysis.confidence}% confidence)`,
-      inline: true,
-    });
+  const categories = describeContentCategories(
+    metadata.contentAnalysis?.detections?.filter(({ strength }) => strength === 'strong'),
+  );
+  if (categories) {
+    fields.push({ name: 'Detected Categories', value: categories, inline: true });
   }
 
   embed.addFields(fields);

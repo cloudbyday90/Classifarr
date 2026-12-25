@@ -6,9 +6,7 @@ import { inventoryDescriptionQueryExcludedHashes } from './inventoryDescriptionQ
 import { INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from './inventoryDescriptionRefreshRepository.mjs';
 import { validateDescriptionRepresentation, createInventoryDescriptionVectorCache } from './inventoryDescriptionVectorCache.mjs';
 import { validateEmbedding } from '../utils/embeddingValidation.mjs';
-import { prepareLiveLibraryMatch, assessPreparedLiveLibraryMatch } from './liveLibraryMatchBaseline.mjs';
 import { createLiveInventoryModelCache } from './liveInventoryModelCache.mjs';
-import { prepareLiveLibraryNeighbors, assessPreparedLiveLibraryNeighbors } from './liveLibraryNeighborCalibration.mjs';
 import { retrieveLiveMultiScaleExamples } from './liveMultiScaleRuntime.mjs';
 import { isWholeWorkInventoryDescription } from './inventoryCatalogScope.mjs';
 
@@ -34,8 +32,6 @@ export const LIVE_INVENTORY_DESCRIPTION_RANK_SQL = `
 
 export function createLiveInventoryDescriptionRepository({ withTransaction,
   profileCache = createLiveInventoryModelCache({ maxWeight: 4 * 1024 * 1024 }),
-  baselineCache = createLiveInventoryModelCache(),
-  neighborCache = createLiveInventoryModelCache(),
   retrieveContext = retrieveLiveMultiScaleExamples,
 }) {
   const snapshot = callback => withTransaction(async client => {
@@ -78,31 +74,19 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
         const ranked = scope.length ? (await client.query(LIVE_INVENTORY_DESCRIPTION_RANK_SQL,
           [...representation, JSON.stringify(scope), encodedVector])).rows : [];
         signal?.throwIfAborted();
-        const matchInput = request.matchLibraryId == null ? null : await prepareLiveLibraryMatch({
-          rows, corpus, request, identity, signal,
-          query: (sql, parameters) => client.query(sql, parameters),
-        });
-        const neighborInput = request.neighborCalibration === true ? await prepareLiveLibraryNeighbors({
-          rows, corpus, request, identity, signal,
-          query: (sql, parameters) => client.query(sql, parameters),
-        }) : null;
-        return { rows, corpus, memberships, ranked, matchInput, neighborInput, held };
+        return { rows, corpus, memberships, ranked, held };
       });
       // Snapshot ownership ended. CPU fitting and optional context cannot hold this transaction idle.
       signal?.throwIfAborted();
-      const { rows, corpus, memberships, ranked, matchInput, neighborInput, held } = captured;
+      const { rows, corpus, memberships, ranked, held } = captured;
       let learnedProfiles = new Map();
       try {
         if (request.queryMetadata) learnedProfiles = buildLiveInventoryLearnedProfiles({ rows, corpus, request, modelCache: profileCache });
       } catch {
         // A bounded profile failure must not discard otherwise usable description evidence.
       }
-      const matchBaseline = matchInput === null ? null : await assessPreparedLiveLibraryMatch(matchInput,
-        { request, identity, vector, signal, modelCache: baselineCache });
-      const neighborCalibration = neighborInput === null ? null : await assessPreparedLiveLibraryNeighbors(neighborInput,
-        { request, identity, vector, signal, modelCache: neighborCache });
       let context = null;
-      if (request.contextConfigKey && request.matchLibraryId == null && !request.neighborCalibration && held.size === 1) {
+      if (request.contextConfigKey && held.size === 1) {
         try {
           // The optional multi-scale model still fits the established TMDB population.
           const contextRows = rows.filter(isWholeWorkInventoryDescription);
@@ -130,10 +114,6 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
         }).slice(0, 3);
         return { libraryId, eligible: memberships.get(libraryId).size, indexed: matches[0]?.indexed ?? 0, items,
           ...(contextExamples.length ? { contextExamples } : {}),
-          ...(request.matchLibraryId != null ? { queryIdentityPresent: rows.some(row => row.library_id === libraryId &&
-            `${row.media_type}:${row.tmdb_id}` === request.key) } : {}),
-          ...(matchBaseline?.libraryId === libraryId ? { matchBaseline } : {}),
-          ...(neighborCalibration && request.matchLibraryId === libraryId ? { neighborCalibration } : {}),
           ...(learnedProfiles.has(libraryId) ? { learnedProfile: learnedProfiles.get(libraryId) } : {}) };
       });
     },

@@ -239,22 +239,16 @@ describe('processClassificationTask', () => {
     expect(completeTask).toHaveBeenCalledWith('task1', classifyResult, undefined);
   });
 
-  test('updates media_server_items metadata when bestMatch present', async () => {
-    const classifyResult = {
-      bestMatch: { type: 'movie', confidence: 95 },
-      library: { name: 'Movies' }
-    };
-    const classificationService = { classifyQueueTask: jest.fn().mockResolvedValueOnce(classifyResult) };
-    const queryWithTimeout = jest.fn().mockResolvedValue({});
-    const svc = makeSvc({ classificationService, queryWithTimeout });
+  test('a classified request writes nothing to the library item, which only sync and enrichment own', async () => {
+    const classificationService = { classifyQueueTask: jest.fn().mockResolvedValueOnce({
+      bestMatch: { type: 'concert', strength: 'strong' }, library: { name: 'Movies' } }) };
+    const svc = makeSvc({ classificationService, queryWithTimeout: jest.fn() });
 
     await svc.processClassificationTask({ id: 'task1', payload: { title: 'Movie', media_type: 'movie', itemId: 42 }, webhook_log_id: null });
-    expect(queryWithTimeout).toHaveBeenCalledWith(
-      expect.stringContaining('media_server_items'),
-      expect.arrayContaining([42])
-    );
+    expect(svc.completeTask).toHaveBeenCalled();
+    expect(svc.queryWithTimeout).not.toHaveBeenCalled();
+    expect(svc.db.query).not.toHaveBeenCalled();
   });
-
   test('updates webhook_log when webhook_log_id is present', async () => {
     const svc = makeSvc();
     await svc.processClassificationTask({

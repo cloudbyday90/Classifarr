@@ -18,10 +18,16 @@
 
 import { applyPgvectorRecallSettings, resolvePgvectorRecallTuning } from './pgvectorRecallTuning.mjs';
 import { heldOutSemanticStudyParameters, applyHeldOutSemanticStudyQuerySettings } from './heldOutSemanticStudyScope.mjs';
+import { buildRetrievalIdentityFilter } from './ragRetrieverIdentity.mjs';
 
-/** One parameterized SQL definition for production and isolated plan measurements. */
-export function buildSemanticVectorSearchQuery({ vectorString, imageVectorString, textWeight, imageWeight, candidateLimit, limit, heldOutScope }) {
-  const exclusions = heldOutScope === undefined ? [] : heldOutSemanticStudyParameters(heldOutScope);
+/**
+ * One parameterized SQL definition for production and isolated plan measurements.
+ * A live search passes the identity of the title being classified; a held-out
+ * study defines its own exclusions instead.
+ */
+export function buildSemanticVectorSearchQuery({ vectorString, imageVectorString, textWeight, imageWeight, candidateLimit, limit, heldOutScope, identity }) {
+  const identityFilter = buildRetrievalIdentityFilter(heldOutScope === undefined ? identity : undefined, 7);
+  const exclusions = heldOutScope === undefined ? identityFilter.values : heldOutSemanticStudyParameters(heldOutScope);
   return { text: `
             WITH candidates AS (
                 SELECT
@@ -42,7 +48,8 @@ export function buildSemanticVectorSearchQuery({ vectorString, imageVectorString
                 LEFT JOIN libraries l ON l.id = ch.library_id
                 WHERE ce.is_stale = false
                 AND ch.library_id IS NOT NULL
-                ${heldOutScope === undefined ? '' : `AND ch.tmdb_id > 0
+                ${heldOutScope === undefined ? `AND ce.embedding IS NOT NULL
+                ${identityFilter.sql}` : `AND ch.tmdb_id > 0
                 AND ch.media_type IN ('movie', 'tv')
                 AND NOT EXISTS (
                   SELECT 1 FROM unnest($7::text[], $8::integer[]) AS held(media_type, tmdb_id)
@@ -80,11 +87,21 @@ export function buildSemanticVectorSearchQuery({ vectorString, imageVectorString
         `, values: [vectorString, imageVectorString, textWeight, imageWeight, candidateLimit, limit, ...exclusions] };
 }
 
+/**
+ * The row filters apply after the approximate index has chosen neighbours. An
+ * iterative scan keeps reading until enough rows pass, but it stops at its own
+ * scan limit and older pgvector releases have no iterative scan at all. A live
+ * search that comes back short is therefore repeated once without the index, so
+ * a rare media type gets every match it has instead of silently fewer.
+ */
 export async function executeSemanticVectorSearch(db, options) {
   const query = buildSemanticVectorSearchQuery(options);
   return db.withTransaction(async (client) => {
     if (options.heldOutScope !== undefined) await applyHeldOutSemanticStudyQuerySettings(client, options.heldOutScope);
     await applyPgvectorRecallSettings(client, options.recallTuning ?? resolvePgvectorRecallTuning());
+    const result = await client.query(query.text, query.values);
+    if (options.heldOutScope !== undefined || result.rows.length >= options.limit) return result;
+    await client.query("SELECT set_config('enable_indexscan', 'off', true)");
     return client.query(query.text, query.values);
   }, options.signal ? { signal: options.signal, readOnly: true } : undefined);
 }

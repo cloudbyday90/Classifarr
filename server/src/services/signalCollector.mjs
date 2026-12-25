@@ -123,7 +123,6 @@ export class SignalCollector {
         const findExistingMedia = detectors.mediaSyncLibraryStateService?.findExistingMedia?.bind(
             detectors.mediaSyncLibraryStateService,
         );
-        const analyzeContent = detectors.contentTypeAnalyzer?.analyze?.bind(detectors.contentTypeAnalyzer);
         const matchRules = detectors.libraryLabelsService?.matchRules?.bind(detectors.libraryLabelsService);
 
         if (metadata.source_library_id) {
@@ -192,18 +191,6 @@ export class SignalCollector {
                         libraryName: existing.library_name,
                     }, 100, existingLib);
                 }
-            }
-        }
-
-        if (analyzeContent) {
-            const analysis = await analyzeContent(metadata);
-            if (analysis?.bestMatch) {
-                this.addSignal(SIGNAL_TYPES.CONTENT_ANALYSIS, {
-                    contentType: analysis.bestMatch.type,
-                    contentConfidence: analysis.bestMatch.confidence,
-                    allMatches: analysis.matches,
-                }, analysis.bestMatch.confidence, null);
-                metadata.contentAnalysis = analysis;
             }
         }
 
@@ -300,9 +287,6 @@ export class SignalCollector {
                     break;
                 case SIGNAL_TYPES.COLLECTION_MATCH:
                     line += `Part of "${signal.data.collectionName}" franchise - related items in "${signal.library?.name}"`;
-                    break;
-                case SIGNAL_TYPES.CONTENT_ANALYSIS:
-                    line += `Content type: ${signal.data.contentType} (${signal.rawScore}% confidence)`;
                     break;
                 case SIGNAL_TYPES.PROFILE_SCORE:
                     line += `Library profile "${signal.data.library_name}": ${signal.data.description} (score: ${signal.rawScore})`;

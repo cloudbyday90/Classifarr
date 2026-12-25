@@ -1,3 +1,4 @@
+import { DEFAULT_RATING_COUNTRY } from '../utils/ageRatings.mjs';
 import { metadataProviderIntegrityService } from './metadataProviderIntegrityService.mjs';
 
 /** @internal */
@@ -68,6 +69,15 @@ export function mapSearchResults(results, mediaType) {
             vote_average: item.vote_average
         }))
         .slice(0, 10);
+}
+
+/** The preferred country's rating, then the US one. TMDB leaves the rating blank on some releases. */
+export function selectTmdbCertification(entries, field, preferredCountry) {
+    for (const country of new Set([preferredCountry, DEFAULT_RATING_COUNTRY])) {
+        const rated = entries.find(entry => entry.iso_3166_1 === country && entry[field]?.trim());
+        if (rated) return { certification: rated[field].trim(), country };
+    }
+    return { certification: 'NR', country: null };
 }
 
 /** @internal */

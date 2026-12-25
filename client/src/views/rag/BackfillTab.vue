@@ -337,6 +337,106 @@
       </div>
     </div>
 
+    <!-- Similar-Title Data -->
+    <div
+      class="bg-gray-800 border border-gray-700 rounded-lg p-6"
+      data-testid="text-update"
+    >
+      <h3 class="text-lg font-semibold text-white mb-1">
+        Similar-Title Data
+      </h3>
+      <p class="text-sm text-gray-400 mb-4">
+        Titles stored before an update to the similar-title format are updated in the background while the app is idle. Each title keeps its current data until the new data is ready.
+      </p>
+
+      <div
+        class="mb-4 rounded-lg border px-4 py-3 text-sm"
+        :class="textUpdateToneClasses.bannerClass"
+      >
+        <p class="font-medium">
+          {{ textUpdate.presentation.headline }}
+        </p>
+        <p class="mt-1 text-gray-300">
+          {{ textUpdate.presentation.detail }}
+        </p>
+        <p
+          v-if="textUpdate.retryAt"
+          class="mt-1 text-gray-300"
+        >
+          Next attempt after {{ formatTimestamp(textUpdate.retryAt) }}
+        </p>
+        <p
+          v-if="textUpdate.lastError"
+          class="mt-1 text-gray-300 break-words"
+        >
+          Last error: {{ textUpdate.lastError }}
+        </p>
+      </div>
+
+      <p
+        v-if="['running', 'waiting'].includes(textUpdate.keywordSearch?.status)"
+        class="mb-4 text-sm text-gray-400 break-words"
+        data-testid="keyword-search-update"
+      >
+        Keyword search data is also updated while the app is idle, without using a provider.
+        <template v-if="textUpdate.keywordSearch.total > 0">
+          {{ textUpdate.keywordSearch.checked }} of {{ textUpdate.keywordSearch.total }} titles checked.
+        </template>
+        <template v-if="textUpdate.keywordSearch.lastError">
+          Last error: {{ textUpdate.keywordSearch.lastError }}
+        </template>
+      </p>
+
+      <div
+        v-if="textUpdate.remaining > 0"
+        class="space-y-2"
+      >
+        <div
+          class="w-full bg-gray-700 rounded-full h-2"
+          role="progressbar"
+          aria-label="Similar-title data updated"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="textUpdate.progress"
+        >
+          <div
+            class="bg-blue-600 h-2 rounded-full transition-all"
+            :style="{ width: textUpdate.progress + '%' }"
+          />
+        </div>
+        <div class="flex justify-between text-sm text-gray-400">
+          <span>{{ textUpdate.done }} of {{ textUpdate.total }} updated</span>
+          <span>{{ textUpdate.remaining }} remaining<template v-if="textUpdate.skipped > 0">, {{ textUpdate.skipped }} to retry later</template></span>
+        </div>
+        <p
+          v-if="textUpdate.usesRemoteProvider"
+          class="text-sm text-gray-400"
+        >
+          Each remaining title sends one request to your remote embedding provider, which may charge for it.
+        </p>
+      </div>
+
+      <div
+        v-if="textUpdate.controls.canPause || textUpdate.controls.canResume || textUpdate.controls.canRetryNow"
+        class="flex gap-3 mt-4"
+      >
+        <button
+          v-if="textUpdate.controls.canPause"
+          class="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg transition-colors"
+          @click="pauseTextUpdate"
+        >
+          Pause Update
+        </button>
+        <button
+          v-if="textUpdate.controls.canResume || textUpdate.controls.canRetryNow"
+          class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors"
+          @click="resumeTextUpdate"
+        >
+          {{ textUpdate.controls.canResume ? 'Resume Update' : 'Retry Now' }}
+        </button>
+      </div>
+    </div>
+
     <!-- Save Button -->
     <div class="flex items-center gap-3">
       <button
@@ -410,11 +510,13 @@ const manualStatus = ref({
 })
 const idleStatus = ref(defaultBackfillModeStatus('idle'))
 const scheduledStatus = ref(defaultBackfillModeStatus('scheduled'))
+const textUpdate = ref(defaultBackfillModeStatus('text_update'))
 
 const embeddingAvailability = ref(defaultEmbeddingAvailability())
 const availabilityToneClasses = computed(() => getEmbeddingAvailabilityToneClasses(embeddingAvailability.value))
 const idleToneClasses = computed(() => getBackfillToneClasses(idleStatus.value))
 const scheduledToneClasses = computed(() => getBackfillToneClasses(scheduledStatus.value))
+const textUpdateToneClasses = computed(() => getBackfillToneClasses(textUpdate.value))
 
 const saving = ref(false)
 const saveMessage = ref('')
@@ -457,6 +559,7 @@ const loadManualStatus = async () => {
     embeddingAvailability.value = normalizeEmbeddingAvailability(response.embeddingAvailability)
     idleStatus.value = normalizeBackfillModeStatus('idle', response.idle)
     scheduledStatus.value = normalizeBackfillModeStatus('scheduled', response.scheduled)
+    textUpdate.value = normalizeBackfillModeStatus('text_update', response.textUpdate)
 
     manualStatus.value = normalizeManualBackfillStatus(response)
   } catch (error) {
@@ -499,6 +602,26 @@ const clearBackfill = async () => {
     await loadManualStatus()
   } catch (error) {
     console.error('Failed to clear backfill:', error)
+  }
+}
+
+const pauseTextUpdate = async () => {
+  try {
+    await api.pauseTextUpdate()
+    await loadManualStatus()
+  } catch (error) {
+    console.error('Failed to pause similar-title data update:', error)
+    alert(error.response?.data?.error || error.message)
+  }
+}
+
+const resumeTextUpdate = async () => {
+  try {
+    await api.resumeTextUpdate()
+    await loadManualStatus()
+  } catch (error) {
+    console.error('Failed to resume similar-title data update:', error)
+    alert(error.response?.data?.error || error.message)
   }
 }
 

@@ -58,7 +58,7 @@ async function add(source, library, overview, type = 'movie', tmdbId = null) {
 }
 const retrieve = request => live.retrieve({ request, identity, vector: [1, 0, 0] });
 
-test.each(['movie', 'tv'])('%s source-only descriptions backfill, survive restart, train and retrieve without changing approval calibration', async type => {
+test.each(['movie', 'tv'])('%s source-only descriptions backfill, survive restart, train and retrieve', async type => {
   await client.query('UPDATE libraries SET media_type=$1 WHERE id IN (1,2)', [type]);
   await add('one', 1, 'First source description', type);
   await add('two', 2, 'Second source description', type);
@@ -80,9 +80,6 @@ test.each(['movie', 'tv'])('%s source-only descriptions backfill, survive restar
   expect(evidence[0].learnedProfile.trainingDescriptions).toBe(2);
   expect(evidence[0].learnedProfile.relativeFit).toBeGreaterThan(0);
   expect(evidence[1].learnedProfile.relativeFit).toBeLessThan(0);
-  const calibration = await retrieve({ ...query(type), matchLibraryId: 1 });
-  expect(calibration.map(candidate => candidate.eligible)).toEqual([0, 0]);
-  expect(calibration[0].matchBaseline.status).toBe('sparse');
   expect((await client.query('SELECT count(*)::integer AS n FROM task_queue')).rows[0].n).toBe(0);
   expect((await client.query('SELECT count(*)::integer AS n FROM classification_history')).rows[0].n).toBe(0);
   expect(JSON.stringify(await worker().run())).not.toMatch(/source description|external_id/);
@@ -130,7 +127,7 @@ test('live incoming provider IDs exclude source-only aliases and their copied de
   await cache.write(identity, [{ hash: hash('Query'), vector: [1, 0, 0] }]);
   const retriever = createLiveInventoryDescriptionRetriever({ repository: live,
     createEmbedder: () => embedder, rememberQuery: jest.fn() });
-  const evidence = await retriever.retrieve({ queryCacheOnly: true,
+  const evidence = await retriever.retrieve({
     contract: { valid: true, candidates: [1, 2].map(libraryId => ({ libraryId, mediaType: 'movie' })) },
     metadata: { media_type: 'movie', tmdb_id: 99, imdb_id: 'tt99', overview: 'Query', genres: ['pattern a'] } });
   expect(evidence.statusId).toBe('available');

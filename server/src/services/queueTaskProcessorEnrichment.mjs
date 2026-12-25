@@ -4,6 +4,7 @@ import { persistEnrichmentMetadata } from './queueEnrichmentPersistence.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_BLOCK_REASON } from './sourceConflictAuthorityGuard.mjs';
 import { reportInventoryProviderRecovery } from './inventoryProviderRecoveryReporting.mjs';
 import { createQueueEnrichmentWriteSession } from './queueEnrichmentWriteSession.mjs';
+import { evaluateInventoryCategories } from './contentCategoryRecord.mjs';
 import { QueueClaimWriteError } from './queueClaimWriteGuard.mjs';
 
 export async function resolveSourceLibraryName(sourceLibraryId, sourceLibraryName, taskContext, { db, logger }) {
@@ -42,6 +43,7 @@ export async function processMetadataEnrichmentTask(task, {
     resolveSourceLibraryName: resolveName,
     queueOmdbEnrichmentService, queueWebSearchEnrichmentService,
     queueTmdbResolutionService, queueInventoryTmdbEnrichmentService, queueClassificationHistoryService,
+    contentTypeAnalyzer,
     createWriteSession = createQueueEnrichmentWriteSession
 }) {
     const writes = createWriteSession({ db, task, logger, enrichmentItemStateService });
@@ -101,8 +103,9 @@ export async function processMetadataEnrichmentTask(task, {
     let persist = async () => {};
     const recoveryReceipt = {};
     if (enrichPayload.itemId) {
+        const { category_source: categorySource, ...historySource } = enrichPayload;
         const historyPayload = {
-            ...enrichPayload,
+            ...historySource,
             source_library_id: enrichSourceLibraryId,
             source_library_name: enrichSourceLibraryName
         };
@@ -126,6 +129,13 @@ export async function processMetadataEnrichmentTask(task, {
         }
         const attempted = await queueInventoryTmdbEnrichmentService.enrich(enrichPayload, enrichmentData, enrichTmdbId,
             { query: writes.query, receipt: recoveryReceipt });
+        if (enrichmentData.inventory_tmdb) {
+            const { summary, ...source } = categorySource;
+            Object.assign(enrichmentData, await evaluateInventoryCategories({
+                ...source, tmdb_id: enrichTmdbId, media_type: enrichPayload.media.media_type,
+                metadata: { summary, inventory_tmdb: enrichmentData.inventory_tmdb },
+            }, metadata => contentTypeAnalyzer.analyze(metadata, { force: true })));
+        }
 
         observationStatus = enrichmentData.inventory_tmdb ? 'captured' : attempted ? 'unavailable' : 'unchanged';
         persist = async client => {

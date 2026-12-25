@@ -22,14 +22,16 @@ export function registerSmartSuggestRoute(router, { db, ollamaService, metadataE
       const contentTypeResult = await db.query(
         `
       SELECT 
-        metadata->'content_analysis'->>'type' as content_type,
+        category.type as content_type,
         COUNT(*) as count
-      FROM media_server_items 
-      WHERE library_id = $1 
-        AND metadata->'content_analysis' IS NOT NULL
-        AND metadata->'content_analysis'->>'type' != 'source_library'
-      GROUP BY content_type
-      ORDER BY count DESC
+      FROM media_server_items item
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE WHEN jsonb_typeof(item.metadata->'content_categories'->'types') = 'array'
+          THEN item.metadata->'content_categories'->'types' ELSE '[]'::jsonb END
+      ) AS category(type)
+      WHERE item.library_id = $1
+      GROUP BY category.type
+      ORDER BY count DESC, content_type
       LIMIT 10
     `,
         [id]
@@ -92,7 +94,7 @@ export function registerSmartSuggestRoute(router, { db, ollamaService, metadataE
         `
       SELECT 
         COUNT(*) as total,
-        COUNT(*) FILTER (WHERE metadata->'content_analysis' IS NOT NULL) as analyzed,
+        COUNT(*) FILTER (WHERE metadata->'content_categories' IS NOT NULL) as analyzed,
         COUNT(*) FILTER (WHERE ${webSearchEnrichmentSql}) as web_search_enriched,
         MAX(added_at) as last_item_added
       FROM media_server_items

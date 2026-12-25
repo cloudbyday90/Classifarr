@@ -39,7 +39,7 @@ test.each([
 ])('stored explicit %s %s loads, scores and replays through existing authority', async (signal, operator, expected) => {
   await withStoredPurpose([{ operator: 'require_any', values: { require_any: ['seed'] }, source: 'native_intent' }],
     'require_all', async original => {
-      const terms = signal === 'media_type' ? ['movie'] : ['alpha', 'beta'];
+      const terms = { media_type: ['movie'], genres: ['drama', 'comedy'] }[signal] ?? ['alpha', 'beta'];
       const request = { dbClient: db, policyId: original.id, expectedRevision: 1,
         actorId: 1, actorRole: 'admin', idempotencyKey: randomUUID(), changeCommands: [{
           command_id: 'update_purpose', values: [{ signal_type: signal, operator,
@@ -49,7 +49,7 @@ test.each([
       expect(applied.change).toMatchObject({ applied: true, newIntentVersion: 2 });
       const policy = (await policyEngine.getActivePolicies()).find(row => row.id === original.id);
       expect(policy.combination_mode).toBe('require_all');
-      const item = { tmdb_id: 42, media_type: 'movie', genres: ['alpha', 'beta'],
+      const item = { tmdb_id: 42, media_type: 'movie', genres: ['drama', 'comedy'],
         keywords: ['alpha', 'beta'], studios: ['alpha', 'beta'] };
       const result = await policyEngine.evaluatePolicy(policy, item);
       expect(result.native_intent_runtime).toMatchObject({ eligible: true,
@@ -59,7 +59,7 @@ test.each([
       const renamed = { ...policy, library_name: 'Unrelated destination label', name: 'Renamed policy' };
       expect((await policyEngine.evaluatePolicy(renamed, item)).score).toBe(expected);
       const mismatch = await policyEngine.evaluatePolicy(policy, { tmdb_id: 43, media_type: 'tv',
-        genres: ['other'], keywords: ['other'], studios: ['other'] });
+        genres: ['western'], keywords: ['other'], studios: ['other'] });
       expect(mismatch.native_intent_runtime.eligible).toBe(false);
       expect(mismatch.scores.intent).toBe(0);
       const replay = await applyPolicyNativeIntentChange(request);

@@ -3,10 +3,7 @@
  * Copyright (C) 2024-2026 Classifarr Contributors
  */
 
-import {
-  formatForEmbedding,
-  formatForEmbeddingWithoutClassificationLabel,
-} from './embeddingServiceFormatters.mjs';
+import { formatForEmbedding } from './embeddingServiceFormatters.mjs';
 import {
   isHeldOutSemanticStudyEvaluationBundleShape,
 } from './heldOutSemanticStudyEvaluationBundleShape.mjs';
@@ -84,9 +81,7 @@ function normalizedHistoryText(item, includeClassificationLabel) {
     : null;
   if (!metadata) return null;
   try {
-    const value = includeClassificationLabel
-      ? formatForEmbedding(metadata)
-      : formatForEmbeddingWithoutClassificationLabel(metadata);
+    const value = formatForEmbedding(metadata, { includeClassificationLabel });
     return typeof value === 'string' && value.trim() ? value : null;
   } catch {
     return null;

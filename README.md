@@ -43,6 +43,11 @@ Classifarr is a full operations platform for classification, routing, review, an
 
 - Policy-driven routing for movie and TV requests with confidence scoring.
 - Human-in-the-loop handling for low-confidence cases (pending decisions and clarifications).
+- Titles you already placed or corrected go to the same library when they are requested again.
+- An **Ask me before every placement** switch in **Settings → Classification → Confidence**, with the number of placements it held back in the last 30 days.
+- Genres and age ratings are compared by meaning, so policies work with titles, genre names and ratings from other countries and languages. A rating Classifarr cannot read never passes a hard rating limit unnoticed.
+- Content categories, such as anime, concerts and documentaries, shown with each request in History, in Needs Attention and in Discord messages. They are information only and never decide where a title goes. **Settings → Classification → Confidence** shows what was found in each library, which data was available, and whether the last check failed. A switch there, off by default, tells the AI about them.
+- An **Age ratings from** country in **Settings → Metadata → TMDB**. It is the United States until you change it.
 - Classification history with profile snapshots and correction workflows.
 - Manual request submission plus direct classify/reclassify endpoints.
 
@@ -79,6 +84,8 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Separate RAG settings for text and image embeddings.
 - Text embedding modes for local, cloud, and split-provider deployments.
 - Image embedding support via local image embedding service and cloud providers.
+- Similar-title search compares titles of the same media type and leaves out the title being classified. The names of libraries play no part in finding similar titles.
+- When an update changes how titles are described for similar-title search, stored titles are updated in the background while the app is idle. The RAG page's Backfill tab shows progress and can pause the embedding update. A remote embedding provider receives one request per stored title; keyword search data is updated without a provider.
 - Backfill orchestration: manual, scheduled, idle-time, and real-time options.
 - RAG health, circuit breaker status, migration tooling, and metrics/export endpoints.
 
@@ -836,7 +843,9 @@ and [refresh validation](docs/architecture/inventory-profile-refresh-outcome.md)
 Configured TMDb enrichment now automatically fills provider keywords and original
 language for identified inventory items. Source tags remain separate, and missing
 language stays unknown. Successful observations are reused for 30 days; failed
-requests retry after six hours. Identity changes invalidate prior traits. See the
+requests retry after six hours. Identity changes invalidate prior traits. TMDb
+genre IDs are stored with the same observation; titles observed earlier gain them
+at their next 30-day refresh, without extra requests. See the
 [metadata provenance design](docs/architecture/inventory-metadata-provenance-design.md)
 and [32-item local assessment](docs/architecture/inventory-metadata-provenance-outcome.md).
 Resolved IDs now survive source omissions when recorded provenance and source

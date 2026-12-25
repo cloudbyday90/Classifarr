@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { expect, jest, test } from '@jest/globals';
-import { consensusFixture, consensusConfig } from '../fixtures/policyCandidateConsensusFixture.mjs';
+import { adjudicationFixture, adjudicationProviderConfig } from '../fixtures/policyCandidateAdjudicationFixture.mjs';
 import { adjudicationRequest, readAdjudicationBatch, validAdjudicationPlan, adjudicationBatchDigest } from '../../services/cachedAdjudicationContract.mjs';
 import { replayCachedAdjudication } from '../../services/cachedAdjudicationReplay.mjs';
 import { readCachedAdjudicationReport } from '../../services/cachedAdjudicationReport.mjs';
@@ -16,7 +16,7 @@ const generated = (response = '{"decision":"PROPOSE","library_number":2}') => ({
   latencyMs: 20, promptTokens: 100, outputTokens: 12, outputLimitReached: false,
   contextLimitSuspected: false, inputTruncation: 'unknown' });
 function fixture() {
-  const input = consensusFixture(), config = consensusConfig();
+  const input = adjudicationFixture(), config = adjudicationProviderConfig();
   const entry = { ...input, status: 'ready', arms: { protected: { contract: input.contract, evidence: input.evidence, prompt: 'PRIVATE exact prompt' } } };
   const source = { libraries: input.libraries, adjudicationConfig: projectAdjudicationConfig(config) };
   const request = adjudicationRequest(entry);

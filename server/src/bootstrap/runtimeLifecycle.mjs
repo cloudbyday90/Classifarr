@@ -58,6 +58,7 @@ export async function gracefulShutdown({
   signal,
   queueService,
   schedulerService,
+  backfillOrchestratorService,
   performanceReceiptService,
   server,
   exit = defaultExit,
@@ -80,6 +81,12 @@ export async function gracefulShutdown({
     schedulerService?.resetState?.();
   } catch (error) {
     logger.error('Scheduler graceful shutdown error:', { error: error.message });
+  }
+
+  try {
+    backfillOrchestratorService?.shutdown();
+  } catch (error) {
+    logger.error('Background data update graceful shutdown error:', { error: error.message });
   }
 
   // Stop new HTTP admission now, while queue claims are released. Do not spend
@@ -137,6 +144,7 @@ export function registerProcessHandlers({
   processRef = process,
   queueService,
   schedulerService,
+  backfillOrchestratorService,
   performanceReceiptService,
   getServer,
   logger,
@@ -149,6 +157,7 @@ export function registerProcessHandlers({
     signal,
     queueService,
     schedulerService,
+    backfillOrchestratorService,
     performanceReceiptService,
     server: getServer(),
     exit,

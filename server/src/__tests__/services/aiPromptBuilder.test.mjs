@@ -103,20 +103,37 @@ describe('AIPromptBuilder', () => {
             expect(result).not.toContain('keyword15');
         });
 
-        it('should include content analysis when available', () => {
-            const item = {
-                title: 'Test Movie',
-                contentAnalysis: {
-                    bestMatch: {
-                        type: 'documentary',
-                        confidence: 85
-                    }
-                }
-            };
+        describe('detected categories', () => {
+            const detections = [
+                { type: 'standup', strength: 'strong', evidence: [{ kind: 'keyword', value: 'stand-up comedy' }, { kind: 'text', value: 'stand-up' }] },
+                { type: 'documentary', strength: 'strong', evidence: [{ kind: 'genre', value: 'documentary' }] },
+                { type: 'halloween', strength: 'supporting', evidence: [{ kind: 'text', value: 'halloween' }] },
+            ];
+            const item = { title: 'Test Movie', contentAnalysis: { analyzed: true, status: 'detected', detections, bestMatch: detections[0] } };
+            const promptFor = context => aiPromptBuilder.buildPrompt({ metadata: item, libraries: [], ...context }, { mode: 'classify' });
 
-            const result = aiPromptBuilder.formatMediaItem(item);
+            it.each([undefined, false, null, 'true', 1])('sends no category line when the setting is %s', async includeContentCategories => {
+                const without = await aiPromptBuilder.buildPrompt(
+                    { metadata: { title: 'Test Movie' }, libraries: [], includeContentCategories }, { mode: 'classify' });
+                expect(await promptFor({ includeContentCategories })).toBe(without);
+            });
 
-            expect(result).toContain('Content Type: documentary (85% confidence)');
+            it('names each category with its strength and its evidence, without a percentage', async () => {
+                const prompt = await promptFor({ includeContentCategories: true });
+                expect(prompt).toContain('\nDetected categories: stand-up (strong: catalogue keyword), documentary (strong: genre), '
+                    + 'Halloween (supporting: title or overview)\n');
+                expect(prompt.match(/Detected categories/g)).toHaveLength(1);
+            });
+
+            it.each([
+                ['nothing found', { analyzed: true, status: 'none', detections: [], bestMatch: null }],
+                ['a failure', { analyzed: false, status: 'error', error: 'synthetic failure' }],
+                ['a result of the earlier detector', { analyzed: true, detections: [{ type: 'concert', confidence: 81 }], bestMatch: { type: 'concert', confidence: 81 } }],
+                ['only a best match', { bestMatch: { type: 'concert', confidence: 81 } }],
+            ])('adds no line for %s', async (_what, contentAnalysis) => {
+                const prompt = await promptFor({ includeContentCategories: true, metadata: { title: 'Test Movie', contentAnalysis } });
+                expect(prompt).not.toMatch(/categor|concert|synthetic/i);
+            });
         });
 
         it('should handle missing optional fields gracefully', () => {

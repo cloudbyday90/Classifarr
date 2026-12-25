@@ -58,6 +58,7 @@ import {
   getHeldOutSemanticStudyReadiness,
   getPolicyNativeIntentReconciliationPurposeSuggestion,
   getPolicyScopedEvidenceDigest,
+  checkPolicyGenres,
   preflightPolicyPurposeCoverage,
   simulatePolicyCohort,
   previewPolicyDestinationCompetition,
@@ -72,6 +73,15 @@ describe('policiesApi', () => {
     mockGetDataRequest.mockResolvedValueOnce({ id: 1, name: 'Test' })
     await getPolicy(1)
     expect(mockGetDataRequest).toHaveBeenCalledWith('/policies/1')
+  })
+
+  it('asks the server which genres a media type can be checked against', async () => {
+    await checkPolicyGenres('tv', ['Horror', 'Sci-Fi & Fantasy'])
+
+    expect(mockPost).toHaveBeenCalledWith('/policies/genre-checks', {
+      media_type: 'tv',
+      genres: ['Horror', 'Sci-Fi & Fantasy'],
+    })
   })
 
   it('getPolicies calls getDataRequest with /policies', async () => {

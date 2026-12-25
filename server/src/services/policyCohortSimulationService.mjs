@@ -9,6 +9,7 @@
  */
 
 import * as defaultDb from '../config/database.mjs';
+import { captureCatalogueMetadata } from '../utils/catalogueMetadata.mjs';
 import {
   evaluateNativePolicyIntent,
 } from './policyNativeIntentRuntimeEvaluator.mjs';
@@ -89,6 +90,7 @@ export function projectPolicyCohortSimulationItem(row = {}) {
     media_type: row.media_type,
     title: row.title,
     year: row.year,
+    ...captureCatalogueMetadata(metadata),
     genres: asArray(row.genre_names).length > 0
       ? row.genre_names
       : metadataList(metadata, ['genres', 'genre_names']),

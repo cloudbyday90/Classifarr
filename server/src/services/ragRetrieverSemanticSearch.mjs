@@ -5,6 +5,7 @@ import { embeddingService } from './embeddingService.mjs';
 import { imageEmbeddingProvider } from './imageEmbeddingProvider.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { executeSemanticVectorSearch, mapSearchResults } from './ragRetrieverQuery.mjs';
+import { resolveRetrievalIdentity } from './ragRetrieverIdentity.mjs';
 import { isProviderBusyError, isProviderPreemptedError } from './embeddingServiceErrors.mjs';
 import { checkAbort } from '../utils/abortUtils.mjs';
 import { formatVectorString } from '../utils/embeddingUtils.mjs';
@@ -134,6 +135,7 @@ export async function semanticSearch(metadata, limit, options, { buildRetrievalT
       limit,
       recallTuning,
       heldOutScope: options.heldOutScope,
+      identity: resolveRetrievalIdentity(metadata),
       signal,
     });
 

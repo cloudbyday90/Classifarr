@@ -11,6 +11,7 @@ import { DB_ADVISORY_LOCKS } from '../config/database.mjs';
 import { persistRagAuditLog } from './ragAuditLogService.mjs';
 import { buildPostUpgradeTaskPlan } from './postUpgradeTaskPlan.mjs';
 import { queueLibraryProfileUpgrade } from './libraryProfileUpgradeQueue.mjs';
+import { repairEnrichmentMarkers } from './enrichmentMarkerRepair.mjs';
 import { runPolicyPostUpgradeApplyGate as runPolicyPostUpgradeApplyGateService } from './policyPostUpgradeApplyGate.mjs';
 import { runPolicyPostUpgradeDryRun } from './policyPostUpgradeDryRun.mjs';
 import { createLogger } from '../utils/logger.mjs';
@@ -111,6 +112,13 @@ const POST_UPGRADE_TASKS = {
             id: 'clear_logs_0475a',
             action: 'clear_logs',
             description: 'Skip legacy automatic clear; normal log cleanup remains available'
+        }
+    ],
+    '0.50.1-beta': [
+        {
+            id: 'repair_enrichment_markers_v1',
+            action: 'repair_enrichment_markers',
+            description: 'Restore enrichment markers that library sync replaced with a detected category'
         }
     ]
 };
@@ -282,6 +290,12 @@ class PostUpgradeService {
 
             case 'reset_stale_normalizations':
                 return await this.resetStaleNormalizations();
+
+            case 'repair_enrichment_markers': {
+                const counts = await repairEnrichmentMarkers(task);
+                logger.info('Enrichment markers checked', counts);
+                return { ...counts, ledgerRecorded: true };
+            }
 
             case 'policy_native_intent_dry_run':
                 return await this.runPolicyPostUpgradeDryRun();

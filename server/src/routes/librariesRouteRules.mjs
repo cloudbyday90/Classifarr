@@ -150,10 +150,10 @@ export function registerRulesRoutes(router, { db, mediaSyncService, requireReadW
                 case 'content_type':
                     if (operator === 'is_one_of') {
                         const types = Array.isArray(value) ? value : [value];
-                        query += ` AND metadata->'content_analysis'->>'type' = ANY($${paramIndex})`;
+                        query += ` AND metadata->'content_categories'->'types' ?| $${paramIndex}::text[]`;
                         params.push(types);
                     } else {
-                        query += ` AND metadata->'content_analysis'->>'type' = $${paramIndex}`;
+                        query += ` AND metadata->'content_categories'->'types' ? $${paramIndex}::text`;
                         params.push(value);
                     }
                     paramIndex++;

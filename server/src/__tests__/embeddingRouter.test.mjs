@@ -119,6 +119,21 @@ describe('EmbeddingRouter', () => {
             await expect(embeddingRouter.embed('fail')).rejects.toThrow('Config Error');
         });
 
+        it('refuses a configured fallback model when the caller asks for the primary only', async () => {
+            jest.spyOn(embeddingRouter, 'isEnabled').mockResolvedValue(true);
+            jest.spyOn(embeddingRouter, 'getConfig').mockResolvedValue({
+                embedding_provider_mode: 'cloud',
+                embedding_cloud_provider: 'openai',
+                ollama_fallback_enabled: true
+            });
+            const fallback = jest.spyOn(embeddingRouter, 'embedWithOllama');
+            embeddingProvider.getEmbedding.mockRejectedValueOnce(new Error('primary down'));
+
+            await expect(embeddingRouter.embed('text', { allowFallback: false })).rejects.toThrow('primary down');
+
+            expect(fallback).not.toHaveBeenCalled();
+        });
+
         it('does not log fallback attempt for preempted embedding when fallback is disabled', async () => {
             jest.spyOn(embeddingRouter, 'isEnabled').mockResolvedValue(true);
             jest.spyOn(embeddingRouter, 'getConfig').mockResolvedValue({

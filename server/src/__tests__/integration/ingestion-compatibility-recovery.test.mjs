@@ -8,7 +8,7 @@ import { readRuntime } from './runtime.mjs';
 import { resourceAdmissionFixture } from '../helpers/resourceAdmissionFixture.mjs';
 import { withSourcePageFixtures } from '../helpers/sourcePageFixture.mjs';
 import { readIngestionRecoveryHistory } from '../../services/legacyIngestionHistory.mjs';
-jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { analyze: async () => ({ analyzed: false }) } }));
+jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { forBatch: async () => () => ({ analyzed: false }) } }));
 const { createMediaSyncOwnership } = await import('../../services/mediaSyncOwnership.mjs');
 const { MediaSyncService } = await import('../../services/mediaSync.mjs');
 const { LIBRARY_INGESTION_WATCHDOG_SQL, LIBRARY_INGESTION_STATUS_SQL } = await import('../../services/libraryIngestionStatus.mjs');

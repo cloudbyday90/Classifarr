@@ -1,0 +1,108 @@
+# Routing from library contents: approved plan
+
+Approved by the owner on 2026-12-24. This document governs; where it and one of
+the three designs disagree, follow this one.
+
+| Design | Covers |
+|---|---|
+| [library-contents-routing-design.md](library-contents-routing-design.md) | The score, what counts as a strong match, the check each installation runs on itself |
+| [content-category-detection-design.md](content-category-detection-design.md) | Recognising content categories, stored category data, retiring the older confidence calculation |
+| [operator-question-flow-design.md](operator-question-flow-design.md) | Questions, answers, learning from answers, reviewing automatic placements |
+
+## Goal
+
+Classifarr knows what each library already holds. When Overseerr or Jellyseerr
+sends a request, it uses that to work out which library the title belongs in. It
+places strong matches automatically and asks the operator about the rest.
+
+Every rule must work on any installation. Library names, the mix of libraries,
+metadata language, country, media server and AI provider must never be assumed.
+
+## Decisions
+
+| # | Subject | Decision |
+|---|---|---|
+| 1 | Strictness of "strong" | The proposed level in section 6.2 of the routing design. |
+| 2 | Turning on automatic placement | The operator does it in the app, per library or for every library that passes. An update never does it. |
+| 3 | Only one possible library | Place automatically. Hard limits and "ask before every placement" still apply. |
+| 4 | A title already placed is requested again | Send it to the same library. |
+| 5 | A declared rule and the contents disagree | Ask. |
+| 6 | Libraries that content cannot tell apart | Never place automatically between them. Use the request's quality flag, or a tie rule the operator sets. |
+| 7 | Favouring larger libraries | No. A preference learned from the operator's own answers is measured only. |
+| 8 | Repeated answers | After five agreeing answers on different titles, suggest a rule for approval. Discord answers count only from linked operator accounts. |
+| 9 | Automatic placements as examples | Only once marked right, or after 14 days without a correction. |
+| 10 | Unanswered questions | Keep waiting, with a daily reminder. Never place on a timeout. |
+| 11 | Matching evidence | TMDB genre IDs, regional age ratings, language, decade and content categories. Operator-defined categories are deferred. |
+| 12 | Similar-title data | Rebuild in the background without library names. |
+| 13 | Older logic | Remove the automatic routes that need Ollama now: the database never accepted their results, so they could not place anything. Remove library-name guessing once the new score is accepted. Keep the old stored data for now. |
+
+Settled earlier: evidence rules replace the point-based category scores; the
+category line in AI prompts is off after an update, with a switch in the app; the
+older confidence calculation is retired in two steps; there is one shared set of
+category definitions.
+
+## Corrections to the designs
+
+- **Default for automatic placement.** The question-flow design proposes "per
+  library, default on". Decision 2 overrides it: off until the operator turns it on.
+- **An extra reason to ask.** Add `not_strong_enough`: a clear leader whose
+  library has not reached its verified level. It comes after `close_candidates`.
+- **Score wording.** Contents scores are shares of 100 across the candidates, so
+  two close candidates read about 52 and 41, not 71 and 66.
+- **Similar titles** are counted out of five, not twenty.
+- **"Close"** means the runner-up holds at least half the leader's score. The
+  20-point margin in the question-flow design is withdrawn.
+- **The "ask before every placement" setting** is off on the production
+  installation and on in the local copy, so it does not explain why production
+  has never placed a request automatically. The evidence cap does (section 2.4 of
+  the routing design).
+
+## Checks made before approval
+
+The recommended formula was written a second time, independently, and run against
+the same library with no shared code:
+
+| Measure | Design | Second implementation |
+|---|---|---|
+| Right library, 7,602 titles | 94.1 % | 94.0 % |
+| Right library without similar titles | 89.1 % | 88.8 % |
+| Strong matches: share / right | 75.3 % / 98.3 % | 78.4 % / 98.3 % |
+| 47 operator placements | 43 | 42 |
+| Strong among those / wrong | 33 / 0 | 26 / 0 |
+
+Choosing the largest library of the media type also matches 42 of the 47, because
+42 went to the two largest libraries. All five placements elsewhere were matched
+by the formula and none by that rule. All figures come from one installation and
+are supporting evidence, not acceptance criteria.
+
+## Stages
+
+1. **Foundations.** Shared text matching and category detection with its own stored
+   key; TMDB genre IDs and regional age ratings; similar-title data without library
+   names; remembered titles sent on; a visible "ask before every placement" switch;
+   the older confidence calculation bypassed and counted; the Ollama-only automatic
+   routes removed.
+2. **The new score beside the current one.** Computed and saved but not used for
+   routing. Each installation tests itself and shows the result in the app.
+3. **Questions and safety.** One specific reason per question; a "Placed
+   automatically" list; one-step "wrong library"; unreviewed automatic placements
+   kept out of the examples; a library pauses itself after more than 2 corrections
+   in its last 20 placements; reminders.
+4. **The switch for automatic placement,** then removal of the older logic.
+
+Found while building stage 1, to settle in stage 3: a library whose own hard limit
+cannot be checked for a title (no readable rating, for example) stops being a
+candidate. Another library can then be chosen without a word about it. If the
+skipped library would otherwise have led or come close, the title should become a
+question that names the unreadable limit.
+
+Left for later stages after stage 1:
+
+- The settings card does not yet say whether content categories tell an
+  installation's libraries apart (section 15.3 of the category design). It needs
+  the verified levels from stage 2.
+- `librariesRouteRuleSuggestSmart.mjs` also guesses from a library's name. Remove
+  it in stage 4 with the other library-name guesses.
+
+No stage needs a command line. Nothing is released before the production
+observation period ends on 2026-12-31.

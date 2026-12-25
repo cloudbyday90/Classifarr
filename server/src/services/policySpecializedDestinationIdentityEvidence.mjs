@@ -20,6 +20,7 @@ import {
 import { normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
 import { keywordMatchesTerm } from './policyEngineUtils.mjs';
 import { evaluateNativePurposePositiveRule } from './nativePurposePositiveSemantics.mjs';
+import { createGenreMatcher, genreEvidenceKeys, isGenrePresent } from './policyGenreRules.mjs';
 import {
   POLICY_DECLARED_PURPOSE_RULE_PROVENANCE_IDS,
   classifyPolicyDeclaredPurposeRuleProvenance,
@@ -66,7 +67,7 @@ function searchableItemText(item = {}) {
 
 function matchesConfiguredTerm(signalType, term, item = {}) {
   if (signalType === 'genres') {
-    return normalizeMetadataListLower(item.genres).includes(term);
+    return isGenrePresent(createGenreMatcher(item)(term));
   }
 
   if (signalType === 'keywords') {
@@ -87,6 +88,11 @@ function matchesConfiguredTerm(signalType, term, item = {}) {
   }
 
   return false;
+}
+
+function identityMatches(signalType, term, item) {
+  const keys = signalType === 'genres' ? genreEvidenceKeys(term, item) : [term];
+  return keys.map((key) => ({ key: `${signalType}:${key}`, signalType }));
 }
 
 function isValidatedNativePurposePolicy(policy = {}) {
@@ -112,9 +118,8 @@ function matchedPurposeIdentityTerms(policy = {}, item = {}) {
 
     const positive = evaluateNativePurposePositiveRule(rule, item);
     if (positive) {
-      return positive.score > 50 ? positive.matchedRequiredTerms.map(term => ({
-        key: `${rule.signal_type}:${term}`, signalType: rule.signal_type,
-      })) : [];
+      return positive.score > 50 ? positive.matchedRequiredTerms
+        .flatMap(term => identityMatches(rule.signal_type, term, item)) : [];
     }
 
     const signalType = String(rule?.signal_type || '').trim().toLowerCase();
@@ -139,10 +144,7 @@ function matchedPurposeIdentityTerms(policy = {}, item = {}) {
 
     return normalizedTerms(config)
       .filter((term) => matchesConfiguredTerm(signalType, term, item))
-      .map((term) => ({
-        key: `${signalType}:${term}`,
-        signalType,
-      }));
+      .flatMap((term) => identityMatches(signalType, term, item));
   });
 }
 

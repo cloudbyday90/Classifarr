@@ -29,10 +29,12 @@ export function buildPolicyPurposeMatchEvidence({ policy, item, runtime, scoreDe
     if (!binding) return null;
     const declared = contract.purpose.filter(isPolicyDeclaredNativePurposeRule);
     const evaluated = ['native_intent_runtime_active', 'native_intent_runtime_purpose_not_matched'].includes(runtime.statusId);
+    // Null: the declared rules only hold because one of them cannot be checked for this media type.
+    const declaredScore = declared.length > 0 && evaluated ? scoreDeclaredRules(declared) : null;
     const evidence = Object.freeze({ version: VERSION, mediaType: item.media_type, tmdbId: item.tmdb_id,
       policyId: policy.id, libraryId: policy.library_id, origin: buildPolicyPurposeProvenance(contract.purpose).id,
-      declaredMatch: !declared.length ? 'no_declared_rules' : !evaluated ? 'not_evaluated' :
-        scoreDeclaredRules(declared) > 50 ? 'matched' : 'not_matched', runtimeEligible: runtime.eligible === true, specificity: 'not_evaluated' });
+      declaredMatch: !declared.length ? 'no_declared_rules' : declaredScore === null ? 'not_evaluated' :
+        declaredScore > 50 ? 'matched' : 'not_matched', runtimeEligible: runtime.eligible === true, specificity: 'not_evaluated' });
     if (!validPolicyPurposeMatchEvidence(evidence)) return null;
     receipts.set(evidence, binding); return evidence;
   } catch { return null; /* Diagnostic failure cannot alter scoring/admission. */ }

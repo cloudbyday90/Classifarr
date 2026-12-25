@@ -18,6 +18,8 @@ import { ragLoopMetricsCollector } from '../services/ragLoopMetricsCollector.mjs
 import { manualBackfillService } from '../services/manualBackfillService.mjs';
 import { scheduledBackfillService } from '../services/scheduledBackfillService.mjs';
 import { idleBackfillService } from '../services/idleBackfillService.mjs';
+import { embeddingTextRebuildService } from '../services/embeddingTextRebuildService.mjs';
+import { classificationSearchTextRefreshService } from '../services/classificationSearchTextRefreshService.mjs';
 import { pgvectorRecallAuditService } from '../services/pgvectorRecallAuditService.mjs';
 import { ragLogger } from '../utils/ragLogger.mjs';
 import { createLogger } from '../utils/logger.mjs';
@@ -27,7 +29,8 @@ import { presentEmbeddingAvailability } from '../utils/embeddingAvailabilityPres
 import {
     presentManualBackfillStatus,
     presentIdleBackfillStatus,
-    presentScheduledBackfillStatus
+    presentScheduledBackfillStatus,
+    presentTextRebuildStatus
 } from '../utils/backfillStatusPresenter.mjs';
 import {
     createRagBackfillHelpers,
@@ -64,6 +67,8 @@ export const router = createRagRouter({
     manualBackfillService,
     scheduledBackfillService,
     idleBackfillService,
+    embeddingTextRebuildService,
+    searchTextRefreshService: classificationSearchTextRefreshService,
     pgvectorRecallAuditService,
     ragLogger,
     isMaskedToken,
@@ -73,6 +78,7 @@ export const router = createRagRouter({
     presentManualBackfillStatus,
     presentIdleBackfillStatus,
     presentScheduledBackfillStatus,
+    presentTextRebuildStatus,
     createRagBackfillHelpers,
     registerRagBackfillRoutes,
     createRagModelMetadataHelpers,

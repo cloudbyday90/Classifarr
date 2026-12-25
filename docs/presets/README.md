@@ -277,6 +277,17 @@ Each preset defines signals using JSONB:
 - `exclude`: Must NOT have these ratings
 - `max`: Rating must be at most this level
 
+`include` and `exclude` name ratings one by one. Excluding `16` does not exclude
+`18`, and excluding `R` does not exclude `NC-17`. To set an upper limit, use `max`.
+
+A list can name film and series ratings together, such as `R` and `TV-MA`. A title
+with a US rating is compared with the ratings of its own kind when the list has any,
+so that list does not cover a `TV-14` series.
+
+Ratings from other countries are compared by age, so `max: PG-13` also applies to
+a German `16`. A rating that cannot be compared is unknown: it neither matches nor
+breaks the rule.
+
 ---
 
 ### Genres
@@ -294,6 +305,10 @@ Each preset defines signals using JSONB:
 - `require_all`: All genres must match
 - `prefer`: Boost score if matches
 - `exclude`: Penalty if matches
+
+Genres are compared by TMDB genre, so other spellings and languages of the same
+genre match. TMDB has different genre lists for movies and TV; the policy editor
+shows which genres cannot be checked for a library.
 
 ---
 

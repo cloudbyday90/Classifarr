@@ -414,6 +414,20 @@
             {{ backfillStatus.scheduled.time }}
           </p>
         </div>
+        <div class="bg-gray-700/30 rounded-lg p-3">
+          <p class="text-gray-400">
+            Similar-Title Data
+          </p>
+          <p class="text-white font-medium">
+            {{ backfillStatus.textUpdate.presentation.statusLabel }}
+          </p>
+          <p
+            v-if="backfillStatus.textUpdate.remaining > 0"
+            class="text-xs text-gray-500 mt-1"
+          >
+            {{ formatNumber(backfillStatus.textUpdate.remaining) }} of {{ formatNumber(backfillStatus.textUpdate.total) }} titles remaining
+          </p>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
@@ -569,6 +583,7 @@ const backfillStatus = ref({
   manual: defaultBackfillModeStatus('manual'),
   idle: defaultBackfillModeStatus('idle'),
   scheduled: defaultBackfillModeStatus('scheduled'),
+  textUpdate: defaultBackfillModeStatus('text_update'),
   pending: 0,
   idleDetector: {
     isIdle: false,
@@ -652,6 +667,7 @@ const loadStats = async () => {
       manual: normalizeBackfillModeStatus('manual', backfillRes?.manual),
       idle: normalizeBackfillModeStatus('idle', backfillRes?.idle),
       scheduled: normalizeBackfillModeStatus('scheduled', backfillRes?.scheduled),
+      textUpdate: normalizeBackfillModeStatus('text_update', backfillRes?.textUpdate),
       embeddingAvailability,
       pending: backfillRes?.pending || 0,
       pendingBreakdown: backfillRes?.pendingBreakdown || { text: 0, image: 0, total: 0 },

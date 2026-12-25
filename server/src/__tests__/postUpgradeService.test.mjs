@@ -18,6 +18,7 @@ const mockDb = {
 };
 
 const mockQueueLibraryProfileUpgrade = jest.fn();
+const mockRepairEnrichmentMarkers = jest.fn();
 
 const legacyRatingProfileRows = [
     { library_id: 20, media_type: 'tv', rating_distribution: { '16': 11, 'TV-MA': 4 } }
@@ -33,6 +34,10 @@ await jest.unstable_mockModule('../services/libraryProfileUpgradeQueue.mjs', () 
     queueLibraryProfileUpgrade: mockQueueLibraryProfileUpgrade
 }));
 
+await jest.unstable_mockModule('../services/enrichmentMarkerRepair.mjs', () => ({
+    repairEnrichmentMarkers: mockRepairEnrichmentMarkers
+}));
+
 const { postUpgradeService } = await import('../services/postUpgradeService.mjs');
 
 describe('PostUpgradeService', () => {
@@ -43,6 +48,8 @@ describe('PostUpgradeService', () => {
         mockDb.withSessionAdvisoryLock.mockImplementation(async (_key, fn) => { await fn(); return true; });
         mockQueueLibraryProfileUpgrade.mockReset();
         mockQueueLibraryProfileUpgrade.mockResolvedValue({ queued: 2, alreadyRecorded: false });
+        mockRepairEnrichmentMarkers.mockReset();
+        mockRepairEnrichmentMarkers.mockResolvedValue({ examined: 5, marked: 1, cleared: 1 });
     });
 
     describe('runPendingTasks', () => {
@@ -82,7 +89,8 @@ describe('PostUpgradeService', () => {
             });
             const result = await postUpgradeService.runPendingTasks();
 
-            expect(result).toMatchObject({ executed: 3, skipped: 10, failed: 0, profilesRefreshAttempted: true });
+            expect(result).toMatchObject({ executed: 4, skipped: 10, failed: 0, profilesRefreshAttempted: true });
+            expect(mockRepairEnrichmentMarkers).toHaveBeenCalledTimes(1);
             expect(mockQueueLibraryProfileUpgrade).toHaveBeenCalledTimes(1);
             expect(mockDb.query).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM app_log'));
         });
@@ -134,14 +142,15 @@ describe('PostUpgradeService', () => {
                         { task_id: 'clear_logs_0475a' },
                         { task_id: 'regenerate_library_profile_observations_v1' },
                         { task_id: 'queue_library_profile_observations_v2' },
-                        { task_id: 'queue_library_profile_revision_verification_v1' }
+                        { task_id: 'queue_library_profile_revision_verification_v1' },
+                        { task_id: 'repair_enrichment_markers_v1' }
                     ]
                 });
 
             const result = await postUpgradeService.runPendingTasks();
 
             expect(result.executed).toBe(0);
-            expect(result.skipped).toBe(13);
+            expect(result.skipped).toBe(14);
             expect(mockQueueLibraryProfileUpgrade).not.toHaveBeenCalled();
         });
 
@@ -173,7 +182,8 @@ describe('PostUpgradeService', () => {
                         { task_id: 'clear_logs_0439' },
                         { task_id: 'regenerate_library_profile_observations_v1' },
                         { task_id: 'queue_library_profile_observations_v2' },
-                        { task_id: 'queue_library_profile_revision_verification_v1' }
+                        { task_id: 'queue_library_profile_revision_verification_v1' },
+                        { task_id: 'repair_enrichment_markers_v1' }
                     ]
                 })
                 .mockResolvedValueOnce({ rows: [{ count: '1' }] })
@@ -185,7 +195,7 @@ describe('PostUpgradeService', () => {
             const result = await postUpgradeService.runPendingTasks();
 
             expect(result.executed).toBe(1);
-            expect(result.skipped).toBe(12);
+            expect(result.skipped).toBe(13);
             expect(result.profilesRefreshAttempted).toBe(false);
             expect(mockQueueLibraryProfileUpgrade).not.toHaveBeenCalled();
             expect(mockDb.query).toHaveBeenCalledWith(
@@ -323,6 +333,16 @@ describe('PostUpgradeService', () => {
             expect(queryCall).toContain("CASE WHEN media_type = 'tv' THEN");
             expect(queryCall).toContain('UPPER(TRIM');
             expect(queryCall).toContain('DISTINCT FROM');
+        });
+
+        it('lets the enrichment marker repair record its own completion', async () => {
+            const task = { id: 'repair', action: 'repair_enrichment_markers', version: 'test', description: 'Test' };
+
+            await expect(postUpgradeService.executeTask(task)).resolves.toEqual({
+                examined: 5, marked: 1, cleared: 1, ledgerRecorded: true
+            });
+            expect(mockRepairEnrichmentMarkers).toHaveBeenCalledWith(task);
+            expect(mockDb.query).not.toHaveBeenCalled();
         });
 
         it('should detect stringified legacy rating distributions', () => {

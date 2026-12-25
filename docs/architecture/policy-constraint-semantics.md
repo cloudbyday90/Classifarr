@@ -91,6 +91,8 @@ Cons:
 - Added `policy_constraints` diagnostics to policy candidate diagnostics.
 - Returned generic `constraintConflicts` alongside legacy `languageConflicts`.
 - Kept unknown metadata non-blocking to avoid false negatives during sparse enrichment.
+  See [Genres And Age Ratings](#genres-and-age-ratings) for what an unknown rating
+  or genre does to a hard limit.
 
 ## Implemented Outcome
 
@@ -102,6 +104,50 @@ For a strict Family policy with `certifications: { mode: "max", max: "PG-13", st
 - exclusion from final ranking.
 
 For a broad comedy signal with no strict semantics, the policy remains advisory. It can boost confidence, but it does not become a hard route.
+
+## Genres And Age Ratings
+
+Genres are compared by TMDB ID and age ratings by the age they stand for. The
+tables are plain data in `server/src/utils/tmdbGenres.mjs` and
+`server/src/utils/ageRatings.mjs`. A name or rating that is not in them is
+**unknown**; it is never guessed.
+
+**What cannot be compared:**
+
+| Situation | Hard limit | Preference or avoid rule |
+|-----------|------------|--------------------------|
+| The rating is missing, is `NR`, or is not in the table | Unknown | Neutral score, no penalty |
+| Ratings of two countries fall in the same age band, but not at the same age | Unknown | Neutral score, no penalty |
+| The title's genres are missing, or one of them is not recognized | Unknown when the rule depends on it | Neutral score |
+| TMDB has none of the required genres for the media type (for example Horror for TV) | The rule does not apply | Neutral score; does not rule the library out |
+| TMDB has only some of the genres in a list that needs them all | Unknown, or broken when an available genre is missing | Neutral score, or no match when an available genre is missing |
+| The rule names a genre nobody recognizes (a typo, or a media server's own genre) | A required name is unknown when nothing else in the list decides; an excluded name does not match, unless the title's genres are not all known, then it is unknown | No match, unless the title carries the same name |
+| A TV genre is wider than the rule (Fantasy, and TMDB says Sci-Fi & Fantasy) | A required genre is met; an excluded genre is unknown | A wanted genre matches; an avoided genre has no effect |
+
+**What an unknown hard limit does:** the title is not placed in that library
+automatically. A library with a stored native intent stops being a candidate. A
+library that uses presets stays visible for a person to choose, with the reason
+`policy_constraint_unknown`. An unknown limit is therefore never read as passed,
+and never reported as broken. To let unrated titles into a library with a hard
+rating limit, list `NR` among the allowed ratings.
+
+**What a purpose rule that cannot be checked does:** it counts as a neutral 50
+when the scores of the rules are combined. It is never left out, because that
+would raise the score of the rules that remain. A neutral score does not admit a
+title, with one exception: a required list (`require_all`, `require_any` or
+`include`) of recognized genres that TMDB never gives the media type. Such a rule
+does not rule the library out, also not when every rule must match. The other
+rules decide. Preferences and unrecognized names have no exception.
+
+A library that is only considered because of that exception, or because a hard
+genre limit did not apply, carries the reason `policy_rule_not_checkable`. A
+title is never placed there automatically, however low the automatic threshold
+is: a person chooses. The policy editor names the genres that cannot be checked.
+
+**Rating country:** TMDB ratings are read for the country chosen in
+**Settings → Metadata → TMDB**, then for the United States. The country is
+stored with the rating. A rating without a country is read as a US rating
+first, then as a plain age, then as a rating on which all listed countries agree.
 
 ## Security and Privacy Boundaries
 

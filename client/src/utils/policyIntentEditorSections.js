@@ -6,6 +6,7 @@
  * See LICENSE file for details.
  */
 
+import { AVOID_RATING_HELP } from './policyIntentCertificationControl'
 import { POLICY_INTENT_BUCKETS } from './policyIntentModel'
 import {
   buildPolicyIntentControlReadiness,
@@ -124,7 +125,7 @@ export const POLICY_INTENT_EDITOR_SECTION_DEFINITIONS = Object.freeze([
     optionSource: 'ratings',
     controlKind: 'certification',
     actionLabel: 'Add an avoid rating',
-    actionHelp: 'Use this for ratings that should count against this destination.',
+    actionHelp: `Use this for ratings that should count against this destination. ${AVOID_RATING_HELP}`,
     addLabel: 'Choose rating to avoid...',
     badgeClass: 'bg-red-900/30 text-red-300',
     command: {

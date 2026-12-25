@@ -27,28 +27,22 @@ class EmbeddingMigrationService {
         };
     }
 
+    /**
+     * Continues a re-embedding that an operator started and a restart
+     * interrupted: its rows are marked stale and hidden from search. Rows that
+     * were only built from older text stay searchable and are replaced by
+     * embeddingTextRebuildService instead.
+     */
     async checkAndStartMigration() {
         try {
             const config = await embeddingRouter.getConfig();
-            const mismatch = await embeddingService.checkEmbeddingVersionMismatch();
-
-            if (mismatch) {
-                logger.info('Embedding format version mismatch detected', {
-                    configVersion: config?.embedding_format_version || 2,
-                    currentVersion: embeddingService.EMBEDDING_FORMAT_VERSION
-                });
-
-                if (config?.rag_enabled) {
-                    logger.info('Auto-starting embedding migration');
-                    this.startBackgroundMigration().catch(error => {
-                        logger.error('Background migration failed', { error: error.message }, { error });
-                    });
-                } else {
-                    logger.info('RAG disabled, skipping auto-migration');
-                }
-            } else {
-                logger.debug('Embedding format version is up to date');
+            if (!config?.rag_enabled) {
+                logger.debug('RAG disabled, skipping stale embedding check');
+                return;
             }
+            this.startBackgroundMigration().catch(error => {
+                logger.error('Background migration failed', { error: error.message }, { error });
+            });
         } catch (error) {
             logger.error('Failed to check migration status', { error: error.message }, { error });
         }
@@ -115,9 +109,15 @@ class EmbeddingMigrationService {
             let deferredReason = null;
 
             while (this.progress.completed + this.progress.failed < this.progress.total && this.isRunning) {
+                const handledBefore = this.progress.completed + this.progress.failed;
                 const batchResult = await this.processBatch(batchSize);
                 if (batchResult?.deferredReason) {
                     deferredReason = batchResult.deferredReason;
+                    break;
+                }
+                if (this.progress.completed + this.progress.failed === handledBefore) {
+                    // The same rows would be selected again forever.
+                    deferredReason = 'no_progress';
                     break;
                 }
 
@@ -154,7 +154,6 @@ class EmbeddingMigrationService {
                     ce.classification_id,
                     ch.title,
                     ch.media_type,
-                    ch.library_name,
                     ch.metadata
                 FROM classification_embeddings ce
                 JOIN classification_history ch ON ce.classification_id = ch.id
@@ -172,8 +171,7 @@ class EmbeddingMigrationService {
                     const generationResult = await embeddingService.generateAndStore(row.classification_id, {
                         ...metadata,
                         title: row.title,
-                        media_type: row.media_type,
-                        library_name: row.library_name
+                        media_type: row.media_type
                     });
 
                     if (!generationResult) {

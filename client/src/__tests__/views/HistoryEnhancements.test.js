@@ -11,6 +11,7 @@ import History from '@/views/History.vue'
 const { apiMock, librariesStoreMock, showLockdownNotificationMock } = vi.hoisted(() => ({
   apiMock: {
     getHistory: vi.fn(),
+    getHistoryMethods: vi.fn(),
     getClassificationHistoryItem: vi.fn(),
     submitCorrection: vi.fn(),
     checkManualRouting: vi.fn(),
@@ -319,6 +320,11 @@ describe('History enhancements behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     librariesStoreMock.fetchLibraries.mockResolvedValue()
+    apiMock.getHistoryMethods.mockResolvedValue({ methods: [
+      { value: 'policy_engine', label: 'Policy Engine' },
+      { value: 'exact_match', label: 'Exact Match' },
+      { value: 'existing_media', label: 'Existing Media' },
+    ] })
     apiMock.getHistory.mockResolvedValue({
       data: baseHistoryRows,
       pagination: {
@@ -356,6 +362,64 @@ describe('History enhancements behavior', () => {
     expect(apiMock.checkManualRouting).toHaveBeenCalledWith(baseHistoryRows[1].id)
     expect(wrapper.text()).toContain('does not prove which request added it')
     expect(wrapper.text()).toContain('Routing unconfirmed')
+    wrapper.unmount()
+  })
+
+  it('offers exactly the methods the server names, and names rows the same way', async () => {
+    apiMock.getHistory.mockResolvedValueOnce({ data: [
+      { ...baseHistoryRows[1], method: 'exact_match' }, { ...baseHistoryRows[2], method: 'some_new_method' },
+    ], pagination: { page: 1, limit: 50, total: 2, totalPages: 1 } })
+    const wrapper = await mountHistory()
+
+    const options = wrapper.findAll('select')[2].findAll('option')
+    expect(options.map(option => [option.element.value, option.text()])).toEqual([
+      ['', 'All methods'], ['policy_engine', 'Policy Engine'],
+      ['exact_match', 'Exact Match'], ['existing_media', 'Existing Media'],
+    ])
+    expect(wrapper.get('tbody').text()).toContain('Exact Match')
+    expect(wrapper.get('tbody').text()).toContain('Some New Method')
+    wrapper.unmount()
+  })
+
+  it('still lists History when the method list cannot be read', async () => {
+    apiMock.getHistoryMethods.mockRejectedValueOnce(new Error('Synthetic failure'))
+    const wrapper = await mountHistory()
+
+    expect(wrapper.findAll('select')[2].findAll('option')).toHaveLength(1)
+    expect(wrapper.text()).toContain('The Bear S03')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['promises to remember a title it can identify', 603, true, 'Correction saved. Classifarr will remember this library for this title.'],
+    ['makes no promise about a title it cannot identify', null, false, 'Correction saved.'],
+  ])('%s', async (_name, tmdbId, eligible, message) => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    apiMock.getHistory.mockResolvedValueOnce({ data: [{ ...baseHistoryRows[1], tmdb_id: tmdbId }],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 } })
+    apiMock.submitCorrection.mockResolvedValueOnce({ data: { policy_learning: { exact_item_memory_eligible: eligible } } })
+    const wrapper = await mountHistory()
+    await wrapper.find('tbody tr td:nth-child(2)').trigger('click'); await flushPromises()
+    await wrapper.findAll('button').find(node => node.text().includes('Correct Classification')).trigger('click')
+
+    expect(wrapper.text().includes('Classifarr will remember this library for this title.')).toBe(tmdbId !== null)
+    expect(wrapper.text()).not.toContain('similar items')
+    await wrapper.findAll('select').at(-1).setValue('2')
+    await wrapper.findAll('button').find(node => node.text().includes('Submit Correction')).trigger('click')
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledWith(message)
+    alert.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('says a title is already in a library instead of naming a threshold', async () => {
+    apiMock.getHistory.mockResolvedValueOnce({ data: [{ ...baseHistoryRows[1], method: 'existing_media', metadata: {
+      classification_details: { routing: 'already_in_library' },
+    } }], pagination: { page: 1, limit: 50, total: 1, totalPages: 1 } })
+    const wrapper = await mountHistory()
+    await wrapper.find('tbody tr td:nth-child(2)').trigger('click'); await flushPromises()
+    expect(wrapper.text()).toContain('Already in a Library')
     wrapper.unmount()
   })
 

@@ -21,6 +21,13 @@ inputs at once.
 
 ## Existing-state assessment
 
+> Changed 2026-12-24: new embeddings never contain the label, and
+> `includeClassificationLabel` now defaults to `false`. The study asks for the
+> labelled condition explicitly. Each stored row records the version of the text
+> it was built from (`classification_embeddings.text_format_version`), and older
+> rows are rebuilt in the background. The rest of this section describes the
+> state when the study was built.
+
 `embeddingServiceFormatters.mjs` currently includes
 `Classified: <library name>` when `metadata.library_name` exists. The stored
 `classification_embeddings` relation retains vectors and provider/model

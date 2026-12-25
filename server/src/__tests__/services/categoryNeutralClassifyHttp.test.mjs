@@ -154,29 +154,23 @@ test.each(['ollama', 'custom'])('real %s unresolved responses cannot promote eve
   }
 });
 
-test.each(['ollama', 'custom'])('real %s refusal through the production legacy owner preserves recovery boundaries', async type => {
-  choose(type); responseStatus = 401;
-  class EmptyCollector {
-    async collectAll() {}
-    getSignals() { return []; }
-    getPatternSignals() { return []; }
-  }
-  const owner = new ClassificationLegacySignalPathService({ logger, SignalCollectorClass: EmptyCollector,
-    ragRetriever: { semanticSearch: async () => [] },
-    confidenceCalculator: { loadWeights: async () => {}, calculate: () => ({ confidence: 65, suggestedLibrary: null }), toAIContext: () => ({}) },
+test.each([
+  ['no policy result', null, 'Policy evaluation returned no result, so an operator decision is required.'],
+  ['no candidate', { action: 'manual', confidence: 0, library: null, ranked: [] },
+    'AI abstained because the deterministic policy outcome requires an operator decision.'],
+])('a request with %s asks the operator without contacting a configured provider', async (_label, policyResult, reason) => {
+  choose('ollama');
+  const owner = new ClassificationLegacySignalPathService({ logger,
     classificationEvidenceService: { buildRelatedEvidenceSummary: () => null },
-    classificationAiService, classificationRoutingService: { ensureDecisionQuestion },
+    classificationRoutingService: { ensureDecisionQuestion },
   });
-  const result = await owner.execute({ metadata, libraries, relatedEvidence: [] });
-  expect(requests).toHaveLength(1);
-  expect(result).toMatchObject({ library: null, confidence: 50, method: 'fallback', needs_clarification: true,
-    provider_recovery: { version: 'provider_recovery.v1', mode: 'review_required' },
-    route_safety: { automatic_route_allowed: false, primary_gate: { id: 'provider_recovery_review_required' } } });
-  expect(result.reason).toBe('AI unavailable - choose a destination for this item');
+  const result = await owner.execute({ metadata, libraries, relatedEvidence: [], policyResult });
+  expect(requests).toHaveLength(0);
+  expect(result).toMatchObject({ library: null, confidence: 0, method: 'policy_engine', needs_clarification: true, reason,
+    route_safety: { automatic_route_allowed: false } });
   expect(result.policy_question.options.map(option => option.library_id)).toEqual([11, 22]);
   expect(result.needs_retry).toBeUndefined();
 });
-
 for (const state of ['genuine', 'copied', 'inactive']) {
   test.each(['ollama', 'custom'])(`real %s refusal through the policy owner rechecks ${state} advice without another request`, async type => {
     choose(type); responseStatus = 401;

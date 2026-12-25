@@ -310,6 +310,8 @@ describe('api/index.js barrel export validation', () => {
       expectFunction('pauseManualBackfill')
       expectFunction('resumeManualBackfill')
       expectFunction('clearManualBackfill')
+      expectFunction('pauseTextUpdate')
+      expectFunction('resumeTextUpdate')
     })
 
     it('exposes ragAdvancedApi functions', () => {

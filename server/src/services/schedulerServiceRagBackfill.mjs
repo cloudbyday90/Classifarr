@@ -86,15 +86,13 @@ export async function runRagBackfill() {
                     generationResult = await embeddingService.generateAndStore(row.id, {
                         ...metadata,
                         title: row.title,
-                        media_type: row.media_type,
-                        library_name: row.library_name
+                        media_type: row.media_type
                     });
                 } else if (row.needsImage) {
                     generationResult = await embeddingService.generateImageEmbedding(row.id, {
                         ...metadata,
                         title: row.title,
-                        media_type: row.media_type,
-                        library_name: row.library_name
+                        media_type: row.media_type
                     });
                 }
 

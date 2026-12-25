@@ -37,7 +37,8 @@ async function useHistoryId(id) {
 
 function automaticRoute({ routeToArr, beforeRoute, blocked = false, database = db }) {
   const service = new ClassificationService({ db: database, createLogger: () => ({ debug: jest.fn() }),
-    classificationRoutingService: { routeToArr },
+    classificationRoutingService: { routeToArr, ensureDecisionQuestion: async ({ result }) =>
+      Object.assign(result, { needs_clarification: true, policy_question: { question: 'Send it here?' } }) },
   });
   return service.routeClassificationResult(historyId, { tmdb_id: 42, media_type: 'movie' }, {
     library: { id: libraryId }, method: 'policy_auto', confidence: 95,
@@ -123,7 +124,9 @@ test.each(['routed', 'arr_add_failed', 'confirmation_required'])('automatic %s p
   expect(result.shouldRoute).toBe(!blocked);
   expect(routeToArr).toHaveBeenCalledTimes(blocked ? 0 : 1);
   expect(beforeRoute).toHaveBeenCalledTimes(blocked ? 0 : 1);
-  expect(await readHistory(historyId)).toEqual({ status: routing === 'routed' ? 'routed' : 'completed',
+  // A placement held only by the setting must wait for the operator, not look finished.
+  const status = { routed: 'routed', arr_add_failed: 'completed', confirmation_required: 'awaiting_decision' }[routing];
+  expect(await readHistory(historyId)).toEqual({ status,
     metadata: { classification_details: { evidence: 'preserved', routing,
       ...(routing === 'arr_add_failed' ? { routing_error: 'Fixture failure' } : {}),
     } },

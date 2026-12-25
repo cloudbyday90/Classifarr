@@ -91,6 +91,25 @@ describe('discordBot top alternatives formatting', () => {
         expect(alternativesField.value).not.toContain('?%');
     });
 
+    test('names every strongly detected category without a score', async () => {
+        const categoryField = async contentAnalysis => {
+            const embed = await createTieredEmbed({ title: 'An Invented Evening', media_type: 'movie', genres: [], contentAnalysis },
+                { library_name: 'Movies', confidence: 85, method: 'policy_auto' }, { tier: 'auto', description: 'Automatic' });
+            return embed.toJSON().fields.find(({ name }) => name === 'Detected Categories')?.value;
+        };
+        const detection = (type, strength, value) => ({ type, strength, evidence: [{ kind: 'genre', value }] });
+        const weak = detection('concert', 'supporting', 'music');
+        const detections = [detection('holiday', 'strong', 'family'), detection('documentary', 'strong', 'documentary'), weak];
+
+        const value = await categoryField({ analyzed: true, status: 'detected', detections });
+        expect(value).toMatch(/^holiday \(strong: .*\), documentary \(strong: .*\)$/);
+        expect(value).not.toMatch(/%|concert/);
+        for (const none of [undefined, { analyzed: false, status: 'error', error: 'synthetic' },
+            { analyzed: true, status: 'none', detections: [] }, { analyzed: true, status: 'detected', detections: [weak] }]) {
+            expect(await categoryField(none)).toBeUndefined();
+        }
+    });
+
     test('falls back to top alternative when suggested library name is missing', async () => {
         const metadata = {
             title: 'One Mile: Chapter Two',

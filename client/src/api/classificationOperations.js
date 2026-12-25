@@ -30,6 +30,11 @@ export function getHistory(params) {
   return getDataRequest('/classification/history', { params })
 }
 
+export function getHistoryMethods() {
+  // { methods: [{ value, label }] }: the server's own list, for the History filter and labels.
+  return getDataRequest('/classification/history-methods')
+}
+
 export function getClassificationHistoryItem(classificationId) {
   // One History row with the same status_summary and retry_recovery projection as the list.
   const id = canonicalClassificationHistoryId(classificationId)
@@ -125,6 +130,7 @@ export function retryClassifications(classificationIds, options = {}) {
 const classificationOperationsApi = {
   classify,
   getHistory,
+  getHistoryMethods,
   getClassificationHistoryItem,
   submitCorrection,
   getStats,

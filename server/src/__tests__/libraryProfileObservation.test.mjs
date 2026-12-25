@@ -47,6 +47,14 @@ describe('library inventory observations', () => {
         expect(Object.prototype).not.toHaveProperty('polluted');
         expect(computeProfileScoreDetails({ genre_distribution: {} }, { genres: ['constructor', '__proto__'] }).finalScore).toBe(50);
     });
+    test('compares a rating from another country with the US ratings a profile holds', () => {
+        const profile = { media_type: 'movie', rating_distribution: { G: 60 } };
+        const scoreFor = metadata => computeProfileScoreDetails(profile, { media_type: 'movie', ...metadata }).rawScore;
+        expect(scoreFor({ certification: 'L', certification_country: 'BR' })).toBe(scoreFor({ certification: 'G' }));
+        expect(scoreFor({ certification: '18', certification_country: 'BR' })).toBe(0);
+        // The country belongs to the TMDB rating, not to a rating from another source.
+        expect(scoreFor({ content_rating: 'G', certification_country: 'BR' })).toBe(scoreFor({ certification: 'G' }));
+    });
     test('coverage projection excludes trait entries and prompt context explains missingness', () => {
         const observation = buildLibraryProfileObservation([{ genres: ['Private genre'] }, {}]);
         const coverage = profileObservationCoverage(observation);

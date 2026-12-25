@@ -1,6 +1,7 @@
 import { formatObservationContext } from './libraryProfileObservationPresentation.mjs';
 import { formatLiveInventoryDescriptionEvidence } from './liveInventoryDescriptionEvidence.mjs';
 import { formatCandidateAdjudicationResponseInstructions } from './candidateAdjudicationResponseContract.mjs';
+import { describeContentCategories } from './contentCategoryText.mjs';
 
 export function parseArray(value, normalizeMetadataList) {
     if (!value) return null;
@@ -52,7 +53,7 @@ export function getSectionData(sectionType, context, mode) {
     }
 }
 
-export function formatMediaItem(item, { parseArrayFn }) {
+export function formatMediaItem(item, { parseArrayFn, includeContentCategories = false }) {
     if (!item || !item.title) {
         return null;
     }
@@ -87,8 +88,9 @@ export function formatMediaItem(item, { parseArrayFn }) {
         lines.push(`Keywords: ${keywords.slice(0, 15).join(', ')}`);
     }
 
-    if (item.contentAnalysis && item.contentAnalysis.bestMatch) {
-        lines.push(`Content Type: ${item.contentAnalysis.bestMatch.type} (${item.contentAnalysis.bestMatch.confidence}% confidence)`);
+    const categories = includeContentCategories === true && describeContentCategories(item.contentAnalysis?.detections);
+    if (categories) {
+        lines.push(`Detected categories: ${categories}`);
     }
 
     lines.push('==================');

@@ -85,7 +85,6 @@ jest.unstable_mockModule('../utils/logger.mjs', () => createLoggerModuleMock().m
 
 const { classificationService } = await import('../services/classification.mjs');
 const { classificationPersistenceService } = await import('../services/classificationPersistenceService.mjs');
-const { classificationLegacySignalPathService } = await import('../services/classificationLegacySignalPathService.mjs');
 const { classificationPolicyPathService } = await import('../services/classificationPolicyPathService.mjs');
 const { classificationRagLoopService } = await import('../services/classificationRagLoopService.mjs');
 const { ragLoopResilienceManager } = await import('../services/ragLoopResilienceManager.mjs');
@@ -221,12 +220,7 @@ describe('ClassificationService', () => {
       year: 1988,
       genres: ['Action', 'Thriller'],
       keywords: ['police', 'terrorist', 'christmas party'],
-      contentAnalysis: {
-        bestMatch: {
-          type: 'holiday',
-          confidence: 0.9
-        }
-      }
+      contentAnalysis: { detections: [{ type: 'standup', strength: 'strong' }, { type: 'holiday', strength: 'strong' }] }
     };
 
     test('should match single condition (legacy format)', () => {
@@ -609,7 +603,7 @@ describe('Phase Tracking in classify()', () => {
     // Setup default mocks
     db.query.mockResolvedValue({ rows: [] });
     tmdbService.getMovieDetails.mockResolvedValue({ title: 'Test Movie', genres: [] });
-    tmdbService.getCertification.mockResolvedValue('PG');
+    tmdbService.getCertification.mockResolvedValue({ certification: 'PG', country: 'US' });
     policyEngine.evaluateItem.mockResolvedValue({ action: 'auto_classify', library: { library_id: 1 }, confidence: 95 });
     confidenceCalculator.calculate.mockReturnValue({ confidence: 95, suggestedLibrary: { id: 1 } });
     confidenceCalculator.toAIContext.mockReturnValue('');
@@ -683,7 +677,7 @@ describe('PolicyEngine -> AI flow', () => {
 
     db.query.mockResolvedValue({ rows: [] });
     tmdbService.getMovieDetails.mockResolvedValue({ title: 'Test Movie', genres: [] });
-    tmdbService.getCertification.mockResolvedValue('PG');
+    tmdbService.getCertification.mockResolvedValue({ certification: 'PG', country: 'US' });
     policyQuestionBuilder.build.mockResolvedValue(null);
 
     db.query.mockImplementation((text) => {
@@ -752,7 +746,7 @@ describe('Classification Details Storage', () => {
 
     db.query.mockResolvedValue({ rows: [] });
     tmdbService.getMovieDetails.mockResolvedValue({ title: 'Test Movie', genres: [] });
-    tmdbService.getCertification.mockResolvedValue('PG');
+    tmdbService.getCertification.mockResolvedValue({ certification: 'PG', country: 'US' });
     policyQuestionBuilder.build.mockResolvedValue(null);
     contentTypeAnalyzer.analyze.mockResolvedValue({ analyzed: false });
 
@@ -977,10 +971,9 @@ describe('Classification Details Storage', () => {
     });
   });
 
-  test('should use default scores and weights when policyResult is missing', async () => {
+  test('should ask the operator and use default scores and weights when policyResult is missing', async () => {
     policyEngine.evaluateItem.mockResolvedValue(null);
 
-    // Enable RAG loop so the gate runs and emits a skipped event with reason_code
     db.query.mockImplementation((text) => {
       const query = typeof text === 'string' ? text : '';
       if (query.includes('ai_provider_config')) {
@@ -995,18 +988,7 @@ describe('Classification Details Storage', () => {
       return { rows: [] };
     });
 
-    // Mock confidence calculator to avoid undefined error
-    confidenceCalculator.calculate.mockReturnValue({ confidence: 50, suggestedLibrary: null });
-    confidenceCalculator.toAIContext.mockReturnValue('');
-
-    // Mock AI so it succeeds with confidence >= 70 — below that threshold,
-    // shouldTriggerSecondPass fires ai_low_confidence which would attempt real
-    // RAG retrieval (ragRetriever is auto-mocked and returns undefined).
-    jest.spyOn(classificationLegacySignalPathService, 'aiClassify').mockResolvedValue({
-      library: { id: 1, name: 'Movies' },
-      confidence: 75,
-      verified_by_ai: false,
-    });
+    confidenceCalculator.loadWeights.mockClear();
 
     await classificationService.classify({
       media: { media_type: 'movie', tmdbId: 123 }
@@ -1037,19 +1019,15 @@ describe('Classification Details Storage', () => {
       rag: 0.15,
       history: 0.10
     });
-    expect(metadata.classification_details.rag_loop_summary).toEqual(
-      expect.objectContaining({
-        decision_outcome: 'baseline',
-        decision_reason: 'not_ran',
-        adopted: false,
-        stages: expect.objectContaining({
-          gate: expect.objectContaining({
-            outcome: 'skipped',
-            reason_code: 'policy_context_missing'
-          })
-        })
-      })
-    );
+    expect(metadata.classification_details.deterministic_ai_mode).toEqual({
+      version: 'classification.deterministic_ai_mode.v1',
+      mode: 'abstain',
+      invoked: false,
+      reason_code: 'policy_result_missing',
+      policy_action: null,
+      candidate_count: 0
+    });
+    expect(confidenceCalculator.loadWeights).not.toHaveBeenCalled();
   });
 });
 
@@ -2848,7 +2826,7 @@ describe('AI availability fallback handling', () => {
     policyQuestionBuilder.build.mockReset();
 
     tmdbService.getMovieDetails.mockResolvedValue({ title: 'Test Movie', genres: [] });
-    tmdbService.getCertification.mockResolvedValue('PG');
+    tmdbService.getCertification.mockResolvedValue({ certification: 'PG', country: 'US' });
     contentTypeAnalyzer.analyze.mockResolvedValue({ analyzed: false });
     policyQuestionBuilder.build.mockResolvedValue(null);
 

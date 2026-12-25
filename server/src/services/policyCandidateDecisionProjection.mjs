@@ -3,7 +3,7 @@
  * Copyright (C) 2024-2026 Classifarr Contributors
  */
 
-import { isWeakCandidateViability } from './policyCandidateViability.mjs';
+import { isWeakCandidateViability, needsOperatorDecision } from './policyCandidateViability.mjs';
 import { resolvePolicyCandidateDecisionBand } from './policyCandidateDecisionBand.mjs';
 import {
   normalizePolicyDecisionThresholds,
@@ -81,7 +81,16 @@ export function projectPolicyCandidateDecision({ ranked = [] } = {}) {
     };
   }
 
-  if (topUsesWeakEvidence && top.score >= POLICY_PROMPT_SELECT_MIN_CONFIDENCE) {
+  const decisionBand = resolvePolicyCandidateDecisionBand({
+    score: top.score,
+    promptThreshold: top.prompt_threshold,
+    autoClassifyThreshold: top.auto_classify_threshold,
+  });
+  // A low automatic threshold cannot waive a rule nobody could check.
+  const ruleNeedsOperator = decisionBand.action === 'auto_classify' &&
+    needsOperatorDecision(top.candidate_diagnostics);
+
+  if ((topUsesWeakEvidence && top.score >= POLICY_PROMPT_SELECT_MIN_CONFIDENCE) || ruleNeedsOperator) {
     return {
       action: 'prompt_select',
       top,
@@ -94,15 +103,9 @@ export function projectPolicyCandidateDecision({ ranked = [] } = {}) {
     };
   }
 
-  const decisionBand = resolvePolicyCandidateDecisionBand({
-    score: top.score,
-    promptThreshold: top.prompt_threshold,
-    autoClassifyThreshold: top.auto_classify_threshold,
-  });
-
   return {
     // Inventory can remove a weak-evidence discount, but cannot authorize a
-    // new automatic route without the existing local consensus/revalidation.
+    // new automatic route: the operator chooses.
     action: decisionBand.action === 'auto_classify' && top.candidate_diagnostics?.primary_viability === 'learned_inventory_support'
       ? 'prompt_select' : decisionBand.action,
     top,

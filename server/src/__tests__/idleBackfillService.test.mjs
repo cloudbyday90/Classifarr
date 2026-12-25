@@ -278,6 +278,28 @@ describe('IdleBackfillService', () => {
         });
     });
 
+    test('stopping ends the run after the title in progress, even while the app stays idle', async () => {
+        db.query
+            .mockResolvedValueOnce({ rows: [makeEnabledIdleConfig()] })
+            .mockResolvedValueOnce({ rows: [{ id: 61 }] })
+            .mockResolvedValue({ rows: [] });
+        embeddingService.getPendingCount.mockResolvedValueOnce(2);
+        embeddingService.getPendingEmbeddings.mockResolvedValueOnce([
+            { id: 5, needsText: true, needsImage: false, metadata: {}, title: 'First', media_type: 'movie' },
+            { id: 6, needsText: true, needsImage: false, metadata: {}, title: 'Second', media_type: 'movie' }
+        ]);
+        idleDetector.isIdle.mockReturnValue(true);
+        embeddingService.generateAndStore.mockImplementationOnce(async () => {
+            idleBackfillService.stopIdleBackfill();
+            return { stored: true };
+        });
+
+        await idleBackfillService.startIdleBackfill();
+
+        expect(embeddingService.generateAndStore).toHaveBeenCalledTimes(1);
+        expect(db.query).toHaveBeenLastCalledWith(expect.stringContaining('SET status = $1'), ['completed', 1, 61]);
+    });
+
     describe('provider offline cooldown', () => {
         test('releases the run immediately and records a cooldown instead of sleeping under the lock', async () => {
             db.query

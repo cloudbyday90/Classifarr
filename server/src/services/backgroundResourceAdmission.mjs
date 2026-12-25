@@ -7,12 +7,16 @@ const WORK = Object.freeze({
   ingestion: { bytes: 128 * MIB, maximum: 2 },
   queue: { bytes: 64 * MIB, maximum: 25 },
   discovery: { bytes: DISCOVERY_START_HEADROOM, maximum: 1 },
+  // Small text requests one at a time. It starts only when no sync or queued task is active.
+  embedding: { bytes: 64 * MIB, maximum: 1 },
 });
+
+const YIELDS_TO_FOREGROUND = new Set(['discovery', 'embedding']);
 
 /** Cooperative, process-local budget. Database ownership remains authoritative. */
 export function createBackgroundResourceAdmission({ readMemory = readRuntimeMemory, onDecision = null } = {}) {
-  const active = { ingestion: 0, queue: 0, discovery: 0 };
-  const recovering = { ingestion: false, queue: false, discovery: false };
+  const active = { ingestion: 0, queue: 0, discovery: 0, embedding: 0 };
+  const recovering = { ingestion: false, queue: false, discovery: false, embedding: false };
   let reserved = 0;
   // Opt-in aggregate diagnostics only. Never expose a permit or mutable policy state.
   const observe = (kind, allowed, reason, budget = {}) => {
@@ -34,7 +38,7 @@ export function createBackgroundResourceAdmission({ readMemory = readRuntimeMemo
         catch { /* Observation must never change the admission decision. */ }
       };
       let memory, raw;
-      if (active[kind] >= maximum || (kind === 'discovery' && active.ingestion + active.queue > 0)) {
+      if (active[kind] >= maximum || (YIELDS_TO_FOREGROUND.has(kind) && active.ingestion + active.queue > 0)) {
         observe(kind, false, 'busy');
         attemptDecision(false, 'busy');
         return { allowed: false, reason: 'busy' };

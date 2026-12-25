@@ -18,7 +18,6 @@
 
 import { createHash } from 'node:crypto';
 import * as db from '../config/database.mjs';
-import { embeddingRouter } from './embeddingRouter.mjs';
 import { imageEmbeddingProvider } from './imageEmbeddingProvider.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { classificationPosterPath, readClassificationPosterPath } from './classificationPosterSelection.mjs';
@@ -101,16 +100,4 @@ export async function shouldIncludeImageEmbeddings(config = null) {
     }
 
     return imageEmbeddingProvider.isConfigured(resolvedConfig);
-}
-
-export async function checkEmbeddingVersionMismatch(embeddingFormatVersion) {
-    try {
-        const config = await embeddingRouter.getConfig();
-        const configVersion = config?.embedding_format_version || 1;
-
-        return configVersion !== embeddingFormatVersion;
-    } catch (error) {
-        logger.warn('Failed to check embedding version mismatch', { error: error.message });
-        return false;
-    }
 }

@@ -78,11 +78,11 @@ export function registerBasicSuggestRoute(router, { db, normalizeMetadataListLow
         }
       }
 
+      // Hallmark is a studio, not a content category, so it keeps its own count.
       const keywordAnalysis = await db.query(
         `
       SELECT 
-        COUNT(*) FILTER (WHERE LOWER(title) LIKE '%christmas%' OR LOWER(title) LIKE '%xmas%') as christmas_count,
-        COUNT(*) FILTER (WHERE LOWER(title) LIKE '%holiday%') as holiday_count,
+        COUNT(*) FILTER (WHERE msi.metadata->'content_categories'->'types' ? 'holiday') as holiday_count,
         COUNT(*) FILTER (WHERE LOWER(title) LIKE '%hallmark%' OR LOWER(msi.studio) LIKE '%hallmark%') as hallmark_count,
         COUNT(*) as total
       FROM media_server_items msi
@@ -93,29 +93,17 @@ export function registerBasicSuggestRoute(router, { db, normalizeMetadataListLow
 
       const kw = keywordAnalysis.rows[0];
       const total = parseInt(kw.total) || 1;
-      const christmasRatio = parseInt(kw.christmas_count) / total;
       const holidayRatio = parseInt(kw.holiday_count) / total;
       const hallmarkRatio = parseInt(kw.hallmark_count) / total;
 
-      if (christmasRatio >= 0.3) {
+      if (holidayRatio >= 0.3) {
         const val = 'christmas,xmas,holiday,santa,snowman,elf';
         if (!ruleExists('keyword', val)) {
           suggestions.push({
             rule_type: 'keyword',
             operator: 'contains',
             value: val,
-            description: `Christmas/Holiday content (${Math.round(christmasRatio * 100)}% match)`,
-            is_exception: false,
-          });
-        }
-      } else if (holidayRatio >= 0.3) {
-        const val = 'holiday,christmas,seasonal';
-        if (!ruleExists('keyword', val)) {
-          suggestions.push({
-            rule_type: 'keyword',
-            operator: 'contains',
-            value: val,
-            description: `Holiday content (${Math.round(holidayRatio * 100)}% match)`,
+            description: `Holiday content (${kw.holiday_count} of ${kw.total} titles)`,
             is_exception: false,
           });
         }

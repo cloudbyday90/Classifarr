@@ -226,6 +226,14 @@ describe('ClassificationEvidenceService — Phase 7 write paths', () => {
       expect(opts.conflictMode).toBe('update_data');
     });
 
+    test('passes replace_destination through so the newest decision can win', async () => {
+      const svc = makeSvc();
+      await svc.rememberExactMatch({ tmdbId: 1, mediaType: 'movie', libraryId: 2, conflictMode: 'replace_destination' });
+
+      const [, opts] = svc.evidenceRepository.upsertEvidence.mock.calls[0];
+      expect(opts.conflictMode).toBe('replace_destination');
+    });
+
     test('returns null and skips write when tmdbId is null', async () => {
       const svc = makeSvc();
       const result = await svc.rememberExactMatch({ tmdbId: null, mediaType: 'movie', libraryId: 1, conflictMode: 'do_nothing' });

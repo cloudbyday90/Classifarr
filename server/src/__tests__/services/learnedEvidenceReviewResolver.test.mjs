@@ -2,7 +2,6 @@
 import { expect, test } from '@jest/globals';
 import { assessLearnedEvidenceReview } from '../../services/learnedEvidenceReviewResolver.mjs';
 import { inspectLearnedEvidenceReviewScope } from '../../services/learnedEvidenceReviewScope.mjs';
-import { assessPolicyCandidateConsensus } from '../../services/policyCandidateConsensus.mjs';
 import { evaluateClassificationRouteSafety } from '../../services/classificationRouteSafetyGate.mjs';
 import { learnedReviewFixture } from '../fixtures/learnedEvidenceReviewFixture.mjs';
 
@@ -12,7 +11,6 @@ test('assesses learned agreement below policy thresholds without granting author
   const assessment = assessLearnedEvidenceReview(input);
   expect(assessment).toEqual({ version: 'learned_evidence_review_v1', wouldResolve: true,
     reason: 'learned_evidence_agrees', automaticRouteAllowed: false });
-  expect(assessPolicyCandidateConsensus(input).eligible).toBe(false);
   expect(evaluateClassificationRouteSafety({ result: { ...input.result, ...assessment,
     policyResult: input.policyResult } }).automatic_route_allowed).toBe(false);
   expect(input).toEqual({ ...before, aiMatch: { ...before.aiMatch, confidence: 1 } });

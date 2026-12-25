@@ -17,7 +17,8 @@ const logger = createLogger('classificationEvidenceService');
 const REPO_CONFLICT_MODE = {
   do_nothing: 'do_nothing',
   update_metadata: 'update_data',
-  update_payload: 'update_data'
+  update_payload: 'update_data',
+  replace_destination: 'replace_destination'
 };
 
 export class ClassificationEvidenceService {

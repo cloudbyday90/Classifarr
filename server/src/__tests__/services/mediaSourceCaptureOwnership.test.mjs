@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { createDatabaseClientLease } from '../../utils/databaseClientLease.mjs';
 const fallback = jest.fn();
 jest.unstable_mockModule('../../config/database.mjs', () => ({ query: fallback, withTransaction: fallback }));
-jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { analyze: jest.fn() } }));
+jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { forBatch: jest.fn() } }));
 const { withMediaSyncDatabase } = await import('../../services/mediaSyncDatabaseScope.mjs');
 const { MediaSourceObservationStore } = await import('../../services/mediaSourceObservationStore.mjs');
 const { snapshotSourceCapture } = await import('../../services/mediaSourceCaptureContext.mjs');

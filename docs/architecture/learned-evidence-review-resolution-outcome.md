@@ -1,5 +1,9 @@
 # Learned-evidence review resolution: outcome
 
+Updated 2026-12-24: this assessment is used only by offline evaluations. The automatic
+route that was later built on it was removed, and evaluation reports no longer compare
+it with the removed consensus route.
+
 ## Result and promotion decision
 
 The implemented resolver qualified **147 of 248 AI comparisons**, compared with

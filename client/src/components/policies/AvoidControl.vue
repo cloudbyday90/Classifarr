@@ -49,7 +49,7 @@
       id="policy-intent-constraint-avoid-description"
       class="text-[11px] text-gray-500"
     >
-      Confirm the value below before staging it.
+      {{ AVOID_RATING_HELP }} Confirm the value below before staging it.
     </p>
 
     <label
@@ -93,6 +93,7 @@
 <script setup>
 import { computed } from 'vue'
 import { usePolicyIntentConstraintControl } from '@/composables/usePolicyIntentConstraintControl'
+import { AVOID_RATING_HELP } from '@/utils/policyIntentCertificationControl'
 
 const props = defineProps({
   constraintDecisionModel: {

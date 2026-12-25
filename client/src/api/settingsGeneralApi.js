@@ -26,9 +26,38 @@ export function updateGeneralSettings(data) {
   return apiClient.put('/settings', data)
 }
 
+/** { enabled, held_back_count, held_back_window_days } */
+export function getPlacementConfirmation() {
+  return getDataRequest('/settings/placement-confirmation')
+}
+
+export function updatePlacementConfirmation(enabled) {
+  return apiClient.put('/settings/placement-confirmation', { enabled })
+}
+
+/** { enabled, include_supporting, in_ai_prompts } */
+export function getContentCategorySettings() {
+  return getDataRequest('/settings/content-categories')
+}
+
+/** Changes only the fields that are given. */
+export function updateContentCategorySettings(changes) {
+  return apiClient.put('/settings/content-categories', changes)
+}
+
+/** { libraries, evidence, requests, last_evaluation } */
+export function getContentCategoryReport() {
+  return getDataRequest('/settings/content-categories/report')
+}
+
 const settingsGeneralApi = {
   getGeneralSettings,
   updateGeneralSettings,
+  getPlacementConfirmation,
+  updatePlacementConfirmation,
+  getContentCategorySettings,
+  updateContentCategorySettings,
+  getContentCategoryReport,
 }
 
 export default settingsGeneralApi

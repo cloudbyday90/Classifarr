@@ -119,6 +119,16 @@ describe('policyIntentEditorSections', () => {
     })
   })
 
+  it('explains that an avoided rating does not cover the ratings above it', () => {
+    const helpFor = key => buildPolicyIntentEditorSections().find(section => section.key === key).actionHelp
+
+    expect(helpFor(POLICY_INTENT_BUCKETS.EXCLUSIONS)).toBe(
+      'Use this for ratings that should count against this destination. ' +
+      'Only the rating you choose is avoided, not the ratings above it. To set an upper limit, use a hard limit.'
+    )
+    expect(helpFor(POLICY_INTENT_BUCKETS.STRICT_CONSTRAINTS)).not.toContain('Only the rating you choose')
+  })
+
   it('preserves library-profile option metadata when building genre sections', () => {
     const sections = buildPolicyIntentEditorSections({}, {
       availableGenres: ['Fallback'],

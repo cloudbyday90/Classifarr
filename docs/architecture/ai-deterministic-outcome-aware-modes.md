@@ -6,6 +6,9 @@ Phase 11R.1.2 is complete as of 2026-08-10. This document records the
 runtime contract that selects an AI request mode from the current,
 server-owned policy outcome.
 
+Updated 2026-12-24: a first evaluation without a policy candidate no longer
+asks a model for a destination. It goes straight to an operator decision.
+
 ## Problem
 
 Before this change, the initial policy path sent every non-final ranked policy
@@ -57,14 +60,15 @@ learning state, task, library, or media-server record.
 | Current deterministic outcome | AI mode | Provider call | Server behavior |
 | --- | --- | --- | --- |
 | `auto_classify` | `skip` | No | Existing deterministic route handling remains authoritative. |
-| No policy result or no ranked policy candidate | `classify` | Yes | The legacy signal path makes an explicit generic proposal request. |
+| Policy result without a ranked candidate | `abstain` | No | The operator receives a destination question directly. No signals are collected, no similar titles are searched and no confidence weights are loaded. |
+| No policy result, or a result without an action or candidate | `abstain` | No | The operator receives the same question with its own reason, `policy_result_missing`, and the server logs a warning. |
 | Valid, unique `prompt_confirm` candidate | `verify` | Yes | The provider receives the existing bounded verification prompt. Its result remains advisory and cannot route. |
 | `prompt_select` with a valid bounded candidate contract | `adjudicate` | Yes | The provider can compare only two or three server-selected candidates using bounded evidence. Its proposal remains advisory and an operator destination decision is still required. |
 | Other `prompt_select` outcome | `abstain` | No | The existing server-owned destination question is generated from ranked candidates. |
 | `manual` or `requires_manual_review` | `abstain` | No | The existing server-owned evidence-review question is generated. |
 | Missing active destination or unsupported/malformed policy action | `abstain` | No | The operator receives a bounded decision question; generic fallback is not used. |
 | Policy evaluation failure | `abstain` | No | The operator receives a bounded recovery decision question; a failure is not treated as no policy. |
-| RAG second-pass recheck | Re-resolved | Conditional | The same resolver runs again against the rechecked policy result; RAG can never force verification. |
+| RAG second-pass recheck | Re-resolved | Conditional | The same resolver runs again against the rechecked policy result; RAG can never force verification. Only this recheck can still resolve to `classify`, when the rechecked result has no action and no candidate. |
 
 The default in `classificationAiService.mjs` is now explicit generic
 classification. Supplying a signal context no longer changes the request into
@@ -149,8 +153,8 @@ verification output remains advisory regardless of provider location.
    evidence, malformed policy outcomes, and policy-engine failures.
 3. Use verification only for a valid unique review candidate, and preserve the
    existing route-safety and advisory-authority gates.
-4. Reserve generic AI classification for a genuine no-policy fallback, with an
-   explicit caller-selected `classify` mode.
+4. Treat a request without a policy candidate as an operator decision, not as
+   permission to ask a model for a destination.
 5. Re-apply the same decision plan after a RAG policy recheck and persist only
    privacy-bounded mode telemetry.
 
@@ -160,8 +164,10 @@ verification output remains advisory regardless of provider location.
   `server/src/services/classificationDeterministicAiMode.mjs`.
 - Initial policy path, explicit policy-failure review, and abstention handling:
   `server/src/services/classificationPolicyPathService.mjs`.
-- Explicit legacy generic fallback:
+- Operator decision when no policy offers a candidate:
   `server/src/services/classificationLegacySignalPathService.mjs`.
+- Count of these requests by reason, on the Classification Statistics page:
+  `server/src/routes/statsRouteClassification.mjs`.
 - Rechecked RAG outcome handling:
   `server/src/services/classificationRagLoopStages.mjs`.
 - Explicit AI-service default:

@@ -19,6 +19,8 @@ export function createRagRouter({
     manualBackfillService,
     scheduledBackfillService,
     idleBackfillService,
+    embeddingTextRebuildService,
+    searchTextRefreshService,
     pgvectorRecallAuditService,
     ragLogger,
     isMaskedToken,
@@ -28,6 +30,7 @@ export function createRagRouter({
     presentManualBackfillStatus,
     presentIdleBackfillStatus,
     presentScheduledBackfillStatus,
+    presentTextRebuildStatus,
     createRagBackfillHelpers,
     registerRagBackfillRoutes,
     createRagModelMetadataHelpers,
@@ -69,10 +72,13 @@ const ragBackfillHelpers = createRagBackfillHelpers({
     manualBackfillService,
     scheduledBackfillService,
     idleBackfillService,
+    embeddingTextRebuildService,
+    searchTextRefreshService,
     presentEmbeddingAvailability,
     presentManualBackfillStatus,
     presentIdleBackfillStatus,
-    presentScheduledBackfillStatus
+    presentScheduledBackfillStatus,
+    presentTextRebuildStatus
 });
 const {
     resolveEmbeddingAvailability
@@ -82,6 +88,7 @@ registerRagBackfillRoutes({
     logger,
     embeddingService,
     manualBackfillService,
+    embeddingTextRebuildService,
     presentManualBackfillStatus,
     helpers: ragBackfillHelpers
 });

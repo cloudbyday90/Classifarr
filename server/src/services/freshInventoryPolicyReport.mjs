@@ -30,8 +30,6 @@ export function summarizeFreshPolicyCases(rows, { neighborFallback = false } = {
     proposals: proposals.length,
     proposalPlacementAgreement: proposals.filter(row => row.sample.observedLibraryIds.includes(row.generated.destinationId)).length,
     proposalPolicyDisagreements: proposals.filter(row => row.generated.destinationId !== row.prepared.policyResult.ranked[0]?.library_id).length,
-    consensusEligible: finished.filter(row => row.generated.consensusEligible).length,
-    consensusReasons: countFreshPolicyValues(finished.flatMap(row => row.generated.consensusReason ? [row.generated.consensusReason] : [])),
     routeSafetyAllowed: finished.filter(row => row.generated.automaticRouteAllowed).length,
     learnedReview: summarizeLearnedEvidenceReviews(rows),
     matchCalibration: summarizeInventoryMatchCalibration(rows),

@@ -250,6 +250,15 @@ const POLICY_AUTHORING_COMPONENT_INVENTORY = deepFreeze([
     notes: 'Announces one ordered workflow status and does not duplicate readiness mechanics.',
   },
   {
+    id: 'policy_genre_check_notice',
+    path: 'client/src/components/policies/PolicyGenreCheckNotice.vue',
+    roleId: POLICY_AUTHORING_COMPONENT_INVENTORY_ROLE_IDS.STATUS,
+    decisionId: POLICY_AUTHORING_COMPONENT_DECISION_IDS.KEEP_AS_PRIMITIVE,
+    targetComponentIds: [],
+    normalAuthoringAllowed: true,
+    notes: 'Shows which genres in the policy the server cannot check for the library media type; it changes no rule and blocks no save.',
+  },
+  {
     id: 'policy_builder_footer_actions',
     path: 'client/src/components/policies/PolicyBuilderFooterActions.vue',
     roleId: POLICY_AUTHORING_COMPONENT_INVENTORY_ROLE_IDS.ACTION_ADMISSION,

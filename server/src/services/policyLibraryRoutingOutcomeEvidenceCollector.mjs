@@ -51,6 +51,8 @@ const SKIPPED_ROUTING_REASON_IDS = Object.freeze([
   'not_final',
   'confirmation_required',
   'threshold_not_met',
+  'already_in_library',
+  'remembered_placement_unverified',
 ]);
 
 const ROUTING_OUTCOME_SQL = `

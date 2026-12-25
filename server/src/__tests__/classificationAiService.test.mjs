@@ -530,6 +530,37 @@ describe('aiClassify', () => {
     });
   });
 
+  describe('detected categories in prompts', () => {
+    const detected = { ...baseMetadata, contentAnalysis: { analyzed: true, status: 'detected',
+      detections: [{ type: 'documentary', strength: 'strong', evidence: [{ kind: 'genre', value: 'documentary' }] }] } };
+    const settingsRow = value => ({ rows: [{ key: 'content_categories_in_ai_prompts', value }] });
+    const includedIn = async (metadata, mode) => {
+      await classificationAiService.aiClassify(metadata, baseLibraries, null, { mode });
+      return aiPromptBuilder.buildPrompt.mock.calls.at(-1)[0].includeContentCategories;
+    };
+
+    test.each(['classify', 'adjudicate'])('are off by default and follow the setting in %s mode', async mode => {
+      for (const [answer, expected] of [[{ rows: [] }, false], [settingsRow('false'), false], [settingsRow('yes'), false], [settingsRow('true'), true]]) {
+        setupHappyPath();
+        db.query.mockResolvedValueOnce(answer);
+        expect(await includedIn(detected, mode)).toBe(expected);
+      }
+    });
+
+    test('stay out when the setting cannot be read', async () => {
+      setupHappyPath();
+      db.query.mockRejectedValueOnce(new Error('synthetic outage'));
+      expect(await includedIn(detected, 'classify')).toBe(false);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('left out'), { error: 'synthetic outage' });
+    });
+
+    test('need no settings read for a title without one', async () => {
+      setupHappyPath();
+      expect(await includedIn({ ...baseMetadata, contentAnalysis: { analyzed: false, status: 'error', error: 'x' } }, 'classify')).toBe(false);
+      expect(db.query).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('does not invoke an unadmitted provider for verification', async () => {
     db.query.mockResolvedValueOnce({ rows: [defaultProviderRow] });
     aiRouter.getProvider.mockResolvedValueOnce(ollamaProvider);

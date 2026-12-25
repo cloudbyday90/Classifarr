@@ -461,6 +461,47 @@ describe('Settings metadata provider route helpers', () => {
     expect(res.body).toMatchObject({ error: 'Internal Server Error', message: 'tmdb lookup failed' });
   });
 
+  describe('the rating country', () => {
+    const useClient = (saved = {}) => {
+      const client = { query: jest.fn(), release: jest.fn() };
+      client.query.mockImplementation(async (sql, params) => {
+        if (sql.includes('INSERT INTO settings')) saved.country = params[1];
+        if (sql.includes('FROM settings')) return { rows: saved.country ? [{ value: saved.country }] : [] };
+        if (sql.includes('INSERT INTO tmdb_config')) return { rows: [{ id: 1, api_key: 'stored-tmdb-key', language: 'en-US' }] };
+        return { rows: [] };
+      });
+      db.pool.connect.mockResolvedValueOnce(client);
+      return client;
+    };
+
+    it('reports the US and the choices before anything is configured', async () => {
+      db.query.mockResolvedValue({ rows: [] });
+      const { body } = await request(app).get('/settings/tmdb').expect(200);
+      expect(body.rating_country).toBe('US');
+      expect(body.rating_countries).toEqual(expect.arrayContaining(['BR', 'DE', 'GB', 'US']));
+      expect(body.api_key).toBeUndefined();
+    });
+
+    it('saves the chosen country with the TMDB settings', async () => {
+      useClient();
+      const { body } = await request(app).put('/settings/tmdb').send({ api_key: 'live-key', rating_country: 'de' }).expect(200);
+      expect(body.rating_country).toBe('DE');
+      expect(body.api_key).not.toBe('stored-tmdb-key');
+    });
+
+    it('keeps the saved country when the request does not mention it', async () => {
+      const client = useClient({ country: 'BR' });
+      const { body } = await request(app).put('/settings/tmdb').send({ api_key: 'live-key' }).expect(200);
+      expect(body.rating_country).toBe('BR');
+      expect(client.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO settings'), expect.anything());
+    });
+
+    it.each(['ZZ', '', null, 7, ['DE']])('refuses the country %j and changes nothing', async (country) => {
+      const { body } = await request(app).put('/settings/tmdb').send({ api_key: 'live-key', rating_country: country }).expect(400);
+      expect(body.error).toBe('Choose a rating country from the list.');
+      expect(db.pool.connect).not.toHaveBeenCalled();
+    });
+  });
   it('rolls back failed TMDB config updates', async () => {
     const client = {
       query: jest.fn(),

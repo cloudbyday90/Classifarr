@@ -88,6 +88,28 @@ describe('RatingNormalizer', () => {
     });
   });
 
+  describe('normalizeRating - stored equivalents', () => {
+    // These values rewrite ratings already stored for library items, so the shared table must not move them.
+    test('keeps every movie equivalent', () => {
+      const expected = {
+        0: 'G', 6: 'G', 7: 'PG', 10: 'PG', 12: 'PG-13', 13: 'PG-13', 14: 'PG-13', 15: 'R', 16: 'R', 17: 'R', 18: 'NC-17',
+        U: 'G', PG: 'PG', '12A': 'PG-13', M: 'PG-13', 'MA15+': 'R', 'R18+': 'NC-17', G: 'G',
+        'FSK 0': 'G', 'FSK 6': 'G', 'FSK 12': 'PG-13', 'FSK 16': 'R', 'FSK 18': 'NC-17',
+        'TV-Y': 'G', 'TV-Y7': 'PG', 'TV-Y7-FV': 'PG', 'TV-G': 'G', 'TV-PG': 'PG', 'TV-14': 'PG-13', 'TV-MA': 'R',
+      };
+      expect(Object.fromEntries(Object.keys(expected).map(rating => [rating, ratingNormalizer.normalizeRating(rating, 'movie')])))
+        .toEqual(expected);
+    });
+
+    test('keeps every TV equivalent', () => {
+      const expected = {
+        7: 'TV-Y7', 10: 'TV-PG', 12: 'TV-PG', 13: 'TV-14', 14: 'TV-14', 15: 'TV-14', 16: 'TV-MA', 17: 'TV-MA', 18: 'TV-MA',
+        G: 'TV-G', PG: 'TV-PG', 'PG-13': 'TV-14', R: 'TV-MA', 'NC-17': 'TV-MA', 0: 'NR', 6: 'NR', U: 'NR',
+      };
+      expect(Object.fromEntries(Object.keys(expected).map(rating => [rating, ratingNormalizer.normalizeRating(rating, 'tv')])))
+        .toEqual(expected);
+    });
+  });
   describe('normalizeRating - Pass-through and defaults', () => {
     test('passes through already standard ratings', () => {
       expect(ratingNormalizer.normalizeRating('PG-13', 'movie')).toBe('PG-13');
@@ -236,6 +258,24 @@ describe('RatingNormalizer', () => {
       expect(ratingNormalizer.normalizeRating('fsk 12', 'movie')).toBe('PG-13');
       expect(ratingNormalizer.normalizeRating('ma15+', 'movie')).toBe('R');
       expect(ratingNormalizer.normalizeRating('u', 'movie')).toBe('G');
+    });
+  });
+
+  describe('normalizeRatingFromCountry', () => {
+    test.each([
+      ['L', 'BR', 'movie', 'G'], ['16', 'DE', 'movie', 'R'], ['12A', 'GB', 'movie', 'PG-13'], ['18', 'BR', 'tv', 'TV-MA'],
+      ['0', 'DE', 'tv', 'TV-G'], ['IIB', 'HK', 'movie', 'NR'], ['constructor', 'DE', 'movie', 'NR'],
+    ])('reads %s from %s for a %s as %s', (rating, country, mediaType, expected) => {
+      expect(ratingNormalizer.normalizeRatingFromCountry(rating, country, mediaType)).toBe(expected);
+    });
+
+    test('changes nothing for US ratings or when the country is not known', () => {
+      for (const country of ['US', null, undefined]) {
+        for (const [rating, mediaType] of [['PG-13', 'movie'], ['16', 'movie'], ['TV-14', 'tv'], ['L', 'movie'], ['', 'movie']]) {
+          expect(ratingNormalizer.normalizeRatingFromCountry(rating, country, mediaType))
+            .toBe(ratingNormalizer.normalizeRating(rating, mediaType));
+        }
+      }
     });
   });
 

@@ -73,7 +73,7 @@ test.each(['move', 'delete', 'enrich'])('retries an intervening %s and recompute
     };
     analyze.mockClear();
     expect(await sync(item(), 2, adapter)).toBe('synced');
-    expect(reads).toBe(2); expect(analyze).toHaveBeenCalledTimes(1);
+    expect(reads).toBe(2); expect(analyze).toHaveBeenCalledTimes(2);
     expect(await stored()).toMatchObject({ library_id: 2, tmdb_id: action === 'enrich' ? 42 : null });
 });
 

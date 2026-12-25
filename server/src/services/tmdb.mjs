@@ -19,7 +19,10 @@ import { httpGet } from '../utils/httpClient.mjs';
 import { ServiceUnavailableError } from '../utils/appError.mjs';
 import * as db from '../config/database.mjs';
 import { readMetadataProviderConfig } from './metadataProviderConfigStore.mjs';
+import { DEFAULT_RATING_COUNTRY } from '../utils/ageRatings.mjs';
+import { createLogger } from '../utils/logger.mjs';
 import { rateLimiters } from '../utils/rateLimiter.mjs';
+import { readRatingCountry } from './ratingCountrySetting.mjs';
 import { wrapTmdbDetailsFailure } from './tmdbObservationFailure.mjs';
 import { findTmdbIdentityByExternalId, getTmdbIdentityDetails, searchTmdbIdentityCandidates } from './tmdbIdentitySearch.mjs';
 import { getTmdbIdentityAlternativeTitles } from './tmdbIdentityAlternativeTitles.mjs';
@@ -27,8 +30,11 @@ import { getTmdbIdentitySeasonDetails } from './tmdbEpisodeCatalog.mjs';
 import {
     classifyHealthError,
     mapSearchResults,
-    handleTmdbProviderFailure
+    handleTmdbProviderFailure,
+    selectTmdbCertification,
 } from './tmdbHelpers.mjs';
+
+const logger = createLogger('tmdb');
 
 class TMDBService {
   constructor(deps = {}) {
@@ -221,25 +227,35 @@ class TMDBService {
     }
   }
 
+  /** An unreadable setting must not cost the title its rating. */
+  async getRatingCountry() {
+    try {
+      return await readRatingCountry(db);
+    } catch (error) {
+      logger.warn('Rating country could not be read; using the default', { error: error.message });
+      return DEFAULT_RATING_COUNTRY;
+    }
+  }
+
+  /** The age rating and the country it belongs to. Without a rating: NR and no country. */
   async getCertification(tmdbId, mediaType) {
     try {
       const apiKey = await this.getApiKey();
+      const preferredCountry = await this.getRatingCountry();
       if (mediaType === 'movie') {
         const response = await this.executeRateLimited(() =>
           httpGet(`${this.baseUrl}/movie/${tmdbId}/releases`, {
             params: { api_key: apiKey },
           })
         );
-        const usRelease = response.data.countries.find(c => c.iso_3166_1 === 'US');
-        return usRelease?.certification || 'NR';
+        return selectTmdbCertification(response.data.countries, 'certification', preferredCountry);
       } else {
         const response = await this.executeRateLimited(() =>
           httpGet(`${this.baseUrl}/tv/${tmdbId}/content_ratings`, {
             params: { api_key: apiKey },
           })
         );
-        const usRating = response.data.results.find(r => r.iso_3166_1 === 'US');
-        return usRating?.rating || 'NR';
+        return selectTmdbCertification(response.data.results, 'rating', preferredCountry);
       }
     } catch (error) {
       handleTmdbProviderFailure(error, {
@@ -248,7 +264,7 @@ class TMDBService {
         idMetadata: { tmdbId, mediaType },
         dedupeFields: [mediaType],
       });
-      return 'NR';
+      return { certification: 'NR', country: null };
     }
   }
 

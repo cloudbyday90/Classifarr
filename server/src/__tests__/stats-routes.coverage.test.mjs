@@ -74,6 +74,9 @@ describe('Stats routes coverage', () => {
 
   test('GET /api/stats/detailed returns all sections and queue fallback', async () => {
     query.mockImplementation((sql) => {
+      if (sql.includes('classification_policy_evaluation_captures')) {
+        return Promise.resolve({ rows: [{ reason: 'no_active_policies', count: 3, last_30d: 1 }] });
+      }
       if (sql.includes('total_ai_classifications')) {
         return Promise.resolve({
           rows: [{
@@ -126,6 +129,7 @@ describe('Stats routes coverage', () => {
     expect(res.body.queueHealth.success_rate).toBe(100);
     expect(res.body).toHaveProperty('aiTelemetry');
     expect(res.body.aiTelemetry.total_ai_classifications).toBe(10);
+    expect(res.body.withoutPolicyCandidate).toEqual([{ reason: 'no_active_policies', count: 3, last_30d: 1 }]);
   });
   test('GET /api/stats/ai-telemetry returns aggregated repair stats', async () => {
     query.mockResolvedValueOnce({

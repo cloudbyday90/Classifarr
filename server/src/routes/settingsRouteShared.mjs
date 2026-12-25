@@ -53,6 +53,11 @@ router.post('/media-path', setupHandlers.setMediaPath);
 
 router.get('/', generalSettingsHandlers.getAllSettings);
 router.put('/', generalSettingsHandlers.updateAllSettings);
+router.get('/placement-confirmation', generalSettingsHandlers.getPlacementConfirmation);
+router.put('/placement-confirmation', generalSettingsHandlers.updatePlacementConfirmation);
+router.get('/content-categories', generalSettingsHandlers.getContentCategorySettings);
+router.put('/content-categories', generalSettingsHandlers.updateContentCategorySettings);
+router.get('/content-categories/report', generalSettingsHandlers.getContentCategoryReport);
 router.get('/category/:name', generalSettingsHandlers.getCategorySettings);
 router.put('/category/:name', generalSettingsHandlers.updateCategorySettings);
 

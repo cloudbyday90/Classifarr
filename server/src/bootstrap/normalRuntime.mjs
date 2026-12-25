@@ -24,6 +24,7 @@ import { queueService } from '../services/queueService.mjs';
 import { queueStartupPerformanceReceiptService } from '../services/queueStartupPerformanceReceiptService.mjs';
 import { avxGuard } from '../services/avxGuard.mjs';
 import { schedulerService as defaultSchedulerService } from '../services/scheduler.mjs';
+import { backfillOrchestrator } from '../services/backfillOrchestrator.mjs';
 import { createApp } from './createApp.mjs';
 import { initializeServices } from './initializeServices.mjs';
 import { registerProcessHandlers, startHttpServer } from './runtimeLifecycle.mjs';
@@ -71,6 +72,7 @@ export function registerServerProcessHandlers({
   processRef = process,
   queueWorkerService = queueService,
   schedulerService = defaultSchedulerService,
+  backfillOrchestratorService = backfillOrchestrator,
   performanceReceiptService = queueStartupPerformanceReceiptService,
   loggerService = logger,
 } = {}) {
@@ -78,6 +80,7 @@ export function registerServerProcessHandlers({
     processRef,
     queueService: queueWorkerService,
     schedulerService,
+    backfillOrchestratorService,
     performanceReceiptService,
     getServer: () => server,
     logger: loggerService,

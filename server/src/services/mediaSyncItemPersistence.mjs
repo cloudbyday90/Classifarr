@@ -2,10 +2,11 @@
 import { canonicalMediaType, positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 import { decideSyncedIdentity, normalizeSourceProviderIds, sourceMetadata } from './mediaSourceIdentity.mjs';
 import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
+import { evaluateInventoryCategories, keepsCatalogueCategories } from './contentCategoryRecord.mjs';
 import { READ_SYNC_ITEM, UPSERT_SYNC_ITEM } from './mediaSyncItemQueries.mjs';
 
-/** Complete analysis before acquiring any recovery transaction locks. */
-export async function prepareSyncedMediaItem(mediaServerId, item, analyze) {
+/** Validate and copy the item before acquiring any recovery transaction locks. */
+export function prepareSyncedMediaItem(mediaServerId, item) {
   const incoming = structuredClone(item);
   const ids = normalizeSourceProviderIds(incoming);
   const mediaType = canonicalMediaType(incoming.media_type);
@@ -16,22 +17,35 @@ export async function prepareSyncedMediaItem(mediaServerId, item, analyze) {
   const genres = normalizeMetadataList(incoming.genres);
   const tags = normalizeMetadataList(incoming.tags);
   const collections = normalizeMetadataList(incoming.collections);
-  const analysis = await analyze({ title: incoming.title, overview: incoming.metadata.summary || '',
-    genres, tags, keywords: [], content_rating: incoming.content_rating,
-    original_language: null, tmdb_id: incoming.tmdb_id }, null, true);
-  if (analysis.analyzed && analysis.bestMatch) incoming.metadata.content_analysis = {
-    type: analysis.bestMatch.type, confidence: analysis.bestMatch.confidence, detected_at: new Date().toISOString(),
-  };
+  // These keys are server-owned: the marker stays with enrichment, categories come from the evaluation below.
+  delete incoming.metadata.content_analysis;
+  delete incoming.metadata.content_categories;
+  delete incoming.metadata.content_categories_failed_at;
   return { incoming, ids, mediaType, genres, tags, collections };
 }
 
-/** Database-only write, also used inside the guarded recovery transaction. */
-export async function persistPreparedSyncItem(mediaServerId, libraryId, prepared, query) {
+/** A title keeps its stored TMDB facts across syncs, so its categories are evaluated with them. */
+async function updateContentCategories(metadata, item, analyze) {
+  const evaluated = await evaluateInventoryCategories({ ...item, metadata }, analyze);
+  if (evaluated.content_categories) {
+    delete metadata.content_categories_failed_at;
+    // The merge kept stored categories only if they belong to this same title.
+    if (keepsCatalogueCategories(metadata.content_categories, evaluated.content_categories)) return;
+  }
+  Object.assign(metadata, evaluated);
+}
+
+/**
+ * Database-only write, also used inside the guarded recovery transaction. `analyze` therefore comes from
+ * contentTypeAnalyzer.forBatch, which has already read its settings and makes no query.
+ */
+export async function persistPreparedSyncItem(mediaServerId, libraryId, prepared, query, analyze) {
   const { incoming, ids, mediaType, genres, tags, collections } = prepared;
   for (let attempt = 0; attempt < 3; attempt++) {
     const { rows } = await query(READ_SYNC_ITEM, [mediaServerId, incoming.external_id]);
     const current = rows[0];
     const decision = decideSyncedIdentity(current, incoming);
+    await updateContentCategories(decision.metadata, { ...incoming, genres, tmdb_id: decision.tmdbId }, analyze);
     const updated = await query(UPSERT_SYNC_ITEM, [mediaServerId, libraryId, incoming.external_id,
       decision.tmdbId, ids.imdb_id, ids.tvdb_id, incoming.title, incoming.original_title || null,
       incoming.year || null, mediaType, genres, tags, collections, incoming.studio || null,
@@ -42,8 +56,8 @@ export async function persistPreparedSyncItem(mediaServerId, libraryId, prepared
   return 'concurrent_source_change';
 }
 
-/** Capture once, analyze without locks, then recompute after any concurrent writer. */
+/** Capture once, then recompute from the current row after any concurrent writer. */
 export async function persistSyncedMediaItem(mediaServerId, libraryId, item, { query, analyze }) {
-  const prepared = await prepareSyncedMediaItem(mediaServerId, item, analyze);
-  return prepared ? persistPreparedSyncItem(mediaServerId, libraryId, prepared, query) : 'invalid_source_identity';
+  const prepared = prepareSyncedMediaItem(mediaServerId, item);
+  return prepared ? persistPreparedSyncItem(mediaServerId, libraryId, prepared, query, analyze) : 'invalid_source_identity';
 }

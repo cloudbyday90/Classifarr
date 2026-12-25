@@ -19,275 +19,116 @@
 import { jest } from '@jest/globals';
 import { createNamedMockModule, createServiceStubs } from './helpers/mockFactory.mjs';
 
-const collectAll = jest.fn().mockResolvedValue(undefined);
-const hasSignal = jest.fn().mockReturnValue(false);
-const addSignal = jest.fn();
-const getSignals = jest.fn().mockReturnValue([]);
-const getPatternSignals = jest.fn().mockReturnValue([]);
-const SignalCollector = jest.fn().mockImplementation(() => ({
-  collectAll,
-  hasSignal,
-  addSignal,
-  getSignals,
-  getPatternSignals,
-}));
-const mockSignalCollector = { SignalCollector, SIGNAL_TYPES: { SEMANTIC_SIMILARITY: 'semantic_similarity' } };
-
-const mockConfidenceCalculator = createServiceStubs(['loadWeights', 'calculate', 'toAIContext'], {
-  loadWeights: jest.fn().mockResolvedValue(undefined),
-  calculate: jest.fn().mockReturnValue({ confidence: 70, suggestedLibrary: null }),
-  toAIContext: jest.fn().mockReturnValue({}),
-});
-
-const ragRetriever = createServiceStubs(['semanticSearch', 'getSuggestedLibrary', 'calculateDynamicWeight'], {
-  semanticSearch: jest.fn().mockResolvedValue([]),
-  getSuggestedLibrary: jest.fn().mockReturnValue(null),
-  calculateDynamicWeight: jest.fn().mockReturnValue(0.5),
-});
 const classificationProgressStageService = createServiceStubs(['updateStage']);
-
-const classificationEvidenceService = createServiceStubs(['buildRelatedEvidenceSummary', 'findExactMatch'], {
-  buildRelatedEvidenceSummary: jest.fn().mockReturnValue(null),
-  findExactMatch: jest.fn().mockResolvedValue(null),
-});
-
-const mockClassificationAiService = createServiceStubs(['aiClassify']);
-
-const mockClassificationLearnedCorrectionsService = createServiceStubs(['checkLearnedCorrections']);
-const mockLibraryRulesService = createServiceStubs(['checkLibraryRules']);
-const mockLibraryLabelsService = createServiceStubs(['matchRules']);
-const mediaSyncLibraryStateService = createServiceStubs(['findExistingMedia']);
-const mockContentTypeAnalyzer = createServiceStubs(['analyze'], {
-  analyze: jest.fn().mockResolvedValue({}),
-});
-
-const isAiTransientAvailabilityError = jest.fn();
-const buildPendingRetryResult = jest.fn();
-const evaluateRagLoopSecondPass = jest.fn();
-
-const classificationUtilsService = createServiceStubs(['isAiTransientAvailabilityError', 'buildPendingRetryResult'], {
-  isAiTransientAvailabilityError,
-  buildPendingRetryResult,
-});
-
-const classificationRagLoopService = createServiceStubs(['evaluateRagLoopSecondPass'], {
-  evaluateRagLoopSecondPass,
-});
-
-const mockClassificationRoutingService = createServiceStubs(['ensureDecisionQuestion']);
-
-jest.unstable_mockModule('../services/signalCollector.mjs', () => createNamedMockModule('SIGNAL_TYPES', mockSignalCollector));
-
-jest.unstable_mockModule('../services/confidenceCalculator.mjs', () => createNamedMockModule('confidenceCalculator', mockConfidenceCalculator));
-
-jest.unstable_mockModule('../services/classificationAiService.mjs', () => createNamedMockModule('classificationAiService', mockClassificationAiService));
-jest.unstable_mockModule('../services/classificationLearnedCorrectionsService.mjs', () => createNamedMockModule('classificationLearnedCorrectionsService', mockClassificationLearnedCorrectionsService));
-
-jest.unstable_mockModule('../services/libraryRulesService.mjs', () => createNamedMockModule('libraryRulesService', mockLibraryRulesService));
-
-jest.unstable_mockModule('../services/libraryLabelsService.mjs', () => createNamedMockModule('libraryLabelsService', mockLibraryLabelsService));
-
-jest.unstable_mockModule('../services/mediaSyncLibraryStateService.mjs', () => createNamedMockModule('mediaSyncLibraryStateService', mediaSyncLibraryStateService));
-
-jest.unstable_mockModule('../services/contentTypeAnalyzer.mjs', () => createNamedMockModule('contentTypeAnalyzer', mockContentTypeAnalyzer));
-
-jest.unstable_mockModule('../services/classificationRagLoopService.mjs', () => createNamedMockModule('classificationRagLoopService', classificationRagLoopService));
-
-jest.unstable_mockModule('../services/classificationUtilsService.mjs', () => createNamedMockModule('classificationUtilsService', classificationUtilsService));
-
-jest.unstable_mockModule('../services/classificationProgressStageService.mjs', () => createNamedMockModule('classificationProgressStageService', classificationProgressStageService));
-
-jest.unstable_mockModule('../services/classificationEvidenceService.mjs', () => createNamedMockModule('classificationEvidenceService', classificationEvidenceService));
-
-jest.unstable_mockModule('../services/ragRetriever.mjs', () => createNamedMockModule('ragRetriever', ragRetriever));
-
-jest.unstable_mockModule('../services/classificationRoutingService.mjs', () => createNamedMockModule('classificationRoutingService', mockClassificationRoutingService));
-const { SignalCollector: SignalCollectorRef } = mockSignalCollector;
-const confidenceCalculator = mockConfidenceCalculator;
-const classificationAiService = mockClassificationAiService;
-const classificationRoutingService = mockClassificationRoutingService;
-const { execute } = await import('../services/classificationLegacySignalPathService.mjs');
-
-const libraries = [
-  { id: 1, name: 'Movies' },
-  { id: 2, name: 'Shows' },
-];
-
-const baseParams = {
-  metadata: { title: 'Test Film', tmdb_id: 111, media_type: 'movie' },
-  libraries,
-  taskId: null,
-  relatedEvidence: [],
-  policyResult: null,
+const classificationEvidenceService = createServiceStubs(['buildRelatedEvidenceSummary']);
+const classificationRoutingService = createServiceStubs(['ensureDecisionQuestion']);
+// Each of these used to run before the same operator decision was returned.
+const unused = {
+  collectAll: jest.fn(),
+  semanticSearch: jest.fn(),
+  loadWeights: jest.fn(),
+  aiClassify: jest.fn(),
 };
 
-function makeCollectorInstance() {
-  return new SignalCollectorRef();
-}
+jest.unstable_mockModule('../services/signalCollector.mjs', () => ({
+  SignalCollector: jest.fn(() => ({ collectAll: unused.collectAll })),
+  SIGNAL_TYPES: {},
+}));
+jest.unstable_mockModule('../services/ragRetriever.mjs', () => createNamedMockModule('ragRetriever', {
+  semanticSearch: unused.semanticSearch,
+}));
+jest.unstable_mockModule('../services/confidenceCalculator.mjs', () => createNamedMockModule('confidenceCalculator', {
+  loadWeights: unused.loadWeights,
+}));
+jest.unstable_mockModule('../services/classificationAiService.mjs', () => createNamedMockModule('classificationAiService', {
+  aiClassify: unused.aiClassify,
+}));
+jest.unstable_mockModule('../services/classificationProgressStageService.mjs', () =>
+  createNamedMockModule('classificationProgressStageService', classificationProgressStageService));
+jest.unstable_mockModule('../services/classificationEvidenceService.mjs', () =>
+  createNamedMockModule('classificationEvidenceService', classificationEvidenceService));
+jest.unstable_mockModule('../services/classificationRoutingService.mjs', () =>
+  createNamedMockModule('classificationRoutingService', classificationRoutingService));
+
+const { execute } = await import('../services/classificationLegacySignalPathService.mjs');
+
+const libraries = [{ id: 1, name: 'First' }, { id: 2, name: 'Second' }];
+const metadata = { title: 'Invented title', tmdb_id: 111, media_type: 'movie' };
+const relatedEvidence = [{ id: 'evidence' }];
+const run = (overrides = {}) => execute({ metadata, libraries, taskId: null, relatedEvidence, policyResult: null, ...overrides });
 
 beforeEach(() => {
-  SignalCollectorRef.mockClear();
-  const tempInst = new SignalCollectorRef();
-  tempInst.hasSignal.mockReset().mockReturnValue(false);
-  tempInst.addSignal.mockReset();
-  tempInst.collectAll.mockReset().mockResolvedValue(undefined);
-  tempInst.getSignals.mockReset().mockReturnValue([]);
-  tempInst.getPatternSignals.mockReset().mockReturnValue([]);
-  SignalCollectorRef.mockClear();
-  confidenceCalculator.calculate.mockReset().mockReturnValue({ confidence: 70, suggestedLibrary: null });
-  classificationUtilsService.isAiTransientAvailabilityError.mockReset().mockReturnValue(false);
-  classificationUtilsService.buildPendingRetryResult.mockReset().mockReturnValue({ needs_retry: true });
+  Object.values(unused).forEach(mock => mock.mockClear());
+  classificationProgressStageService.updateStage.mockReset().mockResolvedValue(null);
+  classificationEvidenceService.buildRelatedEvidenceSummary.mockReset().mockReturnValue({ count: 1 });
   classificationRoutingService.ensureDecisionQuestion.mockReset().mockImplementation(async ({ result }) => result);
-  classificationRagLoopService.evaluateRagLoopSecondPass.mockReset().mockImplementation(async ({ baselineResult }) => baselineResult);
-  classificationAiService.aiClassify.mockReset();
+});
+
+afterEach(() => {
+  for (const mock of Object.values(unused)) expect(mock).not.toHaveBeenCalled();
 });
 
 describe('classificationLegacySignalPathService.execute', () => {
-  it('calls SignalCollector.collectAll with direct collaborator detectors', async () => {
-    classificationAiService.aiClassify.mockResolvedValue({ library: libraries[0], confidence: 75, verified_by_ai: false });
+  it('returns the operator decision for a policy result without candidates', async () => {
+    const policyResult = { action: 'manual', confidence: 0, library: null, ranked: [] };
 
-    await execute(baseParams);
+    const result = await run({ policyResult });
 
-    const instance = SignalCollectorRef.mock.results[0].value;
-    const collectAllArgs = instance.collectAll.mock.calls[0];
-    const detectors = collectAllArgs[2];
-    expect(detectors.classificationLearnedCorrectionsService).toBe(mockClassificationLearnedCorrectionsService);
-    expect(detectors.libraryRulesService).toBe(mockLibraryRulesService);
-    expect(detectors.libraryLabelsService.matchRules).toBe(mockLibraryLabelsService.matchRules);
-    expect(detectors.mediaSyncLibraryStateService).toBe(mediaSyncLibraryStateService);
-    expect(detectors.contentTypeAnalyzer).toBe(mockContentTypeAnalyzer);
-    expect(detectors.classificationEvidenceService).toBe(classificationEvidenceService);
-  });
-
-  it('uses an injected media-sync library state service for direct detectors', async () => {
-    const injectedMediaSyncLibraryStateService = { findExistingMedia: jest.fn().mockResolvedValue({ id: 901 }) };
-    classificationAiService.aiClassify.mockResolvedValue({ library: libraries[0], confidence: 75, verified_by_ai: false });
-
-    await execute({
-      ...baseParams,
-      mediaSyncLibraryStateService: injectedMediaSyncLibraryStateService,
-    });
-
-    const instance = SignalCollectorRef.mock.results[0].value;
-    const detectors = instance.collectAll.mock.calls[0][2];
-    await expect(detectors.mediaSyncLibraryStateService.findExistingMedia(123, 'movie')).resolves.toEqual({ id: 901 });
-    expect(injectedMediaSyncLibraryStateService.findExistingMedia).toHaveBeenCalledWith(123, 'movie');
-  });
-
-  it('adds RAG signal when semanticSearch returns results and library is found', async () => {
-    const similarItems = [{ libraryId: 1, similarity: 0.9 }];
-    ragRetriever.semanticSearch.mockResolvedValue(similarItems);
-    ragRetriever.getSuggestedLibrary.mockReturnValue({ libraryId: 1, avgSimilarity: 0.9, voteCount: 1 });
-    classificationAiService.aiClassify.mockResolvedValue({ library: libraries[0], confidence: 75, verified_by_ai: false });
-
-    await execute(baseParams);
-
-    const instance = SignalCollectorRef.mock.results[0].value;
-    expect(instance.addSignal).toHaveBeenCalledWith(
-      'semantic_similarity',
-      expect.objectContaining({ avgSimilarity: 0.9 }),
-      expect.any(Number),
-      expect.objectContaining({ id: 1 }),
-    );
-  });
-
-  it('skips RAG signal when SEMANTIC_SIMILARITY already collected', async () => {
-    const similarItems = [{ libraryId: 1, similarity: 0.9 }];
-    ragRetriever.semanticSearch.mockResolvedValue(similarItems);
-    ragRetriever.getSuggestedLibrary.mockReturnValue({ libraryId: 1 });
-    classificationAiService.aiClassify.mockResolvedValue({ library: libraries[0], confidence: 75, verified_by_ai: false });
-
-    const instance = makeCollectorInstance();
-    instance.hasSignal.mockReturnValue(true);
-
-    await execute(baseParams);
-
-    const inst = SignalCollectorRef.mock.results[0].value;
-    expect(inst.addSignal).not.toHaveBeenCalled();
-  });
-
-  it('swallows RAG errors silently (no throw, continues to AI)', async () => {
-    ragRetriever.semanticSearch.mockRejectedValue(new Error('vector DB offline'));
-    classificationAiService.aiClassify.mockResolvedValue({ library: libraries[0], confidence: 75, verified_by_ai: false });
-
-    await expect(execute(baseParams)).resolves.not.toThrow();
-    expect(classificationAiService.aiClassify).toHaveBeenCalled();
-  });
-
-  it('returns AI result through ensureDecisionQuestion when AI succeeds', async () => {
-    classificationAiService.aiClassify.mockResolvedValue({
-      library: libraries[0], confidence: 80, verified_by_ai: false,
-    });
-
-    const out = await execute(baseParams);
-    expect(classificationRoutingService.ensureDecisionQuestion).toHaveBeenCalled();
-    expect(classificationAiService.aiClassify).toHaveBeenCalledWith(
-      baseParams.metadata,
+    expect(result).toEqual({
+      library: null,
+      confidence: 0,
+      method: 'policy_engine',
+      reason: 'AI abstained because the deterministic policy outcome requires an operator decision.',
+      needs_clarification: true,
       libraries,
-      expect.any(Object),
-      { mode: 'classify' },
-    );
-    expect(classificationRagLoopService.evaluateRagLoopSecondPass).toHaveBeenCalledWith(expect.objectContaining({
-      baselineResult: expect.objectContaining({
-        deterministic_ai_mode: expect.objectContaining({
-          mode: 'classify',
-          reasonCode: 'no_policy_candidate',
-        }),
-      }),
-    }));
-    expect(out).toBeDefined();
-  });
-
-  it('does not treat an incomplete deterministic policy outcome as a generic fallback', async () => {
-    const out = await execute({
-      ...baseParams,
-      policyResult: {
-        action: 'manual',
-        confidence: 80,
-        library: { library_id: 1, library_name: 'Movies' },
-        ranked: [{ library_id: 1, score: 80 }],
+      signalContext: { relatedEvidenceSummary: { count: 1 } },
+      policyResult,
+      deterministic_ai_mode: {
+        version: 'classification.deterministic_ai_mode.v1',
+        mode: 'abstain',
+        shouldInvoke: false,
+        reasonCode: 'invalid_policy_destination',
+        policyAction: 'manual',
+        candidateCount: 0,
       },
     });
+    expect(classificationEvidenceService.buildRelatedEvidenceSummary).toHaveBeenCalledWith(relatedEvidence, libraries);
+    expect(classificationRoutingService.ensureDecisionQuestion)
+      .toHaveBeenCalledWith({ metadata, result, policyResult, libraries });
+  });
 
-    expect(classificationAiService.aiClassify).not.toHaveBeenCalled();
-    expect(out).toMatchObject({
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an empty object', {}],
+    ['a result without an action', { ranked: [], confidence: 0 }],
+  ])('asks the operator with its own reason when the policy result is %s', async (_label, policyResult) => {
+    expect(await run({ policyResult })).toMatchObject({
+      library: null,
+      confidence: 0,
       method: 'policy_engine',
       needs_clarification: true,
-      deterministic_ai_mode: {
-        mode: 'abstain',
-        reasonCode: 'insufficient_policy_evidence',
-      },
+      reason: 'Policy evaluation returned no result, so an operator decision is required.',
+      deterministic_ai_mode: { mode: 'abstain', shouldInvoke: false, reasonCode: 'policy_result_missing', candidateCount: 0 },
     });
   });
 
-  it('returns needs_retry when AI is unavailable and confidence < 50', async () => {
-    confidenceCalculator.calculate.mockReturnValue({ confidence: 40, suggestedLibrary: null });
-    classificationAiService.aiClassify.mockRejectedValue(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
-    classificationUtilsService.isAiTransientAvailabilityError.mockReturnValue(true);
+  it('records the skipped stages for a tracked request', async () => {
+    await run({ taskId: 9, policyResult: { action: 'manual', ranked: [] } });
 
-    const out = await execute(baseParams);
-    expect(out.needs_retry).toBe(true);
-    expect(classificationUtilsService.buildPendingRetryResult).toHaveBeenCalled();
+    const reason = { reason: 'invalid_policy_destination' };
+    expect(classificationProgressStageService.updateStage.mock.calls).toEqual([[9, 'decision', {
+      confidence: 0,
+      skippedStages: ['rag_analysis', 'signal_combine', 'ai_analysis'],
+      skippedStageMetadata: { rag_analysis: reason, signal_combine: reason, ai_analysis: reason },
+    }]]);
   });
 
-  it('returns signal_calculation when AI unavailable + confidence >= 50 + suggestedLibrary', async () => {
-    confidenceCalculator.calculate.mockReturnValue({ confidence: 65, suggestedLibrary: libraries[0] });
-    classificationAiService.aiClassify.mockRejectedValue(new Error('AI error'));
-    classificationUtilsService.isAiTransientAvailabilityError.mockReturnValue(false);
-    classificationRoutingService.ensureDecisionQuestion.mockImplementation(async ({ result }) => result);
-
-    const out = await execute(baseParams);
-    expect(out.method).toBe('signal_calculation');
-  });
-
-  it('returns fallback when AI unavailable + confidence >= 50 + no suggestedLibrary', async () => {
-    confidenceCalculator.calculate.mockReturnValue({ confidence: 65, suggestedLibrary: null });
-    classificationAiService.aiClassify.mockRejectedValue(new Error('AI error'));
-    classificationUtilsService.isAiTransientAvailabilityError.mockReturnValue(false);
-    classificationRoutingService.ensureDecisionQuestion.mockImplementation(async ({ result }) => result);
-
-    const out = await execute(baseParams);
-    expect(out.method).toBe('fallback');
-    expect(out.library).toBeNull();
+  it.each([
+    ['there is no task', { taskId: null }],
+    ['the item came from a source library', { taskId: 9, metadata: { ...metadata, source_library_id: 1 } }],
+  ])('does not track stages when %s', async (_label, overrides) => {
+    await run(overrides);
+    expect(classificationProgressStageService.updateStage).not.toHaveBeenCalled();
   });
 });

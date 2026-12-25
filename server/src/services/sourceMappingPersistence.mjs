@@ -2,11 +2,10 @@
 import { prepareSyncedMediaItem, persistPreparedSyncItem } from './mediaSyncItemPersistence.mjs';
 import { sourceMappingConfiguration } from './sourceMappingContract.mjs';
 import { READ_SOURCE_MAPPING } from './sourceMappingRecovery.mjs';
-import { contentTypeAnalyzer } from './contentTypeAnalyzer.mjs';
 
 /** Called only inside the existing owned capture. Inventory and completion commit together. */
-export async function persistSourceMapping(store, context, proof, { analyze = (...args) => contentTypeAnalyzer.analyze(...args) } = {}) {
-  const prepared = await prepareSyncedMediaItem(context.mediaServerId, proof.item, analyze);
+export async function persistSourceMapping(store, context, proof, { analyze }) {
+  const prepared = prepareSyncedMediaItem(context.mediaServerId, proof.item);
   if (!prepared) return false;
   let persisted = false;
   await store.withCurrentCapture(context, async tx => {
@@ -30,7 +29,7 @@ export async function persistSourceMapping(store, context, proof, { analyze = (.
       WHERE library_id=$1 AND media_server_id=$2 AND external_id=$3
         AND (metadata->'source_catalog_mapping'->>'id' IS DISTINCT FROM $4 OR tmdb_id IS DISTINCT FROM $5::integer)`,
     [...parameters,current.id,prepared.ids.tmdb_id]);
-    if (await persistPreparedSyncItem(context.mediaServerId, context.libraryId, prepared, tx.query.bind(tx)) !== 'synced') {
+    if (await persistPreparedSyncItem(context.mediaServerId, context.libraryId, prepared, tx.query.bind(tx), analyze) !== 'synced') {
       throw new Error('mapping_inventory_changed');
     }
     await tx.query(`UPDATE media_server_items SET metadata=jsonb_set(metadata,'{source_catalog_mapping}',$4::jsonb)

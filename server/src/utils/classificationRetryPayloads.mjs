@@ -6,6 +6,7 @@
  */
 import { normalizeMetadataList } from './metadataNormalization.mjs';
 import { captureOrganizationMetadata } from './metadataOrganizations.mjs';
+import { captureCatalogueMetadata } from './catalogueMetadata.mjs';
 function isFinitePositiveInt(value) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0;
@@ -54,6 +55,7 @@ export function buildRetryPayload(row = {}, metadata = {}, mediaItemId, options 
   const requestedSeasons = Array.isArray(metadata.requested_seasons) ? metadata.requested_seasons : null;
   const payload = {
     ...captureOrganizationMetadata(metadata),
+    ...captureCatalogueMetadata(metadata),
     title: row.title || metadata.title || 'Unknown',
     year,
     tmdb_id: tmdbId,
@@ -94,6 +96,7 @@ export function buildMetadataEnrichmentPayload(retryPayload = {}, metadata = {},
   if (!mediaItemId) return null;
   return {
     ...captureOrganizationMetadata(retryPayload),
+    ...captureCatalogueMetadata(retryPayload),
     title: retryPayload.title,
     year: retryPayload.year || null,
     overview: retryPayload.overview || '',

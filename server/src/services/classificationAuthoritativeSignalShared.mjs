@@ -8,6 +8,13 @@
  * (at your option) any later version.
  */
 
+import { isAuthoritative } from './evidenceCompatibilityMapper.mjs';
+import { issueRememberedPlacementReceipt } from './rememberedPlacementReceipt.mjs';
+import { describeAvailableEvidence } from './contentCategoryRecord.mjs';
+
+// Earlier releases let media sync save its own findings as learned corrections. No operator made those.
+const MEDIA_SYNC_CORRECTION_ACTOR = 'plex_reconciliation';
+
 function buildAuthoritativeResult({ library, libraries, method, reason }) {
   return {
     relatedEvidence: [],
@@ -19,6 +26,12 @@ function buildAuthoritativeResult({ library, libraries, method, reason }) {
       libraries,
     },
   };
+}
+
+/** Repeats a destination an operator chose for this title, with proof of where the decision came from. */
+function buildRememberedResult({ metadata, ...input }) {
+  const authoritative = buildAuthoritativeResult(input);
+  return { ...authoritative, result: issueRememberedPlacementReceipt(authoritative.result, metadata) };
 }
 
 function buildRelatedEvidenceLogPayload(relatedEvidence = []) {
@@ -64,7 +77,7 @@ export async function evaluateAuthoritativeSignals({
     metadata.tmdb_id,
     metadata.media_type,
   );
-  if (learnedCorrection) {
+  if (learnedCorrection && learnedCorrection.corrected_by !== MEDIA_SYNC_CORRECTION_ACTOR) {
     const correctedLibrary = libraries.find((library) => library.id === learnedCorrection.corrected_library_id);
     if (correctedLibrary) {
       logger.info('Matched learned correction from user', {
@@ -73,7 +86,8 @@ export async function evaluateAuthoritativeSignals({
         correctedAt: learnedCorrection.created_at,
       });
 
-      return buildAuthoritativeResult({
+      return buildRememberedResult({
+        metadata,
         library: correctedLibrary,
         libraries,
         method: 'manual_correction',
@@ -98,11 +112,14 @@ export async function evaluateAuthoritativeSignals({
   }
 
   const contentAnalysis = await contentTypeAnalyzer.analyze(metadata);
-  if (contentAnalysis.analyzed && contentAnalysis.bestMatch) {
-    logger.info('Content type detected', {
-      type: contentAnalysis.bestMatch.type,
-      confidence: contentAnalysis.bestMatch.confidence,
+  // Saved with the request, so its history can tell "nothing found" from "could not be evaluated". It decides nothing.
+  if (contentAnalysis.analyzed) {
+    metadata.contentAnalysis = { ...contentAnalysis, evidenceAvailable: describeAvailableEvidence(metadata) };
+    logger.info('Content categories evaluated', {
+      status: contentAnalysis.status,
+      types: contentAnalysis.detections.map(({ type }) => type),
     });
+  } else if (contentAnalysis.status === 'error') {
     metadata.contentAnalysis = contentAnalysis;
   }
 
@@ -110,9 +127,13 @@ export async function evaluateAuthoritativeSignals({
     tmdbId: metadata.tmdb_id,
     mediaType,
   });
-  if (exactMatch) {
-    return buildAuthoritativeResult({
-      library: libraries.find((library) => library.id === exactMatch.libraryId),
+  const rememberedLibrary = isAuthoritative(exactMatch)
+    ? libraries.find((library) => library.id === exactMatch.libraryId)
+    : null;
+  if (rememberedLibrary) {
+    return buildRememberedResult({
+      metadata,
+      library: rememberedLibrary,
       libraries,
       method: 'exact_match',
       reason: 'Previously classified and confirmed',

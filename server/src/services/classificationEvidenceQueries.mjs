@@ -1,5 +1,22 @@
 import { resolveExecutor } from '../utils/dbUtils.mjs';
 
+/**
+ * The library an operator last corrected or moved this title to, but only when that happened
+ * after `savedAt`; otherwise the saved library. A remembered destination that differs from
+ * it is out of date. `memory` is the table alias or name, with tmdb_id and media_type columns.
+ */
+export function latestOperatorLibrarySql(memory, { library, savedAt }) {
+  return `COALESCE((
+            SELECT later.corrected_library_id
+              FROM classification_corrections later
+              JOIN classification_history corrected ON corrected.id = later.classification_id
+             WHERE corrected.tmdb_id = ${memory}.tmdb_id
+               AND corrected.media_type = ${memory}.media_type
+               AND later.created_at > ${memory}.${savedAt}
+             ORDER BY later.created_at DESC, later.id DESC
+             LIMIT 1), ${memory}.${library})`;
+}
+
 export async function findExactMatch(db, { tmdbId, mediaType }) {
   if (!tmdbId) return null;
   const result = await db.query(
@@ -9,6 +26,7 @@ export async function findExactMatch(db, { tmdbId, mediaType }) {
         AND tmdb_id    = $1
         AND media_type = $2
         AND status     = 'active'
+        AND library_id IS NOT DISTINCT FROM ${latestOperatorLibrarySql('classification_evidence', { library: 'library_id', savedAt: 'updated_at' })}
       ORDER BY confidence DESC, usage_count DESC
       LIMIT 1`,
     [tmdbId, mediaType]

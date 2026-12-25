@@ -26,7 +26,7 @@ import { createLivePolicyRecoveryReference } from './policyRecoverySuggestionLiv
 export { FORMULA_CONFIDENCE_CAP };
 export {
     normalizePresetAttachmentWeight, parseFiniteNumber, hasConfiguredList,
-    getCertificationOrder, isAlphaNumericBoundary, textContainsWholeTerm,
+    isAlphaNumericBoundary, textContainsWholeTerm,
     keywordMatchesTerm, isPositiveContribution, normalizeCombinationMode,
     DEFAULT_RAG_WEIGHT, VALID_COMBINATION_MODES,
     MOVIE_CERTIFICATION_ORDER, TV_CERTIFICATION_ORDER

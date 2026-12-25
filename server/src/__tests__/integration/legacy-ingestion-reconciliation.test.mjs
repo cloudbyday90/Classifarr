@@ -5,7 +5,7 @@ import { createIntegrationDatabaseModuleMock } from './setup.mjs';
 import { withSourcePageFixtures } from '../helpers/sourcePageFixture.mjs';
 import { resourceAdmissionFixture } from '../helpers/resourceAdmissionFixture.mjs';
 jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDatabaseModuleMock());
-jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { analyze: async () => ({ analyzed: false }) } }));
+jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { forBatch: async () => () => ({ analyzed: false }) } }));
 const { createLegacyIngestionService } = await import('../../services/legacyIngestionService.mjs');
 const { createMediaSyncOwnership } = await import('../../services/mediaSyncOwnership.mjs');
 const { MediaSourceObservationStore } = await import('../../services/mediaSourceObservationStore.mjs');

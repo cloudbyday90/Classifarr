@@ -1,4 +1,5 @@
 import { registerPolicyReadRoutes } from './policiesRoutePolicyRead.mjs';
+import { registerPolicyGenreCheckRoutes } from './policiesRouteGenreChecks.mjs';
 import { registerPolicyOperatorWorkflowReadRoutes } from './policiesRouteOperatorWorkflowRead.mjs';
 import { registerPolicyOperatorWorkflowCustomIntentSignalRoutes } from './policiesRouteOperatorWorkflowCustomIntentSignal.mjs';
 import { registerPolicyConstraintAdmissionRoutes } from './policiesRoutePolicyConstraintAdmission.mjs';
@@ -64,6 +65,7 @@ export function registerPolicyCrudRoutes(router, deps) {
   registerPolicyOperatorWorkflowReadRoutes(router, deps);
   registerPolicyOperatorWorkflowCustomIntentSignalRoutes(router, deps);
   registerPolicyConstraintAdmissionRoutes(router, deps);
+  registerPolicyGenreCheckRoutes(router);
   registerPolicyAuthoringProposalRoutes(router, deps);
   registerPolicyReadRoutes(router, deps);
   registerPolicyNativeIntentReversionRoutes(router, deps);

@@ -179,6 +179,20 @@ describe('RAGRetriever', () => {
             expect(results[0].imageWeight).toBe(0.4);
         });
 
+        it('searches the same media type and leaves out the title being classified', async () => {
+            embeddingRouter.embed.mockResolvedValue({ embedding: [0.1, 0.2], dims: 2 });
+            embeddingRouter.isEnabled.mockResolvedValue(true);
+            embeddingService.hasMinimumEmbeddings.mockResolvedValue(true);
+            embeddingRouter.getConfig.mockResolvedValue({ rag_text_weight: 1, rag_image_weight: 0 });
+
+            await ragRetriever.semanticSearch({ title: 'Lantern Row', media_type: 'tv', tmdb_id: 42, year: 2031 });
+
+            const [sql, params] = mockPoolClient.query.mock.calls.find(([text]) => text.includes('WITH candidates AS'));
+            expect(params.slice(6)).toEqual(['tv', 'Lantern Row', 2031, 42]);
+            expect(sql).toContain('ch.media_type = $7::text');
+            expect(sql).toContain('ch.tmdb_id = $10::integer');
+        });
+
         it.each(['late success', 'late failure', 'provider abort'])('preserves image cancellation instead of text-only fallback: %s', async outcome => {
             const caller = new AbortController();
             embeddingRouter.embed.mockResolvedValue({ embedding: [0.1, 0.2], dims: 2 });
@@ -623,7 +637,7 @@ describe('RAGRetriever', () => {
     });
 
     describe('fullTextSearch', () => {
-        it('should search by title and library name', async () => {
+        it('should search by title', async () => {
             db.query.mockResolvedValue({
                 rows: [
                     { classification_id: 1, title: 'Test', text_score: 0.8 }
@@ -653,6 +667,17 @@ describe('RAGRetriever', () => {
             const sql = db.query.mock.calls[0][0];
             expect(sql).toContain('LEFT JOIN libraries l ON l.id = ch.library_id');
             expect(sql).toContain('COALESCE(ch.library_name, l.name) AS library_name');
+        });
+
+        it('stays within the media type and leaves out the title itself', async () => {
+            db.query.mockResolvedValue({ rows: [] });
+
+            await ragRetriever.fullTextSearch({ title: 'Lantern Row', media_type: 'tv', tmdb_id: 42, year: 2031 });
+
+            const [sql, params] = db.query.mock.calls.at(-1);
+            expect(params).toEqual(['Lantern Row', 5, 'tv', 'Lantern Row', 2031, 42]);
+            expect(sql).toContain('ch.media_type = $3::text');
+            expect(sql).toContain('ch.tmdb_id = $6::integer');
         });
 
         it('should return empty for no search terms', async () => {
@@ -793,7 +818,7 @@ describe('RAGRetriever', () => {
     });
 
     describe('fullTextSearch with expanded query', () => {
-        it('should use only title and library_name when useExpandedQuery is false (pass-1 regression)', async () => {
+        it('should use only the title, never a library name, when useExpandedQuery is false (pass-1 regression)', async () => {
             db.query.mockResolvedValue({ rows: [] });
 
             await ragRetriever.fullTextSearch(
@@ -812,7 +837,7 @@ describe('RAGRetriever', () => {
             const [queryStr, params] = db.query.mock.calls[0];
             expect(queryStr).toContain('plainto_tsquery');
             expect(queryStr).not.toContain('websearch_to_tsquery');
-            expect(params[0]).toBe('My Movie Movies');
+            expect(params[0]).toBe('My Movie');
         });
 
         it('should append alias_terms, genres, and keywords (not cast) with OR semantics when useExpandedQuery is true', async () => {
@@ -839,7 +864,7 @@ describe('RAGRetriever', () => {
             expect(queryStr).toContain('websearch_to_tsquery');
             const searchString = params[0];
             expect(searchString).toContain('My Movie');
-            expect(searchString).toContain('Movies');
+            expect(searchString).not.toContain('Movies');
             expect(searchString).toContain('My Film');
             expect(searchString).toContain('Action');
             expect(searchString).toContain('Thriller');

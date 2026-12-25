@@ -52,7 +52,31 @@ test('refill carries provider traits and marks observation-only backfill', () =>
         inventory_tmdb_only: true, keywords: ['space'], tags: ['local'], original_language: 'ja',
     });
 });
-test('cache freshness and retry cooldown are independent', () => {
+const stored = changes => ({ tmdb_id: 7, media_type: 'movie', metadata: { inventory_tmdb: { ...record(), ...changes } } });
+test('genre IDs are stored with the other traits and travel with the item', () => {
+    const observation = buildInventoryTmdbObservation({ ...details(), genres: [{ id: 27, name: 'Horror' }, { id: 27, name: 'Horror' },
+        { id: 18, name: 'Drama' }] }, 7, 'movie', 'time');
+    expect(observation).toMatchObject({ version: 1, genre_ids: [27, 18] });
+    expect(readInventoryTmdbObservation(stored(observation))).toEqual({ keywords: ['space'], original_language: 'ja', genre_ids: [27, 18] });
+    expect(new QueueRefillService().buildMetadataEnrichmentPayload(stored(observation))).toMatchObject({ genre_ids: [27, 18] });
+});
+test('a title without genres is stored as such, not as unread', () => {
+    expect(buildInventoryTmdbObservation({ ...details(), genres: [] }, 7, 'movie', 'time')).toMatchObject({ genre_ids: [] });
+});
+test.each([[undefined], ['Horror'], [[{ name: 'Horror' }]], [[{ id: '27' }]]])('unusable provider genres %j do not cost the rest of the observation', genres => {
+    const observation = buildInventoryTmdbObservation({ ...details(), genres }, 7, 'movie', 'time');
+    expect(observation).toMatchObject({ keywords: ['space'] });
+    expect(observation).not.toHaveProperty('genre_ids');
+});
+test('an observation saved before genre IDs existed stays readable and is not fetched early', () => {
+    expect(readInventoryTmdbObservation(stored())).toEqual({ keywords: ['space'], original_language: 'ja' });
+    expect(readInventoryTmdbObservation(stored({ genre_ids: 'Horror' }))).toEqual({ keywords: ['space'], original_language: 'ja' });
+    expect(new QueueRefillService().buildMetadataEnrichmentPayload(stored())).not.toHaveProperty('genre_ids');
+    const saved = days => ({ ...payload(), inventory_tmdb: { ...record(), production_companies: [] },
+        inventory_tmdb_fetched_at: new Date(now - days * 86400000) });
+    for (const days of [0, 1, 29]) expect(inventoryTmdbObservationDue(saved(days), 7, now, { requireCompanies: true })).toBe(false);
+    expect(inventoryTmdbObservationDue(saved(30), 7, now)).toBe(true);
+});test('cache freshness and retry cooldown are independent', () => {
     const stale = { ...payload(), inventory_tmdb: record(), inventory_tmdb_fetched_at: new Date(now - 31 * 86400000) };
     expect(inventoryTmdbObservationDue(stale, 7, now)).toBe(true);
     expect(inventoryTmdbObservationDue({ ...stale, inventory_tmdb_attempted_at: new Date(now - 3600000) }, 7, now)).toBe(false);

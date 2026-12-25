@@ -32,6 +32,38 @@ test('signal reaches an explicitly read-only database transaction without changi
   expect(query).toHaveBeenLastCalledWith(buildSemanticVectorSearchQuery(options).text, buildSemanticVectorSearchQuery(options).values);
 });
 
+test('a live search adds media type and identity after the shared parameters', () => {
+  const query = buildSemanticVectorSearchQuery({ ...options,
+    identity: { mediaType: 'movie', tmdbId: 42, title: 'Lantern Row', year: 2031 } });
+  expect(query.values).toEqual(['[1,0,0]', '[0,1,0]', 0.7, 0.3, 50, 5, 'movie', 'Lantern Row', 2031, 42]);
+  expect(query.text).toContain('ch.media_type = $7::text');
+  expect(query.text).toContain('WHERE ce.is_stale = false');
+  expect(query.text).toContain('AND ch.library_id IS NOT NULL');
+});
+
+test('a held-out study keeps its own exclusions and ignores the live identity', () => {
+  const heldOutScope = createHeldOutSemanticStudyScope(Array.from({ length: 24 }, (_, i) => ({ media_type: 'movie', tmdb_id: i + 1 })));
+  const identity = { mediaType: 'movie', tmdbId: 42, title: 'Lantern Row', year: 2031 };
+  expect(buildSemanticVectorSearchQuery({ ...options, heldOutScope, identity }))
+    .toEqual(buildSemanticVectorSearchQuery({ ...options, heldOutScope }));
+});
+
+test.each([[5, 1], [4, 2]])('%i of 5 wanted rows takes %i vector queries', async (found, searches) => {
+  const query = jest.fn(async (text) => ({ rows: text.includes('WITH candidates') ? Array(found).fill({}) : [] }));
+  const result = await executeSemanticVectorSearch({ withTransaction: work => work({ query }) }, options);
+  expect(result.rows).toHaveLength(found);
+  const statements = query.mock.calls.map(([text]) => text);
+  expect(statements.filter(text => text.includes('WITH candidates'))).toHaveLength(searches);
+  expect(statements.filter(text => text.includes("'enable_indexscan', 'off'"))).toHaveLength(searches - 1);
+});
+
+test('a short held-out search is not repeated because it already reads without the index', async () => {
+  const heldOutScope = createHeldOutSemanticStudyScope(Array.from({ length: 24 }, (_, i) => ({ media_type: 'movie', tmdb_id: i + 1 })));
+  const query = jest.fn().mockResolvedValue({ rows: [] });
+  await executeSemanticVectorSearch({ withTransaction: work => work({ query }) }, { ...options, heldOutScope });
+  expect(query.mock.calls.filter(([text]) => text.includes('WITH candidates'))).toHaveLength(1);
+});
+
 test('held-out exclusions stay parameterized and forged scopes are rejected', () => {
   const heldOutScope = createHeldOutSemanticStudyScope(Array.from({ length: 24 }, (_, i) => ({ media_type: 'movie', tmdb_id: i + 1 })));
   const query = buildSemanticVectorSearchQuery({ ...options, heldOutScope });

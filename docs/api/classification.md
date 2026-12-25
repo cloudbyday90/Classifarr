@@ -8,10 +8,12 @@ Classify media items using Classifarr's Policy Engine, view classification histo
 
 1. [Overview](#overview)
 2. [Classification Endpoints](#classification-endpoints)
-3. [Queue Management](#queue-management)
-4. [Classification History](#classification-history)
-5. [Policy-Based Classification](#policy-based-classification)
-6. [Examples](#examples)
+3. [Placement Confirmation](#placement-confirmation)
+4. [Content Categories](#content-categories)
+5. [Queue Management](#queue-management)
+6. [Classification History](#classification-history)
+7. [Policy-Based Classification](#policy-based-classification)
+8. [Examples](#examples)
 
 ---
 
@@ -326,8 +328,25 @@ automatic recovery skips it.
 - `policy_engine` - Classified by policy engine
 - `manual_classification` - Manually classified by user
 - `source_library` - Already in library (authoritative)
+- `exact_match` - You already placed this title; the same library is used again
 - `manual_correction` - User correction
 - `ai_analysis` - AI-based classification
+
+`GET /api/classification/history-methods` returns the complete list.
+
+**Titles you already placed:** when a title you confirmed or corrected is
+requested again, Classifarr uses the library from your newest decision and sends
+the title there. It is classified normally instead when that library is inactive
+or deleted. With `require_all_confirmations` on, the result waits as a pending
+decision for you to confirm.
+
+`metadata.classification_details.routing` records what happened to the request.
+Two of its values concern titles that already have a place:
+
+| Value | Meaning |
+|-------|---------|
+| `already_in_library` | The title is already in a library (`existing_media` or `source_library`), so nothing was sent. Earlier versions recorded `threshold_not_met` |
+| `remembered_placement_unverified` | The result names a remembered library, but the server could not verify that the result came from your saved decision. Nothing was sent and the title waits for review |
 
 **Example:**
 ```bash
@@ -338,6 +357,27 @@ curl -X GET "http://localhost:21324/api/classification/history?limit=20&excludeM
 # Get movie classifications for a specific library
 curl -X GET "http://localhost:21324/api/classification/history?media_type=movie&library_id=1" \
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
+```
+
+---
+
+### GET /api/classification/history-methods
+
+List the classification methods for the `method` filter, with display labels.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+Methods that only earlier versions saved are listed while History still has
+records that use them.
+
+**Success Response (200):**
+```json
+{
+  "methods": [
+    { "value": "policy_auto", "label": "Policy Auto" },
+    { "value": "exact_match", "label": "Exact Match" }
+  ]
+}
 ```
 
 ---
@@ -431,6 +471,152 @@ curl -X POST http://localhost:21324/api/classification/corrections \
     "reason": "Should be in 4K library"
   }'
 ```
+
+---
+
+## Placement Confirmation
+
+These endpoints control the **Ask me before every placement** switch in
+**Settings → Classification → Confidence**. The switch is the existing
+`require_all_confirmations` setting.
+
+### GET /api/settings/placement-confirmation
+
+Read the switch and how often it held a placement back.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):**
+```json
+{
+  "enabled": true,
+  "held_back_count": 12,
+  "held_back_window_days": 30
+}
+```
+
+`held_back_count` counts History records from the last 30 days that would have
+been sent if the switch were off. It excludes records stopped for any other
+reason and records replaced by a newer decision for the same title.
+
+### PUT /api/settings/placement-confirmation
+
+Turn the switch on or off. The change applies to the next placement. Decisions
+already waiting stay in the pending list.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Request Body:**
+```json
+{ "enabled": false }
+```
+
+The response has the same fields as the `GET` response. A value other than
+`true` or `false` returns `400`.
+
+---
+
+## Content Categories
+
+Classifarr checks each new request, and each title in a library, for nine
+categories: `standup`, `concert`, `kdrama`, `anime`, `adultAnimation`,
+`halloween`, `holiday`, `realityTV` and `documentary`. A category describes a
+title. It never selects a library and never decides whether a title is sent.
+
+Each detected category has a strength. `strong` rests on evidence such as a TMDB
+genre or keyword. `supporting` rests on a hint, such as a word in the
+description, and is reported only when `include_supporting` is on.
+
+The response of `POST /api/classification/classify` includes:
+
+| Field | Description |
+|-------|-------------|
+| `contentCategories` | Every detected category as `{ "type", "strength" }`. An empty list means that nothing was found. The field is missing when the check is switched off or failed. |
+| `bestMatch` | The first category, or `null`, with its `type`, `strength` and `reasoning`. `confidence` is `90` for `strong` and `60` for `supporting`. It is kept for existing readers and is not a probability. |
+
+History keeps the full result in `metadata.contentAnalysis`. Its `status` is
+`detected`, `none` or `error`, and `evidenceAvailable` lists which data the
+check could use. An `error` is never reported as `none`.
+
+A library rule preview with a `content_type` condition lists the titles that have
+that category stored.
+
+### GET /api/settings/content-categories
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):**
+```json
+{
+  "enabled": true,
+  "include_supporting": false,
+  "in_ai_prompts": false
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `enabled` | Check new requests. Titles in libraries are checked either way. |
+| `include_supporting` | Also report categories that have only supporting evidence. |
+| `in_ai_prompts` | Tell the AI which categories were detected. Off unless an administrator turns it on. |
+
+### PUT /api/settings/content-categories
+
+Send one or more of the fields above. Other fields keep their value. Each real
+change is listed under **Configuration Change History** in
+**Settings → Classification → Confidence** and can be reverted there. A value
+other than `true` or `false`, or a request without any of the fields, returns
+`400` and changes nothing. The response has the same fields as the `GET`
+response.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+### GET /api/settings/content-categories/report
+
+What the stored checks found. The report contains counts and library names, and
+no titles.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):**
+```json
+{
+  "libraries": [
+    {
+      "id": 1,
+      "name": "Example library",
+      "media_type": "movie",
+      "items": 120,
+      "evaluated": 118,
+      "failed": 2,
+      "categories": { "anime": 14, "documentary": 3 }
+    }
+  ],
+  "evidence": {
+    "evaluated": 118,
+    "genre_ids": 110,
+    "keywords": 96,
+    "original_language": 110,
+    "certificate_band": 80
+  },
+  "requests": {
+    "window_days": 30,
+    "evaluated": 40,
+    "with_categories": 12,
+    "failed": 0
+  },
+  "last_evaluation": { "at": "2026-01-02T03:04:05.000Z", "status": "completed" }
+}
+```
+
+- `failed` counts titles whose latest check failed. Their earlier categories are
+  kept until a later check succeeds.
+- `evidence` counts the checked titles for which each kind of data was
+  available. With little data, finding nothing says little about a title.
+- `requests.with_categories` counts the recent requests that had a category, so
+  a question to the AI about them would name it if `in_ai_prompts` were on.
+- `last_evaluation.status` is `completed` or `failed`. The object is `null`
+  before the first check.
 
 ---
 

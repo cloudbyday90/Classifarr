@@ -17,24 +17,27 @@ const operators = ['require_any', 'require_all', 'include', 'prefer'];
 const rule = (signal, operator, terms, semantics = 'identity') => ({ intent_role: 'purpose',
   signal_type: signal, operator, values: { [operator]: terms }, semantics,
   constraint_mode: 'advisory', source: 'operator_declared_intent', inference_state: 'inferred' });
-const fullItem = { media_type: 'movie', tmdb_id: 42, genres: ['alpha', 'beta'],
+const termsOf = signal => ({ media_type: ['movie'], genres: ['drama', 'comedy'] })[signal] ?? ['alpha', 'beta'];
+const fullItem = { media_type: 'movie', tmdb_id: 42, genres: ['drama', 'comedy'],
   keywords: ['alpha', 'beta'], studios: ['alpha', 'beta'] };
-const partialItem = { media_type: 'movie', tmdb_id: 42, genres: ['alpha'], keywords: ['alpha'], studios: ['alpha'] };
-const missItem = { media_type: 'tv', tmdb_id: 42, genres: ['other'], keywords: ['other'], studios: ['other'] };
+const partialItem = { media_type: 'movie', tmdb_id: 42, genres: ['drama'], keywords: ['alpha'], studios: ['alpha'] };
+const missItem = { media_type: 'tv', tmdb_id: 42, genres: ['crime'], keywords: ['other'], studios: ['other'] };
 const legacy = (entry, item) => evaluatePresetSignals({ [entry.signal_type]: {
   ...entry.values, semantics: entry.semantics, constraint_mode: entry.constraint_mode } }, item);
 
 test.each(signals.flatMap(signal => operators.flatMap(operator => ['identity', 'compatibility'].map(semantics =>
   [signal, operator, semantics]))))('%s %s %s executes accepted positive meaning with actual numeric scores', (signal, operator, semantics) => {
-  const terms = signal === 'media_type' ? ['movie'] : ['alpha', 'beta'];
-  const entry = rule(signal, operator, terms, semantics);
+  const entry = rule(signal, operator, termsOf(signal), semantics);
   // Exercise the real accepted authoring shape too, rather than invent a test-only contract.
   expect(normalizePolicyNativeIntentChangePurposeCommand({ command_id: 'update_purpose',
     values: [{ signal_type: signal, operator, values: entry.values, semantics }] }).values[0].operator).toBe(operator);
   const fullScore = operator === 'require_all' || (signal === 'media_type' && operator === 'include') ? 100 : 80;
   expect(scoreNativeIntentRule(entry, fullItem)).toBe(fullScore);
   expect(scoreNativeIntentRule(entry, missItem)).toBe(operator === 'prefer' && semantics === 'compatibility' ? 50 : 0);
-  const missingScore = semantics === 'compatibility' && (operator === 'prefer' || (signal === 'media_type' && operator === 'include')) ? 50 : 0;
+  // Required genres that cannot be read are neutral, not a mismatch. Neutral never counts as a match.
+  const unreadable = signal === 'genres' && operator !== 'prefer';
+  const missingScore = unreadable || (semantics === 'compatibility' &&
+    (operator === 'prefer' || (signal === 'media_type' && operator === 'include'))) ? 50 : 0;
   expect(scoreNativeIntentRule(entry, {})).toBe(missingScore);
   if (signal !== 'media_type') expect(scoreNativeIntentRule(entry, partialItem)).toBe(
     operator === 'require_all' ? 0 : operator === 'prefer' ? 65 : 80);
@@ -42,7 +45,7 @@ test.each(signals.flatMap(signal => operators.flatMap(operator => ['identity', '
 });
 
 test.each(signals)('%s exclusions retain their legacy match/miss/missing and combination behavior', signal => {
-  const entry = rule(signal, 'exclude', [signal === 'media_type' ? 'movie' : 'alpha']);
+  const entry = rule(signal, 'exclude', [termsOf(signal)[0]]);
   for (const item of [fullItem, missItem, {}]) expect(scoreNativeIntentRule(entry, item)).toBe(legacy(entry, item));
 });
 
@@ -93,12 +96,14 @@ test.each([
 ])('%s %s preserves existing scores for both semantics and normal/malformed metadata', (signal, operator) => {
   for (const semantics of ['identity', 'compatibility']) {
     for (const weight of [undefined, 0.3, 1.3, Number.MIN_VALUE, Number.MAX_VALUE]) {
-      const entry = rule(signal, operator, signal === 'media_type' ? ['movie'] : ['alpha', 'beta'], semantics);
+      const entry = rule(signal, operator, termsOf(signal), semantics);
       if (weight !== undefined) entry.values.weight = weight;
       for (const item of [fullItem, partialItem, missItem, {}, { studios: 'not json' },
-        { genres: '[{"name":"alpha"}]', keywords: '["alpha"]', production_companies: '[{"name":"alpha"}]' },
+        { genres: '[{"name":"drama"}]', keywords: '["alpha"]', production_companies: '[{"name":"alpha"}]' },
         { keywords: ['alpha'], overview: 42 }, { media_type: 42 }]) {
-        expect(scoreNativeIntentRule(entry, item)).toBe(legacy(entry, item));
+        // The preset path adds nothing for an identity signal without a match; the rule itself stays neutral.
+        const unreadable = signal === 'genres' && operator !== 'prefer' && item.genres === undefined;
+        expect(scoreNativeIntentRule(entry, item)).toBe(unreadable ? 50 : legacy(entry, item));
       }
     }
   }
@@ -107,14 +112,14 @@ test.each([
 test.each(['genres', 'keywords', 'studios'])('%s include supplies the same bound positive and required-term evidence', async signal => {
   const fixture = purposeMatchFixture();
   fixture.item = { ...fullItem };
-  fixture.policy.policy_intent_contract.purpose = [rule(signal, 'include', ['alpha', 'beta'])];
+  fixture.policy.policy_intent_contract.purpose = [rule(signal, 'include', termsOf(signal))];
   const runtime = evaluateNativePolicyIntent(fixture.policy, fixture.item);
   expect(runtime).toMatchObject({ eligible: true, purposeScore: 80, purposeEvidence: { declaredMatch: 'matched' } });
   expect(readNativeIntentContribution(runtime, fixture.policy, fixture.item)).toEqual({ score: 80, evidenceMode: 'identity' });
   expect(readNativeIntentContribution({ ...runtime }, fixture.policy, fixture.item).score).toBe(0);
   expect(readNativeIntentContribution(runtime, fixture.policy, { ...fixture.item, tmdb_id: 43 }).score).toBe(0);
   const command = { command_id: 'update_purpose', values: [{ signal_type: signal, operator: 'include',
-    values: { include: ['alpha', 'beta'] }, semantics: 'identity' }] };
+    values: { include: termsOf(signal) }, semantics: 'identity' }] };
   expect(buildPolicyNativeIntentChangePurposePreflightCandidate(command)).toMatchObject({ requiredTermCount: 2, requiredSignalTypeCount: 1 });
   const deps = { scorePresets: async () => { throw Error('legacy path must not run'); },
     scoreProfileWithDiagnostics: async () => ({ score: 0 }), scoreRAGWithDiagnostics: async () => ({ score: 0 }) };
@@ -122,7 +127,7 @@ test.each(['genres', 'keywords', 'studios'])('%s include supplies the same bound
   expect(result.scores.intent).toBe(80);
   const competitor = structuredClone(fixture.policy);
   competitor.id = 15; competitor.library_id = 5;
-  Object.assign(competitor.policy_intent_contract, { policy_id: 15, library_id: 5, purpose: [rule(signal, 'include', ['alpha'])] });
+  Object.assign(competitor.policy_intent_contract, { policy_id: 15, library_id: 5, purpose: [rule(signal, 'include', [termsOf(signal)[0]])] });
   const other = await evaluatePolicy(competitor, fixture.item, {}, [], deps);
   const specialize = () => applySpecializedDestinationIdentityEvidence({ item: fixture.item,
     policies: [fixture.policy, competitor], evaluations: [result, other] });
@@ -141,11 +146,11 @@ test.each(['genres', 'keywords', 'studios'])('%s include supplies the same bound
 test.each([['genres', 'prefer', 'identity'], ['genres', 'include', 'compatibility'], ['media_type', 'require_any', 'identity']])(
   '%s %s %s does not acquire specialized identity', (signal, operator, semantics) => {
     const fixture = purposeMatchFixture(); fixture.item = fullItem;
-    fixture.policy.policy_intent_contract.purpose = [rule(signal, operator, [signal === 'media_type' ? 'movie' : 'alpha'], semantics)];
+    fixture.policy.policy_intent_contract.purpose = [rule(signal, operator, [termsOf(signal)[0]], semantics)];
     const [result] = applySpecializedDestinationIdentityEvidence({ item: fixture.item, policies: [fixture.policy],
       evaluations: [fixture.candidate] });
     expect(result.candidate_diagnostics.identity_evidence.unique_signal_count).toBe(0);
     const command = { command_id: 'update_purpose', values: [{ signal_type: signal, operator,
-      values: { [operator]: [signal === 'media_type' ? 'movie' : 'alpha'] }, semantics }] };
+      values: { [operator]: [termsOf(signal)[0]] }, semantics }] };
     expect(buildPolicyNativeIntentChangePurposePreflightCandidate(command).requiredTermCount).toBe(0);
   });

@@ -33,6 +33,12 @@
           />
         </div>
 
+        <PolicyGenreCheckNotice
+          :checks="genreChecks"
+          :failed="genreChecksFailed"
+          :media-type="currentLibrary?.media_type || ''"
+        />
+
         <PolicyNativePolicySummary
           v-if="experienceMode.isNativeView"
           :policy="policy"
@@ -131,6 +137,7 @@ import Modal from '@/components/common/Modal.vue'
 import PolicyCompatibilityMaintenanceSurface from '@/components/policies/PolicyCompatibilityMaintenanceSurface.vue'
 import PolicyBuilderFooterActions from '@/components/policies/PolicyBuilderFooterActions.vue'
 import PolicyBuilderWorkflowShell from '@/components/policies/PolicyBuilderWorkflowShell.vue'
+import PolicyGenreCheckNotice from '@/components/policies/PolicyGenreCheckNotice.vue'
 import PolicyNativeCreateHandoff from '@/components/policies/PolicyNativeCreateHandoff.vue'
 import PolicyNativePolicyRecoveryNotice from '@/components/policies/PolicyNativePolicyRecoveryNotice.vue'
 import PolicyNativeIntentPurposeChangeSurface from '@/components/policies/PolicyNativeIntentPurposeChangeSurface.vue'
@@ -142,6 +149,7 @@ import { usePolicyOperatorWorkflow } from '@/composables/usePolicyOperatorWorkfl
 import { usePolicyNativeReadinessSummary } from '@/composables/usePolicyNativeReadinessSummary'
 import { usePolicyIntentSignalDraft } from '@/composables/usePolicyIntentSignalDraft'
 import { usePolicyIntentConstraintDraft } from '@/composables/usePolicyIntentConstraintDraft'
+import { usePolicyGenreChecks } from '@/composables/usePolicyGenreChecks'
 import { usePolicyNativeCreateAction } from '@/composables/usePolicyNativeCreateAction'
 import { usePolicyNativeCreateHandoff } from '@/composables/usePolicyNativeCreateHandoff'
 import { usePolicyPurposeCoveragePreflight } from '@/composables/usePolicyPurposeCoveragePreflight'
@@ -150,6 +158,11 @@ import { usePolicyDestinationCompetitionPreview } from '@/composables/usePolicyD
 import { buildPolicyBuilderSaveBoundary } from '@/utils/policyBuilderActionBoundary'
 import { buildPolicyBuilderExperienceMode } from '@/utils/policyBuilderExperienceMode'
 import { clonePolicyIntentDraftForWrite } from '@/utils/policyIntentWritePreflight'
+import {
+  listAcceptedSignalGenres,
+  listPolicyDraftGenres,
+  listStoredIntentGenres,
+} from '@/utils/policyGenreNames'
 import { buildNativePolicyCreatePayload } from '@/utils/policyNativeCreatePayload'
 import {
   POLICY_AUTHORING_ACTION_FEEDBACK_STATUS_IDS,
@@ -281,6 +294,28 @@ const {
   applyCommandPlan: applyIntentSignalCommandPlan,
 } = usePolicyIntentSignalDraft({
   libraryId: computed(() => form.value.library_id),
+})
+
+const policyGenres = computed(() => {
+  if (experienceMode.value.isLegacyEdit) {
+    return listPolicyDraftGenres({
+      selectedPresets: selectedPresets.value,
+      intentDraft: intentDraft.value,
+      allPresets: allPresets.value,
+    })
+  }
+  if (experienceMode.value.isNativeCreate) return listAcceptedSignalGenres(acceptedIntentSignals.value)
+  return experienceMode.value.isNativeView
+    ? listStoredIntentGenres(props.policy, nativePurposeChangeCommand.value)
+    : []
+})
+
+const {
+  checks: genreChecks,
+  failed: genreChecksFailed,
+} = usePolicyGenreChecks({
+  genres: policyGenres,
+  mediaType: computed(() => currentLibrary.value?.media_type),
 })
 
 const {

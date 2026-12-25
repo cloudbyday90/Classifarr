@@ -51,7 +51,7 @@ export class MediaSyncService {
     return this.mediaSyncLibraryStateService.getLibraryContext(tmdbId, metadata);
   }
 
-  async upsertMediaItem(mediaServerId, libraryId, item, options = {}) {
+  async upsertMediaItem(mediaServerId, libraryId, item, options) {
     return _upsertMediaItem(mediaServerId, libraryId, item, options);
   }
 

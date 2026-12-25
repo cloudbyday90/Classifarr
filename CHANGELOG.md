@@ -9,6 +9,49 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Added
+
+- **Ask me before every placement** — This existing setting now has a switch in Settings →
+  Classification → Confidence. It shows how many placements it held back in the last 30 days.
+- **Content categories** — Settings → Classification → Confidence shows how many titles in each
+  library were recognized as anime, holiday, stand-up and other categories, which data was
+  available, and whether the last check failed. History, Needs Attention and the classify response
+  list the categories of a request. They never decide where a title goes.
+- **Age ratings from** — Settings → Metadata → TMDB has a country for age ratings. It stays the
+  United States until you change it.
+- **Genre names in policies** — The policy editor warns when Classifarr does not recognize a genre
+  name, or when TMDB does not use that genre for movies or for TV.
+
+### Changed
+
+- **Titles you already placed** — When a title you confirmed or corrected is requested again, it goes
+  to the same library. If that library was deleted or is inactive, the title is classified normally.
+- **Genres and age ratings are compared by meaning** — Policies work with genre names and ratings from
+  other countries and languages. A genre rule that cannot be checked counts as neutral, and Classifarr
+  asks you instead of placing the title automatically when a library was only considered because of it.
+- **Category detection uses clear evidence** — A TMDB genre or keyword counts, a matching part of a word
+  does not. Japanese language alone no longer marks a title as possible anime, so fewer web searches
+  are made. Holiday rule suggestions count recognized holiday titles.
+- **The AI is told about content categories only when an administrator turns this on** — Earlier
+  versions always included them.
+- **Similar titles ignore library names** — Library names no longer influence which titles are found as
+  similar, the title being classified is left out, and only titles of the same media type are compared.
+  Stored data is updated in the background while the app is idle. The RAG page's Backfill tab shows
+  progress and can pause it. A remote embedding provider receives one request per stored title.
+
+### Removed
+
+- **Two automatic routes that needed a local Ollama model** — They were unfinished and could never save
+  a result. Close calls come to you as a question. The Library learning card shows only the background
+  comparison.
+
+### Fixed
+
+- A library sync no longer replaces categories that were found with TMDB data.
+- If a category check fails, Classifarr keeps the earlier result and shows the failure.
+- Titles that are already in a library are recorded in History as **Already in a Library** instead of
+  **Threshold Not Met**.
+
 ## [v0.50.0-beta] - 2026-12-24
 
 [Original development record](docs/changelog/CHANGELOG-2026-12-pre-release-0.50.0.md) preserved on 2026-12-23.

@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { canonicalMediaType, positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 import { normalizeProductionCompanies } from '../utils/metadataOrganizations.mjs';
+import { carryGenreIds, tmdbGenreIds } from '../utils/tmdbGenres.mjs';
 
 export const INVENTORY_TMDB_CACHE_DAYS = 30;
 export const INVENTORY_TMDB_RETRY_HOURS = 6;
@@ -22,7 +23,11 @@ function keyword(value) {
     return text && text.length <= 160 && !/^(unknown|n\/a|null|undefined)$/i.test(text) ? text : null;
 }
 
-/** Only an attributable observation of this exact movie/TV identity is reusable. */
+/**
+ * Only an attributable observation of this exact movie/TV identity is reusable.
+ * genre_ids is an optional part of version 1: a record saved before it was added
+ * stays usable without it, and gains it at that record's ordinary refresh.
+ */
 export function readInventoryTmdbObservation(item) {
     const record = item?.metadata?.inventory_tmdb;
     const id = positiveDatabaseInteger(item?.tmdb_id);
@@ -31,7 +36,7 @@ export function readInventoryTmdbObservation(item) {
         !Array.isArray(record.keywords) || record.keywords.length > MAX_KEYWORDS ||
         record.keywords.some(value => typeof value !== 'string' || keyword(value) !== value) ||
         (record.original_language !== null && normalizeOriginalLanguage(record.original_language) !== record.original_language)) return null;
-    return { keywords: [...new Set(record.keywords)], original_language: record.original_language };
+    return { keywords: [...new Set(record.keywords)], original_language: record.original_language, ...carryGenreIds(record) };
 }
 
 export function buildInventoryTmdbObservation(details, tmdbId, mediaType, acquiredAt) {
@@ -45,6 +50,7 @@ export function buildInventoryTmdbObservation(details, tmdbId, mediaType, acquir
     const companies = normalizeProductionCompanies(details.production_companies);
     return { version: 1, tmdb_id: id, media_type: type,
         ...(companies === null ? {} : { production_companies: companies }),
+        ...carryGenreIds({ genre_ids: tmdbGenreIds(details) }),
         keywords: [...new Set(values.map(value => keyword(value.name)))],
         original_language: normalizeOriginalLanguage(details.original_language), fetched_at: acquiredAt };
 }

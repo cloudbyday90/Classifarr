@@ -41,7 +41,7 @@ export async function readClassificationFixture(database) {
     const item = cases[index];
     assert.deepEqual({ ...row, id: undefined }, {
       id: undefined, title: item.title, media_type: item.type, method: 'source_library',
-      status: 'completed', confidence: 100, external_id: item.externalId, routing: 'threshold_not_met',
+      status: 'completed', confidence: 100, external_id: item.externalId, routing: 'already_in_library',
     }, 'classification_fixture_incorrect_persistence');
     assert.match(row.id, /^[1-9]\d*$/);
   });

@@ -63,6 +63,7 @@ jest.unstable_mockModule('../config/database.mjs', () => createNamedMockModule('
 jest.unstable_mockModule('../utils/logger.mjs', () => createMockModule(mockLoggerModule));
 
 const { embeddingService } = await import('../services/embeddingService.mjs');
+const { EMBEDDING_TEXT_FORMAT_VERSION } = await import('../services/embeddingServiceFormatters.mjs');
 const embeddingAvailabilityService = mockEmbeddingAvailabilityService;
 const embeddingRouter = mockEmbeddingRouter;
 const imageEmbeddingProvider = mockImageEmbeddingProvider;
@@ -316,8 +317,59 @@ describe('EmbeddingService', () => {
 
             expect(db.query).toHaveBeenCalledWith(
                 expect.stringContaining('INSERT INTO classification_embeddings'),
-                expect.arrayContaining([123, expect.any(String), 3, 'ollama', 'v1'])
+                [123, '[0.1,0.2,0.3]', 3, 'ollama', 'v1', EMBEDDING_TEXT_FORMAT_VERSION]
             );
+            expect(db.query.mock.calls.at(-1)[0]).toContain('text_format_version = $6');
+        });
+    });
+
+    describe('rebuildTextEmbedding', () => {
+        const metadata = { title: 'Lantern Row', media_type: 'tv', library_name: 'Invented Shelf' };
+        const vector = { embedding: [0.1, 0.2, 0.3], dims: 3, provider: 'ollama', model: 'v1' };
+
+        beforeEach(() => {
+            embeddingRouter.isEnabled.mockResolvedValue(true);
+            embeddingRouter.embed.mockReset();
+            db.query.mockReset();
+        });
+
+        it('replaces only an outdated row, from text without a library name and without the fallback model', async () => {
+            embeddingRouter.embed.mockResolvedValue(vector);
+            db.query.mockResolvedValue({ rows: [{ id: 9 }] });
+
+            await expect(embeddingService.rebuildTextEmbedding(5, metadata)).resolves.toEqual({ stored: true });
+
+            expect(embeddingRouter.embed).toHaveBeenCalledWith(
+                'Title: Lantern Row | Type: TV Series', { allowFallback: false });
+            const [sql, params] = db.query.mock.calls.at(-1);
+            expect(sql).toMatch(/^\s*UPDATE classification_embeddings/);
+            expect(sql).toContain('text_format_version IS DISTINCT FROM $6');
+            expect(sql).not.toContain('image_');
+            expect(params).toEqual([5, '[0.1,0.2,0.3]', 3, 'ollama', 'v1', EMBEDDING_TEXT_FORMAT_VERSION]);
+        });
+
+        it('reports a row that was replaced or removed meanwhile without writing it back', async () => {
+            embeddingRouter.embed.mockResolvedValue(vector);
+            db.query.mockResolvedValue({ rows: [] });
+            await expect(embeddingService.rebuildTextEmbedding(5, metadata)).resolves.toEqual({ stored: false });
+        });
+
+        it('keeps the stored vector and the provider state when the request fails', async () => {
+            const failure = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+            embeddingRouter.embed.mockRejectedValue(failure);
+            const markOffline = jest.spyOn(embeddingService, 'markProviderOffline');
+
+            await expect(embeddingService.rebuildTextEmbedding(5, metadata)).rejects.toBe(failure);
+
+            expect(markOffline).not.toHaveBeenCalled();
+            expect(db.query).not.toHaveBeenCalled();
+            markOffline.mockRestore();
+        });
+
+        it('does nothing when similar-title search is off', async () => {
+            embeddingRouter.isEnabled.mockResolvedValue(false);
+            await expect(embeddingService.rebuildTextEmbedding(5, metadata)).resolves.toBeNull();
+            expect(embeddingRouter.embed).not.toHaveBeenCalled();
         });
     });
 

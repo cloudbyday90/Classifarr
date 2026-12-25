@@ -1,5 +1,9 @@
 # Live library model reuse: outcome
 
+Updated 2026-12-24: the learned-profile cache is still in use. The description-match
+baseline cache and `liveLibraryMatchBaseline.mjs` were removed with the automatic
+route that was their only user.
+
 ## Implemented
 
 The [design](live-library-model-reuse-design.md) is implemented as repository-owned

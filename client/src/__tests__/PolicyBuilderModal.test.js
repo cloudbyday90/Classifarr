@@ -134,6 +134,8 @@ const mockToast = vi.hoisted(() => ({
 
 const mockRouterPush = vi.hoisted(() => vi.fn());
 
+const checkPolicyGenres = vi.hoisted(() => vi.fn());
+
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -159,6 +161,11 @@ vi.mock('../api/core', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn() },
   getSettingsRequest: vi.fn(),
   updateSettingsRequest: vi.fn()
+}));
+
+vi.mock('@/api/policiesApi', async (importOriginal) => ({
+  ...await importOriginal(),
+  checkPolicyGenres,
 }));
 
 vi.mock('@/stores/toast', () => ({
@@ -414,6 +421,7 @@ describe('PolicyBuilderModal.vue', () => {
     mockToast.warning.mockClear();
     mockToast.info.mockClear();
     mockRouterPush.mockResolvedValue(undefined);
+    checkPolicyGenres.mockResolvedValue({ data: { checks: [] } });
     api.getLibraries.mockImplementation((...args) => api.get('/libraries', ...args).then((response) => response.data));
     api.getGeneralSettings.mockImplementation((...args) => api.get('/settings', ...args).then((response) => response.data));
     api.getLibraryProfile.mockImplementation((libraryId) => api.get(`/libraries/${libraryId}/profile`).then((response) => response.data));
@@ -601,6 +609,95 @@ describe('PolicyBuilderModal.vue', () => {
     expect(api.get).not.toHaveBeenCalledWith('/policies/presets/all');
     expect(api.get).not.toHaveBeenCalledWith('/settings');
     expect(api.get).not.toHaveBeenCalledWith('/policies/operator-workflow/libraries/1', undefined);
+  });
+
+  describe('genres that cannot be checked', () => {
+    const tvLibraries = [{ id: 1, name: 'Late Evenings', media_type: 'tv' }];
+    const horrorCheck = {
+      data: { checks: [{ genre: 'Horror', statusId: 'not_available_for_media_type', widerGenre: null }] },
+    };
+    const mountModal = async (policy) => {
+      const wrapper = mount(PolicyBuilderModal, {
+        props: { modelValue: true, libraryId: 1, policy },
+        attachTo: document.body,
+      });
+      await flushPromises();
+      return wrapper;
+    };
+
+    beforeEach(() => {
+      api.get.mockImplementation((url) => {
+        if (url === '/libraries') return Promise.resolve({ data: tvLibraries });
+        if (url === '/policies/presets/all') {
+          return Promise.resolve({ data: [{ ...mockPresets[0], signals: { genres: { require_any: ['Horror'] } } }] });
+        }
+        if (url === '/policies/1/native-intent/readiness-summary') {
+          return Promise.resolve({ data: buildNativeReadinessSummary() });
+        }
+        if (url === '/policies/operator-workflow/libraries/1') {
+          return Promise.resolve({ data: buildOperatorWorkflowRead() });
+        }
+        return Promise.resolve({ data: { suggestions: [] } });
+      });
+      checkPolicyGenres.mockResolvedValue(horrorCheck);
+    });
+
+    it('are pointed out for a stored policy, whichever kind of rule names them', async () => {
+      await mountModal({
+        id: 1,
+        library_id: 1,
+        policy_intent_contract: {
+          source: 'native_intent',
+          validation: { valid: true },
+          purpose: [{ signal_type: 'genres', values: { require_any: ['Horror'] } }],
+          hard_limits: [{ signal_type: 'genres', values: { exclude: ['Kids'] } }],
+        },
+        policy_intent_read_trace: { source: 'native_intent', status: 'native_intent_active' },
+      });
+
+      expect(checkPolicyGenres).toHaveBeenCalledWith('tv', ['Horror', 'Kids']);
+      expect(document.body.textContent).toContain('Some genres in this policy cannot be checked for TV titles');
+    });
+
+    it('are pointed out in an editable preset policy', async () => {
+      await mountModal({
+        id: 1,
+        library_id: 1,
+        presets: [{ id: 1, name: 'Scary', custom_signals: { genres: { exclude: ['Kids'] } } }],
+      });
+
+      expect(checkPolicyGenres).toHaveBeenLastCalledWith('tv', ['Horror', 'Kids']);
+      expect(document.body.textContent).toContain('TMDB has no such genre for TV titles: Horror.');
+    });
+
+    it('are pointed out while a new policy is being set up', async () => {
+      const wrapper = await mountModal(null);
+      expect(checkPolicyGenres).not.toHaveBeenCalled();
+
+      wrapper.vm.applyIntentSignalCommandPlan(buildIntentSignalCommandPlan({
+        commandId: 'add_signal_value',
+        candidates: [{
+          candidateId: 'genre:Horror:purpose',
+          value: 'Horror',
+          label: 'Horror',
+          signalType: 'genres',
+          operator: 'require_any',
+          questionId: 'what_belongs_here',
+          sourceId: 'operator_added_custom',
+          sourceLabel: 'Added by you',
+          selectionStateId: 'selectable_suggestion',
+          selectable: true,
+          commandId: 'add_signal_value',
+          explanation: 'Added by you.',
+          requiresExplicitAcceptance: true,
+          canAutoDeclare: false,
+        }],
+      }));
+      await flushPromises();
+
+      expect(checkPolicyGenres).toHaveBeenCalledWith('tv', ['Horror']);
+      expect(document.body.textContent).toContain('cannot be checked for TV titles');
+    });
   });
 
   it('keeps an invalid native read policy read-only without requesting native readiness', async () => {

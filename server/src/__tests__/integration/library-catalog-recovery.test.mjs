@@ -13,7 +13,7 @@ import { createLibraryDiscoveryStatusRepository } from '../../services/libraryDi
 import { LIBRARY_CATALOG_LOCK, withLibraryCatalogSession } from '../../services/libraryCatalogSession.mjs';
 import { getMediaServerService } from '../../services/mediaServers/index.mjs';
 import { readInventoryBackgroundReadiness } from '../../services/inventoryBackgroundReadiness.mjs';
-jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { analyze: async () => ({ analyzed: false }) } }));
+jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { forBatch: async () => () => ({ analyzed: false }) } }));
 const { MediaSyncService } = await import('../../services/mediaSync.mjs');
 const db = createIntegrationDatabaseModuleMock(), repository = createLibraryDiscoveryStatusRepository(db);
 const logger = { debug: jest.fn() };

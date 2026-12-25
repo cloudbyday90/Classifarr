@@ -246,7 +246,7 @@
                 @click="openDetail(item)"
               >
                 <Badge :variant="getMethodVariant(item.method)">
-                  {{ item.method }}
+                  {{ getFriendlyMethodName(item.method) }}
                 </Badge>
               </td>
               <td
@@ -994,6 +994,11 @@
               </div>
             </div>
 
+            <ContentCategories
+              class="mb-3"
+              :metadata="parsedMetadata"
+            />
+
             <div
               v-if="parsedMetadata?.certification"
               class="mb-3"
@@ -1110,8 +1115,11 @@
                   Cancel
                 </Button>
               </div>
-              <p class="text-xs text-gray-500">
-                This will teach the system to classify similar items correctly in the future.
+              <p
+                v-if="selectedItem.tmdb_id"
+                class="text-xs text-gray-500"
+              >
+                Classifarr will remember this library for this title.
               </p>
             </div>
           </div>
@@ -1150,6 +1158,7 @@ import {
   historyStatusVariant,
   isFinalHistoryStatus,
 } from '@/utils/historyStatusPresentation'
+import ContentCategories from '@/components/history/ContentCategories.vue'
 import MoveRecoveryStatus from '@/components/history/MoveRecoveryStatus.vue'
 import ManualRoutingCheck from '@/components/history/ManualRoutingCheck.vue'
 import HistoryFeedbackReview from '@/components/history/HistoryFeedbackReview.vue'
@@ -1191,21 +1200,8 @@ const filters = ref({
 // Batch selection state
 const selectedItems = ref([])
 const showBatchModal = ref(false)
-const methodOptions = [
-  { value: 'policy_engine', label: 'Policy Engine' },
-  { value: 'policy_auto', label: 'Policy Auto' },
-  { value: 'policy_prompt', label: 'Policy Prompt' },
-  { value: 'policy_confirm', label: 'Policy Confirmed' },
-  { value: 'policy_supported_by_related_evidence', label: 'Related Evidence' },
-  { value: 'source_library', label: 'Source Library' },
-  { value: 'manual_classification', label: 'Manual Classification' },
-  { value: 'manual_correction', label: 'Manual Correction' },
-  { value: 'learned_pattern', label: 'Learned Pattern' },
-  { value: 'exact_match', label: 'Exact Match' },
-  { value: 'ai_analysis', label: 'AI Analysis' },
-  { value: 'ai_fallback', label: 'AI Fallback' },
-  { value: 'ai_verified', label: 'AI Verified' },
-]
+// The server names every method it can save, so the filter never drifts from it.
+const methodOptions = ref([])
 
 const isAllSelected = computed(() => {
   return history.value.length > 0 && selectedItems.value.length === history.value.length
@@ -1548,6 +1544,8 @@ const routingDisplayNames = {
   'no_library': 'No Library Configured',
   'not_final': 'Awaiting Decision',
   'confirmation_required': 'Confirmation Required',
+  'already_in_library': 'Already in a Library',
+  'remembered_placement_unverified': 'Confirmation Required',
   'threshold_not_met': 'Threshold Not Met',
   'no_mapping': 'No Mapping Found',
   'missing_arr_id': 'Missing Radarr/Sonarr ID',
@@ -1644,35 +1642,23 @@ const shouldShowSignalBreakdown = computed(() => {
   return signalSnapshot.value.available
 })
 
-const methodDisplayNames = {
-  'policy_engine': 'Policy Engine',
-  'policy_auto': 'Policy Engine',
-  'policy_prompt': 'Policy Engine',
-  'policy_confirm': 'Policy Confirmed',
-  'policy_supported_by_related_evidence': 'Related Evidence',
-  'source_library': 'Source Library',
-  'manual_classification': 'Manual',
-  'manual_correction': 'Manual',
-  'learned_pattern': 'Learned Pattern',
-  'exact_match': 'Exact Match',
-  'ai_analysis': 'AI Analysis',
-  'ai_fallback': 'AI Analysis',
-  'ai_verified': 'AI Verified',
-  'signal_calculation': 'Signal Calculation',
-  'rule_match': 'Rule Match',
-  'existing_media': 'Existing Media',
-  'holiday_detection': 'Holiday Detection',
-  'queued_for_retry': 'Queued For Retry'
-}
-
 const getFriendlyMethodName = (method) => {
-  return methodDisplayNames[method] || 
+  return methodOptions.value.find(option => option.value === method)?.label ||
     method?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || 
     'Unknown'
 }
 
+const loadMethods = async () => {
+  try {
+    const response = await api.getHistoryMethods()
+    methodOptions.value = Array.isArray(response?.methods) ? response.methods : []
+  } catch (error) {
+    console.error('Failed to load history methods:', error)
+  }
+}
+
 onMounted(async () => {
-  await loadPage(1)
+  await Promise.all([loadMethods(), loadPage(1)])
 })
 
 // Only the latest record request may replace the dialog contents.
@@ -1732,7 +1718,7 @@ const submitCorrection = async () => {
   
   submitting.value = true
   try {
-    await api.submitCorrection({
+    const response = await api.submitCorrection({
       classification_id: selectedItem.value.id,
       corrected_library_id: correctedLibraryId.value,
       corrected_by: 'user'
@@ -1753,7 +1739,10 @@ const submitCorrection = async () => {
     
     correcting.value = false
     correctedLibraryId.value = ''
-    alert('Correction saved! The system will learn from this.')
+    const remembered = response?.data?.policy_learning?.exact_item_memory_eligible === true
+    alert(remembered
+      ? 'Correction saved. Classifarr will remember this library for this title.'
+      : 'Correction saved.')
   } catch (error) {
     console.error('Failed to submit correction:', error)
     alert('Failed to save correction: ' + error.message)
@@ -1767,8 +1756,6 @@ const getMethodVariant = (method) => {
     // New standardized names
     'exact_match': 'success',
     'learned_pattern': 'info',
-    'policy_confirm': 'info',
-    'policy_supported_by_related_evidence': 'info',
     'custom_rule': 'default',
     'ai_analysis': 'warning',
     'source_library': 'success',

@@ -287,7 +287,7 @@ describe('TMDBService', () => {
 
             const result = await tmdbService.getCertification(123, 'movie');
 
-            expect(result).toBe('NR');
+            expect(result).toEqual({ certification: 'NR', country: null });
             expect(metadataProviderIntegrityService.warnProviderRuntimeFailure).toHaveBeenCalledWith(
                 expect.objectContaining({
                     provider: 'tmdb',
@@ -295,7 +295,52 @@ describe('TMDBService', () => {
                 })
             );
         });
-    });
+
+        const answerWith = (setting, payload) => {
+            db.query.mockImplementation(async sql => ({
+                rows: sql.includes('FROM settings') ? [setting].filter(Boolean).map(value => ({ value })) : [{ api_key: 'test-key' }],
+            }));
+            mockHttpGet.mockResolvedValueOnce({ data: payload });
+        };
+        const release = (iso_3166_1, certification) => ({ iso_3166_1, certification });
+        const contentRating = (iso_3166_1, rating) => ({ iso_3166_1, rating });
+
+        it('uses the US rating while no country is chosen', async () => {
+            answerWith(null, { countries: [release('DE', '16'), release('US', 'R')] });
+            expect(await tmdbService.getCertification(1, 'movie')).toEqual({ certification: 'R', country: 'US' });
+            answerWith(null, { results: [contentRating('DE', '16'), contentRating('US', 'TV-MA')] });
+            expect(await tmdbService.getCertification(1, 'tv')).toEqual({ certification: 'TV-MA', country: 'US' });
+        });
+
+        it('prefers the chosen country and falls back to the US rating', async () => {
+            answerWith('DE', { countries: [release('US', 'R'), release('DE', ''), release('DE', ' 16 ')] });
+            expect(await tmdbService.getCertification(1, 'movie')).toEqual({ certification: '16', country: 'DE' });
+            answerWith('DE', { countries: [release('DE', ' '), release('US', ''), release('US', 'PG-13')] });
+            expect(await tmdbService.getCertification(1, 'movie')).toEqual({ certification: 'PG-13', country: 'US' });
+            answerWith('BR', { results: [contentRating('US', 'TV-14'), contentRating('BR', '12')] });
+            expect(await tmdbService.getCertification(1, 'tv')).toEqual({ certification: '12', country: 'BR' });
+        });
+
+        it('reports a missing rating instead of borrowing one from another country', async () => {
+            answerWith('DE', { countries: [release('FR', '12'), release('GB', '15')] });
+            expect(await tmdbService.getCertification(1, 'movie')).toEqual({ certification: 'NR', country: null });
+            answerWith('DE', { results: [] });
+            expect(await tmdbService.getCertification(1, 'tv')).toEqual({ certification: 'NR', country: null });
+        });
+
+        it.each(['ZZ', 'german', ''])('treats the unusable country %j as the default', async (setting) => {
+            answerWith(setting, { countries: [release('DE', '16'), release('US', 'R')] });
+            expect(await tmdbService.getCertification(1, 'movie')).toEqual({ certification: 'R', country: 'US' });
+        });
+
+        it('still reads the US rating when the setting cannot be read', async () => {
+            db.query.mockImplementation(async (sql) => {
+                if (sql.includes('FROM settings')) throw new Error('settings unavailable');
+                return { rows: [{ api_key: 'test-key' }] };
+            });
+            mockHttpGet.mockResolvedValueOnce({ data: { countries: [release('US', 'PG')] } });
+            expect(await tmdbService.getCertification(1, 'movie')).toEqual({ certification: 'PG', country: 'US' });
+        });    });
 
     describe('search', () => {
         it('should search for movies by title', async () => {

@@ -11,19 +11,11 @@ import { createPolicyInventoryEvidenceService } from '../../services/policyInven
 import { projectRankedPolicyCandidates } from '../../services/policyCandidateRankingProjection.mjs';
 import { selectContrastiveLibraryExamples } from '../../services/inventoryContrastiveExamples.mjs';
 import { runContentFirstInventoryComparison } from '../../services/inventoryContentFirstComparison.mjs';
-import { learnedRoutingFixture, learnedRoutingDependencies } from '../fixtures/learnedEvidenceRoutingFixture.mjs';
-import { createLearnedEvidenceRoutingService } from '../../services/learnedEvidenceRoutingService.mjs';
-import { projectLiveInventoryDescriptionEvidence } from '../../services/liveInventoryDescriptionEvidence.mjs';
-import { buildPolicyCandidateAdjudicationContract } from '../../services/policyCandidateAdjudicationContract.mjs';
-import { finalizePolicyCandidateAdjudication } from '../../services/policyCandidateAdjudicationResult.mjs';
-import { hasCandidateConsensusReceipt } from '../../services/policyCandidateConsensusReceipt.mjs';
-import { evaluateClassificationRouteSafety } from '../../services/classificationRouteSafetyGate.mjs';
 import { createLiveInventoryModelCache } from '../../services/liveInventoryModelCache.mjs';
 import { buildInventoryDescriptionCorpusSql, prepareInventoryDescriptionCorpus } from '../../services/inventoryDescriptionCorpus.mjs';
-import { LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL } from '../../services/liveInventoryDescriptionCorpus.mjs';
+import { LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL } from '../../services/liveInventoryDescriptionCorpus.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS } from '../../services/sourceConflictAuthorityGuard.mjs';
 import { buildLiveInventoryLearnedProfiles } from '../../services/liveInventoryLearnedProfile.mjs';
-import { assessLiveLibraryMatch } from '../../services/liveLibraryMatchBaseline.mjs';
 import { createLiveInventoryDescriptionRetriever } from '../../services/liveInventoryDescriptionRetriever.mjs';
 import { parseOverseerrPayload } from '../../services/classificationMetadataServiceShared.mjs';
 import { buildRetryPayload } from '../../utils/classificationRetryPayloads.mjs';
@@ -34,7 +26,6 @@ let client;
 let repository;
 let cache;
 let profileCache;
-let baselineCache;
 const identity = { provider: 'ollama', model: 'test:latest', digest: 'a'.repeat(64), dimensions: 3 };
 const hash = text => createHash('sha256').update(text).digest('hex');
 const request = { key: 'movie:90', mediaType: 'movie', libraryIds: [10, 20], hash: hash('Query') };
@@ -50,10 +41,9 @@ beforeEach(async () => {
     CREATE TEMP TABLE inventory_description_vector_cache (LIKE public.inventory_description_vector_cache INCLUDING ALL);
     INSERT INTO libraries VALUES (10,'movie',true), (20,'movie',true), (30,'movie',false), (40,'tv',true);
   `);
-  const profiles = createLiveInventoryModelCache(), baselines = createLiveInventoryModelCache();
+  const profiles = createLiveInventoryModelCache();
   profileCache = { get: jest.fn(profiles.get), set: jest.fn(profiles.set) };
-  baselineCache = { get: jest.fn(baselines.get), set: jest.fn(baselines.set) };
-  repository = createLiveInventoryDescriptionRepository({ profileCache, baselineCache, withTransaction: async callback => {
+  repository = createLiveInventoryDescriptionRepository({ profileCache, withTransaction: async callback => {
     await client.query('BEGIN');
     try { const result = await callback(client); await client.query('COMMIT'); return result; }
     catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -101,7 +91,7 @@ test.each(['movie', 'tv'])('source %s studio survives arrival and retry into SQL
   const retriever = createLiveInventoryDescriptionRetriever({ repository: { ...repository, readConfig: async () => configuration },
     createEmbedder: () => embedder, rememberQuery: jest.fn() });
   const contract = { valid: true, candidates: [10, 20].map(libraryId => ({ libraryId, mediaType })) };
-  const read = metadata => retriever.retrieve({ contract, queryCacheOnly: true, metadata: { ...metadata, media_type: mediaType, tmdb_id: 90 } });
+  const read = metadata => retriever.retrieve({ contract, metadata: { ...metadata, media_type: mediaType, tmdb_id: 90 } });
   const payload = { overview: 'Query', genres: ['Shared genre'], studio: 'Producer One',
     production_companies: [{ id: 2, name: 'Producer Two' }] };
   const arrival = parseOverseerrPayload(payload).existingMetadata;
@@ -130,7 +120,7 @@ test.each(['movie', 'tv'])('canonical %s ratings reach fresh SQL-backed learned 
   const retriever = createLiveInventoryDescriptionRetriever({ repository: { ...repository, readConfig: async () => configuration },
     createEmbedder: () => embedder, rememberQuery: jest.fn() });
   const contract = { valid: true, candidates: [10, 20].map(libraryId => ({ libraryId, mediaType })) };
-  const read = aliases => retriever.retrieve({ contract, queryCacheOnly: true,
+  const read = aliases => retriever.retrieve({ contract,
     metadata: { media_type: mediaType, tmdb_id: 90, overview: 'Query', genres: ['Shared genre'], ...aliases } });
   const stored = await read({ content_rating: 'PG' });
   expect(stored.statusId).toBe('available');
@@ -146,29 +136,6 @@ test.each(['movie', 'tv'])('canonical %s ratings reach fresh SQL-backed learned 
   expect((await client.query('SELECT count(*)::integer AS count FROM classification_history')).rows[0].count).toBe(0);
 });
 
-test('neighbor shadow calibration shares the read-only SQL snapshot, excludes the query and fails closed after cache expiry', async () => {
-  for (const library of [10, 20]) for (let i = 0; i < 30; i++) {
-    const angle = (library === 10 ? 0 : Math.PI) + i / 100;
-    await add(library * 100 + i, library, `Neighbor ${library}:${i}`, [Math.cos(angle), Math.sin(angle), 0]);
-  }
-  await add(90, 10, 'Query', [Math.cos(.12), Math.sin(.12), 0]);
-  const input = { request: { ...request, matchLibraryId: 10, neighborCalibration: true }, identity,
-    vector: [Math.cos(.12), Math.sin(.12), 0] };
-  const first = await repository.retrieve(input);
-  expect(first[0].neighborCalibration).toMatchObject({ status: 'evaluated', candidates: [
-    { libraryId: 10, status: 'available', referenceDescriptions: 30, minimumCalibrationReferences: 29, calibrated: true },
-    { libraryId: 20, status: 'available', calibrated: false },
-  ] });
-  expect(first[1].neighborCalibration).toBeUndefined();
-  expect(first[0].items.some(item => item.description === 'Query')).toBe(false);
-  expect(await repository.retrieve(input)).toEqual(first);
-  expect(JSON.stringify(projectLiveInventoryDescriptionEvidence({ ...first[0], statusId: 'available' }, true)))
-    .not.toMatch(/neighborCalibration|snapshotId/);
-  await client.query("UPDATE inventory_description_vector_cache SET created_at=now()-interval '31 days' WHERE description_hash=$1", [hash('Neighbor 10:0')]);
-  const expired = await repository.retrieve(input);
-  expect(expired[0].neighborCalibration).toMatchObject({ status: 'incomplete', candidates: [] });
-});
-
 test('SQL-scoped TV evidence equals global-corpus evidence and retains exclusions across all same-media libraries', async () => {
   await client.query("INSERT INTO libraries VALUES (50,'tv',true),(60,'tv',true)");
   for (let id = 1; id <= 80; id++) {
@@ -182,25 +149,22 @@ test('SQL-scoped TV evidence equals global-corpus evidence and retains exclusion
   await add(1002, 50, 'Rival TV description', [0, 1, 0], 'tv');
   await client.query("INSERT INTO media_source_observations VALUES (40,1,'3',now())");
   await client.query(`UPDATE media_server_items SET genres=CASE WHEN library_id=40 THEN '["Documentary"]'::jsonb ELSE '["Comedy"]'::jsonb END`);
-  const input = { ...request, key: 'tv:90', mediaType: 'tv', libraryIds: [40, 50], matchLibraryId: 40,
+  const input = { ...request, key: 'tv:90', mediaType: 'tv', libraryIds: [40, 50],
     queryMetadata: { genres: ['documentary'] } };
   const queryVector = [Math.cos(.4), Math.sin(.4), 0];
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-  const all = (await client.query(buildInventoryDescriptionCorpusSql({ includeCandidateMetadata: true, includeCompanyMetadata: true }), [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS])).rows;
-  const scoped = (await client.query(LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, 'tv'])).rows;
+  const all = (await client.query(buildInventoryDescriptionCorpusSql({ includeCandidateMetadata: true, includeCompanyMetadata: true,
+    includeSourceItems: true }), [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS])).rows;
+  const scoped = (await client.query(LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, 'tv'])).rows;
   await client.query('COMMIT');
   expect(scoped).toEqual(all.filter(row => row.media_type === 'tv'));
   expect(all.some(row => row.media_type === 'movie')).toBe(true);
   expect(scoped.some(row => row.library_id === 60)).toBe(true);
   expect(scoped.some(row => row.library_id === 40 && row.tmdb_id === 3)).toBe(false);
-  const corpus = prepareInventoryDescriptionCorpus(all);
+  const corpus = prepareInventoryDescriptionCorpus(all, { includeSourceItems: true });
   const globalProfiles = buildLiveInventoryLearnedProfiles({ rows: all, corpus, request: input });
-  const globalBaseline = await assessLiveLibraryMatch({ rows: all, corpus, request: input, identity, vector: queryVector,
-    query: client.query.bind(client) });
   const result = await repository.retrieve({ request: input, identity, vector: queryVector });
   expect(result[0].learnedProfile).toEqual(globalProfiles.get(40));
-  expect(result[0].matchBaseline).toEqual(globalBaseline);
-  expect(result[0].matchBaseline.sharedDescriptionsExcluded).toBe(1);
   expect(result[0].items.every(item => !['Shared across media 2', 'Shared across media 3', 'Shared across media 20'].includes(item.description))).toBe(true);
   expect(await repository.retrieve({ request: input, identity, vector: queryVector })).toEqual(result);
 });
@@ -215,93 +179,6 @@ test('unrelated-media corpus overflow no longer blocks a bounded live movie requ
   expect((await retrieve()).map(candidate => candidate.eligible)).toEqual([1, 1]);
   await expect(repository.readLearnedProfiles({ request: { ...request, key: 'tv:90', mediaType: 'tv', libraryIds: [40] } }))
     .rejects.toThrow('document_limit_exceeded');
-});
-
-test('fresh database descriptions and learned baseline resolve soft review; subsequent membership drift keeps review', async () => {
-  await client.query('UPDATE libraries SET id=1 WHERE id=10; UPDATE libraries SET id=2 WHERE id=20');
-  for (let id = 1; id <= 160; id++) {
-    const angle = id <= 80 ? 2 + id / 100 : (id - 80) / 100;
-    await add(id, id <= 80 ? 1 : 2, `Distinct synthetic synopsis ${id}`, [Math.cos(angle), Math.sin(angle), 0]);
-  }
-  await client.query(`UPDATE media_server_items SET genres=CASE WHEN library_id=2 THEN '["Documentary"]'::jsonb ELSE '["Comedy"]'::jsonb END`);
-  const input = learnedRoutingFixture();
-  input.metadata.tmdb_id = 9999;
-  input.libraries = input.libraries.slice(0, 2);
-  input.policies = input.policies.slice(0, 2);
-  input.policyResult.ranked = input.policyResult.ranked.slice(0, 2);
-  input.contract = buildPolicyCandidateAdjudicationContract({ ...input, mediaType: 'movie' });
-  const liveRequest = { key: 'movie:9999', hash: hash(input.metadata.overview), mediaType: 'movie',
-    libraryIds: [1, 2], queryMetadata: { genres: ['documentary'] } };
-  const queryVector = [Math.cos(.4), Math.sin(.4), 0];
-  const read = async matchLibraryId => ({ statusId: 'available', candidates: await repository.retrieve({
-    request: { ...liveRequest, ...(matchLibraryId === undefined ? {} : { matchLibraryId }) }, identity, vector: queryVector,
-  }) });
-  const supplied = await read();
-  input.evidence.candidates = supplied.candidates.map(candidate => ({ libraryId: candidate.libraryId,
-    mediaType: 'movie', currentLibrary: { directMatch: false },
-    descriptionEvidence: projectLiveInventoryDescriptionEvidence({ ...candidate, statusId: supplied.statusId }, true) }));
-  input.result = finalizePolicyCandidateAdjudication(input);
-  const dependencies = { ...learnedRoutingDependencies(input), retriever: { retrieve: options => read(options.matchLibraryId) } };
-  const service = createLearnedEvidenceRoutingService(dependencies);
-  const result = await service.resolve({ ...input, learnedContext: await service.prepare(input) });
-  expect(hasCandidateConsensusReceipt(result, { metadata: input.metadata })).toBe(true);
-  expect(result.confidence).toBe(45);
-  expect(evaluateClassificationRouteSafety({ result }).automatic_route_allowed).toBe(true);
-  const profileFits = profileCache.set.mock.calls.length;
-  expect(baselineCache.set).toHaveBeenCalledTimes(1);
-  const warm = await service.resolve({ ...input, learnedContext: await service.prepare(input) });
-  expect(hasCandidateConsensusReceipt(warm, { metadata: input.metadata })).toBe(true);
-  expect(warm.confidence).toBe(result.confidence);
-  expect(profileCache.set).toHaveBeenCalledTimes(profileFits);
-  expect(baselineCache.set).toHaveBeenCalledTimes(1);
-  await client.query("CREATE TEMP TABLE settings (key text, value text); INSERT INTO settings VALUES ('require_all_confirmations','true')");
-  await cache.write(identity, [{ hash: liveRequest.hash, vector: queryVector }]);
-  const configuration = { ...(await dependencies.readConfig()), embedding_provider_mode: 'same', embedding_model: 'test' };
-  const embedder = { provider: 'ollama', model: identity.model, inspect: async () => identity, embedBatch: jest.fn() };
-  const held = createLearnedEvidenceRoutingService({ ...dependencies,
-    readConfig: async () => ({ ...configuration,
-      confirmation_setting: (await client.query("SELECT value FROM settings WHERE key='require_all_confirmations'")).rows[0].value }),
-    retriever: createLiveInventoryDescriptionRetriever({ repository: { ...repository, readConfig: async () => configuration }, createEmbedder: () => embedder }),
-  });
-  expect(await held.resolve({ ...input, learnedContext: await held.prepare(input) })).toBe(input.result);
-  expect(held.shadowStatus().counts.strict_qualified_admin_held).toBe(1);
-  expect(hasCandidateConsensusReceipt(input.result)).toBe(false);
-  expect(evaluateClassificationRouteSafety({ result: input.result, requireAllConfirmations: true }).automatic_route_allowed).toBe(false);
-  expect(embedder.embedBatch).not.toHaveBeenCalled();
-  expect((await client.query("SELECT value FROM settings WHERE key='require_all_confirmations'")).rows[0].value).toBe('true');
-  await client.query("UPDATE inventory_description_vector_cache SET created_at=now()-interval '31 days'");
-  expect(await held.resolve({ ...input, learnedContext: await held.prepare(input) })).toBe(input.result);
-  expect(held.shadowStatus().counts).toMatchObject({ strict_qualified_admin_held: 1, unavailable: 1 });
-  expect(embedder.embedBatch).not.toHaveBeenCalled();
-  expect(await service.resolve({ ...input, learnedContext: await service.prepare(input) })).toBe(input.result);
-  expect(baselineCache.set).toHaveBeenCalledTimes(1);
-  await client.query('UPDATE inventory_description_vector_cache SET created_at=now()');
-  const changed = createLearnedEvidenceRoutingService({ ...dependencies, readPolicy: async () => {
-    await client.query('UPDATE media_server_items SET library_id=1 WHERE tmdb_id=81');
-    return input.policyResult;
-  } });
-  expect(await changed.resolve({ ...input, learnedContext: await changed.prepare(input) })).toBe(input.result);
-  expect((await client.query('SELECT count(*)::integer AS count FROM inventory_description_vector_cache')).rows[0].count).toBe(161);
-  expect((await client.query('SELECT count(*)::integer AS count FROM classification_history')).rows[0].count).toBe(0);
-});
-
-test('cached baseline refreshes for real vector rewrites and refuses deleted vectors or inactive libraries', async () => {
-  for (let id = 1; id <= 80; id++) await add(id, 10, `Baseline ${id}`, [Math.cos(id / 100), Math.sin(id / 100), 0]);
-  const run = () => repository.retrieve({ request: { ...request, matchLibraryId: 10 }, identity,
-    vector: [Math.cos(.4), Math.sin(.4), 0] });
-  const first = (await run())[0].matchBaseline;
-  expect(first.status).toBe('familiar');
-  expect((await run())[0].matchBaseline).toEqual(first);
-  expect(baselineCache.set).toHaveBeenCalledTimes(1);
-  await client.query("UPDATE inventory_description_vector_cache SET embedding='[1,0,0]'::vector WHERE description_hash=$1", [hash('Baseline 1')]);
-  const edited = (await run())[0].matchBaseline;
-  expect(edited.snapshotId).not.toBe(first.snapshotId);
-  expect(baselineCache.set).toHaveBeenCalledTimes(2);
-  await client.query('DELETE FROM inventory_description_vector_cache WHERE description_hash=$1', [hash('Baseline 1')]);
-  expect((await run())[0].matchBaseline.status).toBe('incomplete');
-  expect(baselineCache.set).toHaveBeenCalledTimes(2);
-  await client.query('UPDATE libraries SET is_active=false WHERE id=10');
-  expect((await run())[0].matchBaseline.status).toBe('sparse');
 });
 
 test('current PostgreSQL description/metadata evidence restores a weak score and loses support after edits', async () => {

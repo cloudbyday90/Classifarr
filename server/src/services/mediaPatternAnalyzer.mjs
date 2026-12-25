@@ -114,7 +114,7 @@ export class MediaPatternAnalyzer {
             INNER JOIN libraries l ON l.id = msi.library_id
             INNER JOIN media_servers ms ON ms.id = l.media_server_id
             WHERE msi.library_id = $1
-                AND msi.metadata->'content_analysis'->>'type' = $2
+                AND msi.metadata->'content_categories'->'types' ? $2::text
             ORDER BY msi.title
         `;
 

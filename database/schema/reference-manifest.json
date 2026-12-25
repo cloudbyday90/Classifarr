@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261222_120100_add_schema_upgrade_work.sql",
+  "snapshotMigration": "20261224_130100_remove_library_name_from_search_text.sql",
   "keys": [
     {
       "table": "ai_provider_config",
@@ -1548,8 +1548,8 @@
         "server/src/scripts/classificationRetrievalStudy.mjs",
         "server/src/scripts/descriptionCorpusProfile/fixture.mjs",
         "server/src/services/clarificationPolicyResolution.mjs",
-        "server/src/services/classificationConsensusReviewRecovery.mjs",
         "server/src/services/classificationPersistenceService.mjs",
+        "server/src/services/classificationPlacementReviewRecovery.mjs",
         "server/src/services/currentPolicyReviewInsertSql.mjs",
         "server/src/services/discordCorrectionPersistence.mjs",
         "server/src/services/mediaSyncLibraryStateService.mjs",
@@ -5116,7 +5116,8 @@
     "classification_embeddings": [
       "embedding_dims",
       "image_embedding_dims",
-      "image_embedding_size"
+      "image_embedding_size",
+      "text_format_version"
     ],
     "classification_evidence": [
       "tmdb_id",
@@ -9843,8 +9844,8 @@
       "phase": 4,
       "ids": "paths",
       "writers": [
-        "server/src/services/classificationConsensusReviewRecovery.mjs",
         "server/src/services/classificationPersistenceService.mjs",
+        "server/src/services/classificationPlacementReviewRecovery.mjs",
         "server/src/services/currentPolicyReviewInsertSql.mjs",
         "server/src/services/policyRuntimeQuestionNormalizer.mjs",
         "server/src/services/policyRuntimeQuestionPersistenceAdmission.mjs",

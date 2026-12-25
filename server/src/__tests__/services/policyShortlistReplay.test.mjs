@@ -3,7 +3,7 @@ import { expect, jest, test } from '@jest/globals';
 import { runPolicyShortlistReplay, reducePolicyShortlistReplayResponse } from '../../services/policyShortlistReplay.mjs';
 import { preparePolicyShortlistReplayCase } from '../../services/policyShortlistReplayCase.mjs';
 import { runInventoryDescriptionBenchmark } from '../../scripts/runInventoryDescriptionBenchmark.mjs';
-import { consensusFixture } from '../fixtures/policyCandidateConsensusFixture.mjs';
+import { adjudicationFixture } from '../fixtures/policyCandidateAdjudicationFixture.mjs';
 
 const settings = { seed: 'policy-shortlist-replay-20260912', size: 10, generateCases: 10 };
 function fixture() {
@@ -30,15 +30,26 @@ test('real prompt, parser and gates compare changed shortlists without routing c
   const { runtime, source, client } = fixture(), before = structuredClone(source);
   const report = await runPolicyShortlistReplay(settings, { loadRuntime: async () => runtime });
   expect(report).toMatchObject({ status: 'complete', sampledTitles: 1, retainedIdentities: 1, changedShortlists: 1,
-    calls: 2, reusedResults: 0, paired: { valid: 1, changedProposals: 1, newlyConsensusEligible: 0 },
+    calls: 2, reusedResults: 0, paired: { valid: 1, changedProposals: 1 },
     accuracy: null, routingReceiptsCreated: 0, userQuestionsCreated: 0, learningRecordsCreated: 0 });
-  expect(report.effectiveOutcomes.every(arm => arm.automaticRouteAllowed === 0 && arm.consensusReasons.policy_review_required === 1)).toBe(true);
+  expect(report.effectiveOutcomes.every(arm => arm.finished === 1 && arm.automaticRouteAllowed === 0)).toBe(true);
   expect(runtime.retrieve).toHaveBeenCalledTimes(1);
   expect(runtime.readProfile).toHaveBeenCalledTimes(4);
   expect(client.generate.mock.calls.every(([request]) => request.responseContract === 'adjudication')).toBe(true);
   expect(JSON.stringify(report)).not.toMatch(/Private|tmdb|destinationId|ollama_host/);
   expect(source).toEqual(before);
   expect(runtime.close).toHaveBeenCalledTimes(1);
+});
+
+test.each([undefined, false, true])('a replayed prompt names saved categories only as the live one would (setting %s)', async includeContentCategories => {
+  const { runtime, source, entry, client } = fixture();
+  Object.assign(source, { includeContentCategories });
+  entry.metadata.contentAnalysis = { detections: [{ type: 'documentary', strength: 'strong', evidence: [{ kind: 'genre', value: 'documentary' }] }] };
+  await runPolicyShortlistReplay(settings, { loadRuntime: async () => runtime });
+  expect(client.generate).toHaveBeenCalled();
+  for (const [{ prompt }] of client.generate.mock.calls) {
+    expect(prompt.includes('Detected categories: documentary (strong: genre)')).toBe(includeContentCategories === true);
+  }
 });
 
 test('identical prompts reuse one generation and report actual versus effective arms', async () => {
@@ -89,23 +100,22 @@ test('shared candidate drift, source drift and cancellation are not accepted as 
   expect(loadRuntime).not.toHaveBeenCalled();
 });
 
-test('threshold-qualified replay reports potential consensus but cannot mint live routing authority', () => {
-  const input = consensusFixture(), entry = { ...input, arms: { baseline: { contract: input.contract, evidence: input.evidence } } };
+test('a strong agreeing proposal is reported without any routing authority', () => {
+  const input = adjudicationFixture(), entry = { ...input, arms: { baseline: { contract: input.contract, evidence: input.evidence } } };
   const result = reducePolicyShortlistReplayResponse(entry, 'baseline', { response: '{"decision":"PROPOSE","library_number":2}' }, { model: 'test:latest' });
-  expect(result).toMatchObject({ status: 'proposed', destinationId: 2, consensusEligible: true, automaticRouteAllowed: false });
-  expect(result).not.toHaveProperty('library_consensus_auto');
+  expect(result).toMatchObject({ status: 'proposed', destinationId: 2, automaticRouteAllowed: false });
 });
 
 test('replay accepts abstention but rejects JSON wrapped in model prose', () => {
-  const input = consensusFixture(), entry = { ...input, arms: { baseline: { contract: input.contract, evidence: input.evidence } } };
+  const input = adjudicationFixture(), entry = { ...input, arms: { baseline: { contract: input.contract, evidence: input.evidence } } };
   expect(reducePolicyShortlistReplayResponse(entry, 'baseline', { response: '{"decision":"ABSTAIN","library_number":null}' }, { model: 'test:latest' }))
-    .toMatchObject({ status: 'abstained', destinationId: null, consensusEligible: false, automaticRouteAllowed: false });
+    .toMatchObject({ status: 'abstained', destinationId: null, automaticRouteAllowed: false });
   expect(reducePolicyShortlistReplayResponse(entry, 'baseline', { response: 'PRIVATE prose {"decision":"PROPOSE","library_number":2}' }, { model: 'test:latest' }))
-    .toMatchObject({ status: 'response_rejected', destinationId: null, consensusEligible: false, automaticRouteAllowed: false });
+    .toMatchObject({ status: 'response_rejected', destinationId: null, automaticRouteAllowed: false });
 });
 
 test('limited responses retain usage and rejected JSON never exposes model text', () => {
-  const input = consensusFixture(), entry = { ...input, arms: { baseline: { contract: input.contract, evidence: input.evidence } } };
+  const input = adjudicationFixture(), entry = { ...input, arms: { baseline: { contract: input.contract, evidence: input.evidence } } };
   const usage = { latencyMs: 123, promptTokens: 2000, outputTokens: 256 };
   for (const [flag, status] of [['outputLimitReached', 'output_limited'], ['contextLimitSuspected', 'context_limit_suspected']]) {
     expect(reducePolicyShortlistReplayResponse(entry, 'baseline', { ...usage, [flag]: true }, { model: 'test:latest' }))

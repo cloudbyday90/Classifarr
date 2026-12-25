@@ -45,8 +45,6 @@ test.each(['adjudicate', 'verify'])('policy path forwards opaque evidence only t
     resolveDeterministicOutcomeAiMode: () => ({ shouldInvoke: true, mode: initialMode }),
     resolveCandidateAdjudicationFallback: () => ({ shouldInvoke: initialMode === 'verify' }),
     finalizePolicyCandidateAdjudication: ({ aiMatch }) => aiMatch,
-    policyCandidateConsensusService: { prepare: async () => null, resolve: async ({ result }) => result },
-    learnedEvidenceRoutingService: { prepare: async () => null, resolve: async ({ result }) => result },
     policyCandidateContrastiveRetriever: { retrieve: async () => null },
     classificationRoutingService: { ensureDecisionQuestion: async ({ result }) => result },
     observeRepresentativeDecision() {},

@@ -12,6 +12,7 @@ import { jest } from '@jest/globals';
 import {
   PolicyCohortSimulationNotFoundError,
   PolicyCohortSimulationService,
+  projectPolicyCohortSimulationItem,
 } from '../../services/policyCohortSimulationService.mjs';
 
 const persistedPolicy = {
@@ -72,6 +73,15 @@ describe('PolicyCohortSimulationService', () => {
     });
     expect(evaluate).toHaveBeenCalledTimes(4);
     expect(projectItem).toHaveBeenCalledTimes(2);
+  });
+
+  test('gives the evaluator the genre IDs and the rating country a historic record holds', () => {
+    const row = { media_type: 'movie', title: 'Invented', metadata: JSON.stringify({ genres: ['Horreur'], genre_ids: [27],
+      certification: '16', certification_country: 'DE' }) };
+    expect(projectPolicyCohortSimulationItem(row)).toMatchObject({ genres: ['Horreur'], genre_ids: [27],
+      certification: '16', certification_country: 'DE' });
+    expect(projectPolicyCohortSimulationItem({ ...row, metadata: { genres: ['Horror'], certification: 'R' } }))
+      .not.toHaveProperty('genre_ids');
   });
 
   test('does not load or evaluate historic records when the persisted policy is absent', async () => {

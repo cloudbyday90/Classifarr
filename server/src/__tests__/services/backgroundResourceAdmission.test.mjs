@@ -124,3 +124,18 @@ test('per-attempt observation counts current work without mutating global observ
   const queue = admission.tryAcquire('queue', { onDecision: () => { throw new Error('PRIVATE'); } });
   expect(queue.allowed).toBe(true); queue.release();
 });
+
+test('embedding updates run one at a time and wait for syncs and queued work', () => {
+  const admission = createBackgroundResourceAdmission({ readMemory: () => memory(2048) });
+  for (const kind of ['ingestion', 'queue']) {
+    const foreground = admission.tryAcquire(kind);
+    expect(admission.tryAcquire('embedding')).toEqual({ allowed: false, reason: 'busy' });
+    foreground.release();
+  }
+  const update = admission.tryAcquire('embedding');
+  expect(update.allowed).toBe(true);
+  expect(admission.tryAcquire('embedding').reason).toBe('busy');
+  const queued = admission.tryAcquire('queue');
+  expect(queued.allowed).toBe(true);
+  queued.release(); update.release();
+});

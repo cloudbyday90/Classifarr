@@ -1,6 +1,5 @@
 import { mediaSyncDatabase as db } from './mediaSyncDatabaseScope.mjs';
 import { createLogger } from '../utils/logger.mjs';
-import { contentTypeAnalyzer } from './contentTypeAnalyzer.mjs';
 import { persistSyncedMediaItem } from './mediaSyncItemPersistence.mjs';
 import { sourceIdentityDiagnostics } from './mediaSyncIdentityDiagnostics.mjs';
 
@@ -22,10 +21,9 @@ function reportSkippedItem(details, onSkippedItem) {
  * @param {number} mediaServerId
  * @param {number} libraryId
  * @param {Record<string, unknown>} item
- * @param {{onSkippedItem?: (details: {reason: string, [key: string]: unknown}) => void}} [options]
+ * @param {{analyze: (metadata: object) => object, onSkippedItem?: (details: {reason: string, [key: string]: unknown}) => void}} options
  */
-export async function upsertMediaItem(mediaServerId, libraryId, item, options = {}) {
-    const { onSkippedItem } = options;
+export async function upsertMediaItem(mediaServerId, libraryId, item, { analyze, onSkippedItem }) {
     const captured = structuredClone(item);
     try {
         const libraryCheck = await db.query('SELECT id FROM libraries WHERE id = $1', [libraryId]);
@@ -37,7 +35,7 @@ export async function upsertMediaItem(mediaServerId, libraryId, item, options = 
         }
         const result = await persistSyncedMediaItem(mediaServerId, libraryId, captured, {
             query: (text, values) => db.query(text, values),
-            analyze: (...args) => contentTypeAnalyzer.analyze(...args),
+            analyze,
         });
         if (result !== 'synced') reportSkippedItem({
             reason: result,

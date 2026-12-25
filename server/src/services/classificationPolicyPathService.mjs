@@ -56,9 +56,7 @@ import {
 } from './policyCandidateContrastiveEvidence.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { createPolicyCandidateShortlistService } from './policyCandidateShortlistService.mjs';
-import { createPolicyCandidateConsensusService } from './policyCandidateConsensusService.mjs';
-import { createLearnedEvidenceRoutingService } from './learnedEvidenceRoutingService.mjs';
-import { observeRepresentativeDecision, readRepresentativeShadow } from './inventoryRepresentativeShadowRuntime.mjs';
+import { observeRepresentativeDecision } from './inventoryRepresentativeShadowRuntime.mjs';
 import { holdLivePolicyCandidatePurpose } from './policyCandidatePurposeLiveCapture.mjs';
 import { holdPolicyRecoverySuggestion, readPolicyRecoverySuggestion } from './policyRecoverySuggestionReader.mjs';
 import { holdPolicyVerificationAdvice } from './policyVerificationAdvice.mjs';
@@ -84,13 +82,8 @@ export class ClassificationPolicyPathService {
 		this.resolveCandidateAdjudicationFallback =
 			deps.resolveCandidateAdjudicationFallback || resolveCandidateAdjudicationFallback;
 		this.policyCandidateAdjudicationEvidenceService = deps.policyCandidateAdjudicationEvidenceService || policyCandidateAdjudicationEvidenceService;
-		this.policyCandidateConsensusService = deps.policyCandidateConsensusService || createPolicyCandidateConsensusService({
-			readEvidence: options => this.policyCandidateAdjudicationEvidenceService.build(options),
-		});
 		this.finalizePolicyCandidateAdjudication = deps.finalizePolicyCandidateAdjudication || finalizePolicyCandidateAdjudication;
-		this.learnedEvidenceRoutingService = deps.learnedEvidenceRoutingService || createLearnedEvidenceRoutingService();
 		this.observeRepresentativeDecision = deps.observeRepresentativeDecision || observeRepresentativeDecision;
-		this.readRepresentativeShadow = deps.readRepresentativeShadow || readRepresentativeShadow;
 		this.buildPolicyCandidateContrastiveRetrievalContract =
 			deps.buildPolicyCandidateContrastiveRetrievalContract || buildPolicyCandidateContrastiveRetrievalContract;
 		this.policyCandidateContrastiveRetriever =
@@ -100,23 +93,15 @@ export class ClassificationPolicyPathService {
 		this.logger = deps.logger || defaultLogger;
 	}
 
-	readLibraryEvaluationStatus() {
-		const status = this.learnedEvidenceRoutingService.shadowStatus();
-		const representative = this.readRepresentativeShadow();
-		return representative ? { ...status, representative } : status;
-	}
-
 	async aiClassify(metadata, libraries, signalContext = null, options = {}) {
 		return this.classificationAiService.aiClassify(metadata, libraries, signalContext, options);
 	}
 
-	async finalizeCandidateOutcome(options) {
+	finalizeCandidateOutcome({ metadata, ...options }) {
 		const result = this.finalizePolicyCandidateAdjudication(options);
-		const consensus = await this.policyCandidateConsensusService.resolve({ ...options, result });
-		const resolved = await this.learnedEvidenceRoutingService.resolve({ ...options, result: consensus });
-		try { this.observeRepresentativeDecision({ metadata: options.metadata, contract: options.contract, result: resolved }); }
-		catch { /* Optional observation never changes the final destination or authority. */ }
-		return resolved;
+		try { this.observeRepresentativeDecision({ metadata, contract: options.contract, result }); }
+		catch { /* Optional observation never changes the proposed destination. */ }
+		return result;
 	}
 
 	async execute({ metadata, libraries, taskId, relatedEvidence }) {
@@ -369,10 +354,6 @@ export class ClassificationPolicyPathService {
 					? { candidateAdjudicationEvidence, ...(candidatePurpose ? { candidatePurpose } : {}) }
 					: {}),
 			};
-			const consensusContext = await this.policyCandidateConsensusService.prepare(policyResult);
-			const learnedContext = aiModeDecision.mode === 'adjudicate'
-				? await this.learnedEvidenceRoutingService.prepare({ metadata, policyResult, libraries,
-					contract: candidateAdjudication, evidence: candidateAdjudicationEvidence, relatedEvidence }) : null;
 			const providerMatch = await this.aiClassify(
 				metadata,
 				aiLibraries,
@@ -386,11 +367,11 @@ export class ClassificationPolicyPathService {
 
 			if (aiModeDecision.mode === 'adjudicate') {
 				const result = {
-					...await this.finalizeCandidateOutcome({
+					...this.finalizeCandidateOutcome({
 						contract: candidateAdjudication,
 						aiMatch: providerMatch,
-						metadata, evidence: candidateAdjudicationEvidence, ragContext, relatedEvidence, consensusContext, learnedContext,
-					policyResult,
+						metadata,
+						policyResult,
 						libraries,
 						semanticRetrievalStatusId: currentLibraryCandidateSemanticRetrievalStatusId,
 						semanticOutcomeCalibrationStatusId:
@@ -447,10 +428,10 @@ export class ClassificationPolicyPathService {
 							},
 						);
 						const result = {
-							...await this.finalizeCandidateOutcome({
+							...this.finalizeCandidateOutcome({
 								contract: candidateAdjudication,
 								aiMatch: fallbackMatch,
-								metadata, evidence: fallbackEvidence, ragContext, relatedEvidence, consensusContext,
+								metadata,
 								policyResult,
 								libraries,
 								semanticRetrievalStatusId: currentLibraryCandidateSemanticRetrievalStatusId,

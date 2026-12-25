@@ -23,6 +23,13 @@
 
     <!-- Content (only shown when not loading) -->
     <template v-else>
+      <PlacementConfirmationSetting />
+
+      <ContentCategorySettings
+        ref="contentCategorySettings"
+        @changed="loadAuditHistory"
+      />
+
       <!-- ==================== SECTION 1: Policy Engine Thresholds ==================== -->
       <Card>
         <template #header>
@@ -479,10 +486,10 @@
                   {{ formatSettingKey(audit.settingKey) }}
                 </td>
                 <td class="py-2 text-gray-400">
-                  {{ formatSettingValue(audit.oldValue) }}
+                  {{ formatSettingValue(audit.oldValue, audit.settingKey) }}
                 </td>
                 <td class="py-2 text-blue-400">
-                  {{ formatSettingValue(audit.newValue) }}
+                  {{ formatSettingValue(audit.newValue, audit.settingKey) }}
                 </td>
                 <td class="py-2">
                   {{ audit.changedBy || 'System' }}
@@ -553,6 +560,8 @@ import {
 import Card from '@/components/common/Card.vue'
 import Button from '@/components/common/Button.vue'
 import Slider from '@/components/common/Slider.vue'
+import ContentCategorySettings from '@/components/settings/ContentCategorySettings.vue'
+import PlacementConfirmationSetting from '@/components/settings/PlacementConfirmationSetting.vue'
 
 const toast = useToast()
 const isSaving = ref(false)
@@ -588,6 +597,7 @@ const fallbackIncident = ref(null)
 const fallbackState = ref(null)
 const fallbackCheckedAt = ref(null)
 const auditHistory = ref([])
+const contentCategorySettings = ref(null)
 const loading = ref(true)
 
 // Validation state for thresholds
@@ -810,6 +820,7 @@ async function revertSetting(auditId) {
     await api.revertConfidenceSetting(auditId)
     toast.success('Setting reverted')
     await loadSettings()
+    await contentCategorySettings.value?.load()
     await loadAuditHistory()
   } catch (error) {
     console.error('Failed to revert setting:', error)
@@ -873,7 +884,10 @@ function formatSettingKey(key) {
     learning_max_per_user_day: 'Learning: Max Per User/Day',
     learning_max_per_library_hour: 'Learning: Max Per Library/Hour',
     rag_loop_auto_fallback_enabled: 'RAG: Auto Fallback Enabled',
-    rag_loop_auto_recover_enabled: 'RAG: Auto Recover Enabled'
+    rag_loop_auto_recover_enabled: 'RAG: Auto Recover Enabled',
+    content_analysis_enabled: 'Content Categories: Detect for New Requests',
+    content_analysis_min_confidence: 'Content Categories: Evidence',
+    content_categories_in_ai_prompts: 'Content Categories: Tell the AI'
   }
 
   if (labels[key]) return labels[key]
@@ -911,8 +925,11 @@ function normalizeAuditRow(row = {}) {
   }
 }
 
-function formatSettingValue(value) {
+function formatSettingValue(value, key) {
   if (value === null || value === undefined || value === '') return '-'
+  if (key === 'content_analysis_min_confidence') {
+    return Number.parseInt(value, 10) <= 60 ? 'Weaker evidence included' : 'Strong evidence only'
+  }
   if (value === 'true') return 'Enabled'
   if (value === 'false') return 'Disabled'
 

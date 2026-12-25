@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Classifarr - AI-powered media classification for the *arr ecosystem
  * Copyright (C) 2024-2026 Classifarr Contributors
  *
@@ -28,7 +28,7 @@ import { queueService } from '../services/queueService.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import { authenticateTokenOrApiKey, requireReadWrite } from '../middleware/apiKeyAuth.mjs';
 import { createQueueRouter } from './queueRouteShared.mjs';
-import { classificationPolicyPathService } from '../services/classificationPolicyPathService.mjs';
+import { readRepresentativeShadow } from '../services/inventoryRepresentativeShadowRuntime.mjs';
 import {
   classificationQueueDecisionWitnessReadService,
 } from '../services/classificationQueueDecisionWitnessReadService.mjs';
@@ -42,7 +42,7 @@ export const router = createQueueRouter({
   authenticateTokenOrApiKey,
   requireReadWrite,
   decisionWitnessReadService: classificationQueueDecisionWitnessReadService,
-  readLibraryEvaluationStatus: () => classificationPolicyPathService.readLibraryEvaluationStatus(),
+  readRepresentativeShadow,
 });
 
 const readMetadataProvider = createQueueMetadataCheckProvider({

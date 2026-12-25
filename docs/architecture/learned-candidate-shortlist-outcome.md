@@ -1,8 +1,7 @@
 # Learned candidate shortlist outcome
 
-Follow-up: [evidence-aware routing outcome](evidence-aware-routing-outcome.md)
-records the next component, its limited admission coverage and the scoring work
-still needed for low-confidence cases.
+Updated 2026-12-24: the automatic route that followed this work was removed. The
+shortlist still decides which libraries are compared for the operator's question.
 
 ## Delivered behavior
 

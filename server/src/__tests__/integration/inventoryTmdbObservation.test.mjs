@@ -68,6 +68,22 @@ test.each(['movie', 'tv'])('legacy %s observations backfill companies after cool
     expect(JSON.stringify(deps.logger.warn.mock.calls)).not.toContain('private provider diagnostic');
 });
 
+test('observations saved without genre IDs stay in use and gain them at their ordinary refresh', async () => {
+    const item = await add('tv');
+    await run((await pending())[0]);
+    expect((await stored(item.id)).metadata.inventory_tmdb).not.toHaveProperty('genre_ids');
+    const age = interval => db.query(`UPDATE media_server_items SET inventory_tmdb_attempted_at = NOW() - $2::interval,
+        metadata = jsonb_set(metadata, '{inventory_tmdb,fetched_at}', to_jsonb((NOW() - $2::interval)::text)) WHERE id = $1`, [item.id, interval]);
+    await age('29 days');
+    expect(await pending()).toEqual([]); // An update must not refetch every stored title at once.
+
+    provider.getTVDetails.mockResolvedValue({ ...response('tv'), genres: [{ id: 10765, name: 'Science-Fiction & Fantastique' }] });
+    await age('31 days');
+    await run((await pending())[0]);
+    expect((await stored(item.id)).metadata.inventory_tmdb.genre_ids).toEqual([10765]);
+    expect(await pending()).toEqual([]);
+});
+
 test('automatically backfills typed movie and TV observations and refreshes aggregate coverage', async () => {
     await add(); await add('tv');
     const candidates = await pending();

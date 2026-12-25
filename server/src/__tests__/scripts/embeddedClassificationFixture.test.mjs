@@ -4,9 +4,9 @@ import { classifyFixture, readClassificationFixture, waitForClassificationFixtur
 
 const rows = () => [
   { id: '1', title: 'Isolation movie', media_type: 'movie', method: 'source_library', status: 'completed',
-    confidence: 100, external_id: 'isolation-classification-movie', routing: 'threshold_not_met' },
+    confidence: 100, external_id: 'isolation-classification-movie', routing: 'already_in_library' },
   { id: '2', title: 'Isolation series', media_type: 'tv', method: 'source_library', status: 'completed',
-    confidence: 100, external_id: 'isolation-classification-tv', routing: 'threshold_not_met' },
+    confidence: 100, external_id: 'isolation-classification-tv', routing: 'already_in_library' },
 ];
 
 test.each([{ libraries: 1, history: 0, embeddings: false }, { libraries: 0, history: 1, embeddings: false },

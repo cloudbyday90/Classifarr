@@ -1,5 +1,4 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { contentTypeAnalyzer } from './contentTypeAnalyzer.mjs';
 import { prepareSyncedMediaItem, persistPreparedSyncItem } from './mediaSyncItemPersistence.mjs';
 import { randomUUID } from 'node:crypto';
 import { snapshotSourceCapture } from './mediaSourceCaptureContext.mjs';
@@ -52,12 +51,10 @@ export async function claimSyncIdentityRecovery(store, context, item, attemptId 
 }
 
 /** Accept only a proof produced for this sync, never a source-supplied receipt. */
-export async function persistRecoveredSyncItem(store, context, recovery, {
-  analyze = (...args) => contentTypeAnalyzer.analyze(...args),
-} = {}) {
+export async function persistRecoveredSyncItem(store, context, recovery, { analyze }) {
   context = snapshotSourceCapture(context);
   const { libraryId, mediaServerId, generation } = context;
-  const prepared = await prepareSyncedMediaItem(mediaServerId, recovery.item, analyze);
+  const prepared = prepareSyncedMediaItem(mediaServerId, recovery.item);
   if (!prepared) return false;
   let persisted = false;
   await store.withCurrentCapture(context, async client => {
@@ -69,7 +66,7 @@ export async function persistRecoveredSyncItem(store, context, recovery, {
         AND source_digest=$5 AND ($6::uuid IS NULL OR recovery_attempt_id=$6) FOR UPDATE`,
     [libraryId, mediaServerId, recovery.item.external_id, generation, recovery.receipt.source_digest, recovery.attemptId ?? null]);
     if (rowCount !== 1) return;
-    const result = await persistPreparedSyncItem(mediaServerId, libraryId, prepared, client.query.bind(client));
+    const result = await persistPreparedSyncItem(mediaServerId, libraryId, prepared, client.query.bind(client), analyze);
     if (result !== 'synced') throw new Error('Source identity recovery was superseded');
     const updated = await client.query(`UPDATE media_server_items
       SET metadata=jsonb_set(metadata, '{source_identity_recovery}',

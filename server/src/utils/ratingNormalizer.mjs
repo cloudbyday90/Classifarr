@@ -4,58 +4,40 @@
  *
  * Rating normalization helper utilities.
  */
+import { DEFAULT_RATING_COUNTRY, US_MOVIE_RATINGS, US_TV_RATINGS, readAgeRating } from './ageRatings.mjs';
+
+// The highest age each US rating stands for when another certificate is stored as its US equivalent.
+const MOVIE_RATING_UP_TO_AGE = [['G', 6], ['PG', 11], ['PG-13', 14], ['R', 17], ['NC-17', Infinity]];
+const TV_RATING_UP_TO_AGE = [['TV-G', 6], ['TV-Y7', 7], ['TV-PG', 12], ['TV-14', 15], ['TV-MA', Infinity]];
+
+const ratingForAge = (upToAge, age) => upToAge.find(([, highestAge]) => age <= highestAge)[0];
+
+function equivalentRatings(upToAge, certificates) {
+  return Object.fromEntries(certificates.map(({ value, country }) =>
+    [value, ratingForAge(upToAge, readAgeRating(value, country).age)]));
+}
+
+const listed = (country, values) => values.map(value => ({ value, country }));
+
 const AGE_TO_MPAA_MAP = {
-  '0': 'G',
-  '6': 'G',
-  '7': 'PG',
-  '10': 'PG',
-  '12': 'PG-13',
-  '13': 'PG-13',
-  '14': 'PG-13',
-  '15': 'R',
-  '16': 'R',
-  '17': 'R',
-  '18': 'NC-17',
-  U: 'G',
-  PG: 'PG',
-  '12A': 'PG-13',
+  ...equivalentRatings(MOVIE_RATING_UP_TO_AGE, [
+    ...listed(null, ['0', '6', '7', '10', '12', '13', '14', '15', '16', '17', '18']),
+    ...listed('GB', ['U', 'PG', '12A']),
+    ...listed('AU', ['M', 'MA15+', 'R18+', 'G']),
+    ...listed('DE', ['FSK 0', 'FSK 6', 'FSK 12', 'FSK 16', 'FSK 18']),
+    ...listed('US', ['TV-Y', 'TV-Y7', 'TV-Y7-FV', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA']),
+  ]),
+  // Unrestricted in Australia and New Zealand, unlike an R.
   M: 'PG-13',
-  'MA15+': 'R',
-  'R18+': 'NC-17',
-  G: 'G',
-  'FSK 0': 'G',
-  'FSK 6': 'G',
-  'FSK 12': 'PG-13',
-  'FSK 16': 'R',
-  'FSK 18': 'NC-17',
-  'TV-Y': 'G',
-  'TV-Y7': 'PG',
-  'TV-Y7-FV': 'PG',
-  'TV-G': 'G',
-  'TV-PG': 'PG',
-  'TV-14': 'PG-13',
-  'TV-MA': 'R',
 };
 
-const AGE_TO_TV_MAP = {
-  '7': 'TV-Y7',
-  '10': 'TV-PG',
-  '12': 'TV-PG',
-  '13': 'TV-14',
-  '14': 'TV-14',
-  '15': 'TV-14',
-  '16': 'TV-MA',
-  '17': 'TV-MA',
-  '18': 'TV-MA',
-  G: 'TV-G',
-  PG: 'TV-PG',
-  'PG-13': 'TV-14',
-  R: 'TV-MA',
-  'NC-17': 'TV-MA',
-};
+const AGE_TO_TV_MAP = equivalentRatings(TV_RATING_UP_TO_AGE, [
+  ...listed(null, ['7', '10', '12', '13', '14', '15', '16', '17', '18']),
+  ...listed('US', US_MOVIE_RATINGS),
+]);
 
-const STANDARD_MOVIE_RATINGS = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'NR', 'Unrated'];
-const STANDARD_TV_RATINGS = ['TV-Y', 'TV-Y7', 'TV-Y7-FV', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'];
+const STANDARD_MOVIE_RATINGS = [...US_MOVIE_RATINGS, 'NR', 'Unrated'];
+const STANDARD_TV_RATINGS = US_TV_RATINGS.flatMap(rating => rating === 'TV-Y7' ? [rating, 'TV-Y7-FV'] : [rating]);
 
 const ALL_STANDARDS = [...STANDARD_MOVIE_RATINGS, ...STANDARD_TV_RATINGS];
 const NEEDS_NORMALIZATION_SQL = `(content_rating ~ '^[0-9]+$'
@@ -93,8 +75,14 @@ class RatingNormalizer {
     return map[upperTrimmed] || 'NR';
   }
 
-  getPriorityRating(item) {
-    if (item.metadata?.omdb?.data?.rated && item.metadata.omdb.data.rated !== 'N/A') {
+  /** A certificate from a known country, as the US rating that covers the same age. */
+  normalizeRatingFromCountry(rating, country, mediaType = 'movie') {
+    if (!country || country === DEFAULT_RATING_COUNTRY) return this.normalizeRating(rating, mediaType);
+    const { age } = readAgeRating(rating, country);
+    return age === null ? 'NR' : ratingForAge(mediaType === 'tv' ? TV_RATING_UP_TO_AGE : MOVIE_RATING_UP_TO_AGE, age);
+  }
+
+  getPriorityRating(item) {    if (item.metadata?.omdb?.data?.rated && item.metadata.omdb.data.rated !== 'N/A') {
       return this.normalizeRating(item.metadata.omdb.data.rated, item.media_type);
     }
 

@@ -1,5 +1,11 @@
 # Command Center library evaluation outcome
 
+Updated 2026-12-24: the evidence and confirmation-hold counters were removed together
+with the automatic route they described. The card now shows only the background
+comparison of library profiles and the study readiness status, and
+`libraryEvaluation` in `GET /api/queue/live-stats` carries only that comparison. The
+polling, permission and pause behavior below is unchanged.
+
 ## Implemented — 13 September 2026
 
 The Command Center now summarizes the existing live evidence checks separately

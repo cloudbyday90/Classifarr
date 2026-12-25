@@ -52,6 +52,18 @@
             {{ language }}
           </div>
         </div>
+        <div
+          v-if="ratingCountryOptions.length"
+          data-testid="rating-country"
+          class="p-3 bg-gray-900/50 rounded-lg border border-gray-700/50"
+        >
+          <div class="text-xs text-gray-500 uppercase tracking-widest mb-1">
+            Age ratings from
+          </div>
+          <div class="font-medium">
+            {{ countryName(ratingCountry) }}
+          </div>
+        </div>
       </div>
       
       <ConnectionStatus 
@@ -128,6 +140,25 @@
         >
       </div>
 
+      <div v-if="ratingCountryOptions.length">
+        <Select
+          id="tmdb-rating-country"
+          v-model="ratingCountry"
+          label="Age ratings from"
+          :options="ratingCountryOptions"
+          aria-describedby="tmdb-rating-country-description"
+        />
+        <p
+          id="tmdb-rating-country-description"
+          class="text-xs text-gray-500 mt-1"
+        >
+          Every country rates titles in its own way, for example PG-13 in the United States and 16 in Germany.
+          Classifarr uses the rating from the country you choose, and the US rating when TMDB has none for it.
+          Policies understand both. A library rule that names an exact rating matches only that rating, so check
+          those rules after a change. Titles that are already classified keep their rating.
+        </p>
+      </div>
+
       <div class="flex justify-end gap-3 pt-4 border-t border-gray-700">
         <button
           :disabled="loading || !apiKey"
@@ -163,12 +194,15 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import api from '@/api'
 import ConnectionStatus from '@/components/common/ConnectionStatus.vue'
+import Select from '@/components/common/Select.vue'
 
 const apiKey = ref('')
 const language = ref('en-US')
+const ratingCountry = ref('')
+const ratingCountries = ref([])
 const showApiKey = ref(false)
 const loading = ref(false)
 const saving = ref(false)
@@ -183,12 +217,20 @@ const connectionStatus = ref({
   lastChecked: null
 })
 
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+const countryName = (code) => regionNames.of(code) || code
+const ratingCountryOptions = computed(() => ratingCountries.value
+  .map(code => ({ value: code, label: countryName(code) }))
+  .sort((a, b) => a.label.localeCompare(b.label)))
+
 onMounted(async () => {
   try {
     const response = await api.getTMDBConfig()
     if (response) {
       apiKey.value = response.api_key || ''
       language.value = response.language || 'en-US'
+      ratingCountries.value = response.rating_countries || []
+      ratingCountry.value = response.rating_country || ''
       
       if (apiKey.value) {
         isConfigured.value = true
@@ -228,7 +270,7 @@ const testConnection = async () => {
   } catch (error) {
     connectionStatus.value = { 
         status: 'error', 
-        error: `Connection failed: ${error.message}` 
+        error: `Connection failed: ${error.message}`
     }
   } finally {
     loading.value = false
@@ -242,6 +284,7 @@ const saveConfig = async () => {
     await api.updateTMDBConfig({
       api_key: apiKey.value,
       language: language.value,
+      ...(ratingCountry.value ? { rating_country: ratingCountry.value } : {}),
     })
     
     isConfigured.value = true
@@ -251,7 +294,7 @@ const saveConfig = async () => {
   } catch (error) {
     connectionStatus.value = { 
         status: 'error', 
-        error: `Failed to save: ${error.message}` 
+        error: `Failed to save: ${error.response?.data?.error || error.message}`
     }
   } finally {
     saving.value = false

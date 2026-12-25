@@ -12,7 +12,7 @@ import { createSourceContentAdmission, SOURCE_CONTENT_PROBE_LOCK } from '../../s
 import { createSourceContentCircuitRepository } from '../../services/sourceContentCircuitRepository.mjs';
 import { LIBRARY_INGESTION_STATUS_SQL, LIBRARY_INGESTION_WATCHDOG_SQL } from '../../services/libraryIngestionStatus.mjs';
 import { readInventoryBackgroundReadiness } from '../../services/inventoryBackgroundReadiness.mjs';
-jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { analyze: async () => ({ analyzed: false }) } }));
+jest.unstable_mockModule('../../services/contentTypeAnalyzer.mjs', () => ({ contentTypeAnalyzer: { forBatch: async () => () => ({ analyzed: false }) } }));
 const { MediaSyncService } = await import('../../services/mediaSync.mjs');
 const db = createIntegrationDatabaseModuleMock();
 let server, url, sourceId, libraries, provider, respond, calls;

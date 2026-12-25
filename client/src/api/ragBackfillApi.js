@@ -46,6 +46,14 @@ export function clearManualBackfill() {
   return apiClient.post('/rag/backfill/manual/clear')
 }
 
+export function pauseTextUpdate() {
+  return apiClient.post('/rag/backfill/text-update/pause')
+}
+
+export function resumeTextUpdate() {
+  return apiClient.post('/rag/backfill/text-update/resume')
+}
+
 const ragBackfillApi = {
   getBackfillStatus,
   getBackfillConfig,
@@ -54,6 +62,8 @@ const ragBackfillApi = {
   pauseManualBackfill,
   resumeManualBackfill,
   clearManualBackfill,
+  pauseTextUpdate,
+  resumeTextUpdate,
 }
 
 export default ragBackfillApi

@@ -18,14 +18,12 @@ const mockEmbeddingService = {
     getProviderAvailabilityStatus: jest.fn().mockReturnValue({
         status: 'available',
         cooldownUntil: null
-    }),
-    checkEmbeddingVersionMismatch: jest.fn().mockResolvedValue(false),
-    EMBEDDING_FORMAT_VERSION: 2
+    })
 };
 jest.unstable_mockModule('../services/embeddingService.mjs', () => createNamedMockModule('embeddingService', mockEmbeddingService));
 
 const mockEmbeddingRouter = {
-    getConfig: jest.fn().mockResolvedValue({ rag_enabled: true, embedding_format_version: 2 })
+    getConfig: jest.fn().mockResolvedValue({ rag_enabled: true })
 };
 jest.unstable_mockModule('../services/embeddingRouter.mjs', () => createNamedMockModule('embeddingRouter', mockEmbeddingRouter));
 
@@ -111,6 +109,28 @@ describe('EmbeddingMigrationService', () => {
         expect(embeddingMigrationService.processBatch).toHaveBeenCalledTimes(1);
         expect(embeddingMigrationService.progress.total).toBe(3);
         expect(embeddingMigrationService.isRunning).toBe(false);
+    });
+
+    it('stops the background loop when a batch handles nothing instead of selecting the same rows forever', async () => {
+        db.query.mockResolvedValueOnce({ rows: [{ total: '3' }] });
+        const processBatch = jest.spyOn(embeddingMigrationService, 'processBatch')
+            .mockResolvedValue({ deferredReason: null });
+
+        await embeddingMigrationService.startBackgroundMigration();
+
+        expect(processBatch).toHaveBeenCalledTimes(1);
+        expect(embeddingMigrationService.isRunning).toBe(false);
+        processBatch.mockRestore();
+    });
+
+    it.each([[true, 1], [false, 0]])('continues an interrupted re-embedding after a restart when search is %s', async (enabled, starts) => {
+        mockEmbeddingRouter.getConfig.mockResolvedValueOnce({ rag_enabled: enabled });
+        const start = jest.spyOn(embeddingMigrationService, 'startBackgroundMigration').mockResolvedValue();
+
+        await embeddingMigrationService.checkAndStartMigration();
+
+        expect(start).toHaveBeenCalledTimes(starts);
+        start.mockRestore();
     });
 
     it('writes a durable rag audit log when stale re-embedding is queued', async () => {

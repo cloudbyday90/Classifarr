@@ -72,6 +72,24 @@ describe('ClassificationEvidenceRepository', () => {
       expect(sql).toContain('evidence_data = EXCLUDED.evidence_data');
     });
 
+    test('replaces the destination only when the saved decision differs or is out of date', async () => {
+      const db = makeMockDb([]);
+      const repo = new ClassificationEvidenceRepository({ db });
+
+      expect(await repo.upsertEvidence(BASE_EXACT, { conflictMode: 'replace_destination' })).toBeNull();
+
+      const [sql] = db.query.mock.calls[0];
+      expect(sql).toMatch(/DO UPDATE SET library_id\s+= EXCLUDED\.library_id/);
+      expect(sql).toContain('WHERE classification_evidence.library_id IS DISTINCT FROM EXCLUDED.library_id');
+      expect(sql).toContain('FROM classification_corrections later');
+    });
+
+    test('keeps the saved decision for an unknown conflict mode', async () => {
+      const db = makeMockDb([]);
+      await new ClassificationEvidenceRepository({ db }).upsertEvidence(BASE_EXACT, { conflictMode: 'unexpected' });
+      expect(db.query.mock.calls[0][0]).toContain('DO NOTHING');
+    });
+
     test('returns the upserted row', async () => {
       const row = { id: 99, scope: 'item_exact', tmdb_id: 550, media_type: 'movie' };
       const db = makeMockDb([row]);

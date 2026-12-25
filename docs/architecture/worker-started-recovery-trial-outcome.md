@@ -87,8 +87,7 @@ bounded trial that can begin after its original readiness observation. Larger
 timeouts or extra retry frameworks would not address the demonstrated cause.
 
 **Return to a live-path, review-only content evaluation on a disjoint movie/TV
-cohort**, reusing the existing benchmark and the
-[live guard investigation](live-routing-guard-diagnostics-outcome.md).
+cohort**, reusing the existing benchmark.
 Use at least 100 eligible cases across available libraries, report shortfalls,
 and carry each through current comparison, learned evidence, familiarity,
 identity, freshness and confirmation gates. Separate provider waiting from

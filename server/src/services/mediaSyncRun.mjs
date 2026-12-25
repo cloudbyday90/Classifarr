@@ -14,6 +14,7 @@ import { createSourceContentAdmission } from './sourceContentAdmission.mjs';
 import { SourceContentDeferredError } from './sourceContentFailure.mjs';
 import { createSourceMappingRecovery } from './sourceMappingRecovery.mjs';
 import { persistSourceMapping } from './sourceMappingPersistence.mjs';
+import { contentTypeAnalyzer } from './contentTypeAnalyzer.mjs';
 import { createScopeCatalogProviderFactory } from './sourceScopeEvidenceProviders.mjs';
 import { tmdbService } from './tmdb.mjs';
 const logger = createLogger('mediaSync');
@@ -92,16 +93,18 @@ export async function runOwnedMediaSync(sync, libraryId, options, owner) {
         sourceCapture = await sync.sourceObservations.start(media_server_id, libraryId, { incremental });
         await owner.attach(syncStatusId, sourceCapture);
       });
+      // Library titles are always checked. The setting switches categories off for requests only.
+      const analyze = await contentTypeAnalyzer.forBatch({ force: true });
       const recoveryWorkflow = createMediaSyncRecoveryWorkflow({
         store: sync.sourceObservations, context: sourceCapture, recovery: identityRecovery,
         source: { service, url, apiKey: api_key, libraryKey: String(external_id), signal: owner.signal },
-        persistRecovery: (...args) => sync.persistIdentityRecovery(...args), logger,
+        persistRecovery: (...args) => sync.persistIdentityRecovery(...args, { analyze }), logger,
         recoverMapping: createSourceMappingRecovery({ store: sync.sourceObservations, context: sourceCapture,
           source: { service, url, apiKey: api_key, libraryKey: String(external_id), signal: owner.signal },
           createCatalogProvider: createScopeCatalogProviderFactory(tmdbService) }),
-        persistMapping: persistSourceMapping,
+        persistMapping: (...args) => persistSourceMapping(...args, { analyze }),
         upsert: item => sync.upsertMediaItem(media_server_id, libraryId, item, {
-          onSkippedItem: skippedItem => skippedItems.record(skippedItem),
+          onSkippedItem: skippedItem => skippedItems.record(skippedItem), analyze,
         }),
       });
       const mediaEnumeration = createMediaSyncCompleteness();

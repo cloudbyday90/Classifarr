@@ -230,6 +230,39 @@
         </div>
       </div>
 
+      <!-- Requests no policy could answer -->
+      <div
+        v-if="stats.withoutPolicyCandidate"
+        class="bg-gray-800 border border-gray-700 rounded-lg p-6"
+        data-testid="without-policy-candidate"
+      >
+        <h3 class="text-lg font-medium">
+          Requests Without a Policy Match
+        </h3>
+        <p class="text-sm text-gray-400 mt-1">
+          No policy could suggest a library, so these requests went straight to you for a decision. The AI is not asked.
+        </p>
+        <div class="mt-4 space-y-3">
+          <div
+            v-for="row in stats.withoutPolicyCandidate"
+            :key="row.reason"
+            class="flex items-center justify-between gap-4 text-sm"
+          >
+            <span>{{ getNoPolicyReasonLabel(row.reason) }}</span>
+            <span class="text-right">
+              <span class="font-medium">{{ row.count }}</span>
+              <span class="text-gray-500 ml-1">({{ row.last_30d }} in the last 30 days)</span>
+            </span>
+          </div>
+          <div
+            v-if="stats.withoutPolicyCandidate.length === 0"
+            class="text-gray-500 text-center py-4"
+          >
+            Every request had at least one policy match
+          </div>
+        </div>
+      </div>
+
       <!-- Second Pass Evaluation -->
       <div class="bg-gray-800 border border-gray-700 rounded-lg p-6 space-y-5">
         <div class="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
@@ -458,6 +491,16 @@ const getMethodDisplayName = (method) => {
     'learned_correction': 'Corrected',
   }
   return names[method] || method?.replace(/_/g, ' ')?.replace(/\b\w/g, l => l.toUpperCase()) || 'Unknown'
+}
+
+const getNoPolicyReasonLabel = (reason) => {
+  const labels = {
+    no_active_policies: 'No policy was active',
+    no_compatible_policies: 'No active policy for this media type',
+    no_qualifying_evaluations: 'No policy matched the item',
+    policy_result_missing: 'Policy evaluation returned no result',
+  }
+  return labels[reason] || 'Reason not recorded'
 }
 
 const getMethodColor = (method) => {

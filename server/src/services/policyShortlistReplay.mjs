@@ -6,7 +6,6 @@ import { AIResponseParser } from './aiResponseParser.mjs';
 import { CANDIDATE_ADJUDICATION_RESPONSE_VERSION } from './candidateAdjudicationResponseContract.mjs';
 import { buildAiProviderAuthorityProfile } from './aiProviderAuthority.mjs';
 import { finalizePolicyCandidateAdjudication } from './policyCandidateAdjudicationResult.mjs';
-import { assessPolicyCandidateConsensus } from './policyCandidateConsensus.mjs';
 import { assessLearnedEvidenceReview } from './learnedEvidenceReviewResolver.mjs';
 import { evaluateClassificationRouteSafety } from './classificationRouteSafetyGate.mjs';
 import { ADJUDICATION_REPLAY_OUTPUT_TOKENS } from './localDescriptionBenchmarkClient.mjs';
@@ -18,7 +17,7 @@ const valid = result => ['proposed', 'abstained'].includes(result?.status);
 const counts = values => Object.fromEntries([...new Set(values)].sort().map(value => [value, values.filter(item => item === value).length]));
 const mean = values => values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(2)) : null;
 
-/** Production reducers only: never mint the fresh consensus receipt needed to route. */
+/** Production reducers only: the result is advisory and can never route. */
 export function reducePolicyShortlistReplayResponse(entry, arm, generated, identity) {
   const usage = { latencyMs: generated.latencyMs, promptTokens: generated.promptTokens, outputTokens: generated.outputTokens };
   if (generated.outputLimitReached || generated.contextLimitSuspected) return { ...usage,
@@ -31,7 +30,6 @@ export function reducePolicyShortlistReplayResponse(entry, arm, generated, ident
     providerId: 'ollama', model: identity.model, requestedMode: 'proposal' }) };
   const input = { contract, evidence, aiMatch, metadata: entry.metadata, policyResult: entry.policyResult, libraries: entry.libraries };
   const advisory = finalizePolicyCandidateAdjudication(input);
-  const consensus = assessPolicyCandidateConsensus(input);
   const learnedReview = entry.reviewPolicies ? assessLearnedEvidenceReview({ ...input,
     reviewEvidence: entry.reviewEvidence, policies: entry.reviewPolicies }) : null;
   const neighborFallback = entry.reviewPolicies && entry.neighborFallback ? assessInventoryNeighborFallback({ ...input,
@@ -42,7 +40,6 @@ export function reducePolicyShortlistReplayResponse(entry, arm, generated, ident
     .filter(field => typeof parsed.validation_errors === 'string' && parsed.validation_errors.includes(`[${field}]`));
   return { status: advisory.candidate_adjudication.statusId,
     destinationId: advisory.candidate_adjudication.proposedDestination?.library_id ?? null,
-    consensusEligible: consensus.eligible, consensusReason: consensus.reason,
     ...(learnedReview ? { learnedReview } : {}),
     ...(neighborFallback ? { neighborFallback } : {}),
     automaticRouteAllowed: safety.automatic_route_allowed,
@@ -52,8 +49,6 @@ export function reducePolicyShortlistReplayResponse(entry, arm, generated, ident
 
 function summarize(results) {
   return { finished: results.length, statuses: counts(results.map(result => result.status)),
-    consensusEligible: results.filter(result => result.consensusEligible).length,
-    consensusReasons: counts(results.flatMap(result => result.consensusReason ? [result.consensusReason] : [])),
     automaticRouteAllowed: results.filter(result => result.automaticRouteAllowed).length,
     blockingGates: counts(results.flatMap(result => result.blockingGates ?? [])),
     validationFields: counts(results.flatMap(result => result.validationFields ?? [])),
@@ -125,9 +120,7 @@ export async function runPolicyShortlistReplay(settings, { signal, onProgress = 
       changedShortlists: prepared.filter(entry => entry.changedShortlist).length,
       requestedGenerationCases: requested, calls, maximumCalls: requested * 2, reusedResults: reused,
       paired: { completed: pairs.length, valid: validPairs.length,
-        changedProposals: validPairs.filter(pair => pair.baseline.destinationId !== pair.protected.destinationId).length,
-        newlyConsensusEligible: validPairs.filter(pair => !pair.baseline.consensusEligible && pair.protected.consensusEligible).length,
-        lostConsensusEligibility: validPairs.filter(pair => pair.baseline.consensusEligible && !pair.protected.consensusEligible).length },
+        changedProposals: validPairs.filter(pair => pair.baseline.destinationId !== pair.protected.destinationId).length },
       arms: Object.entries(actual).map(([id, results]) => ({ id, ...summarize(results) })),
       effectiveOutcomes: ['baseline', 'protected'].map(id => ({ id, ...summarize(pairs.flatMap(pair => pair[id] ? [pair[id]] : [])) })),
       generation: identity ? { ...identity, responseContractVersion: CANDIDATE_ADJUDICATION_RESPONSE_VERSION,

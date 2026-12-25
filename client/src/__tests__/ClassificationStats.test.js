@@ -51,7 +51,12 @@ vi.mock('../composables/useSWR', () => ({
         completed_today: 9,
         failed: 1,
         success_rate: 90
-      }
+      },
+      withoutPolicyCandidate: [
+        { reason: 'no_qualifying_evaluations', count: 12, last_30d: 5 },
+        { reason: 'policy_result_missing', count: 1, last_30d: 0 },
+        { reason: 'added_later', count: 2, last_30d: 2 }
+      ]
     }),
     isLoading: ref(false),
     isStale: ref(false),
@@ -243,6 +248,17 @@ describe('ClassificationStats.vue', () => {
     expect(wrapper.text()).toContain('40.0% matured')
     expect(wrapper.text()).toContain('6 multi-step outcome paths')
     expect(wrapper.text()).toContain('-25.0%')
+  })
+
+  it('shows how many requests no policy could answer, by reason', async () => {
+    const wrapper = mount(ClassificationStats)
+    await flushPromises()
+
+    const card = wrapper.find('[data-testid="without-policy-candidate"]').text()
+    expect(card).toMatch(/No policy matched the item\s*12\s*\(5 in the last 30 days\)/)
+    expect(card).toMatch(/Policy evaluation returned no result\s*1\s*\(0 in the last 30 days\)/)
+    expect(card).toMatch(/Reason not recorded\s*2\s*\(2 in the last 30 days\)/)
+    expect(card).not.toContain('Every request had at least one policy match')
   })
 
   it('refetches evaluation when the window changes', async () => {

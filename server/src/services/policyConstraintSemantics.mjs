@@ -10,8 +10,10 @@
 
 import { normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
 import { mergePresetSignals, normalizeSignalConfig } from '../utils/policySignals.mjs';
+import { compareRatingToLimit, matchRatingList, RATING_COMPARISON_IDS } from '../utils/ageRatings.mjs';
+import { GENRE_MATCH_IDS, readItemGenres } from '../utils/tmdbGenres.mjs';
+import { checkGenreRequirement, createGenreMatcher, GENRE_REQUIREMENT_IDS } from './policyGenreRules.mjs';
 import {
-  getCertificationOrder,
   keywordMatchesTerm,
   parseFiniteNumber,
 } from './policyEngineUtils.mjs';
@@ -31,7 +33,8 @@ export const POLICY_CONSTRAINT_OUTCOMES = Object.freeze({
 const STRICT_ALIASES = new Set(['strict', 'hard', 'required', 'require', 'exclude', 'block']);
 const ADVISORY_ALIASES = new Set(['advisory', 'soft', 'score', 'scoring', 'boost']);
 
-const LIST_SIGNAL_TYPES = new Set(['genres', 'keywords', 'studios', 'language']);
+const LIST_SIGNAL_TYPES = new Set(['studios', 'language']);
+const GENRES_NOT_CHECKABLE_REASON = 'genres_not_checkable';
 
 function asList(value) {
   return Array.isArray(value) ? value.filter(item => item !== null && item !== undefined) : [];
@@ -96,14 +99,6 @@ function buildResult(signalType, mode, outcome, details = {}) {
 }
 
 function getItemListForSignal(signalType, item = {}) {
-  if (signalType === 'genres') {
-    return normalizeMetadataListLower(item.genres);
-  }
-
-  if (signalType === 'keywords') {
-    return normalizeMetadataListLower(item.keywords);
-  }
-
   if (signalType === 'studios') {
     const studios = item.studios || item.production_companies || [];
     let parsed = studios;
@@ -177,6 +172,53 @@ function evaluateListConstraint(signalType, config, item, mode) {
     expected: { require_all: requireAll, require_any: requireAny, exclude },
     actual: values,
   });
+}
+
+/**
+ * Hard genre limits. A combined TV genre meets a requirement for one of its
+ * parts, but leaves an exclusion undecided: the title may be the other part.
+ * Only a required list TMDB can never answer for the media type does not apply.
+ */
+function evaluateGenreConstraint(config, item, mode) {
+  const requireAll = normalizeList(config.require_all);
+  const requireAny = normalizeList(config.require_any);
+  const exclude = normalizeList(config.exclude);
+  const itemGenres = readItemGenres(item);
+  const result = (outcome, reasonCode, expected) =>
+    buildResult('genres', mode, outcome, { reasonCode, expected, actual: itemGenres.names });
+
+  if (!hasValues(requireAll) && !hasValues(requireAny) && !hasValues(exclude)) {
+    return buildResult('genres', mode, POLICY_CONSTRAINT_OUTCOMES.NOT_APPLICABLE);
+  }
+
+  const matchGenre = createGenreMatcher(item);
+  const requirements = [
+    { terms: requireAll, all: true, reasonCode: 'genres_require_all_mismatch', expected: { require_all: requireAll } },
+    { terms: requireAny, all: false, reasonCode: 'genres_require_any_mismatch', expected: { require_any: requireAny } },
+  ].filter(({ terms }) => hasValues(terms))
+    .map(requirement => ({ ...requirement, answer: checkGenreRequirement(requirement.terms, matchGenre, requirement) }));
+  const excluded = exclude.map(matchGenre);
+
+  const failed = requirements.find(({ answer }) => answer === GENRE_REQUIREMENT_IDS.NOT_MET);
+  if (failed) {
+    return result(POLICY_CONSTRAINT_OUTCOMES.FAIL, failed.reasonCode, failed.expected);
+  }
+  if (excluded.includes(GENRE_MATCH_IDS.MATCH)) {
+    return result(POLICY_CONSTRAINT_OUTCOMES.FAIL, 'genres_excluded', { exclude });
+  }
+
+  const expected = { require_all: requireAll, require_any: requireAny, exclude };
+  // An unread genre of the title may be the excluded one, whatever either is called.
+  const exclusionUnclear = excluded.includes(GENRE_MATCH_IDS.WIDER) || (hasValues(exclude) && !itemGenres.complete);
+  if (exclusionUnclear || requirements.some(({ answer }) =>
+    answer === GENRE_REQUIREMENT_IDS.UNKNOWN || answer === GENRE_REQUIREMENT_IDS.NOT_RECOGNIZED)) {
+    return result(POLICY_CONSTRAINT_OUTCOMES.UNKNOWN,
+      hasValues(itemGenres.names) ? 'genres_unresolved' : 'genres_missing', expected);
+  }
+
+  return requirements.some(({ answer }) => answer === GENRE_REQUIREMENT_IDS.NOT_CHECKABLE)
+    ? result(POLICY_CONSTRAINT_OUTCOMES.NOT_APPLICABLE, GENRES_NOT_CHECKABLE_REASON, expected)
+    : result(POLICY_CONSTRAINT_OUTCOMES.PASS, null, expected);
 }
 
 function evaluateKeywordConstraint(config, item, mode) {
@@ -268,6 +310,27 @@ function evaluateMediaTypeConstraint(config, item, mode) {
   });
 }
 
+/** How a hard rating limit reads a comparison; null means the limit sets nothing. */
+function checkRatingLimit({ mode, include, exclude, max }, item) {
+  if (mode === 'include' && hasValues(include)) {
+    return { comparison: matchRatingList(item, include),
+      failedBy: RATING_COMPARISON_IDS.NONE, reasonCode: 'certification_include_mismatch', expected: { include } };
+  }
+  if (mode === 'exclude' && hasValues(exclude)) {
+    return { comparison: matchRatingList(item, exclude),
+      failedBy: RATING_COMPARISON_IDS.MATCH, reasonCode: 'certification_excluded', expected: { exclude } };
+  }
+  if (mode === 'max' && max) {
+    return { comparison: compareRatingToLimit(item, max),
+      failedBy: RATING_COMPARISON_IDS.ABOVE, reasonCode: 'certification_above_max', expected: { max } };
+  }
+  return null;
+}
+
+/**
+ * Hard rating limits. A rating that cannot be compared stays unknown: it must
+ * neither pass a limit that keeps titles out nor count as breaking it.
+ */
 function evaluateCertificationConstraint(config, item, mode) {
   const actual = String(item.certification || '').trim().toUpperCase();
   const include = asList(config.include).map(value => String(value).trim().toUpperCase()).filter(Boolean);
@@ -286,32 +349,20 @@ function evaluateCertificationConstraint(config, item, mode) {
     });
   }
 
-  if (config.mode === 'include' && hasValues(include) && !include.includes(actual)) {
+  const limit = checkRatingLimit({ mode: config.mode, include, exclude, max }, item);
+  if (limit && limit.comparison === limit.failedBy) {
     return buildResult('certifications', mode, POLICY_CONSTRAINT_OUTCOMES.FAIL, {
-      reasonCode: 'certification_include_mismatch',
-      expected: { include },
+      reasonCode: limit.reasonCode,
+      expected: limit.expected,
       actual,
     });
   }
-
-  if (config.mode === 'exclude' && exclude.includes(actual)) {
-    return buildResult('certifications', mode, POLICY_CONSTRAINT_OUTCOMES.FAIL, {
-      reasonCode: 'certification_excluded',
-      expected: { exclude },
+  if (limit?.comparison === RATING_COMPARISON_IDS.UNKNOWN) {
+    return buildResult('certifications', mode, POLICY_CONSTRAINT_OUTCOMES.UNKNOWN, {
+      reasonCode: 'certification_unresolved',
+      expected: { mode: config.mode, include, exclude, max },
       actual,
     });
-  }
-
-  if (config.mode === 'max' && max) {
-    const order = getCertificationOrder(max);
-    const actualOrder = getCertificationOrder(actual);
-    if (order && actualOrder && order === actualOrder && order.indexOf(actual) > order.indexOf(max)) {
-      return buildResult('certifications', mode, POLICY_CONSTRAINT_OUTCOMES.FAIL, {
-        reasonCode: 'certification_above_max',
-        expected: { max },
-        actual,
-      });
-    }
   }
 
   return buildResult('certifications', mode, POLICY_CONSTRAINT_OUTCOMES.PASS, {
@@ -431,6 +482,10 @@ export function evaluateSignalConstraint(signalType, rawConfig, item = {}) {
     return buildResult(signalType, mode, POLICY_CONSTRAINT_OUTCOMES.NOT_APPLICABLE);
   }
 
+  if (signalType === 'genres') {
+    return evaluateGenreConstraint(config, item, mode);
+  }
+
   if (signalType === 'keywords') {
     return evaluateKeywordConstraint(config, item, mode);
   }
@@ -478,6 +533,7 @@ export function evaluatePolicyConstraints(policy = {}, item = {}) {
   const conflicts = evaluations.filter(evaluation => evaluation.outcome === POLICY_CONSTRAINT_OUTCOMES.FAIL);
   const unknown = evaluations.filter(evaluation => evaluation.outcome === POLICY_CONSTRAINT_OUTCOMES.UNKNOWN);
   const passed = evaluations.filter(evaluation => evaluation.outcome === POLICY_CONSTRAINT_OUTCOMES.PASS);
+  const notCheckable = evaluations.filter(evaluation => evaluation.reason_code === GENRES_NOT_CHECKABLE_REASON);
 
   return {
     schema_version: 1,
@@ -487,6 +543,7 @@ export function evaluatePolicyConstraints(policy = {}, item = {}) {
     evaluated_count: evaluations.length,
     passed_count: passed.length,
     unknown_count: unknown.length,
+    not_checkable_count: notCheckable.length,
     conflict_count: conflicts.length,
     conflicts,
     unknown,

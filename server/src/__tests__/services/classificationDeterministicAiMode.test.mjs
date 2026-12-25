@@ -84,6 +84,13 @@ describe('classificationDeterministicAiMode', () => {
       CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.NO_POLICY_CANDIDATE,
     ],
     [
+      'asks the operator when a required policy result is missing',
+      { policyResult: null, libraries, policyResultRequired: true },
+      CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS.ABSTAIN,
+      false,
+      CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_RESULT_MISSING,
+    ],
+    [
       'skips AI for deterministic auto classification even without ranked diagnostics',
       { policyResult: policyResult({ action: 'auto_classify', ranked: [] }), libraries },
       CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS.SKIP,

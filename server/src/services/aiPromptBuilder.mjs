@@ -44,7 +44,7 @@ export class AIPromptBuilder {
     }
 
     registerDefaultFormatters() {
-        this.register('media_item', (data) => this.formatMediaItem(data));
+        this.register('media_item', (data, context) => this.formatMediaItem(data, context));
         this.register('library_profile', (data) => this.formatLibraryProfile(data));
         this.register('policy_engine', (data) => this.formatPolicySignals(data));
         this.register('candidate_adjudication', (data) => this.formatCandidateAdjudication(data));
@@ -85,7 +85,7 @@ export class AIPromptBuilder {
                 continue;
             }
 
-            const formatted = await formatter(sectionData);
+            const formatted = await formatter(sectionData, context);
             if (formatted) {
                 sections.push(formatted);
             }
@@ -98,8 +98,8 @@ export class AIPromptBuilder {
         return _getSectionData(sectionType, context, mode);
     }
 
-    formatMediaItem(item) {
-        return _formatMediaItem(item, { parseArrayFn: (v) => this.parseArray(v) });
+    formatMediaItem(item, { includeContentCategories } = {}) {
+        return _formatMediaItem(item, { parseArrayFn: (v) => this.parseArray(v), includeContentCategories });
     }
 
     formatLibraryProfile(data) {

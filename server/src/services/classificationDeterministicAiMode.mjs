@@ -22,6 +22,7 @@ export const CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS = Object.freeze({
 export const CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS = Object.freeze({
   NO_POLICY_CANDIDATE: 'no_policy_candidate',
   POLICY_EVALUATION_FAILED: 'policy_evaluation_failed',
+  POLICY_RESULT_MISSING: 'policy_result_missing',
   POLICY_AUTO: 'policy_auto',
   UNIQUE_REVIEW_CANDIDATE: 'unique_review_candidate',
   CANDIDATE_ADJUDICATION_READY: 'candidate_adjudication_ready',
@@ -71,11 +72,14 @@ function buildDecision({ mode, shouldInvoke, reasonCode, policyAction, candidate
 /**
  * Resolves the only AI mode allowed for a server-owned policy outcome. The
  * policy engine remains the authority for every destination and route.
+ * With policyResultRequired, a missing result is a failure the operator must
+ * see, not permission to ask a model for a destination.
  */
 export function resolveDeterministicOutcomeAiMode({
   policyResult = null,
   libraries = [],
   policyEvaluationFailed = false,
+  policyResultRequired = false,
   candidateAdjudication = null,
 } = {}) {
   const ranked = getRankedCandidates(policyResult);
@@ -113,6 +117,16 @@ export function resolveDeterministicOutcomeAiMode({
   }
 
   if (ranked.length === 0 && !policyAction) {
+    if (policyResultRequired) {
+      return buildDecision({
+        mode: CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS.ABSTAIN,
+        shouldInvoke: false,
+        reasonCode: CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_RESULT_MISSING,
+        policyAction,
+        candidateCount: 0,
+      });
+    }
+
     return buildDecision({
       mode: CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS.CLASSIFY,
       shouldInvoke: true,
@@ -157,8 +171,8 @@ export function resolveDeterministicOutcomeAiMode({
   }
 
   if (policyAction === 'manual') {
-    // A soft evidence review may be compared, but its hold remains until the
-    // existing learned-evidence service and final routing gate authorize it.
+    // A soft evidence review may be compared, but its hold remains: the
+    // comparison only advises the operator who decides.
     if (policyResult?.decisionDiagnostics?.requires_manual_review === true &&
         !isLearnedEvidenceSoftReview(policyResult.decisionDiagnostics.reason_code)) {
       return buildDecision({
@@ -229,6 +243,13 @@ export function resolveDeterministicOutcomeAiMode({
   });
 }
 
+const ABSTENTION_REASONS = Object.freeze({
+  [CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_EVALUATION_FAILED]:
+    'Policy evaluation did not complete, so an operator decision is required.',
+  [CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_RESULT_MISSING]:
+    'Policy evaluation returned no result, so an operator decision is required.',
+});
+
 export function buildDeterministicOutcomeAiAbstentionResult({
   policyResult = null,
   libraries = [],
@@ -245,9 +266,8 @@ export function buildDeterministicOutcomeAiAbstentionResult({
     library,
     confidence: Number.isFinite(confidence) ? confidence : 0,
     method: 'policy_engine',
-    reason: aiModeDecision?.reasonCode === CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_EVALUATION_FAILED
-      ? 'Policy evaluation did not complete, so an operator decision is required.'
-      : 'AI abstained because the deterministic policy outcome requires an operator decision.',
+    reason: ABSTENTION_REASONS[aiModeDecision?.reasonCode]
+      || 'AI abstained because the deterministic policy outcome requires an operator decision.',
     needs_clarification: true,
     libraries,
     signalContext,

@@ -10,11 +10,17 @@
 import { createLogger } from '../utils/logger.mjs';
 import { normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
 import { signalCanEstablishIdentity } from '../utils/policySignals.mjs';
+import { compareRatingToLimit, matchRatingList, RATING_COMPARISON_IDS } from '../utils/ageRatings.mjs';
+import { GENRE_MATCH_IDS } from '../utils/tmdbGenres.mjs';
 import { policyExclusionService } from './policyExclusionService.mjs';
 import {
+    checkGenreRequirement,
+    createGenreMatcher,
+    GENRE_REQUIREMENT_IDS,
+    isGenrePresent,
+} from './policyGenreRules.mjs';
+import {
     parseFiniteNumber,
-    hasConfiguredList,
-    getCertificationOrder,
     keywordMatchesTerm
 } from './policyEngineUtils.mjs';
 
@@ -30,77 +36,61 @@ function withScoreFallback(scoringFn) {
     };
 }
 
-export const scoreCertification = withScoreFallback(function scoreCertification(config, item) {
-    const cert = item.certification?.toUpperCase();
-    if (!cert) return 0;
+// A rating nobody can read is neutral: neither a match nor a mismatch.
+const RATING_LIST_SCORES = Object.freeze({
+    [RATING_COMPARISON_IDS.MATCH]: 100,
+    [RATING_COMPARISON_IDS.NONE]: 0,
+    [RATING_COMPARISON_IDS.UNKNOWN]: 50,
+});
+const RATING_LIMIT_SCORES = Object.freeze({
+    [RATING_COMPARISON_IDS.WITHIN]: 100,
+    [RATING_COMPARISON_IDS.ABOVE]: 0,
+    [RATING_COMPARISON_IDS.UNKNOWN]: 50,
+});
 
+export const scoreCertification = withScoreFallback(function scoreCertification(config, item) {
     if (config.mode === 'include') {
-        const included = (config.include || []).map(c => c.toUpperCase());
-        return included.includes(cert) ? 100 : 0;
+        return RATING_LIST_SCORES[matchRatingList(item, config.include || [])];
     }
 
     if (config.mode === 'exclude') {
-        const excluded = (config.exclude || []).map(c => c.toUpperCase());
-        return excluded.includes(cert) ? 0 : 100;
+        return 100 - RATING_LIST_SCORES[matchRatingList(item, config.exclude || [])];
     }
 
     if (config.mode === 'max') {
-        const maxCert = config.max?.toUpperCase();
-        const maxOrder = getCertificationOrder(maxCert);
-        const itemOrder = getCertificationOrder(cert);
-        
-        if (!maxOrder || !itemOrder || maxOrder !== itemOrder) return 50;
-
-        const maxIndex = maxOrder.indexOf(maxCert);
-        const itemIndex = itemOrder.indexOf(cert);
-        return itemIndex <= maxIndex ? 100 : 0;
+        return RATING_LIMIT_SCORES[compareRatingToLimit(item, config.max)];
     }
 
     return 0;
 });
 
 export const scoreGenres = withScoreFallback(function scoreGenres(config, item) {
-    const genres = normalizeMetadataListLower(item.genres);
-    if (genres.length === 0) {
-        return hasConfiguredList(config.require_all) || hasConfiguredList(config.require_any)
-            ? 0
-            : 50;
-    }
-
+    const matchGenre = createGenreMatcher(item);
+    const requirements = [
+        { terms: config.require_all || [], all: true, metScore: 100 },
+        { terms: config.require_any || [], all: false, metScore: 80 },
+    ].filter(({ terms }) => terms.length > 0)
+        .map(({ terms, all, metScore }) => ({ metScore, result: checkGenreRequirement(terms, matchGenre, { all }) }));
     let score = 50;
 
-    if (config.require_all && config.require_all.length > 0) {
-        const allPresent = config.require_all.every(g => 
-            genres.includes(g.toLowerCase())
-        );
-        if (!allPresent) return 0;
-        score = 100;
-    }
-
-    if (config.require_any && config.require_any.length > 0) {
-        const anyPresent = config.require_any.some(g => 
-            genres.includes(g.toLowerCase())
-        );
-        if (!anyPresent) return 0;
-        score = Math.max(score, 80);
+    for (const { result, metScore } of requirements) {
+        if (result === GENRE_REQUIREMENT_IDS.NOT_MET || result === GENRE_REQUIREMENT_IDS.NOT_RECOGNIZED) return 0;
+        if (result === GENRE_REQUIREMENT_IDS.MET) score = Math.max(score, metScore);
     }
 
     if (config.prefer && config.prefer.length > 0) {
-        const matchCount = config.prefer.filter(g => 
-            genres.includes(g.toLowerCase())
-        ).length;
+        const matchCount = config.prefer.filter(g => isGenrePresent(matchGenre(g))).length;
         const matchPercent = matchCount / config.prefer.length;
         score = Math.max(score, 50 + (matchPercent * 30));
     }
 
     if (config.exclude && config.exclude.length > 0) {
-        const hasExcluded = config.exclude.some(g => 
-            genres.includes(g.toLowerCase())
-        );
+        const hasExcluded = config.exclude.some(g => matchGenre(g) === GENRE_MATCH_IDS.MATCH);
         if (hasExcluded) return 0;
     }
 
-    return score;
+    // Genres that could not be read or checked cannot confirm the rule, whatever else matched.
+    return requirements.every(({ result }) => result === GENRE_REQUIREMENT_IDS.MET) ? score : 50;
 });
 
 export const scoreKeywords = withScoreFallback(function scoreKeywords(config, item) {

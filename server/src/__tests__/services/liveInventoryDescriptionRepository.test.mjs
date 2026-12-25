@@ -4,13 +4,12 @@ import { expect, jest, test } from '@jest/globals';
 import { createLiveInventoryDescriptionRepository, LIVE_INVENTORY_DESCRIPTION_RANK_SQL,
   LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL as INVENTORY_DESCRIPTION_CORPUS_SQL } from '../../services/liveInventoryDescriptionRepository.mjs';
 import { INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from '../../services/inventoryDescriptionRefreshRepository.mjs';
-import { LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL } from '../../services/liveInventoryDescriptionCorpus.mjs';
 const hash = text => createHash('sha256').update(text).digest('hex');
 const identity = { provider: 'ollama', model: 'test:latest', digest: 'a'.repeat(64), dimensions: 2 };
 const request = { key: 'movie:90', mediaType: 'movie', libraryIds: [1, 2], hash: hash('Query') };
 const row = (id, library, overview, media = 'movie') => ({ tmdb_id: id, library_id: library, overview, media_type: media });
 function setup(rows = [], ranked = [], retrieveContext) {
-  const query = jest.fn(async (sql, parameters) => ({ rows: [INVENTORY_DESCRIPTION_CORPUS_SQL, LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL].includes(sql) ? rows.filter(row => row.media_type === parameters[1])
+  const query = jest.fn(async (sql, parameters) => ({ rows: sql === INVENTORY_DESCRIPTION_CORPUS_SQL ? rows.filter(row => row.media_type === parameters[1])
     : sql === LIVE_INVENTORY_DESCRIPTION_RANK_SQL ? ranked : [] }));
   const repository = createLiveInventoryDescriptionRepository({ withTransaction: async callback => callback({ query }), retrieveContext });
   return { query, repository, retrieve: (signal, input = request) => repository.retrieve({ request: input, identity, vector: [1, 0], signal }) };
@@ -99,23 +98,6 @@ test('changed incoming synopsis holds out old and conflicting stored copies from
   expect(query.mock.calls.some(([sql]) => sql === LIVE_INVENTORY_DESCRIPTION_RANK_SQL)).toBe(false);
 });
 
-test('selected-library baseline is internal and shares the read-only snapshot', async () => {
-  const { retrieve, query } = setup([row(1, 1, 'A')]);
-  const result = await retrieve(undefined, { ...request, matchLibraryId: 1 });
-  expect(result[0].matchBaseline).toMatchObject({ libraryId: 1, status: 'sparse' });
-  expect(result[1].matchBaseline).toBeUndefined();
-  expect(query.mock.calls.filter(([sql]) => sql.includes('ISOLATION LEVEL'))).toHaveLength(1);
-});
-
-test('both calibration readers use the existing transaction and an incomplete cache remains neutral', async () => {
-  const rows = [1, 2].flatMap(library => Array.from({ length: 80 }, (_, i) => row(library * 100 + i, library, `Sample ${library}:${i}`)));
-  const { retrieve, query } = setup(rows);
-  const result = await retrieve(undefined, { ...request, matchLibraryId: 1, neighborCalibration: true });
-  expect(result[0].neighborCalibration).toMatchObject({ status: 'incomplete', candidates: [] });
-  expect(query.mock.calls.filter(([sql]) => sql.includes('embedding::text')).length).toBeGreaterThanOrEqual(2);
-  expect(query.mock.calls.filter(([sql]) => sql.includes('ISOLATION LEVEL'))).toHaveLength(1);
-});
-
 test('profile-only reads reuse fitting but refresh from a new read-only snapshot each time', async () => {
   const rows = [row(1, 1, 'A'), row(2, 2, 'B')];
   rows[0].genres = ['documentary']; rows[1].genres = ['comedy'];
@@ -129,28 +111,26 @@ test('profile-only reads reuse fitting but refresh from a new read-only snapshot
   expect(first.get(1).relativeFit).toBeGreaterThan(0);
 });
 
-test('single SQL snapshot closes before vector decoding, both calibration fits, learned profiles and optional context', async () => {
+test('single SQL snapshot closes before learned profiles and optional context', async () => {
   let open = false, commits = 0;
   const rows = [1, 2].flatMap(library => Array.from({ length: 80 }, (_, i) => ({
     ...row(library * 100 + i, library, `Sample ${library}:${i}`), genres: ['test'],
   })));
   const modelCache = { get: jest.fn(() => { expect(open).toBe(false); return undefined; }),
     set: jest.fn(() => { expect(open).toBe(false); }) };
-  const query = jest.fn(async (sql, params) => {
+  const query = jest.fn(async sql => {
     expect(open).toBe(true);
-    if ([INVENTORY_DESCRIPTION_CORPUS_SQL, LIVE_INVENTORY_DESCRIPTION_CALIBRATION_SQL].includes(sql)) return { rows };
-    if (sql.includes('embedding::text')) return { rows: params[4].map(description_hash => ({ description_hash,
-      get embedding() { expect(open).toBe(false); return '[1,0]'; } })) };
+    if (sql === INVENTORY_DESCRIPTION_CORPUS_SQL) return { rows };
     return { rows: [] };
   });
   const retrieveContext = jest.fn(async () => { expect(open).toBe(false); return null; });
   const repository = createLiveInventoryDescriptionRepository({
     withTransaction: async callback => { open = true; try { return await callback({ query }); } finally { open = false; commits++; } },
-    profileCache: modelCache, baselineCache: modelCache, neighborCache: modelCache, retrieveContext,
+    profileCache: modelCache, retrieveContext,
   });
   const input = { ...request, queryMetadata: { genres: ['test'] } };
-  await repository.retrieve({ request: { ...input, matchLibraryId: 1, neighborCalibration: true }, identity, vector: [1, 0] });
-  expect(commits).toBe(1); expect(modelCache.get).toHaveBeenCalledTimes(3);
+  await repository.retrieve({ request: input, identity, vector: [1, 0] });
+  expect(commits).toBe(1); expect(modelCache.get).toHaveBeenCalledTimes(1);
   await repository.retrieve({ request: { ...input, contextConfigKey: 'config' }, identity, vector: [1, 0] });
   expect(commits).toBe(2); expect(retrieveContext).toHaveBeenCalledTimes(1);
   await repository.readLearnedProfiles({ request: input }); expect(commits).toBe(3);

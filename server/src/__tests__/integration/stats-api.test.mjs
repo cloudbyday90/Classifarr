@@ -250,6 +250,59 @@ describe('Stats API Integration Tests', () => {
         });
     });
 
+    describe('GET /api/stats/detailed', () => {
+        it('counts requests without a policy candidate by the reason the policy evaluation recorded', async () => {
+            const insert = async (tmdbId, mode, captureReason, age = '1 day') => {
+                const { rows } = await db.query(`
+                    INSERT INTO classification_history (tmdb_id, media_type, title, confidence, method, status, metadata, created_at)
+                    VALUES ($1, 'movie', 'Private request', 0, 'policy_engine', 'awaiting_decision', $2, CURRENT_TIMESTAMP - $3::interval)
+                    RETURNING id`,
+                [tmdbId, JSON.stringify({ classification_details: { deterministic_ai_mode: {
+                    version: 'classification.deterministic_ai_mode.v1', mode: 'abstain', invoked: false,
+                    reason_code: 'invalid_policy_destination', policy_action: 'manual', candidate_count: 0, ...mode,
+                } } }), age]);
+                if (captureReason) {
+                    await db.query(`
+                        INSERT INTO classification_policy_evaluation_captures
+                            (classification_id, media_type, identity_key, observed_at, expires_at, reason_id, payload)
+                        SELECT $1, 'movie', 'movie:' || $2::text, observed, observed + INTERVAL '720 hours', $3::text,
+                            CASE WHEN $3::text = 'complete' THEN '{}'::jsonb END
+                        FROM (SELECT date_trunc('milliseconds', CURRENT_TIMESTAMP) AS observed) clock`,
+                    [rows[0].id, tmdbId, captureReason]);
+                }
+                return rows[0].id;
+            };
+            const ids = [
+                await insert(21001, {}, 'no_active_policies'),
+                await insert(21002, {}, 'no_active_policies', '40 days'),
+                await insert(21003, {}, 'no_compatible_policies'),
+                await insert(21004, {}, 'complete'),
+                await insert(21005, {}, null),
+                await insert(21006, { reason_code: 'policy_result_missing', policy_action: null }, null),
+                // Not part of the count: ranked candidates, or a policy that chose an unavailable library.
+                await insert(21007, { candidate_count: 2 }, 'complete'),
+                await insert(21008, { policy_action: 'auto_classify' }, 'complete'),
+                await insert(21009, { reason_code: 'policy_evaluation_failed' }, null),
+            ];
+            try {
+                const res = await request(app)
+                    .get('/api/stats/detailed')
+                    .set('Authorization', `Bearer ${testToken}`)
+                    .expect(200);
+
+                expect(res.body.withoutPolicyCandidate).toEqual([
+                    { reason: 'no_active_policies', count: 2, last_30d: 1 },
+                    { reason: 'no_compatible_policies', count: 1, last_30d: 1 },
+                    { reason: 'no_qualifying_evaluations', count: 1, last_30d: 1 },
+                    { reason: 'not_recorded', count: 1, last_30d: 1 },
+                    { reason: 'policy_result_missing', count: 1, last_30d: 1 },
+                ]);
+            } finally {
+                await db.query('DELETE FROM classification_history WHERE id = ANY($1)', [ids]);
+            }
+        });
+    });
+
     describe('GET /api/stats/candidate-bound-verification', () => {
         it('should return only the authenticated aggregate verification report', async () => {
             const res = await request(app)

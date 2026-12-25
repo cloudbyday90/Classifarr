@@ -5,18 +5,17 @@ import { reducePolicyShortlistReplayResponse } from '../../services/policyShortl
 import { buildFreshPolicyReport } from '../../services/freshInventoryPolicyReport.mjs';
 import { learnedReviewFixture } from '../fixtures/learnedEvidenceReviewFixture.mjs';
 
-const row = (wouldResolve, consensusEligible, destinationId = 2) => ({
+const row = (wouldResolve, destinationId = 2) => ({
   sample: { observedLibraryIds: [2] }, prepared: { policyResult: { ranked: [{ library_id: 1 }] } },
-  generated: { destinationId, consensusEligible, learnedReview: { version: 'learned_evidence_review_v1',
+  generated: { destinationId, learnedReview: { version: 'learned_evidence_review_v1',
     wouldResolve, reason: wouldResolve ? 'learned_evidence_agrees' : 'neighbors_disagree' } },
 });
 
-test('reports added, lost and overlapping eligibility without calling placement agreement accuracy', () => {
-  const report = summarizeLearnedEvidenceReviews([row(true, true), row(true, false), row(true, false, 1),
-    row(false, true), row(false, false), { sample: {}, prepared: {}, generated: { status: 'failed' } }, { prepared: {} }]);
+test('reports resolved and retained reviews without calling placement agreement accuracy', () => {
+  const report = summarizeLearnedEvidenceReviews([row(true), row(true), row(true, 1),
+    row(false), row(false), { sample: {}, prepared: {}, generated: { status: 'failed' } }, { prepared: {} }]);
   expect(report).toEqual({ version: 'learned_evidence_review_v1', evaluated: 5, wouldResolve: 3, wouldRetainReview: 2,
-    placementAgreement: 2, placementDisagreement: 1, additionalResolutions: 2,
-    additionalPlacementAgreement: 1, additionalPlacementDisagreement: 1, baselineOnly: 1, both: 1,
+    placementAgreement: 2, placementDisagreement: 1,
     policyLeaderDisagreement: 2, reasons: { learned_evidence_agrees: 3, neighbors_disagree: 2 },
     calibrated: false, livePromotionAllowed: false });
   expect(summarizeLearnedEvidenceReviews([])).toMatchObject({ evaluated: 0, wouldResolve: 0, reasons: {} });
@@ -28,7 +27,7 @@ test('paired reducers reuse the exact same parsed proposal and never serialize p
     arms: { protected: { contract: input.contract, evidence: input.evidence } } };
   const reduced = reducePolicyShortlistReplayResponse(entry, 'protected',
     { response: '{"decision":"PROPOSE","library_number":2}', latencyMs: 5, promptTokens: 100, outputTokens: 8 }, { model: 'test:latest' });
-  expect(reduced).toMatchObject({ status: 'proposed', destinationId: 2, consensusEligible: false, automaticRouteAllowed: false,
+  expect(reduced).toMatchObject({ status: 'proposed', destinationId: 2, automaticRouteAllowed: false,
     learnedReview: { wouldResolve: true, automaticRouteAllowed: false }, latencyMs: 5 });
   const serialized = JSON.stringify(reduced);
   for (const privateValue of ['Example', 'Library', 'description', 'ranked', 'policy_constraints']) expect(serialized).not.toContain(privateValue);

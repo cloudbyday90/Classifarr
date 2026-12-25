@@ -297,7 +297,7 @@ describe('enrichWithTMDB', () => {
     describe('movie path', () => {
         test('returns shaped metadata with Director from credits.crew', async () => {
             tmdbService.getMovieDetails.mockResolvedValue(MOVIE_DETAILS_FIXTURE);
-            tmdbService.getCertification.mockResolvedValue('PG-13');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'PG-13', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(12345, 'movie');
 
@@ -316,6 +316,21 @@ describe('enrichWithTMDB', () => {
             expect(result.production_companies).toEqual([{ id: 1, name: 'Warner Bros.' }]);
         });
 
+        test('carries the genre IDs and the country of the rating', async () => {
+            tmdbService.getMovieDetails.mockResolvedValue({ ...MOVIE_DETAILS_FIXTURE, genres: [{ id: 28, name: 'Action' }, { id: 80, name: 'Crime' }] });
+            tmdbService.getCertification.mockResolvedValue({ certification: '16', country: 'DE' });
+            expect(await classificationMetadataService.enrichWithTMDB(1, 'movie')).toMatchObject({
+                genres: ['Action', 'Crime'], genre_ids: [28, 80], certification: '16', certification_country: 'DE',
+            });
+        });
+
+        test('names no country when TMDB has no rating', async () => {
+            tmdbService.getMovieDetails.mockResolvedValue(MOVIE_DETAILS_FIXTURE);
+            tmdbService.getCertification.mockResolvedValue({ certification: 'NR', country: null });
+            const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
+            expect(result.certification).toBe('NR');
+            expect(result).not.toHaveProperty('certification_country');
+        });
         test('returns null director_name when no Director credit present', async () => {
             const fixture = {
                 ...MOVIE_DETAILS_FIXTURE,
@@ -325,7 +340,7 @@ describe('enrichWithTMDB', () => {
                 }
             };
             tmdbService.getMovieDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('R');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'R', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
             expect(result.director_name).toBeNull();
@@ -337,7 +352,7 @@ describe('enrichWithTMDB', () => {
                 keywords: { results: [{ name: 'heist' }, { name: 'thriller' }] }
             };
             tmdbService.getMovieDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('R');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'R', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
             expect(result.keywords).toEqual(['heist', 'thriller']);
@@ -346,7 +361,7 @@ describe('enrichWithTMDB', () => {
         test('defaults to empty array when no keywords object', async () => {
             const fixture = { ...MOVIE_DETAILS_FIXTURE, keywords: null };
             tmdbService.getMovieDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('NR');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'NR', country: null });
 
             const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
             expect(result.keywords).toEqual([]);
@@ -361,7 +376,7 @@ describe('enrichWithTMDB', () => {
                 }
             };
             tmdbService.getMovieDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('PG');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'PG', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
             expect(result.cast).toHaveLength(10);
@@ -370,7 +385,7 @@ describe('enrichWithTMDB', () => {
         test('sets belongs_to_collection to null when absent', async () => {
             const fixture = { ...MOVIE_DETAILS_FIXTURE, belongs_to_collection: undefined };
             tmdbService.getMovieDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('PG');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'PG', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(1, 'movie');
             expect(result.belongs_to_collection).toBeNull();
@@ -380,7 +395,7 @@ describe('enrichWithTMDB', () => {
     describe('TV path', () => {
         test('returns shaped metadata using name/first_air_date and created_by showrunner', async () => {
             tmdbService.getTVDetails.mockResolvedValue(TV_DETAILS_FIXTURE);
-            tmdbService.getCertification.mockResolvedValue('TV-MA');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'TV-MA', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(99, 'tv');
 
@@ -395,7 +410,7 @@ describe('enrichWithTMDB', () => {
         test('returns null director_name when created_by is empty', async () => {
             const fixture = { ...TV_DETAILS_FIXTURE, created_by: [] };
             tmdbService.getTVDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('TV-14');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'TV-14', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(99, 'tv');
             expect(result.director_name).toBeNull();
@@ -405,7 +420,7 @@ describe('enrichWithTMDB', () => {
             const fixture = { ...TV_DETAILS_FIXTURE };
             delete fixture.created_by;
             tmdbService.getTVDetails.mockResolvedValue(fixture);
-            tmdbService.getCertification.mockResolvedValue('TV-14');
+            tmdbService.getCertification.mockResolvedValue({ certification: 'TV-14', country: 'US' });
 
             const result = await classificationMetadataService.enrichWithTMDB(99, 'tv');
             expect(result.director_name).toBeNull();
@@ -433,9 +448,16 @@ describe('mightBeAnime', () => {
         })).toBe(true);
     });
 
-    test('returns true for Japanese original language', () => {
+    test('needs animation beside a Japanese original language', () => {
+        const japanese = { keywords: [], original_language: 'ja' };
+        expect(classificationMetadataService.mightBeAnime({ ...japanese, genres: ['Animation'] })).toBe(true);
+        expect(classificationMetadataService.mightBeAnime({ ...japanese, genre_ids: [16] })).toBe(true);
+        expect(classificationMetadataService.mightBeAnime({ ...japanese, genres: ['Drama'] })).toBe(false);
+    });
+
+    test('accepts supporting evidence', () => {
         expect(classificationMetadataService.mightBeAnime({
-            keywords: [], genres: [], original_language: 'ja'
+            genre_ids: [16], overview: 'Adapted from the manga of the same name.'
         })).toBe(true);
     });
 
@@ -445,12 +467,11 @@ describe('mightBeAnime', () => {
         })).toBe(true);
     });
 
-    test.each(['shounen', 'shoujo', 'seinen', 'isekai', 'mecha'])(
-        'returns true for sub-genre keyword "%s"',
+    test.each(['shounen', 'shoujo', 'seinen', 'josei', 'isekai'])(
+        'returns true for sub-genre keyword "%s" of an animated title only',
         (keyword) => {
-            expect(classificationMetadataService.mightBeAnime({
-                keywords: [keyword], genres: []
-            })).toBe(true);
+            expect(classificationMetadataService.mightBeAnime({ keywords: [keyword], genres: ['Animation'] })).toBe(true);
+            expect(classificationMetadataService.mightBeAnime({ keywords: [keyword], genres: ['Drama'] })).toBe(false);
         }
     );
 
@@ -480,8 +501,8 @@ describe('detectEventTypesFromMetadata', () => {
         ['sports', { title: 'Normal', keywords: ['nfl'], genres: [] }],
         ['ppv', { title: 'UFC 300', keywords: [], genres: [] }],
         ['ppv', { title: 'Normal', keywords: ['boxing'], genres: [] }],
-        ['concert', { title: 'Live Tour 2025', keywords: [], genres: [] }],
-        ['concert', { title: 'Normal', keywords: ['unplugged'], genres: [] }],
+        ['concert', { title: 'Granite Choir: Live in Concert', keywords: [], genres: ['Music'] }],
+        ['concert', { title: 'Normal', keywords: ['concert film'], genres: [] }],
         ['standup', { title: 'Comedy Special', keywords: [], genres: [] }],
         ['standup', { title: 'Normal', keywords: ['stand-up'], genres: [] }],
         ['awards', { title: 'The Oscars 2025', keywords: [], genres: [] }],
@@ -489,6 +510,13 @@ describe('detectEventTypesFromMetadata', () => {
     ])('detects "%s" event type', (expectedType, metadata) => {
         const result = classificationMetadataService.detectEventTypesFromMetadata(metadata);
         expect(result).toContain(expectedType);
+    });
+
+    test.each([
+        ['a tour that is no concert', { title: 'The Long Detour', overview: 'A tour of the coast.', genres: ['Drama'] }],
+        ['a term inside another word', { title: 'Knockouts', overview: 'She improvises with her Emmysson cousins at Easterly.', keywords: ['mmap'] }, ['ppv']],
+    ])('does not read %s as an event', (_case, metadata, expected = []) => {
+        expect(classificationMetadataService.detectEventTypesFromMetadata(metadata)).toEqual(expected);
     });
 
     test('returns empty array for non-event metadata', () => {

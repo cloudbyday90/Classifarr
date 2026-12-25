@@ -12,19 +12,15 @@ import { embeddingRouter } from './embeddingRouter.mjs';
 import { imageEmbeddingProvider } from './imageEmbeddingProvider.mjs';
 import { embeddingAvailabilityService } from './embeddingAvailabilityService.mjs';
 import { createLogger } from '../utils/logger.mjs';
-import { getStats as getStatsFn, getImageStats as getImageStatsFn, getPendingCount as getPendingCountFn, getPendingBreakdown as getPendingBreakdownFn, getPendingEmbeddings as getPendingEmbeddingsFn, hasMinimumEmbeddings as hasMinimumEmbeddingsFn } from './embeddingServiceQueries.mjs';
+import { getStats as getStatsFn, getImageStats as getImageStatsFn, getPendingCount as getPendingCountFn, getPendingBreakdown as getPendingBreakdownFn, getPendingEmbeddings as getPendingEmbeddingsFn, hasMinimumEmbeddings as hasMinimumEmbeddingsFn, getTextRebuildCounts as getTextRebuildCountsFn, getOutdatedEmbeddingIds as getOutdatedEmbeddingIdsFn, getEmbeddingSource as getEmbeddingSourceFn } from './embeddingServiceQueries.mjs';
 import { formatForEmbedding as formatForEmbeddingFn, safeGet as safeGetFn, extractNames as extractNamesFn } from './embeddingServiceFormatters.mjs';
-import { storeImageEmbedding as storeImageEmbeddingFn, storeEmbedding as storeEmbeddingFn, markStale as markStaleFn } from './embeddingServiceStorage.mjs';
+import { storeImageEmbedding as storeImageEmbeddingFn, storeEmbedding as storeEmbeddingFn, replaceOutdatedEmbedding as replaceOutdatedEmbeddingFn, markStale as markStaleFn } from './embeddingServiceStorage.mjs';
 import { createProviderOfflineError as _createProviderOfflineError, createProviderBusyError as _createProviderBusyError, isProviderBusyError as _isProviderBusyError, isProviderConnectionError as _isProviderConnectionError } from './embeddingServiceErrors.mjs';
-import { hashValue as _hashValue, resolvePosterUrl as _resolvePosterUrl, resolvePosterUrlForClassification as _resolvePosterUrlForClassification, getExistingImageEmbeddingMeta as _getExistingImageEmbeddingMeta, shouldReuseImageEmbedding as _shouldReuseImageEmbedding, shouldIncludeImageEmbeddings as _shouldIncludeImageEmbeddings, checkEmbeddingVersionMismatch as _checkEmbeddingVersionMismatch } from './embeddingServiceImage.mjs';
+import { hashValue as _hashValue, resolvePosterUrl as _resolvePosterUrl, resolvePosterUrlForClassification as _resolvePosterUrlForClassification, getExistingImageEmbeddingMeta as _getExistingImageEmbeddingMeta, shouldReuseImageEmbedding as _shouldReuseImageEmbedding, shouldIncludeImageEmbeddings as _shouldIncludeImageEmbeddings } from './embeddingServiceImage.mjs';
 
 const logger = createLogger('EmbeddingService');
 
 class EmbeddingService {
-    constructor() {
-        this.EMBEDDING_FORMAT_VERSION = 2;
-    }
-
     getProviderAvailabilityStatus(options = {}) {
         if (options.refresh === true) {
             return embeddingAvailabilityService.getStatusFresh();
@@ -98,10 +94,6 @@ class EmbeddingService {
 
     async shouldIncludeImageEmbeddings(config = null) {
         return _shouldIncludeImageEmbeddings(config);
-    }
-
-    async checkEmbeddingVersionMismatch() {
-        return _checkEmbeddingVersionMismatch(this.EMBEDDING_FORMAT_VERSION);
     }
 
     async generateAndStore(classificationId, metadata) {
@@ -198,6 +190,27 @@ class EmbeddingService {
         }
     }
 
+    /**
+     * Rebuilds the text vector of a title that already has one. Unlike
+     * generateAndStore it never uses the fallback model, touches no image data
+     * and raises provider errors unchanged, so the caller decides when to retry
+     * and one failed rebuild does not pause embedding for new titles.
+     * Returns null when similar-title search was switched off meanwhile.
+     */
+    async rebuildTextEmbedding(classificationId, metadata) {
+        if (!await embeddingRouter.isEnabled()) return null;
+        await this.ensureProviderAvailable();
+
+        const text = this.formatForEmbedding(metadata);
+        if (!text || text.length < 10) {
+            throw new ValidationError('Text too short for embedding');
+        }
+
+        const result = await embeddingRouter.embed(text, { allowFallback: false });
+        const stored = await replaceOutdatedEmbeddingFn({ db, logger }, classificationId, result);
+        return { stored: stored !== null };
+    }
+
     async generateImageEmbedding(classificationId, metadata) {
         const posterUrl = await this.resolvePosterUrlForClassification(classificationId, metadata);
         if (!posterUrl) {
@@ -273,6 +286,18 @@ class EmbeddingService {
 
     async getPendingEmbeddings(opts) {
         return getPendingEmbeddingsFn({ db, logger }, opts);
+    }
+
+    async getTextRebuildCounts() {
+        return getTextRebuildCountsFn({ db });
+    }
+
+    async getOutdatedEmbeddingIds(opts) {
+        return getOutdatedEmbeddingIdsFn({ db }, opts);
+    }
+
+    async getEmbeddingSource(classificationId) {
+        return getEmbeddingSourceFn({ db }, classificationId);
     }
 
     async hasMinimumEmbeddings() {

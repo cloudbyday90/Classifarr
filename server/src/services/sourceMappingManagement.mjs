@@ -45,7 +45,8 @@ export function createSourceMappingManagement(db) {
         if (mapping.revoked_at) return { version: 'source_mapping_revocation.v1', mappingId: id, status: 'revoked' };
         // Only invalidate inventory still bearing this receipt; never overwrite a newer source identity.
         const changed = await tx.query(`UPDATE media_server_items SET tmdb_id=NULL,imdb_id=NULL,tvdb_id=NULL,
-          metadata=metadata-'source_catalog_mapping'-'inventory_tmdb'-'tmdb_identity_origin'-'source_identity_recovery'-'tmdb_resolution',
+          metadata=metadata-'source_catalog_mapping'-'inventory_tmdb'-'tmdb_identity_origin'-'source_identity_recovery'-'tmdb_resolution'
+            -'content_categories'-'content_categories_failed_at',
           inventory_tmdb_attempted_at=NULL,inventory_tmdb_fetched_at=NULL
           WHERE library_id=$1 AND media_server_id=$2 AND external_id=$3 AND metadata->'source_catalog_mapping'->>'id'=$4
           RETURNING title,year,media_type`, [mapping.library_id,mapping.media_server_id,mapping.external_id,id]);

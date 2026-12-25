@@ -3,10 +3,10 @@ import { expect, test } from '@playwright/test'
 import { URL } from 'node:url'
 
 // Isolated browser regression: all API traffic is intercepted, never real media.
-test('library evidence uses SWR, supports keyboard pause, and stays compact on mobile', async ({ page }, testInfo) => {
+test('library learning uses SWR, supports keyboard pause, and stays compact on mobile', async ({ page }, testInfo) => {
   let reads = 0
   let writes = 0
-  let held = 2
+  let agrees = 8
   let includeEvaluation = true
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const path = new URL(route.request().url()).pathname
@@ -21,11 +21,13 @@ test('library evidence uses SWR, supports keyboard pause, and stays compact on m
       reads++
       data = { queue: { pending: 1 }, health: { ai: true, worker: true } }
       if (includeEvaluation) data.libraryEvaluation = {
-        version: 'library_evaluation_summary_v1', status: 'available', routingAffected: false,
-        counts: { prepared_admin_held: 20, strict_qualified_admin_held: held, calibrated_qualified_admin_held: 3,
-          live_guard_blocked: 1, busy: 0, unavailable: 0, fallback_blocked: 1, freshness_blocked: 0, qualified: 4 },
-        guardReasons: { comparison_not_supported: 0, identity_not_clear: 0, item_unusual: 1,
-          familiarity_unavailable: 0, prompt_evidence_changed: 0 },
+        version: 'library_evaluation_summary_v2', status: 'available', routingAffected: false,
+        representative: { version: 'inventory_representative_shadow_v4', status: 'available', routingAffected: false, pending: 0,
+          counts: { agrees, disagrees: 1, partial_agrees: 0, partial_disagrees: 0, incomplete_profiles: 0, known_item: 3,
+            known_description: 0, scope_changed: 0, representation_changed: 0, sparse_profiles: 0, unconverged_profiles: 2,
+            initialization_sensitive: 0, no_positive_match: 0, tied_destinations: 0, invalid_input: 0, missing_query: 0,
+            duplicate: 0, expired: 0, capacity: 0, invalidated_batches: 0 },
+          latency: { under_1ms: 9, under_10ms: 0, at_least_10ms: 0 } },
       }
     }
     if (path.includes('native-intent-reconciliation') || path.includes('held-out-semantic')) {
@@ -43,29 +45,29 @@ test('library evidence uses SWR, supports keyboard pause, and stays compact on m
   await page.keyboard.press('Enter')
   await expect(advanced).toHaveAttribute('open', '')
   const panel = page.getByRole('region', { name: 'Library learning' })
-  await expect(panel).toContainText('9 checks passed')
-  await expect(panel).toContainText('5 passing checks were held')
-  const explanation = panel.getByText('Item descriptions were unusual for the suggested library')
+  await expect(panel).toContainText('9 decisions compared; 1 differed')
+  await expect(panel).toContainText('it never changes where a title goes')
+  const explanation = panel.getByText('Library profiles have not finished fitting')
   await expect(explanation).not.toBeVisible()
   const disclosure = panel.locator('summary')
   await disclosure.focus()
   await page.keyboard.press('Enter')
   await expect(panel.locator('details')).toHaveAttribute('open', '')
   await expect(explanation).toBeVisible()
-  await expect(panel).toContainText('not additional failures')
-  await expect(panel.getByRole('status')).not.toContainText('unusual')
-  await panel.screenshot({ path: testInfo.outputPath('library-evaluation-reasons-desktop.png') })
+  await expect(panel).toContainText('Agreement is not accuracy')
+  await expect(panel.getByRole('status')).not.toContainText('fitting')
+  await panel.screenshot({ path: testInfo.outputPath('library-evaluation-details-desktop.png') })
   await page.keyboard.press('Enter')
   await expect(panel.locator('details')).not.toHaveAttribute('open')
   await panel.getByRole('button', { name: 'Pause summary' }).focus()
   await page.keyboard.press('Space')
   const priorReads = reads
-  held = 3
+  agrees = 9
   await expect.poll(() => reads, { timeout: 15_000 }).toBeGreaterThan(priorReads)
-  await expect(panel).toContainText('9 checks passed')
+  await expect(panel).toContainText('9 decisions compared')
   await expect(panel.getByRole('status')).toHaveText('Library evaluation summary paused.')
   await panel.getByRole('button', { name: 'Resume summary' }).press('Space')
-  await expect(panel).toContainText('10 checks passed')
+  await expect(panel).toContainText('10 decisions compared')
   expect(await page.evaluate(() => globalThis.localStorage.getItem('classifarr:v1:swr:command-center:live-stats'))).toBeNull()
   await panel.screenshot({ path: testInfo.outputPath('library-evaluation-desktop.png') })
   await page.setViewportSize({ width: 390, height: 844 })
@@ -80,7 +82,7 @@ test('library evidence uses SWR, supports keyboard pause, and stays compact on m
   await disclosure.press('Enter')
   await expect(explanation).toBeVisible()
   expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-  await panel.screenshot({ path: testInfo.outputPath('library-evaluation-reasons-mobile.png'), animations: 'disabled' })
+  await panel.screenshot({ path: testInfo.outputPath('library-evaluation-details-mobile.png'), animations: 'disabled' })
   includeEvaluation = false
   await expect(panel).toHaveCount(0, { timeout: 15_000 })
   expect(writes).toBe(0)

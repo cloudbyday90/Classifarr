@@ -52,7 +52,7 @@ export async function preparePolicyShortlistReplayCase(entry, source, runtime, s
       arms[arm] = arms.baseline; continue;
     }
     const evidence = await evidenceService.build({ contract, metadata, ragContext });
-    const context = { metadata, libraries: contract.candidates.map(candidate => candidate.library), signalContext,
+    const context = { metadata, includeContentCategories: source.includeContentCategories === true, libraries: contract.candidates.map(candidate => candidate.library), signalContext,
       policySignals: signalContext, ragContext: null, verificationContract: null,
       candidateAdjudicationEvidence: projectPolicyCandidateAdjudicationEvidenceForProvider(evidence,
         { providerType: config.primary_provider, providerHost: config.ollama_host }) };

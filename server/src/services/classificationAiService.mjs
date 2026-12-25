@@ -51,6 +51,7 @@ import { enterAdoptedRagVerification } from './adoptedRagVerification.mjs';
 import { isAdoptedRagVerificationRefusal } from './adoptedRagVerificationRefusal.mjs';
 import { enrichWithWebSearch } from './classificationMetadataService.mjs';
 import { formatNormalizedWebSearchForAI } from './webSearchResultNormalizer.mjs';
+import { readContentCategorySettings } from './contentCategorySettings.mjs';
 import {
   buildParseDiagnostics,
   isAiTransientAvailabilityError,
@@ -164,6 +165,17 @@ async function recordAiProviderCapabilityObservation({
   });
 }
 
+/** Off unless an operator switched it on, also when the setting cannot be read. */
+async function mayTellAiContentCategories(metadata) {
+  if (!metadata.contentAnalysis?.detections?.length) return false;
+  try {
+    return (await readContentCategorySettings(db)).in_ai_prompts;
+  } catch (error) {
+    logger.warn('Content category setting unavailable; categories left out of the AI prompt', { error: error.message });
+    return false;
+  }
+}
+
 async function aiClassifyImpl(metadata, libraries, signalContext = null, options = {}) {
   // Every caller must select a deterministic mode. The default remains the
   // generic proposal path for backwards-compatible direct callers; signal
@@ -243,6 +255,7 @@ async function aiClassifyImpl(metadata, libraries, signalContext = null, options
     : null;
   const promptContext = {
     metadata,
+    includeContentCategories: await mayTellAiContentCategories(metadata),
     libraries,
     signalContext,
     policySignals: options.policySignals || signalContext,

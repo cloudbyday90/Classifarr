@@ -30,6 +30,16 @@ jest.unstable_mockModule('../utils/logger.mjs', () => ({
 const { mediaPatternAnalyzer } = await import('../services/mediaPatternAnalyzer.mjs');
 
 describe('MediaPatternAnalyzer', () => {
+    test('selects items by detected category, not by the enrichment marker', async () => {
+        mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1 }] });
+
+        await expect(mediaPatternAnalyzer.getItemsByContentType(7, 'documentary')).resolves.toEqual([{ id: 1 }]);
+
+        const [sql, values] = mockDb.query.mock.calls.at(-1);
+        expect(sql).toContain("msi.metadata->'content_categories'->'types' ? $2::text");
+        expect(sql).not.toContain('content_analysis');
+        expect(values).toEqual([7, 'documentary']);
+    });
     test('extractArrayPattern handles string, name, and tag metadata values', () => {
         const items = [
             { genres: [{ name: 'Documentary' }, { name: 'Family' }] },

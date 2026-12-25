@@ -29,7 +29,12 @@ vi.mock('../../api/core', () => ({
 }))
 
 import {
+  getContentCategoryReport,
+  getContentCategorySettings,
   getGeneralSettings,
+  getPlacementConfirmation,
+  updatePlacementConfirmation,
+  updateContentCategorySettings,
   updateGeneralSettings,
 } from '../../api/settingsGeneralApi'
 
@@ -52,5 +57,21 @@ describe('settingsGeneralApi', () => {
     const result = await updateGeneralSettings(data)
     expect(mockPut).toHaveBeenCalledWith('/settings', data)
     expect(result).toEqual({ data: { success: true } })
+  })
+
+  it('reads and changes only the ask-first setting', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ enabled: true })
+    expect(await getPlacementConfirmation()).toEqual({ enabled: true })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/settings/placement-confirmation')
+    await updatePlacementConfirmation(false)
+    expect(mockPut).toHaveBeenCalledWith('/settings/placement-confirmation', { enabled: false })
+  })
+
+  it('reads the content category settings and counts, and changes only the given fields', async () => {
+    await getContentCategorySettings()
+    await getContentCategoryReport()
+    expect(mockGetDataRequest.mock.calls).toEqual([['/settings/content-categories'], ['/settings/content-categories/report']])
+    await updateContentCategorySettings({ in_ai_prompts: true })
+    expect(mockPut).toHaveBeenCalledWith('/settings/content-categories', { in_ai_prompts: true })
   })
 })

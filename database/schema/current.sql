@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-23T01:58:51.141Z
--- Latest Migration: 20261222_120100_add_schema_upgrade_work.sql
+-- Generated: 2026-12-25T02:13:00.581Z
+-- Latest Migration: 20261224_130100_remove_library_name_from_search_text.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -320,6 +320,28 @@ $$;
 --
 
 COMMENT ON FUNCTION public.classifarr_backfill_uuidv7(created_at timestamp with time zone, ordinal bigint, entropy bytea) IS 'Backfill-only UUIDv7: Unix millisecond of created_at (UTC), a 0-based per-millisecond ordinal (0 to 4294967295, never wraps) and 6 entropy bytes. Never a column default. Its order is display convenience only, not commit or replay authority.';
+
+
+--
+-- Name: classification_search_text(text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.classification_search_text(title text, metadata jsonb) RETURNS tsvector
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+    SELECT to_tsvector('pg_catalog.english',
+        COALESCE(title, '') || ' ' ||
+        public.extract_jsonb_name_text(metadata->'genres') || ' ' ||
+        public.extract_jsonb_name_text(metadata->'keywords')
+    )
+$$;
+
+
+--
+-- Name: FUNCTION classification_search_text(title text, metadata jsonb); Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON FUNCTION public.classification_search_text(title text, metadata jsonb) IS 'Keyword search text of a classified title: name, genres and keywords. It never contains a library name or a classification method.';
 
 
 --
@@ -1009,27 +1031,8 @@ $$;
 CREATE FUNCTION public.update_classification_search_text() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
-DECLARE
-    genre_text   TEXT := '';
-    keyword_text TEXT := '';
 BEGIN
-    -- Extract genre names from metadata JSONB if present
-    IF NEW.metadata IS NOT NULL AND NEW.metadata ? 'genres' THEN
-        genre_text := extract_jsonb_name_text(NEW.metadata->'genres');
-    END IF;
-
-    -- Extract keyword names from metadata JSONB if present
-    IF NEW.metadata IS NOT NULL AND NEW.metadata ? 'keywords' THEN
-        keyword_text := extract_jsonb_name_text(NEW.metadata->'keywords');
-    END IF;
-
-    NEW.search_text := to_tsvector('english',
-        COALESCE(NEW.title, '')        || ' ' ||
-        COALESCE(NEW.library_name, '') || ' ' ||
-        COALESCE(NEW.method, '')       || ' ' ||
-        COALESCE(genre_text, '')       || ' ' ||
-        COALESCE(keyword_text, '')
-    );
+    NEW.search_text := public.classification_search_text(NEW.title, NEW.metadata);
     RETURN NEW;
 END;
 $$;
@@ -2923,8 +2926,16 @@ CREATE TABLE public.classification_embeddings (
     image_embedding_hash character varying(64),
     image_embedding_size integer,
     image_embedding_source_url text,
-    embedding public.vector(1024)
+    embedding public.vector(1024),
+    text_format_version smallint
 );
+
+
+--
+-- Name: COLUMN classification_embeddings.text_format_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.classification_embeddings.text_format_version IS 'Version of the embedding text this vector was built from. NULL means the row predates recorded versions and is rebuilt in the background.';
 
 
 --
@@ -19423,6 +19434,8 @@ FROM unnest(ARRAY[
     '20261219_150100_stale_decision_rerun_progress.sql',
     '20261219_180000_retry_result_check.sql',
     '20261222_120000_add_backfill_uuidv7_constructor.sql',
-    '20261222_120100_add_schema_upgrade_work.sql'
+    '20261222_120100_add_schema_upgrade_work.sql',
+    '20261224_130000_add_embedding_text_format_version.sql',
+    '20261224_130100_remove_library_name_from_search_text.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

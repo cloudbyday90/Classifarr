@@ -122,6 +122,7 @@ export const DB_ADVISORY_LOCKS = {
   MANUAL_ROUTING_CHECK: 2028,
   SOURCE_SCOPE_EVIDENCE_REVIEW: 2029,
   UUID_RECONCILE: 2030, // Upgrade preparation batches (services/uuidReconcile); one holder per database.
+  EMBEDDING_TEXT_REBUILD: 2031, // Background replacement of vectors built from older text.
   BACKUP_RESTORE: BACKUP_RESTORE_SESSION_LOCK_KEY,
   RUNTIME_MAINTENANCE: RUNTIME_MAINTENANCE_LOCK_KEY,
 };

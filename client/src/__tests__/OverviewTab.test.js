@@ -428,4 +428,23 @@ describe('OverviewTab.vue - v0.39.3-alpha Bug Fix Regression Tests', () => {
       expect(wrapper.text()).toContain('idle completed (6,631 / 6,631)');
     });
   });
+
+  it('shows how many titles still wait for current similar-title data', async () => {
+    api.getRagStatus.mockResolvedValue({ providerOnline: true, stats: {}, recentActivity: [] });
+    api.getAIConfig.mockResolvedValue({});
+    api.getBackfillStatus.mockResolvedValue({
+      textUpdate: {
+        status: 'paused',
+        total: 200,
+        remaining: 150,
+        presentation: { statusLabel: 'Paused', headline: '', detail: '', tone: 'warning' }
+      }
+    });
+
+    const wrapper = mountComponent();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Similar-Title Data');
+    expect(wrapper.text()).toContain('150 of 200 titles remaining');
+  });
 });

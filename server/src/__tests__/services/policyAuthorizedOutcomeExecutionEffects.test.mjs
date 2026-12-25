@@ -107,7 +107,7 @@ describe('policyAuthorizedOutcomeExecutionEffects', () => {
       libraryId: '8',
       createdBy: 'operator-7',
       client,
-      conflictMode: 'do_nothing',
+      conflictMode: 'replace_destination',
     }));
     expect(calls[0]).not.toHaveProperty('payload');
   });

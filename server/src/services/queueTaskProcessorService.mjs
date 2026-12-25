@@ -12,6 +12,7 @@ import { queryWithTimeout as _sharedQueryWithTimeout } from '../utils/queryWithT
 import { processRatingNormalization as _processRatingNormalization } from './queueTaskProcessorRating.mjs';
 import { resolveSourceLibraryName as _resolveSourceLibraryName, processMetadataEnrichmentTask as _processMetadataEnrichmentTask } from './queueTaskProcessorEnrichment.mjs';
 import { rebuildImageIndexes as _rebuildImageIndexes } from './queueTaskProcessorIndexing.mjs';
+import { contentTypeAnalyzer } from './contentTypeAnalyzer.mjs';
 import { QUEUE_TASK_FAILURE_REASON_IDS } from './queueTaskFailureReason.mjs';
 import { ClassificationMetadataFailure, classificationMetadataFailureReason, classificationMetadataFailureLogFields } from './classificationMetadataFailure.mjs';
 import { QueueClaimWriteError } from './queueClaimWriteGuard.mjs';
@@ -115,6 +116,7 @@ export class QueueTaskProcessorService {
         this.queueInventoryTmdbEnrichmentService = deps.queueInventoryTmdbEnrichmentService || new QueueInventoryTmdbEnrichmentService({
             tmdbService: this.tmdbService, logger: this.logger,
         });
+        this.contentTypeAnalyzer = deps.contentTypeAnalyzer || contentTypeAnalyzer;
         this.queueClassificationHistoryService = deps.queueClassificationHistoryService || new QueueClassificationHistoryService({
             db: this.db,
             logger: this.logger,
@@ -166,23 +168,6 @@ export class QueueTaskProcessorService {
         if (await this.completeTask(task.id, completedResult, task.claim_token) === false) return;
         if (retry && result.recovered) return;
 
-        if (payload.itemId && result.bestMatch) {
-            const newMetadata = {
-                content_analysis: {
-                    type: result.bestMatch.type,
-                    confidence: result.bestMatch.confidence,
-                    detected_at: new Date().toISOString()
-                }
-            };
-
-            await this.queryWithTimeout(
-                `UPDATE media_server_items 
-                 SET metadata = metadata || $1::jsonb
-                 WHERE id = $2`,
-                [JSON.stringify(newMetadata), payload.itemId]
-            );
-        }
-
         if (task.webhook_log_id) {
             const destination = buildClassificationDestinationSummary(result);
             await this.db.query(
@@ -206,6 +191,7 @@ export class QueueTaskProcessorService {
             queueTmdbResolutionService: this.queueTmdbResolutionService,
             queueInventoryTmdbEnrichmentService: this.queueInventoryTmdbEnrichmentService,
             queueClassificationHistoryService: this.queueClassificationHistoryService,
+            contentTypeAnalyzer: this.contentTypeAnalyzer,
             createWriteSession: this.createEnrichmentWriteSession,
         });
     }

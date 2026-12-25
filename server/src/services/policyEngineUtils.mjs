@@ -8,9 +8,12 @@
  * (at your option) any later version.
  */
 
+export {
+    US_MOVIE_RATINGS as MOVIE_CERTIFICATION_ORDER,
+    US_TV_RATINGS as TV_CERTIFICATION_ORDER,
+} from '../utils/ageRatings.mjs';
+
 export const FORMULA_CONFIDENCE_CAP = 95;
-export const MOVIE_CERTIFICATION_ORDER = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
-export const TV_CERTIFICATION_ORDER = ['TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'];
 export const DEFAULT_RAG_WEIGHT = 0.15;
 export const VALID_COMBINATION_MODES = new Set(['best_match', 'average', 'weighted_average', 'require_all']);
 
@@ -41,19 +44,6 @@ export function hasConfiguredList(values) {
     return Array.isArray(values) && values.length > 0;
 }
 
-export function getCertificationOrder(value) {
-    const certification = String(value || '').toUpperCase();
-
-    if (MOVIE_CERTIFICATION_ORDER.includes(certification)) {
-        return MOVIE_CERTIFICATION_ORDER;
-    }
-
-    if (TV_CERTIFICATION_ORDER.includes(certification)) {
-        return TV_CERTIFICATION_ORDER;
-    }
-
-    return null;
-}
 
 export function isAlphaNumericBoundary(text, index) {
     if (index < 0 || index >= text.length) {

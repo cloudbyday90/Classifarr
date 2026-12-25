@@ -474,7 +474,7 @@ describe('Libraries routes coverage', () => {
       })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
-        rows: [{ christmas_count: '4', holiday_count: '3', hallmark_count: '0', total: '10' }]
+        rows: [{ holiday_count: '4', hallmark_count: '0', total: '10' }]
       })
       .mockResolvedValueOnce({ rows: [{ name: 'Anime Kids' }] });
 
@@ -483,7 +483,13 @@ describe('Libraries routes coverage', () => {
       .expect(200);
 
     expect(res.body.totalItems).toBe(10);
-    expect(res.body.suggestions.length).toBeGreaterThan(0);
+    expect(res.body.suggestions).toContainEqual(expect.objectContaining({
+      rule_type: 'keyword', description: 'Holiday content (4 of 10 titles)',
+    }));
+    // The titles are not searched again: the count reads the stored categories.
+    const [countSql] = db.query.mock.calls[2];
+    expect(countSql).toContain("metadata->'content_categories'->'types' ? 'holiday'");
+    expect(countSql).not.toMatch(/christmas|xmas/i);
   });
 
   describe('GET /api/libraries/:id/rules/smart-suggest', () => {

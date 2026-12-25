@@ -13,6 +13,7 @@ import {
   normalizeConfidenceSettingsImportRequest,
   normalizeConfidenceSettingsUpdateRequest,
 } from './confidenceSettingsSupport.mjs';
+import { restoreContentCategorySetting } from '../../services/contentCategorySettings.mjs';
 import { createSettingsServiceError } from '../../services/shared/settingsServiceErrors.mjs';
 import { ValidationError } from '../../utils/appError.mjs';
 
@@ -156,14 +157,16 @@ export function createConfidenceSettingsHandlers({ db, logger, autoLearningServi
         }
 
         const audit = auditResult.rows[0];
-        const updateResult = await client.query(`
-          UPDATE confidence_settings
-          SET setting_value = $1, updated_at = NOW()
-          WHERE setting_key = $2
-        `, [audit.old_value, audit.setting_key]);
+        if (!await restoreContentCategorySetting(client, audit.setting_key, audit.old_value)) {
+          const updateResult = await client.query(`
+            UPDATE confidence_settings
+            SET setting_value = $1, updated_at = NOW()
+            WHERE setting_key = $2
+          `, [audit.old_value, audit.setting_key]);
 
-        if (updateResult.rowCount === 0) {
-          throw createSettingsServiceError(`Setting not found: ${audit.setting_key}`, 404);
+          if (updateResult.rowCount === 0) {
+            throw createSettingsServiceError(`Setting not found: ${audit.setting_key}`, 404);
+          }
         }
 
         await client.query(`

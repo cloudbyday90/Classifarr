@@ -25,96 +25,64 @@
     >
       {{ announcement }}
     </p>
+    <p>
+      Classifarr learns a profile of each library from its descriptions, then compares it with
+      decisions already made. This is a check only; it never changes where a title goes.
+    </p>
     <p v-if="!snapshot">
-      Library evaluation status is unavailable. It will refresh automatically.
+      Comparison results are unavailable right now. They will refresh automatically.
     </p>
     <template v-else>
-      <p v-if="snapshot.representative">
-        <strong>Background profiles:</strong> {{ formatCount(snapshot.representative.compared) }} decisions compared;
-        {{ formatCount(snapshot.representative.differs) }} differed from the existing destination.
+      <p v-if="snapshot.compared">
+        <strong>Background profiles:</strong> {{ formatCount(snapshot.compared) }} decisions compared;
+        {{ formatCount(snapshot.differs) }} differed from the existing destination.
         Routing is unchanged.
       </p>
-      <p v-if="snapshot.passed || snapshot.blocked || snapshot.incomplete">
-        <strong>Evidence:</strong> {{ formatCount(snapshot.passed) }} checks passed;
-        {{ formatCount(snapshot.blocked) }} did not meet the evidence checks;
-        {{ formatCount(snapshot.incomplete) }} could not finish.
-      </p>
       <p v-else>
-        No completed evidence checks recorded yet. Eligible classifications are checked automatically.
-      </p>
-      <p>
-        <strong>Routing approval:</strong>
-        {{ formatCount(snapshot.held) }} passing checks were held for confirmation.
-        These checks do not authorize routing.
+        No decisions have been compared yet. New classifications are checked automatically.
       </p>
       <p class="scope">
-        {{ paused ? 'Summary paused · ' : '' }}Attempts since service start, not unique items or accuracy.
+        {{ paused ? 'Summary paused · ' : '' }}Counts since service start, not accuracy.
       </p>
-      <details>
-        <summary>How this is measured</summary>
+    </template>
+    <details>
+      <summary>How this is measured</summary>
+      <p>
+        Profiles compare descriptions for items not already in the current inventory, using query vectors
+        classification already produced. No extra AI request is made. Agreement is not accuracy.
+        Duplicate suppression lasts 30 minutes; counts reset when the service restarts.
+      </p>
+      <template v-if="snapshot">
         <p>
-          Classifarr checks existing AI and library evidence during eligible classifications.
-          Confirmation holds do not stop these checks. No extra AI request is made by this summary.
+          Of {{ formatCount(snapshot.unseen) }} eligible unseen observations,
+          {{ formatCount(snapshot.compared) }} were compared and
+          {{ formatCount(snapshot.notCompared) }} could not be compared.
         </p>
-        <dl>
-          <div><dt>Strict checks passed, confirmation held</dt><dd>{{ formatCount(snapshot.counts.strict_qualified_admin_held) }}</dd></div>
-          <div><dt>Expanded-neighbor checks passed, confirmation held</dt><dd>{{ formatCount(snapshot.counts.calibrated_qualified_admin_held) }}</dd></div>
-          <div><dt>Expanded-neighbor checks passed, no confirmation hold</dt><dd>{{ formatCount(snapshot.counts.qualified) }}</dd></div>
-          <div><dt>Evidence changed before the final check</dt><dd>{{ formatCount(snapshot.counts.freshness_blocked) }}</dd></div>
-        </dl>
-        <p>
-          Expanded-neighbor results are evaluated only; they cannot enable automatic routing.
-          These counters exclude some early exits and successful strict automatic routes.
-          Repeated attempts can count again. Counts reset when the service restarts and are
-          not the number of items currently waiting for you.
-        </p>
-        <template v-if="snapshot.guardReasons.length">
-          <p>Why live checks stopped (first reason per recorded attempt):</p>
-          <dl>
-            <div
-              v-for="reason in snapshot.guardReasons"
-              :key="reason.key"
-            >
-              <dt>{{ reason.label }}</dt><dd>{{ formatCount(reason.count) }}</dd>
-            </div>
-          </dl>
-          <p>These reasons are part of the failed-check total above, not additional failures.</p>
-        </template>
-        <p v-if="snapshot.representative">
-          Profiles compare descriptions for items not already in the current inventory, using query vectors
-          classification already produced. Of {{ formatCount(snapshot.representative.unseen) }} eligible unseen observations,
-          {{ formatCount(snapshot.representative.compared) }} were compared and
-          {{ formatCount(snapshot.representative.notCompared) }} could not be compared.
-          Agreement is not accuracy. Duplicate suppression lasts 30 minutes; counts reset on restart.
-        </p>
-        <dl v-if="snapshot.representative?.reasons.length">
+        <dl v-if="snapshot.reasons.length">
           <div
-            v-for="reason in snapshot.representative.reasons"
+            v-for="reason in snapshot.reasons"
             :key="reason.key"
           >
             <dt>{{ reason.label }}</dt><dd>{{ formatCount(reason.count) }}</dd>
           </div>
         </dl>
-        <p v-if="snapshot.representative?.partialCompared">
-          {{ formatCount(snapshot.representative.partialCompared) }} of these comparisons used profiles with some descriptions still missing;
-          {{ formatCount(snapshot.representative.partialDiffers) }} differed. Each destination had at least 90% of its eligible descriptions available.
+        <p v-if="snapshot.partialCompared">
+          {{ formatCount(snapshot.partialCompared) }} of these comparisons used profiles with some descriptions still missing;
+          {{ formatCount(snapshot.partialDiffers) }} differed. Each destination had at least 90% of its eligible descriptions available.
           Missing descriptions can bias a profile; these results do not establish accuracy or authorize routing.
         </p>
-        <p v-if="snapshot.representative">
-          {{ formatCount(snapshot.representative.pending) }} comparisons are waiting;
-          {{ formatCount(snapshot.representative.excluded) }} other observations were excluded or unavailable,
+        <p>
+          {{ formatCount(snapshot.pending) }} comparisons are waiting;
+          {{ formatCount(snapshot.excluded) }} other observations were excluded or unavailable,
           including known items, duplicate attempts and changed evidence. These are not placement errors.
           Each unseen observation records its first stopping reason, not every possible issue.
         </p>
-        <p v-if="snapshot.representative?.capped">
+        <p v-if="snapshot.capped">
           A profile-comparison counter reached its limit; these counts are lower bounds.
         </p>
-        <p v-if="snapshot.capped">
-          At least one counter reached its limit; displayed counts are lower bounds.
-        </p>
-        <slot />
-      </details>
-    </template>
+      </template>
+      <slot />
+    </details>
   </section>
 </template>
 

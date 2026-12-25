@@ -64,8 +64,11 @@ action is invoked. Read-only startup settings suppress database-backed logging;
 the service enforces read-only transactions independently of the CLI. Errors
 produce generic CLI diagnostics, and the connection is always closed.
 
-Stored embedding input text cannot currently be authenticated as label-free
-or up to date with the current description. Mark its provenance explicitly;
+Since 2026-12-24 `classification_embeddings.text_format_version` records which
+text a stored vector was built from: version 3 contains no library name, and a
+row without a version may contain one. The sampler does not read this column, and
+it does not show whether the description has changed since. Stored embedding input
+text therefore still counts as unverified here. Mark its provenance explicitly;
 do not present high agreement as evidence of learning or improved accuracy.
 
 ## Official research and date boundary

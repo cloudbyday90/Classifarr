@@ -27,6 +27,11 @@ import { asyncHandler } from '../../utils/asyncHandler.mjs';
 import { ValidationError } from '../../utils/appError.mjs';
 import { sendData } from '../../utils/responseHelpers.mjs';
 import { persistMetadataProviderConfig, readMetadataProviderConfig } from '../../services/metadataProviderConfigStore.mjs';
+import {
+  describeRatingCountry,
+  parseSubmittedRatingCountry,
+  saveRatingCountry,
+} from '../../services/ratingCountrySetting.mjs';
 
 /** @typedef {import('./settingsRouteContracts.mjs').SettingsRequest} SettingsRequest */
 /** @typedef {import('./settingsRouteContracts.mjs').SettingsBodyRequest<MetadataProviderHandlerBody>} MetadataProviderRequest */
@@ -36,6 +41,7 @@ import { persistMetadataProviderConfig, readMetadataProviderConfig } from '../..
  * @typedef {{
  *   api_key?: string | null,
  *   language?: string | null,
+ *   rating_country?: string,
  *   search_depth?: string | null,
  *   max_results?: number | string | null,
  *   include_domains?: string[] | null,
@@ -58,7 +64,7 @@ import { persistMetadataProviderConfig, readMetadataProviderConfig } from '../..
 /**
  * @typedef {{
  *   query: MetadataProviderDbClient['query'],
- *   withTransaction: (callback: (client: MetadataProviderDbClient) => Promise<{ rows: Record<string, any>[] }>) => Promise<{ rows: Record<string, any>[] }>,
+ *   withTransaction: <Result>(callback: (client: MetadataProviderDbClient) => Promise<Result>) => Promise<Result>,
  * }} MetadataProviderDb
  */
 
@@ -171,15 +177,20 @@ export function createMetadataProviderSettingsHandlers({
     /** @param {SettingsRequest} _req @param {SettingsResponse} res */
     getTmdbConfig: asyncHandler(async (_req, res) => {
       const config = await fetchSingleProviderConfig(db, 'tmdb_config', { activeOnly: true });
-      return sendData(res, maskProviderApiKey(config));
+      return sendData(res, { ...maskProviderApiKey(config), ...await describeRatingCountry(db) });
     }),
 
     /** @param {MetadataProviderRequest} req @param {SettingsResponse} res */
     updateTmdbConfig: asyncHandler(async (req, res) => {
-      const result = await db.withTransaction(client => persistMetadataProviderConfig(client, 'tmdb',
-        existing => buildTmdbConfigMutationPayload(req.body, existing)));
+      const ratingCountry = parseSubmittedRatingCountry(req.body?.rating_country);
+      const saved = await db.withTransaction(async (client) => {
+        const config = await persistMetadataProviderConfig(client, 'tmdb',
+          existing => buildTmdbConfigMutationPayload(req.body, existing));
+        if (ratingCountry) await saveRatingCountry(client, ratingCountry);
+        return { ...maskProviderApiKey(config.rows[0] || null), ...await describeRatingCountry(client) };
+      });
 
-      return sendData(res, maskProviderApiKey(result.rows[0] || null));
+      return sendData(res, saved);
     }),
 
     /** @param {MetadataProviderRequest} req @param {SettingsResponse} res */

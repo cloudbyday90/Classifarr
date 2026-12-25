@@ -155,6 +155,21 @@ describe('AvoidControl.vue', () => {
     expect(wrapper.get('#policy-intent-constraint-avoid-confirmation').element.checked).toBe(false)
   })
 
+  it('explains beside the rating choice that higher ratings are not avoided with it', () => {
+    const wrapper = mount(AvoidControl, {
+      props: {
+        constraintDecisionModel: constraintDecisionModel(),
+        constraintValueEligibility: constraintValueEligibility(),
+      },
+    })
+
+    const helpId = wrapper.get('#policy-intent-constraint-avoid-value').attributes('aria-describedby')
+    expect(wrapper.get(`#${helpId}`).text()).toBe(
+      'Only the rating you choose is avoided, not the ratings above it. To set an upper limit, use a hard limit. ' +
+      'Confirm the value below before staging it.'
+    )
+  })
+
   it('fails closed for an invalid decision model instead of exposing an avoid control', () => {
     const wrapper = mount(AvoidControl, {
       props: {

@@ -31,6 +31,7 @@ vi.mock('../../api/core', () => ({
 import {
   classify,
   getHistory,
+  getHistoryMethods,
   submitCorrection,
   getStats,
   getClassificationProfile,
@@ -68,6 +69,12 @@ describe('classificationOperations', () => {
     const result = await getHistory(params)
     expect(mockGetDataRequest).toHaveBeenCalledWith('/classification/history', { params })
     expect(result).toEqual({ items: [], total: 0 })
+  })
+
+  it('getHistoryMethods reads the list the server owns', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ methods: [{ value: 'exact_match', label: 'Exact Match' }] })
+    expect(await getHistoryMethods()).toEqual({ methods: [{ value: 'exact_match', label: 'Exact Match' }] })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/classification/history-methods')
   })
 
   it.each([42, '9007199254740993', '9223372036854775807'])(
