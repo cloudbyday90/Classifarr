@@ -23,11 +23,6 @@ const VUE_VENDOR_MODULE_PATHS = [
   '/node_modules/@vueuse/core/',
 ]
 
-const SOCKET_MODULE_PATHS = [
-  '/node_modules/socket.io-client/',
-  '/node_modules/engine.io-client/',
-]
-
 const SETTINGS_ROUTE_PATHS = [
   '/src/views/Settings.vue',
   '/src/views/settings/',
@@ -90,11 +85,6 @@ export function createClientCodeSplitting() {
       {
         name: 'vue-vendor',
         test: moduleId => matchesModulePath(moduleId, VUE_VENDOR_MODULE_PATHS),
-        priority: 30,
-      },
-      {
-        name: 'socket',
-        test: moduleId => matchesModulePath(moduleId, SOCKET_MODULE_PATHS),
         priority: 30,
       },
       createRouteGroup('rag-settings', RAG_SETTINGS_ROUTE_PATHS),

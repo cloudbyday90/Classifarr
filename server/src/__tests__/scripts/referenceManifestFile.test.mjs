@@ -62,7 +62,7 @@ describe('checked-in reference manifest', () => {
         expect(manifest.jsonColumns).toHaveLength(126);
         expect(count(manifest.jsonColumns, 'ids')).toEqual({ none: 37, opaque: 3, paths: 21, unreviewed: 65 });
         expect(count(manifest.cursors, 'storage')).toEqual({ column: 8, text_column: 2, transient: 6 });
-        expect(manifest.externalSurfaces).toHaveLength(16);
+        expect(manifest.externalSurfaces).toHaveLength(15);
         expect(manifest.externalSurfaces.filter(surface => surface.review === 'unreviewed').map(surface => surface.phase).sort()).toEqual([5, 6, 7]);
     });
 

@@ -44,6 +44,9 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 - **Two automatic routes that needed a local Ollama model** — They were unfinished and could never save
   a result. Close calls come to you as a question. The Library learning card shows only the background
   comparison.
+- **Unused code and one server dependency** — Screens, maintenance scripts and internal policy records that
+  nothing in the app used are gone, along with the Socket.IO package. Nothing you can open or call
+  changes, and no stored data is removed.
 
 ### Fixed
 

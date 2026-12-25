@@ -1,6 +1,5 @@
 import {
   CLASSIFICATION_PROGRESS_STAGE_CONTRACT_VERSION,
-  buildStageProgressEvent,
   buildStageProgressFields,
 } from '../../services/classificationProgressStageContract.mjs';
 
@@ -33,26 +32,5 @@ describe('classificationProgressStageContract', () => {
     expect(result.stages).toBe(stages);
     expect(result).not.toHaveProperty('currentPhase');
     expect(result).not.toHaveProperty('phases');
-  });
-
-  test('builds stage-only websocket events', () => {
-    const result = buildStageProgressEvent({
-      taskId: 123,
-      stage: 'ai_analysis',
-      stageIndex: 6,
-      totalStages: 8,
-      progress: 75,
-      title: 'Mulan',
-    });
-
-    expect(result).toEqual({
-      taskId: 123,
-      title: 'Mulan',
-      stage: 'ai_analysis',
-      stageIndex: 6,
-      totalStages: 8,
-      progress: 75,
-    });
-    expect(result).not.toHaveProperty('phase');
   });
 });

@@ -75,7 +75,6 @@ describe('Vite route code-splitting policy', () => {
 
   it('keeps vendor groups ahead of route groups', () => {
     expect(getCodeSplittingGroup('vue-vendor')).toMatchObject({ priority: 30 })
-    expect(getCodeSplittingGroup('socket')).toMatchObject({ priority: 30 })
     expect(getCodeSplittingGroup('policy-authoring')).toMatchObject({ priority: 20 })
   })
 

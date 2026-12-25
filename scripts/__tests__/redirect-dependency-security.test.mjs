@@ -8,7 +8,6 @@ import { runInNewContext } from 'node:vm';
 
 // Actual independently installed dependencies, not mocked redirect implementations.
 const trees = [
-  ['root', new URL('../../', import.meta.url)],
   ['client', new URL('../../client/', import.meta.url)],
 ];
 const headers = () => ({ aUtHoRiZaTiOn: 'synthetic-auth', cOoKiE: 'synthetic-cookie',
@@ -17,7 +16,7 @@ const headers = () => ({ aUtHoRiZaTiOn: 'synthetic-auth', cOoKiE: 'synthetic-coo
 const customNames = ['x^token', 'x|token', 'x+token'];
 const confidential = ['authorization', 'cookie', 'proxy-authorization', ...customNames];
 
-test('dependency CI installs both tested trees before invoking the regression suite', async () => {
+test('dependency CI installs the root tools and the tested client tree before invoking the regression suite', async () => {
   const workflow = await readFile(new URL('../../.github/workflows/copyright-compliance.yml', import.meta.url), 'utf8');
   const rootInstall = workflow.indexOf('run: npm ci');
   const clientInstall = workflow.indexOf('run: npm --prefix client ci');

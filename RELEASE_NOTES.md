@@ -6058,4 +6058,4 @@ For optimal performance with multiple models (e.g., classification + embedding),
 ---
 
 > [!NOTE]
-> Older release notes have been moved to [RELEASE_NOTES_backup.md](RELEASE_NOTES_backup.md) to keep this file concise.
+> Older release notes are kept in the v0.50.0-beta source: [part one](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/RELEASE_NOTES_backup.md) and [part two](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/RELEASE_NOTES.md.backup).

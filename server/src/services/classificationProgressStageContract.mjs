@@ -23,22 +23,3 @@ export function buildStageProgressFields({
         stageMetadata,
     };
 }
-
-export function buildStageProgressEvent({
-    stage = null,
-    stageIndex = 0,
-    totalStages = 0,
-    progress = 0,
-    ...rest
-} = {}) {
-    const safeStageIndex = Number(stageIndex || 0);
-    const safeTotalStages = Number(totalStages || 0);
-
-    return {
-        ...rest,
-        stage,
-        stageIndex: safeStageIndex,
-        totalStages: safeTotalStages,
-        progress,
-    };
-}

@@ -12942,24 +12942,6 @@
       "note": "Saved archives are never rewritten. classification_evidence.source_classification_id is restored as stored, and backupRestoreReferences validates decimal references. Export moves to a new format; 2.0 restore stays supported."
     },
     {
-      "id": "websocket.task-room",
-      "kind": "websocket_room",
-      "format": "room task:<task ID>, joined by subscribe:task and left by unsubscribe:task; classification:progress and classification:complete carry taskId",
-      "carries": [
-        "task_queue.id"
-      ],
-      "producers": [
-        "server/src/services/webSocketService.mjs"
-      ],
-      "parsers": [
-        "server/src/services/webSocketService.mjs"
-      ],
-      "legacyResolution": "ephemeral",
-      "immutable": false,
-      "phase": 3,
-      "note": "Rooms live only for a connection. No client module subscribes today."
-    },
-    {
       "id": "rest.history",
       "kind": "rest_path",
       "format": "/classification/history/:id[/profile|/exact-item-memory], /classification/pending/:id/resolve, /clarification/:classificationId, /feedback/:id/review[/submit|/:reviewId/receipt], /settings/discord/deliveries/:classificationId/verify, /queue/manual-routing/:id/{check,background}",

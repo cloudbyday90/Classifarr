@@ -26,9 +26,6 @@ const { classificationProgressStageService } = await import('../services/classif
 describe('classificationProgressStageService', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        classificationProgressStageService.webSocketService = {
-            emitTaskProgress: jest.fn()
-        };
     });
 
     afterEach(async () => {
@@ -36,7 +33,7 @@ describe('classificationProgressStageService', () => {
     });
 
     describe('updateStage', () => {
-        it('should update stage and emit progress event for a task with legacy aliases', async () => {
+        it('should update the stage and record it on the task', async () => {
             mockQuery.mockResolvedValueOnce({
                 rows: [{
                     current_stage: 'queued',
@@ -58,18 +55,6 @@ describe('classificationProgressStageService', () => {
                 stage: 'metadata_fetch',
                 stageIndex: 2
             });
-            expect(classificationProgressStageService.webSocketService.emitTaskProgress).toHaveBeenCalledWith(
-                1,
-                expect.objectContaining({
-                    taskId: 1,
-                    stage: 'metadata_fetch',
-                    stageIndex: 2,
-                    totalStages: 8,
-                    stage: 'metadata_fetch',
-                    stageIndex: 2,
-                    totalStages: 8
-                })
-            );
         });
 
         it('should return null for invalid stage', async () => {
@@ -119,28 +104,6 @@ describe('classificationProgressStageService', () => {
             });
         });
 
-        it('should resolve display title from nested media payload when top-level title is missing', async () => {
-            mockQuery.mockResolvedValueOnce({
-                rows: [{
-                    current_stage: 'queued',
-                    stage_started_at: new Date().toISOString(),
-                    stage_history: [],
-                    payload: JSON.stringify({
-                        media: { title: 'Nested Media Title', year: 2026, media_type: 'movie' }
-                    })
-                }]
-            });
-            mockQuery.mockResolvedValueOnce({ rows: [] });
-
-            await classificationProgressStageService.updateStage(1, 'metadata_fetch', {});
-
-            expect(classificationProgressStageService.webSocketService.emitTaskProgress).toHaveBeenCalledWith(
-                1,
-                expect.objectContaining({
-                    title: 'Nested Media Title'
-                })
-            );
-        });
     });
 
     describe('getProgress', () => {
@@ -272,20 +235,6 @@ describe('classificationProgressStageService', () => {
             expect(mockQuery).toHaveBeenLastCalledWith(
                 expect.stringContaining('UPDATE task_queue'),
                 expect.any(Array)
-            );
-            expect(classificationProgressStageService.webSocketService.emitTaskProgress).toHaveBeenCalledWith(
-                1,
-                expect.objectContaining({
-                    taskId: 1,
-                    stage: 'completed',
-                    stageIndex: 8,
-                    totalStages: 8,
-                    stage: 'completed',
-                    stageIndex: 8,
-                    totalStages: 8,
-                    progress: 100,
-                    completed: true
-                })
             );
         });
 

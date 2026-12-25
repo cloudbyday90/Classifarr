@@ -97,7 +97,7 @@ describe('check-npm-cli-flags tooling', () => {
 
   test('documents changelog exclusions for historical references', () => {
     expect(DEFAULT_IGNORE_PATTERNS).toEqual(
-      expect.arrayContaining(['CHANGELOG.md', 'CHANGELOG_backup.md'])
+      expect.arrayContaining(['CHANGELOG.md'])
     );
   });
 

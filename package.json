@@ -148,20 +148,13 @@
     "esm:report-test-mock-shapes:strict:artifact": "node scripts/report-esm-test-mock-shapes.mjs --strict --output .tmp/ci/esm-test-mock-shapes-strict.json",
     "esm:check-test-mock-shapes:strict": "node scripts/report-esm-test-mock-shapes.mjs --strict --check"
   },
-  "dependencies": {
-    "axios": "1.22.0"
-  },
   "devDependencies": {
     "markdownlint": "0.42.2",
     "typescript": "^7.1.2"
   },
   "overrides": {
-    "follow-redirects": "1.16.2",
     "micromark-extension-math": {
       "katex": "0.18.2"
-    },
-    "form-data": "^4.0.6",
-    "mime-db": "1.54.0",
-    "asynckit": "0.5.0"
+    }
   }
 }

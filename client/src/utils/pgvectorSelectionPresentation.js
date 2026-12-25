@@ -48,14 +48,3 @@ export function getPgvectorSelectionDetails(selection) {
     scope: report.databaseScope === 'embedded_entrypoint' ? 'Embedded entrypoint report' : 'Database relationship unverified',
   }
 }
-
-/** @param {unknown} selection @returns {string | null} */
-export function getPgvectorSelectionAdvice(selection) {
-  if (!isRecord(selection) || !isRecord(selection.report)) return null
-  if (selection.status !== 'current_process') {
-    const status = typeof selection.status === 'string' ? selection.status : 'invalid'
-    return statuses.get(status) ?? statuses.get('invalid') ?? null
-  }
-  if (selection.report.databaseScope !== 'embedded_entrypoint' || selection.report.selectedVariant !== 'generic') return null
-  return typeof selection.report.reason === 'string' ? reasons.get(selection.report.reason) ?? null : null
-}

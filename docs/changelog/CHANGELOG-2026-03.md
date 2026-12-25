@@ -49,4 +49,4 @@
 ---
 
 > [!NOTE]
-> Older changelog entries have been moved to [CHANGELOG_backup.md](CHANGELOG_backup.md) to keep this file concise.
+> Older changelog entries are kept in the v0.50.0-beta source: [CHANGELOG_backup.md](https://github.com/cloudbyday90/Classifarr/blob/v0.50.0-beta/CHANGELOG_backup.md).

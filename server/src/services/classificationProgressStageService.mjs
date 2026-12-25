@@ -2,10 +2,7 @@ import * as db from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import {
     STAGES,
-    STAGE_METADATA,
-    parsePayload as _parsePayload,
     parseStageHistory,
-    extractDisplayInfo as _extractDisplayInfo,
     buildStageList as _buildStageList,
     resolveSkippedStages as _resolveSkippedStages,
     isValidStage as _isValidStage,
@@ -13,19 +10,10 @@ import {
     getStageCount as _getStageCount,
 } from './classificationProgressStageUtils.mjs';
 import { getProgress as _getProgress, getActiveClassifications as _getActiveClassifications, resumeFromStage as _resumeFromStage } from './classificationProgressStageQueries.mjs';
-import { buildStageProgressEvent } from './classificationProgressStageContract.mjs';
 
 const logger = createLogger('classificationProgressStageService');
 
 export class ClassificationProgressStageService {
-    constructor() {
-        this.webSocketService = null;
-    }
-
-    setWebSocketService(wsService) {
-        this.webSocketService = wsService;
-    }
-
     async updateStage(taskId, stage, metadata = {}) {
         if (!this.isValidStage(stage)) {
             logger.warn('Invalid stage', { taskId, stage });
@@ -37,7 +25,7 @@ export class ClassificationProgressStageService {
 
         try {
             const task = await db.query(
-                'SELECT current_stage, stage_started_at, stage_history, payload FROM task_queue WHERE id = $1',
+                'SELECT current_stage, stage_started_at, stage_history FROM task_queue WHERE id = $1',
                 [taskId]
             );
 
@@ -89,16 +77,6 @@ export class ClassificationProgressStageService {
             );
 
             logger.debug('Classification progress stage updated', { taskId, stage, stageIndex });
-
-            const payload = this.parsePayload(currentTask.payload);
-            const displayInfo = this.extractDisplayInfo(payload);
-
-            this.emitProgressEvent(taskId, stage, stageIndex, {
-                ...metadata,
-                title: displayInfo.title,
-                source_library_id: payload?.source_library_id,
-                method: payload?.method
-            });
 
             return {
                 taskId,
@@ -160,49 +138,10 @@ export class ClassificationProgressStageService {
                 [JSON.stringify(history), taskId]
             );
 
-            if (this.webSocketService) {
-                this.webSocketService.emitTaskProgress(taskId, buildStageProgressEvent({
-                    taskId,
-                    stage: 'completed',
-                    stageIndex: STAGES.length,
-                    totalStages: STAGES.length,
-                    progress: 100,
-                    completed: true,
-                    result: finalResult
-                }));
-            }
-
             logger.info('Classification progress stage tracking completed', { taskId, totalStages: history.length });
         } catch (error) {
             logger.error('Failed to complete tracking', { taskId, error: error.message });
         }
-    }
-
-    emitProgressEvent(taskId, stage, stageIndex, metadata = {}) {
-        if (!this.webSocketService) {
-            logger.debug('WebSocket service not available, skipping emit');
-            return;
-        }
-
-        if (metadata.source_library_id || metadata.method === 'source_library') {
-            return;
-        }
-
-        const stageInfo = STAGE_METADATA[stage] || { icon: '⏳', label: stage };
-
-        this.webSocketService.emitTaskProgress(taskId, buildStageProgressEvent({
-            taskId,
-            stage,
-            stageIndex,
-            totalStages: STAGES.length,
-            progress: Math.round((stageIndex / STAGES.length) * 100),
-            startedAt: new Date().toISOString(),
-            icon: stageInfo.icon,
-            label: stageInfo.label,
-            description: stageInfo.description,
-            title: metadata.title,
-            ...metadata
-        }));
     }
 
     buildStageList(task) {
@@ -211,14 +150,6 @@ export class ClassificationProgressStageService {
 
     resolveSkippedStages(input) {
         return _resolveSkippedStages(input);
-    }
-
-    parsePayload(rawPayload) {
-        return _parsePayload(rawPayload);
-    }
-
-    extractDisplayInfo(payload) {
-        return _extractDisplayInfo(payload);
     }
 
     getStageMetadata() {

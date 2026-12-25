@@ -28,7 +28,6 @@ export const DEFAULT_IGNORE_PATTERNS = Object.freeze([
   '**/.tmp/**',
   '**/node_modules/**',
   'CHANGELOG.md',
-  'CHANGELOG_backup.md',
   'scripts/check-npm-cli-flags.mjs',
 ]);
 
