@@ -67,6 +67,16 @@
         </li>
       </ul>
     </div>
+    <PlacementPauseNotice
+      :paused="pausedLibraries"
+      :failed="pausesFailed"
+      :may-resume="mayResume"
+      :resuming="resuming"
+      :problem="resumeProblem"
+      :resumed="resumed"
+      :resume-library="resume"
+      @retry="refreshPauses"
+    />
     <!-- Progress bar during sync -->
     <div
       v-if="syncStore.isRunning"
@@ -147,6 +157,9 @@
               <span class="text-gray-400">Library contents:</span>
               {{ contentsLines.get(library.id) }}
             </p>
+            <p v-if="pausedIds.has(library.id)">
+              Automatic placement paused
+            </p>
           </div>
           <LibraryImportLink :library="library" />
         </div>
@@ -169,6 +182,7 @@ import { useToast } from '@/stores/toast'
 import { useServiceRequirements } from '@/composables/useServiceRequirements'
 import { useServiceLockdownDialog } from '@/composables/useServiceLockdownToast'
 import { useLibraryContentsCheck } from '@/composables/useLibraryContentsCheck'
+import { usePlacementPauses } from '@/composables/usePlacementPauses'
 import { describeLibrary } from '@/utils/libraryContentsCheck'
 import api from '@/api'
 import Card from '@/components/common/Card.vue'
@@ -181,6 +195,7 @@ import LibrarySourceObservations from '@/components/library/LibrarySourceObserva
 import LibrarySourceRepairWorklist from '@/components/library/LibrarySourceRepairWorklist.vue'
 import LibraryObservationHistory from '@/components/library/LibraryObservationHistory.vue'
 import LibraryImportLink from '@/components/library/LibraryImportLink.vue'
+import PlacementPauseNotice from '@/components/library/PlacementPauseNotice.vue'
 
 // HTTP status codes
 const HTTP_CONFLICT = 409
@@ -193,6 +208,8 @@ const toast = useToast()
 const discoveryResult = ref(null)
 const { check: contentsCheck, refresh: refreshContentsCheck } = useLibraryContentsCheck()
 const contentsLines = computed(() => new Map(libraries.value.map(library => [library.id, describeLibrary(contentsCheck.value, library)])))
+const { paused: pausedLibraries, pausedIds, failed: pausesFailed, mayResume, resuming, problem: resumeProblem, resumed,
+  refresh: refreshPauses, resume } = usePlacementPauses({ known: libraries })
 
 // Service lockdown for media server
 const { canUseFeature: canSyncLibraries, lockdownTooltip, firstUnavailableService } = useServiceRequirements(['mediaServer'])

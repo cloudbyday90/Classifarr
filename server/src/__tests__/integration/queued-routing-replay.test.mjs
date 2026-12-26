@@ -14,6 +14,8 @@ let task, historyId, libraryId, adjacentId;
 const guard = () => new QueuedRoutingReplayGuard({ db });
 const readTask = async () => (await getPool().query('SELECT * FROM task_queue WHERE id=$1', [task.id])).rows[0];
 const readHistory = async id => (await db.query('SELECT status,metadata FROM classification_history WHERE id=$1', [id])).rows[0];
+// A title is sent as it always was when an AI provider is set up.
+beforeAll(() => db.query("INSERT INTO ai_provider_config (id, primary_provider) VALUES (1, 'openai') ON CONFLICT (id) DO UPDATE SET primary_provider = EXCLUDED.primary_provider"));
 beforeEach(async () => {
   adjacentId = null;
   libraryId = (await getPool().query(`INSERT INTO libraries(name,external_id,media_type)
@@ -43,7 +45,7 @@ function automaticRoute({ routeToArr, beforeRoute, blocked = false, database = d
   return service.routeClassificationResult(historyId, { tmdb_id: 42, media_type: 'movie' }, {
     library: { id: libraryId }, method: 'policy_auto', confidence: 95,
     policyResult: { action: 'auto_classify', library: { library_id: libraryId } },
-  }, blocked, beforeRoute);
+  }, blocked, beforeRoute, null, true);
 }
 
 test.each(['malformed', 'changed-during-read'])('a %s selection persists as pending without a route marker or a native question', async kind => {
@@ -156,9 +158,11 @@ test('lost admission acknowledgement at maximum BIGINT recovers the marker witho
 
 test('lost automatic closeout acknowledgement recovers the saved outcome without a second provider call', async () => {
   await useHistoryId('9223372036854775807');
+  // Only the closeout is lost: whether the library is paused is read before anything is sent.
   const database = { ...db, query: async (sql, values) => {
-    await db.query(sql, values);
-    throw new Error('Fixture closeout acknowledgement lost');
+    const answer = await db.query(sql, values);
+    if (sql.includes('UPDATE classification_history')) throw new Error('Fixture closeout acknowledgement lost');
+    return answer;
   } };
   const routeToArr = jest.fn().mockResolvedValue({ attempted: true, routed: true, reason: 'routed' });
   const beforeRoute = id => guard().admit(task, id);

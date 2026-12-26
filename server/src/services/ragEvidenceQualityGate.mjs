@@ -40,6 +40,8 @@ const TRUSTED_OUTCOME_METHODS = new Set([
 const DEFAULT_QUALITY_MULTIPLIERS = Object.freeze({
   missing_library_identity: 0.25,
   untrusted_outcome: 0.40,
+  // Lowered and never dropped: scoring averages the sources that found something, so losing one can raise a score.
+  unreviewed_automatic_placement: 0.40,
   unknown_outcome: 0.70,
   profile_unknown: 0.80,
   profile_incompatible: 0.50,
@@ -150,6 +152,11 @@ export function assessRagEvidenceMatch(match = {}, { profileDiagnostics = null, 
     reasons.push('unknown_outcome');
   }
 
+  if (match.unreviewedAutomaticPlacement === true) {
+    qualityFactors.push(multipliers.unreviewed_automatic_placement);
+    reasons.push('unreviewed_automatic_placement');
+  }
+
   const profile = assessProfileCompatibility(profileDiagnostics, multipliers);
   if (profile.multiplier < 1) {
     qualityFactors.push(profile.multiplier);
@@ -172,7 +179,7 @@ export function assessRagEvidenceMatch(match = {}, { profileDiagnostics = null, 
     quality_score: Math.round(qualityScore * 100) / 100,
     quality_multiplier: multiplier,
     reasons,
-    trusted_outcome: !reasons.includes('untrusted_outcome') && !reasons.includes('unknown_outcome'),
+    trusted_outcome: !['untrusted_outcome', 'unreviewed_automatic_placement', 'unknown_outcome'].some(reason => reasons.includes(reason)),
     known_library_identity: Boolean(libraryId && libraryName),
     profile_compatible: profile.compatible,
   };

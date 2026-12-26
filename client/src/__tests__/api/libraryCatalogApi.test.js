@@ -45,6 +45,8 @@ import {
   updateLibrary,
   syncLibrary,
   getSyncStatus,
+  getPlacementPauses,
+  resumeAutomaticPlacement,
 } from '../../api/libraryCatalogApi'
 
 describe('libraryCatalogApi', () => {
@@ -178,6 +180,14 @@ describe('libraryCatalogApi', () => {
     mockPost.mockResolvedValueOnce({ data: { syncing: true } })
     await syncLibrary(7, options)
     expect(mockPost).toHaveBeenCalledWith('/libraries/7/sync', options)
+  })
+
+  it('reads paused libraries and resumes one', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ libraries: [] })
+    expect(await getPlacementPauses()).toEqual({ libraries: [] })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/libraries/placement-pauses')
+    await resumeAutomaticPlacement(7)
+    expect(mockPost).toHaveBeenCalledWith('/libraries/7/placement-pause/resume')
   })
 
   it('getSyncStatus calls getDataRequest with /sync/status', async () => {

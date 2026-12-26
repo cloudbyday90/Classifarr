@@ -18,7 +18,8 @@ import {
 } from '../services/classificationRetryEligibility.mjs';
 import { STALE_RERUN_ROUTE } from '../services/classificationMaintenanceService.mjs';
 import { MARK_SUPERSEDED_PENDING_NOTIFICATIONS_READ_SQL } from '../services/pendingDecisionNotificationSql.mjs';
-import { historyIdentitySql, historyOutcomePrioritySql } from '../routes/classificationRouteHistory.mjs';
+import { historyOutcomePrioritySql } from '../routes/classificationRouteHistory.mjs';
+import { historyIdentitySql } from '../services/historyIdentitySql.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const compact = sql => sql.replace(/--[^\n]*/g, ' ').replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();

@@ -2,6 +2,7 @@
 import { jest, beforeEach, test, expect } from '@jest/globals';
 import { ReclassificationService } from '../services/reclassificationService.mjs';
 import { classificationMoveRevision, moveBlocked } from '../services/reclassificationMoveContract.mjs';
+import { isStoppedMove, stoppedMoveSql, titleChangedBeforeMove } from '../services/reclassificationMoveRepository.mjs';
 import { registerReclassificationMoveSchedule } from '../services/reclassificationMoveScheduler.mjs';
 
 let repository, adapter, service, row, operation, database, logger, scan, options;
@@ -165,6 +166,22 @@ test('classification drift blocks remote effects as well as correction persisten
   await expect(execute()).rejects.toMatchObject({ code: 'move_classification_changed' });
   expect(adapter.reconcile).not.toHaveBeenCalled();
 });
+test.each([20, 30])('a stopped move answers a request for library %s without touching anything', async targetLibraryId => {
+  repository.find.mockResolvedValue({ ...operation, state: 'needs_attention', reason_code: 'move_classification_changed' });
+  await expect(service.executeReclassification({ classificationId: 1, targetLibraryId })).rejects.toMatchObject({
+    code: 'move_classification_changed', status: 409, isOperational: true, recordOnly: true,
+    message: expect.stringMatching(/^An earlier move of this title stopped .+ without moving\.$/) });
+  expect(repository.attempted).not.toHaveBeenCalled();
+  expect(repository.defer).not.toHaveBeenCalled();
+  expect(adapter.prepare).not.toHaveBeenCalled();
+  expect(adapter.reconcile).not.toHaveBeenCalled();
+});
+test('the check for a stopped move is the same in SQL and never gives NULL there', () => {
+  expect(stoppedMoveSql('m')).toBe("(m.state = 'needs_attention' AND m.reason_code IS NOT DISTINCT FROM 'move_classification_changed')");
+  expect(isStoppedMove({ state: 'needs_attention', reason_code: 'move_classification_changed' })).toBe(true);
+  for (const other of [null, { state: 'moving', reason_code: 'move_classification_changed' }, { state: 'needs_attention', reason_code: null },
+    { state: 'needs_attention', reason_code: 'move_files_arrived' }, { state: 'completed', reason_code: null }]) expect(isStoppedMove(other)).toBe(false);
+});
 test('busy lock cannot create or recover a move', async () => {
   database.withSessionAdvisoryLock.mockResolvedValue(false);
   await expect(execute()).rejects.toMatchObject({ code: 'move_busy' });
@@ -201,6 +218,63 @@ test.each([0, -1, '1x', null, '01', '9223372036854775808', Number.MAX_SAFE_INTEG
 });
 test('invalid correction actor fails before files can move', async () => {
   await expect(service.executeReclassification({ classificationId: 1, targetLibraryId: 20, correctedBy: 'x'.repeat(101) })).rejects.toThrow('actor');
+  expect(adapter.prepare).not.toHaveBeenCalled();
+});
+test('the journal keeps what completion has to record', async () => {
+  const recording = { authorization: { version: 'v1', actorId: 'operator', authenticated: true } };
+  await service.executeReclassification({ classificationId: 1, targetLibraryId: 20, correctedBy: 'operator', recording });
+  expect(repository.reserve).toHaveBeenCalledWith('1', 20, 'operator', { ...operation.plan, recording }, null);
+});
+test.each([
+  ['a refusal', moveBlocked('move_remote_missing', 'Not found there.'), 'move_remote_missing', 400],
+  ['an unreachable Radarr/Sonarr', Object.assign(new Error('connect refused http://secret'), { code: 'ECONNREFUSED' }), 'move_not_started', 409],
+  ['an unreadable folder', Object.assign(new Error('EACCES /secret'), { code: 'EACCES' }), 'move_not_started', 409],
+])('%s before the reservation starts nothing and may be recorded without moving', async (_name, failure, code, status) => {
+  adapter.prepare.mockRejectedValue(failure);
+  const error = await execute().catch(caught => caught);
+  expect(error).toMatchObject({ code, status, recordOnly: true });
+  expect(`${error.message} ${JSON.stringify(logger.warn.mock.calls)}`).not.toContain('secret');
+  expect(repository.reserve).not.toHaveBeenCalled();
+  expect(repository.complete).not.toHaveBeenCalled();
+});
+test.each(['busy', 'other destination', 'changed before the reservation', 'blocked after the start'])('%s does not offer to record without moving', async kind => {
+  if (kind === 'busy') database.withSessionAdvisoryLock.mockResolvedValue(false);
+  if (kind === 'other destination') repository.find.mockResolvedValue({ ...operation, target_library_id: 30 });
+  if (kind === 'changed before the reservation') repository.reserve.mockRejectedValue(titleChangedBeforeMove());
+  if (kind === 'blocked after the start') adapter.reconcile.mockRejectedValue(moveBlocked('move_source_remains', 'Inspect both folders.'));
+  const error = await execute().catch(caught => caught);
+  expect(error.code).toMatch(/^move_/);
+  expect(error.recordOnly).toBeUndefined();
+});
+test('a title that changed since the caller checked it is not moved', async () => {
+  const call = expectedRevision => service.executeReclassification({ classificationId: 1, targetLibraryId: 20, expectedRevision });
+  await expect(call('another revision')).rejects.toMatchObject({ code: 'move_classification_changed' });
+  expect(adapter.prepare).not.toHaveBeenCalled();
+  await expect(call(classificationMoveRevision(row))).resolves.toMatchObject({ success: true });
+});
+test('files that arrived before an unfinished move changed anything are planned again under the same reference', async () => {
+  repository.find.mockResolvedValue({ ...operation, state: 'needs_attention' });
+  repository.replace = jest.fn().mockResolvedValue(operation);
+  adapter.reconcile.mockRejectedValueOnce(moveBlocked('move_files_arrived', 'Files arrived.'));
+  await expect(execute()).resolves.toMatchObject({ success: true });
+  expect(repository.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'operation-1' }), 'user', operation.plan, null);
+  expect(repository.reserve).not.toHaveBeenCalled();
+  expect(adapter.moveFiles).toHaveBeenCalledTimes(1);
+});
+test('recovery never plans a move again on its own', async () => {
+  repository.replace = jest.fn();
+  adapter.reconcile.mockRejectedValue(moveBlocked('move_files_arrived', 'Files arrived.'));
+  await expect(service.recoverDue()).resolves.toEqual({ status: 'deferred' });
+  expect(repository.defer).toHaveBeenCalledWith(operation, 'move_files_arrived', true);
+  expect(repository.replace).not.toHaveBeenCalled();
+  expect(adapter.prepare).not.toHaveBeenCalled();
+});
+test.each([[true, 'reclassified'], [false, 'verified']])('a repeated request recognises its own result: %s', async (same, status) => {
+  row = { ...row, library_id: 20, status, metadata: { classification_details: { outcome_link: { type: 'corrected' } } } };
+  const completedRevision = classificationMoveRevision({ ...row, status: 'reclassified' });
+  repository.find.mockResolvedValue({ ...operation, state: 'completed', plan: { ...operation.plan, completedRevision } });
+  if (same) await expect(execute()).resolves.toMatchObject({ success: true });
+  else await expect(execute()).rejects.toThrow('already assigned');
   expect(adapter.prepare).not.toHaveBeenCalled();
 });
 test('scheduler registers bounded startup and non-overlapping periodic recovery', async () => {

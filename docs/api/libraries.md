@@ -343,6 +343,41 @@ curl -X GET http://localhost:21324/api/libraries/pending-suggestions \
 
 ---
 
+### GET /api/libraries/placement-pauses
+
+Shows for which libraries automatic placement is paused. A library is paused when more than `limit.corrected` of
+its last `limit.of` automatic placements were corrected. Only libraries that had automatic placements are listed.
+
+**Authentication:** Required (API Key or JWT). At most 120 requests in 15 minutes.
+
+**Success Response (200):**
+```json
+{
+  "version": "placement_pauses.v1",
+  "limit": { "corrected": 2, "of": 20 },
+  "libraries": [
+    { "library_id": 1, "library_name": "Movies", "media_type": "movie", "paused": true, "corrected": 3, "placements": 20, "resumed_at": null }
+  ]
+}
+```
+
+`placements` counts the placements since the last resume, up to 20. `resumed_at` is the time of that resume, or `null`.
+
+---
+
+### POST /api/libraries/:id/placement-pause/resume
+
+Lets a paused library receive automatic placements again. The count starts over. Titles that are waiting stay
+questions. For a library that is not paused, nothing changes.
+
+**Authentication:** Administrator session. API keys are refused. At most 30 requests in 15 minutes.
+
+**Success Response (200):** the entry of the library, as in the list above.
+
+**Errors:** 400 for an invalid library ID, 403 without an administrator session, 404 when the library does not exist.
+
+---
+
 ### GET /api/stats/library-contents
 
 How well scoring from library contents does on this installation's own libraries.

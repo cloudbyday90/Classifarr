@@ -21,6 +21,7 @@ import {
     buildAiProviderAuthorityView,
     isAiProviderAuthorityModeGranted,
 } from './aiProviderAuthority.mjs';
+import { isAiProviderAbsent } from './aiProviderAbsence.mjs';
 import {
     buildOllamaVerificationAuthorityEvidence,
     getOllamaVerificationCapabilityState,
@@ -305,8 +306,11 @@ export class AIRouterService {
             const provider = await this.getProvider('classification');
 
             if (!provider) {
+                // Without AI there is nothing to wait for. An unreadable configuration, a provider paused by
+                // its budget and an unreachable provider keep titles waiting.
+                if (await isAiProviderAbsent()) return true;
                 if (currentlyAvailable) {
-                    callerLogger.info('AI is disabled or no provider configured');
+                    callerLogger.info('No AI provider can be used right now');
                 }
                 return false;
             }

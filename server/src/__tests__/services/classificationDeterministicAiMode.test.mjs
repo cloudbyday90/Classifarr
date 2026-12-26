@@ -9,6 +9,7 @@ import {
   CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS,
   CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS,
   CLASSIFICATION_DETERMINISTIC_AI_MODE_VERSION,
+  abstainWithoutAiProvider,
   buildDeterministicOutcomeAiAbstentionResult,
   buildDeterministicOutcomeAiModeProjection,
   resolveDeterministicOutcomeAiMode,
@@ -247,6 +248,24 @@ describe('classificationDeterministicAiMode', () => {
       deterministic_ai_mode: aiModeDecision,
     });
     expect(result.ai_authority).toBeUndefined();
+  });
+
+  test('without an AI provider every outcome that needs a model is for the operator, and no other changes', () => {
+    const closeCandidates = { valid: true, candidates: [{}, {}] };
+    for (const action of ['auto_classify', 'prompt_confirm', 'prompt_select', 'manual', 'a later action', undefined]) {
+      for (const candidateAdjudication of [null, closeCandidates]) {
+        const result = policyResult({ action: action ?? null });
+        const decision = resolveDeterministicOutcomeAiMode({ policyResult: result, libraries, candidateAdjudication });
+        const without = abstainWithoutAiProvider(decision);
+        if (!decision.shouldInvoke) { expect(without).toBe(decision); continue; }
+        expect(without).toEqual({ ...decision, mode: 'abstain', shouldInvoke: false, reasonCode: 'ai_provider_absent' });
+        expect(Object.isFrozen(without)).toBe(true);
+        expect(buildDeterministicOutcomeAiModeProjection(without)).toMatchObject({ mode: 'abstain', invoked: false, reason_code: 'ai_provider_absent' });
+        const asked = buildDeterministicOutcomeAiAbstentionResult({ policyResult: result, libraries, aiModeDecision: without });
+        expect(asked).toMatchObject({ library: libraries[0], method: 'policy_engine', needs_clarification: true });
+        expect(asked.reason).toBe('The policy outcome requires an operator decision.');
+      }
+    }
   });
 
   test('projects only bounded deterministic mode facts', () => {

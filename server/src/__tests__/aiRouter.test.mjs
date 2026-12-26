@@ -572,22 +572,46 @@ describe('AIRouterService', () => {
             mockCallerLogger = createMockLogger();
         });
 
-        it('returns false and logs transition when no provider configured', async () => {
-            mockDb.query.mockResolvedValue(createDbSingleRowResult({ primary_provider: 'none', ollama_fallback_enabled: false }));
+        it.each([
+            ['saved as none', createDbSingleRowResult({ primary_provider: 'none', ollama_fallback_enabled: false })],
+            ['never saved', createDbRowsResult()],
+        ])('lets the queue run without AI when the provider was %s', async (_label, savedConfig) => {
+            mockDb.query.mockResolvedValue(savedConfig);
 
-            const result = await service.checkAvailability(true, mockOllama, mockCallerLogger);
-
-            expect(result).toBe(false);
-            expect(mockCallerLogger.info).toHaveBeenCalledWith('AI is disabled or no provider configured');
+            expect(await service.checkAvailability(true, mockOllama, mockCallerLogger)).toBe(true);
+            expect(await service.checkAvailability(false, mockOllama, mockCallerLogger)).toBe(true);
+            expect(mockCallerLogger.info).not.toHaveBeenCalled();
         });
 
-        it('returns false silently when no provider and already unavailable', async () => {
-            mockDb.query.mockResolvedValue(createDbSingleRowResult({ primary_provider: 'none', ollama_fallback_enabled: false }));
+        it('keeps titles waiting when the provider configuration cannot be read', async () => {
+            mockDb.query.mockRejectedValue(new Error('connection lost'));
 
-            const result = await service.checkAvailability(false, mockOllama, mockCallerLogger);
-
-            expect(result).toBe(false);
+            expect(await service.checkAvailability(false, mockOllama, mockCallerLogger)).toBe(false);
             expect(mockCallerLogger.info).not.toHaveBeenCalled();
+            expect(await service.checkAvailability(true, mockOllama, mockCallerLogger)).toBe(false);
+            expect(mockCallerLogger.info).toHaveBeenCalledWith('No AI provider can be used right now');
+        });
+
+        it('keeps titles waiting when only the second configuration read fails', async () => {
+            mockDb.query
+                .mockResolvedValueOnce(createDbSingleRowResult({ primary_provider: 'none', ollama_fallback_enabled: false }))
+                .mockRejectedValue(new Error('connection lost'));
+
+            expect(await service.checkAvailability(true, mockOllama, mockCallerLogger)).toBe(false);
+        });
+
+        it('keeps titles waiting while the budget pauses the provider', async () => {
+            mockDb.query.mockResolvedValue(createDbSingleRowResult({ primary_provider: 'openai', ollama_fallback_enabled: false }));
+            mockCloudLLM.checkBudget.mockResolvedValue({ exhausted: true, shouldPause: true, usage: 5, budget: 1 });
+
+            expect(await service.checkAvailability(true, mockOllama, mockCallerLogger)).toBe(false);
+        });
+
+        it('keeps titles waiting when the only provider is an unreachable Ollama fallback', async () => {
+            mockDb.query.mockResolvedValue(createDbSingleRowResult({ primary_provider: 'none', ollama_fallback_enabled: true }));
+            mockOllama.testConnection.mockResolvedValue({ success: false, error: 'connection refused' });
+
+            expect(await service.checkAvailability(true, mockOllama, mockCallerLogger)).toBe(false);
         });
 
         it('returns true and logs recovery for cloud provider when previously unavailable', async () => {

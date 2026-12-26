@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { createServer } from 'node:http';
 
-const row = { ollama_model: 'synthetic:latest', temperature: 0.3, ai_response_repair_enabled: false };
+const row = { primary_provider: 'ollama', ollama_model: 'synthetic:latest', temperature: 0.3, ai_response_repair_enabled: false };
 const logger = Object.fromEntries(['debug', 'info', 'warn', 'error'].map(level => [level, () => {}]));
 jest.unstable_mockModule('../../utils/logger.mjs', () => ({ createLogger: () => logger }));
 jest.unstable_mockModule('../../config/database.mjs', () => ({ query: async sql => ({

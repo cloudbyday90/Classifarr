@@ -35,6 +35,7 @@ import { registerIngestionReconciliationRoutes } from './librariesRouteIngestion
 import { registerSafeguardRepairRoutes } from './librariesRouteSafeguardRepair.mjs';
 import { registerMigrationDiagnosticRoutes } from './librariesRouteMigrationDiagnostics.mjs';
 import { registerLegacyRetryRoutes } from './librariesRouteLegacyRetries.mjs';
+import { registerPlacementPauseRoutes } from './librariesRoutePlacementPause.mjs';
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 
 function parseProfileLibraryId(value) {
@@ -86,6 +87,7 @@ export function createLibrariesRouter({
   registerSafeguardRepairRoutes(router, { db });
   registerMigrationDiagnosticRoutes(router, { db });
   registerLegacyRetryRoutes(router, { db });
+  registerPlacementPauseRoutes(router, { db, logger });
 
   registerCrudRoutes(router, { db });
 

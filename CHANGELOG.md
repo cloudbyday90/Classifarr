@@ -9,6 +9,21 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+### Before you update
+
+- **Read this if you use Classifarr without an AI provider** — Until now, requests in the queue waited forever
+  when no AI provider was set up. After this update they run, **however old they are**. Classifarr sends clear
+  matches to Radarr or Sonarr without asking, and asks you about the rest. A match is clear when its confidence
+  reaches both the threshold of the library's policy and the Auto-Classify Threshold in Settings →
+  Classification → Confidence.
+  - **If you do not want old requests to be sent**, open Settings → General → Queue and choose **Cancel All
+    Pending** before you update. This also cancels other pending tasks, and you have to request the cancelled
+    titles again.
+  - To let only the clearest matches through, set the Auto-Classify Threshold to 95 before you update.
+  - The switch "Ask me before every placement" is new in this version. When you turn it on after updating,
+    waiting requests may already have been sent.
+  - Nothing changes for waiting requests if an AI provider is set up.
+
 ### Added
 
 - **Ask me before every placement** — This existing setting now has a switch in Settings →
@@ -22,7 +37,30 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
   title is placed because of it. The Command Center shows how often it picks the right library, beside the
   current scoring. Libraries shows for each library whether it is reliable enough, or what is missing.
   Settings → Classification → Confidence says whether content categories help to tell your libraries apart.
-  Requests also get this score, which is kept for 30 days and compared only with a local embedding model.
+  Requests also get this score, which is kept for 30 days, or for as long as its question waits, and
+  compared only with a local embedding model.
+- **Why Classifarr asks** — Each waiting question now has one sentence that says why Classifarr is asking,
+  and what speaks for and against each library. The reason can become more precise shortly after the
+  request, once Classifarr has compared the title with your libraries. Your answer stays valid when that
+  happens. Discord messages show the same reason.
+- **Review automatic placements** — Classifarr lists what it placed on its own in the last 90 days. You can
+  mark a placement as right or move the title to another library. The list is in the Command Center under
+  **Placed automatically**. If the files cannot be moved, you can often still record the right library
+  without moving them.
+- **Automatic placement pauses after corrections** — When you corrected more than 2 of a library's last 20
+  automatic placements, Classifarr stops placing titles there on its own and asks you instead. An
+  administrator can resume it in Libraries, or in the Command Center under **Placed automatically**.
+  Corrections from before this version count too, so a library can be paused right after the update.
+- **Classifarr asks when a limit could not be checked** — If a library was skipped because a title has no
+  value for one of its limits, such as an age rating, the title is no longer placed in another library
+  automatically. It comes to you as a question.
+- **Correct automatic placements from Discord** — The message about a title that Classifarr placed on its own
+  has "Looks right" and "Wrong library". "Wrong library" moves the title and its files and records the
+  correction. Anyone who can press the buttons in your Discord channel can do this.
+- **Daily reminder of waiting titles** — Once a day, from 9:00 in the time zone Classifarr runs in, a notice
+  in the app says how many titles wait for your answer and how long the oldest has waited. It goes when
+  nothing waits. If Discord notifies about pending items, one message a day says the same. Checking a title
+  again, automatically or with Retry, does not restart its waiting time.
 - **Age ratings from** — Settings → Metadata → TMDB has a country for age ratings. It stays the
   United States until you change it.
 - **Genre names in policies** — The policy editor warns when Classifarr does not recognize a genre
@@ -32,6 +70,16 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 
 - **Titles you already placed** — When a title you confirmed or corrected is requested again, it goes
   to the same library. If that library was deleted or is inactive, the title is classified normally.
+- **Moving a title also remembers it** — After an administrator moves a title to another library, Classifarr
+  remembers that library for the title, as it does for a correction. Corrections from Discord are recorded
+  but not remembered.
+- **Reclassify in History works without an AI provider** — Moving titles to another library never used one.
+- **Unreviewed placements count less** — For 14 days, a title that Classifarr placed on its own counts less
+  when similar titles are compared, until you mark it right. This can only lead to more questions, never to
+  more automatic placements.
+- **Discord says "Automatically routed" only for titles that were placed** — High confidence alone now asks
+  you to confirm. "Looks right" also works for titles that were already sent to Radarr or Sonarr, and does
+  not send them again.
 - **Genres and age ratings are compared by meaning** — Policies work with genre names and ratings from
   other countries and languages. A genre rule that cannot be checked counts as neutral, and Classifarr
   asks you instead of placing the title automatically when a library was only considered because of it.
@@ -60,6 +108,20 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 - If a category check fails, Classifarr keeps the earlier result and shows the failure.
 - Titles that are already in a library are recorded in History as **Already in a Library** instead of
   **Threshold Not Met**.
+- A request whose confidence is below 70, although the policy of a library accepts it, no longer fails and
+  starts again in the queue. It comes to you once, as a question. If you still see such a title without a
+  question, choose **Retry Classification**.
+- When such a title is sent to Radarr or Sonarr without the queue, it is saved with its library and no longer
+  shown as waiting for an answer.
+- A title that Radarr or Sonarr has not downloaded yet can be moved to another library.
+- Correcting a sent title in Discord moves it instead of sending it to the new library a second time.
+- A correction is refused while a move of the same title is unfinished. A title whose move stopped because
+  the title changed can be corrected again.
+- Pressing **Resolve** twice no longer sends the answer twice.
+- Without an AI provider, a title that needs a decision comes to you as a question right away instead of
+  waiting for retries.
+- If the setting "Ask me before every placement" cannot be read, Classifarr asks instead of placing the title.
+- Discord messages work with more than 25 libraries of one type, and with very long or repeated library names.
 
 ## [v0.50.0-beta] - 2026-12-24
 

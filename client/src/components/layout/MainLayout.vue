@@ -25,7 +25,8 @@
     <!-- Main Content -->
     <div class="flex-1 flex flex-col overflow-hidden">
       <Header @toggle-sidebar="sidebarOpen = !sidebarOpen" />
-      <main class="flex-1 overflow-y-auto p-4 md:p-6">
+      <!-- "relative" keeps hidden text for screen readers inside; it would stretch the page below the app. -->
+      <main class="relative flex-1 overflow-y-auto p-4 md:p-6">
         <router-view />
       </main>
     </div>

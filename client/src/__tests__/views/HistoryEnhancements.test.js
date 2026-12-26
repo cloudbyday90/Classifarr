@@ -5,10 +5,11 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { reactive, ref } from 'vue'
+import { reactive } from 'vue'
 import History from '@/views/History.vue'
 
-const { apiMock, librariesStoreMock, showLockdownNotificationMock } = vi.hoisted(() => ({
+const { apiMock, librariesStoreMock, routeMock } = vi.hoisted(() => ({
+  routeMock: { query: {} },
   apiMock: {
     getHistory: vi.fn(),
     getHistoryMethods: vi.fn(),
@@ -23,7 +24,6 @@ const { apiMock, librariesStoreMock, showLockdownNotificationMock } = vi.hoisted
     ],
     fetchLibraries: vi.fn(),
   },
-  showLockdownNotificationMock: vi.fn(),
 }))
 
 vi.mock('@/api', () => ({
@@ -33,20 +33,8 @@ vi.mock('@/api', () => ({
 vi.mock('@/stores/libraries', () => ({
   useLibrariesStore: () => librariesStoreMock,
 }))
+vi.mock('vue-router', async importOriginal => ({ ...await importOriginal(), useRoute: () => routeMock }))
 
-vi.mock('@/composables/useServiceRequirements', () => ({
-  useServiceRequirements: () => ({
-    canUseFeature: ref(true),
-    lockdownTooltip: ref(null),
-    firstUnavailableService: ref(null),
-  }),
-}))
-
-vi.mock('@/composables/useServiceLockdownToast', () => ({
-  useServiceLockdownDialog: () => ({
-    showLockdownNotification: showLockdownNotificationMock,
-  }),
-}))
 
 const baseHistoryRows = [
   {
@@ -303,7 +291,7 @@ const mountHistory = async () => {
         Card: { template: '<div><slot /></div>' },
         Badge: { template: '<span><slot /></span>' },
         Button: { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
-        BatchReclassifyModal: { template: '<div />' },
+        BatchReclassifyModal: { props: ['modelValue'], template: '<div v-if="modelValue" data-testid="reclassify" />' },
         LibraryProfilePanel: { template: '<div />' },
         SignalRow: { template: '<div />' },
         RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
@@ -413,6 +401,43 @@ describe('History enhancements behavior', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['a message', { status: 409, data: { error: 'Short', code: 'move_in_progress', message: 'This title is being moved.', record_only: false } }, 'This title is being moved.'],
+    ['only an error text', { status: 400, data: { error: 'Corrected library must be active' } }, 'Corrected library must be active'],
+    ['no body', { status: 502 }, 'Request failed'],
+    ['a page instead of an answer', { status: 502, data: '<html></html>' }, 'Request failed'],
+    ['no answer at all', undefined, 'Request failed'],
+  ])('says why a correction was refused: %s', async (_name, response, reason) => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    apiMock.submitCorrection.mockRejectedValueOnce(Object.assign(new Error('Request failed'), { response }))
+    const wrapper = await mountHistory()
+    await wrapper.find('tbody tr td:nth-child(2)').trigger('click'); await flushPromises()
+    await wrapper.findAll('button').find(node => node.text().includes('Correct Classification')).trigger('click')
+    await wrapper.findAll('select').at(-1).setValue('2')
+    await wrapper.findAll('button').find(node => node.text().includes('Submit Correction')).trigger('click')
+    await flushPromises()
+
+    expect(alert.mock.calls).toEqual([['Failed to save correction: ' + reason]])
+    // The choice stays, so that it can be sent again.
+    expect(wrapper.findAll('select').at(-1).element.value).toBe('2')
+    alert.mockRestore()
+    log.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('opens with the title that another page asks for, and resets it like any other filter', async () => {
+    routeMock.query = { search: 'Invented & title? 3' }
+    const wrapper = await mountHistory()
+    routeMock.query = {}
+    expect(apiMock.getHistory.mock.calls).toEqual([[{ page: 1, limit: 50, search: 'Invented & title? 3' }]])
+    expect(wrapper.find('input[placeholder="Search title..."]').element.value).toBe('Invented & title? 3')
+    await wrapper.findAll('button').find(node => node.text() === 'Reset').trigger('click')
+    await flushPromises()
+    expect(apiMock.getHistory).toHaveBeenLastCalledWith({ page: 1, limit: 50 })
+    wrapper.unmount()
+  })
+
   it('says a title is already in a library instead of naming a threshold', async () => {
     apiMock.getHistory.mockResolvedValueOnce({ data: [{ ...baseHistoryRows[1], method: 'existing_media', metadata: {
       classification_details: { routing: 'already_in_library' },
@@ -473,6 +498,47 @@ describe('History enhancements behavior', () => {
     await rowCheckboxes[1].setValue(true)
     await flushPromises()
     expect(wrapper.text()).toContain('Batch Reclassify')
+  })
+
+  // No provider, no health check and no store for them is there in this file, and moving a title needs none.
+  it('opens Reclassify without asking for an AI provider', async () => {
+    const wrapper = await mountHistory()
+    await wrapper.findAll('tbody input[type="checkbox"]')[0].setValue(true)
+    const button = wrapper.findAll('button').find(node => node.text().includes('Reclassify'))
+    expect(button.text()).toBe('🔄 Reclassify')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(wrapper.find('[data-testid="reclassify"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['library_paused', 'Automatic placement paused'],
+    ['hard_limit_unreadable', 'A limit could not be checked'],
+    ['placement_pause_unknown', 'Not sent: could not check whether automatic placement is paused'],
+    ['low_confidence', 'Not sent: Classifarr was not sure enough'],
+    ['below_automatic_threshold', 'Not sent: confidence below the threshold for automatic placement'],
+    ['automatic_threshold_unknown', 'Not sent: could not read the threshold for automatic placement'],
+  ])('says why a title was not sent: %s', async (routing, label) => {
+    apiMock.getHistory.mockResolvedValueOnce({ data: [{ ...baseHistoryRows[1], metadata: { classification_details: { routing } } }],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 } })
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain(label)
+    expect(wrapper.text()).not.toContain(routing)
+    wrapper.unmount()
+  })
+
+  it('says that a placement was marked right', async () => {
+    apiMock.getHistory.mockResolvedValueOnce({ data: [{ ...baseHistoryRows[1], metadata: { classification_details: {
+      outcome_link: { type: 'verified', source: 'placement_review' } } } }], pagination: { page: 1, limit: 50, total: 1, totalPages: 1 } })
+    const wrapper = await mountHistory()
+    await wrapper.get('tbody tr td:nth-child(2)').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Marked right')
+    expect(wrapper.text()).not.toContain('placement_review')
+    wrapper.unmount()
   })
 
   it('shows second-pass trace and linked outcome in the detail modal', async () => {

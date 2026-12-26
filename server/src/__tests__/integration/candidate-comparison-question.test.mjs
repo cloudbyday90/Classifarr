@@ -26,12 +26,21 @@ beforeAll(async () => {
   }
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   tmdbId += 1;
+  await saveProvider('ollama');
   routeToArr = jest.spyOn(classificationService, 'routeToArr').mockResolvedValue({ attempted: true, routed: true });
 });
 
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(async () => {
+  jest.restoreAllMocks();
+  await saveProvider('none');
+});
+
+async function saveProvider(provider) {
+  await db.query(`INSERT INTO ai_provider_config (id, primary_provider) VALUES (1, $1)
+    ON CONFLICT (id) DO UPDATE SET primary_provider = EXCLUDED.primary_provider`, [provider]);
+}
 
 /** Two close libraries, and a local model that clearly picks the second one. */
 function compare(mediaType, policy) {

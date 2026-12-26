@@ -15,7 +15,7 @@ import { processVerification as verificationHandlerProcessVerification } from '.
 import { showLibrarySelection as librarySelectionShowLibrarySelection } from './discordLibrarySelectionHandler.mjs';
 import { processPolicyQuestionAnswer as policyQuestionAnswerHandlerProcess } from './discordPolicyQuestionAnswerHandler.mjs';
 import { isDiscordId } from './discordDeliveryContract.mjs';
-import { getOfferedDiscordCorrectionKind } from './discordLibrarySelectionControl.mjs';
+import { getOfferedDiscordCorrectionKind, isDiscordLibraryMenu } from './discordLibrarySelectionControl.mjs';
 import { DISCORD_COMPLETED_BUTTON_REQUIRED, DISCORD_SELECTOR_CORRECTION_REQUIRED } from './discordCompletedControlAdmission.mjs';
 import {
   DISCORD_LEGACY_MESSAGE_REQUIRED, isOfferedDiscordButton, parseDiscordCompletedButton,
@@ -49,7 +49,7 @@ export async function handleInteraction(interaction) {
           flags: MessageFlags.Ephemeral,
         });
       }
-    } else if (interaction.isStringSelectMenu() && interaction.customId === 'library_select') {
+    } else if (interaction.isStringSelectMenu() && isDiscordLibraryMenu(interaction.customId)) {
       const selection = parseDiscordLibrarySelectValues(interaction.values);
       if (!selection) {
         await interaction.reply({ content: 'Invalid library selection', ephemeral: true });

@@ -21,6 +21,7 @@ import request from 'supertest';
 import express from 'express';
 import { createConsoleSpy } from './setup/consoleHelpers.mjs';
 import { errorHandler } from '../middleware/errorHandler.mjs';
+import { contentsRecord } from './fixtures/placementQuestion.mjs';
 import {
   createDbRowsResult,
   createLoggerModuleMock,
@@ -102,6 +103,7 @@ const { requireReadWrite } = await import('../middleware/apiKeyAuth.mjs');
 const { STALE_AWAITING_DECISION_DAYS } = await import('../constants/classificationFlow.mjs');
 const { classificationEvidenceService } = await import('../services/classificationEvidenceService.mjs');
 const { normalizePolicyRuntimeQuestion } = await import('../services/policyRuntimeQuestionNormalizer.mjs');
+const { buildPolicyRuntimeQuestionAnswerContract } = await import('../services/policyRuntimeQuestionAnswerContract.mjs');
 const { needsAttentionStatusSql } = await import('../services/clarificationPendingQueries.mjs');
 const { registerPendingRoutes } = await import('../routes/classificationRoutePending.mjs');
 const { readRetryResultCheckProgress } = await import('../services/retryResultCheckProgress.mjs');
@@ -820,6 +822,64 @@ describe('Classification Routes - Pending Resolution', () => {
         candidate_item: { classification_id: 102 },
         candidate_destinations: [{ library_id: 8, library_name: 'Movies' }],
         learning: { eligible: false, tier: 'blocked' },
+      });
+    });
+
+    describe('the reason for a question', () => {
+      const stored = (id, row) => ({ classification_id: String(id), reason_code: null, score_version: null, result: null, request: { excluded: [] }, ...row });
+      const scored = () => {
+        const { status, scoreVersion, request: noted, result } = contentsRecord({ shares: [60, 40] });
+        const renumbered = JSON.parse(JSON.stringify(result), (key, value) => (key === 'libraryId' ? [8, 9][value - 1] : value));
+        return { status, score_version: scoreVersion, request: noted, result: renumbered };
+      };
+      const twoLibraries = () => normalizePolicyRuntimeQuestion({
+        metadata: { media_type: 'movie' },
+        libraries: [8, 9].map(id => ({ id, name: `Invented library ${id}`, media_type: 'movie', is_active: true })),
+        policyResult: { ranked: [{ library_id: 8, score: 90 }, { library_id: 9, score: 70 }] },
+      });
+      const item = (id, change) => ({ id, title: `Invented ${id}`, media_type: 'movie', status: 'awaiting_decision', policy_question: twoLibraries(), ...change });
+      const nativeQuestion = {
+        version: 'policy.runtime_question_persistence.v1', question: 'Is this the right destination?',
+        runtimeQuestion: { contractVersion: 'policy.runtime_question_reduction.v1' },
+        runtimeQuestionReductionPlan: { version: 'policy.runtime_question_reduction.v1' },
+        options: [{ label: 'Resolve current item', outcomeId: 'resolve_current_item', library_id: 8 }, { label: 'Do not learn', outcomeId: 'do_not_learn' }],
+        meta: { runtime_question_persistence: { destinationLibraryId: 8, destinationLibraryName: 'Invented library 8' } },
+      };
+      const items = [item(201), item('9007199254740993'), item(203, { policy_question: normalizedPolicyQuestion() }),
+        item(204, { policy_question: nativeQuestion }), item(205, { policy_question_stale: true }), item(206, { policy_question: null }),
+        item(207, { metadata: { classification_details: { routing: 'library_paused' } } }), item(208, { policy_question: { question: 'Old?', options: [] } })];
+      const list = async (rowFor) => {
+        clarificationService.getPendingClassifications.mockResolvedValueOnce(structuredClone(items));
+        db.query.mockImplementation(async (sql, [ids] = []) => ({
+          rows: sql.includes('classification_contents_scores') ? rowFor && ids.map(id => stored(id, rowFor())) : [] }));
+        return (await request(app).get('/api/classification/pending').expect(200)).body.items;
+      };
+
+      test('never changes the answer contract, also not when the score arrives', async () => {
+        const expected = items.map(value => buildPolicyRuntimeQuestionAnswerContract({ classification: value, question: value.policy_question,
+          isStale: value.policy_question_stale === true }));
+        const before = await list(null), waiting = await list(() => ({ status: 'pending' })), after = await list(scored);
+        for (const listed of [before, waiting, after]) {
+          expect(listed.map(value => value.policy_question_answer)).toEqual(JSON.parse(JSON.stringify(expected)));
+          expect(listed.map(({ policy_question_reason: _reason, ...rest }) => rest)).toEqual(before.map(({ policy_question_reason: _reason, ...rest }) => rest));
+        }
+        const read = (listed, field) => listed.map(({ policy_question_reason: reason }) => reason?.[field] ?? null);
+        expect(read(before, 'reason')).toEqual(['not_strong_enough', 'not_strong_enough', 'not_strong_enough', 'not_strong_enough', null, null, 'library_paused', null]);
+        expect(read(before, 'source').filter(Boolean)).toEqual(Array(5).fill('current_scoring'));
+        expect(read(waiting, 'score_state').filter(Boolean)).toEqual(Array(5).fill('waiting'));
+        expect(read(waiting, 'headline')).toEqual(read(before, 'headline'));
+        expect(read(after, 'reason')).toEqual([...Array(4).fill('close_candidates'), null, null, 'library_paused', null]);
+        after.filter(value => value.policy_question_reason).forEach((value) => {
+          const ids = candidates => candidates.map(({ library_id: id }) => id);
+          expect(ids(value.policy_question_reason.candidates)).toEqual(ids(value.policy_question_answer.candidate_destinations));
+          expect(JSON.stringify(value.policy_question_answer)).not.toContain('placement_question_reason');
+        });
+      });
+
+      test('never fails the list', async () => {
+        const failing = await list(() => { throw new Error('relation missing'); });
+        expect(failing).toHaveLength(8);
+        expect(failing[0].policy_question_reason).toMatchObject({ reason: 'not_strong_enough', score_state: 'none' });
       });
     });
 

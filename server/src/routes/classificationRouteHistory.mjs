@@ -14,6 +14,7 @@ import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 import { parseIntParam } from './evidenceRouteHelpers.mjs';
 import { getRetryRecovery } from '../services/classificationRetryEligibility.mjs';
 import { projectHistoryStatusSummary } from '../services/historyStatusSummary.mjs';
+import { historyIdentitySql } from '../services/historyIdentitySql.mjs';
 import { historyMoveRecoverySql } from '../services/reclassificationMoveReadModel.mjs';
 import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import {
@@ -30,16 +31,7 @@ function parseHistoryReadId(value) {
   return id;
 }
 
-// Exported for the schema contract: the canonical outcome index must match these expressions.
-export const historyIdentitySql = (alias) => `
-  CASE
-    WHEN ${alias}.tmdb_id IS NOT NULL
-      THEN 'tmdb:' || ${alias}.media_type || ':' || ${alias}.tmdb_id::text
-    ELSE
-      'title:' || ${alias}.media_type || ':' || LOWER(TRIM(${alias}.title)) || ':' || COALESCE(${alias}.year::text, '')
-  END
-`;
-
+// Exported for the schema contract: the canonical outcome index must match this expression.
 export const historyOutcomePrioritySql = (alias) => `
   CASE
     WHEN ${alias}.method != 'source_library'

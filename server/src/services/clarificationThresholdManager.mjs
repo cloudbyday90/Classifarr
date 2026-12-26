@@ -124,6 +124,7 @@ export function getTierFromPolicyThresholds(
   return null;
 }
 
+/** Whether the operator wants to be asked before every placement. When that cannot be read, Classifarr asks. */
 export async function isRequireAllConfirmationsEnabled() {
   try {
     const result = await db.query(
@@ -132,7 +133,7 @@ export async function isRequireAllConfirmationsEnabled() {
     return result.rows[0]?.value === 'true';
   } catch (error) {
     logger.error('Error checking require_all_confirmations setting', { error: error.message });
-    return false;
+    return true;
   }
 }
 

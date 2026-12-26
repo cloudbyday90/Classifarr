@@ -10,8 +10,10 @@
 
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import {
+  ConflictError,
   ForbiddenError,
   NotFoundError,
+  ServiceUnavailableError,
   ValidationError,
 } from '../utils/appError.mjs';
 import {
@@ -19,11 +21,14 @@ import {
 } from '../services/policyManualCorrectionExecutionAuthorization.mjs';
 import {
   POLICY_MANUAL_CORRECTION_EXECUTION_REASON_IDS,
+  applyPolicyManualCorrectionLifecycle,
 } from '../services/policyManualCorrectionExecutionLifecycle.mjs';
 import {
   PolicyManualCorrectionTransactionError,
   PolicyManualCorrectionTransactionService,
 } from '../services/policyManualCorrectionTransactionService.mjs';
+import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
+import { hasUnfinishedMove, MOVE_IN_PROGRESS_MESSAGE } from '../services/reclassificationMoveRepository.mjs';
 
 function getCorrectionActor(req) {
   const actor = req.user?.username || req.user?.email || req.user?.id ||
@@ -36,6 +41,16 @@ function buildCorrectionAuthorizationContext(req, actorId) {
     actorId,
     authenticated: Boolean(req.user || req.apiKey),
   });
+}
+
+/** Runs inside the correction's own transaction, where the check still holds when the correction is saved. */
+async function applyCorrectionUnlessMoving(input) {
+  const classificationId = canonicalDatabaseBigintId(input.classificationId);
+  if (classificationId !== null && await hasUnfinishedMove(input.client, classificationId)) {
+    throw new ConflictError(MOVE_IN_PROGRESS_MESSAGE,
+      { code: 'move_in_progress', message: MOVE_IN_PROGRESS_MESSAGE, record_only: false });
+  }
+  return applyPolicyManualCorrectionLifecycle(input);
 }
 
 function rethrowManualCorrectionExecutionError(error) {
@@ -74,12 +89,25 @@ function buildCorrectionLearningResponse(learningResult, exactItemMemoryRecorded
   };
 }
 
+/**
+ * `record_only` is true when no move began, or when an earlier move stopped for good, so the operator may record the
+ * correction without moving anything. It is false while a move can still be finished: a correction recorded then would
+ * keep that move from being completed.
+ */
+function rethrowMoveError(error) {
+  if (!error.code?.startsWith?.('move_')) throw error;
+  const { code, message } = error;
+  if (error.statusCode === 503) throw new ServiceUnavailableError(message, { code, message });
+  throw new ConflictError(message, { code, message, record_only: error.recordOnly === true });
+}
+
 export function registerCorrectionRoutes(router, {
   db,
   reclassificationService,
   logger,
   requireReadWrite,
-  policyManualCorrectionTransactionService = new PolicyManualCorrectionTransactionService({ db }),
+  policyManualCorrectionTransactionService =
+    new PolicyManualCorrectionTransactionService({ db, applyLifecycle: applyCorrectionUnlessMoving }),
 }) {
   router.post('/corrections', requireReadWrite, asyncHandler(async (req, res) => {
     const { classification_id, corrected_library_id } = req.body;
@@ -123,18 +151,25 @@ export function registerCorrectionRoutes(router, {
     });
   }));
 
-  router.post('/reclassify', asyncHandler(async (req, res) => {
-    const { classification_id, target_library_id, corrected_by } = req.body;
+  router.post('/reclassify', requireReadWrite, asyncHandler(async (req, res) => {
+    const { classification_id, target_library_id } = req.body;
 
     if (!classification_id || !target_library_id) {
       throw new ValidationError('classification_id and target_library_id are required');
     }
 
-    const result = await reclassificationService.executeReclassification({
-      classificationId: classification_id,
-      targetLibraryId: target_library_id,
-      correctedBy: corrected_by || 'user',
-    });
+    const correctedBy = getCorrectionActor(req);
+    let result;
+    try {
+      result = await reclassificationService.executeReclassification({
+        classificationId: classification_id,
+        targetLibraryId: target_library_id,
+        correctedBy,
+        recording: { authorization: buildCorrectionAuthorizationContext(req, correctedBy) },
+      });
+    } catch (error) {
+      rethrowMoveError(error);
+    }
 
     res.json(result);
   }));

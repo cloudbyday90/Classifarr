@@ -1,3 +1,8 @@
+/** Whether a finished result is saved as waiting for an answer, and so without its library. */
+export function isSavedAsWaiting(result) {
+	return Boolean(result.needs_clarification || result.method === 'fallback' || (result.confidence && result.confidence < 70));
+}
+
 export function buildRagLoopSummary(result = {}) {
 	const trace = result?.ragLoopTrace || null;
 	const logContext = result?.ragLoopLogContext || null;

@@ -75,6 +75,7 @@ function createPolicyPath({ aiClassify, policyResult = createPromptPolicyResult(
     },
     classificationRoutingService: { ensureDecisionQuestion },
     ragRetriever: { getSuggestedLibrary: jest.fn() },
+    isAiProviderAbsent: async () => false,
     logger: {
       debug: jest.fn(),
       error: jest.fn(),

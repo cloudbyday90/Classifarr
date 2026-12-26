@@ -16,25 +16,39 @@ const LEARNER_TITLE_LIMIT = 50_000;
 export const UNREVIEWED_PLACEMENT_DAYS = 14;
 
 /** Classifarr decided these itself. Repeating a library that the operator chose for the same title is not a new decision. */
-const AUTOMATIC_METHODS = CLASSIFIER_CAPTURE_METHODS.filter(method => !REMEMBERED_PLACEMENT_METHODS.includes(method));
+export const AUTOMATIC_METHODS = Object.freeze(CLASSIFIER_CAPTURE_METHODS.filter(method => !REMEMBERED_PLACEMENT_METHODS.includes(method)));
 const OPERATOR_METHODS = ['manual_classification', ...REMEMBERED_PLACEMENT_METHODS];
 
+/** Each finds an operator decision that a title belongs in the library of History row `alias`: about this row, or another of the title. */
+const reviewTests = alias => [
+  `EXISTS (SELECT 1 FROM classification_history review
+      WHERE review.tmdb_id = ${alias}.tmdb_id AND review.media_type = ${alias}.media_type AND review.library_id = ${alias}.library_id
+        AND (review.status IN ('verified', 'corrected') OR (review.status IN ('completed', 'routed')
+          AND review.method IN (${OPERATOR_METHODS.map(method => `'${method}'`).join(', ')}))))`,
+  `EXISTS (SELECT 1 FROM policy_feedback_evaluation feedback
+      WHERE feedback.tmdb_id = ${alias}.tmdb_id AND feedback.media_type = ${alias}.media_type AND feedback.selected_library_id = ${alias}.library_id
+        AND feedback.responded_at IS NOT NULL AND feedback.evaluation_correct IS NOT NULL)`,
+  `EXISTS (SELECT 1 FROM policy_authorized_outcome_source_event_receipts receipt
+      WHERE receipt.classification_id = ${alias}.id AND receipt.destination_library_id = ${alias}.library_id
+        AND receipt.source_id IN ('manual_classification_change', 'operator_confirmation')
+        AND receipt.final_outcome_status_id IN ('resolved', 'routed'))`,
+];
+
+/**
+ * True when an operator decided that the title belongs in the library that the History row names now.
+ *
+ * @param {string} alias of classification_history in the caller's query, never input; not `review`, `feedback` or `receipt`
+ */
+export const reviewedPlacementSql = alias => `(${reviewTests(alias).join('\n    OR ')})`;
+
+// One NOT EXISTS per test: the database can join those, but would run a negated group of tests once for every row.
 export const UNREVIEWED_PLACEMENTS_SQL = `
   SELECT h.id AS position, h.library_id, h.tmdb_id, h.metadata->>'imdb_id' AS imdb_id, h.metadata->>'tvdb_id' AS tvdb_id
   FROM classification_history h
   WHERE h.id > $1::bigint AND h.media_type = $3 AND h.library_id = ANY($4::integer[])
     AND h.status IN ('completed', 'routed') AND h.method = ANY($5::text[])
     AND h.created_at > LOCALTIMESTAMP - $6::integer * INTERVAL '1 day'
-    AND NOT EXISTS (SELECT 1 FROM classification_history review
-      WHERE review.tmdb_id = h.tmdb_id AND review.media_type = h.media_type AND review.library_id = h.library_id
-        AND (review.status IN ('verified', 'corrected') OR (review.status IN ('completed', 'routed') AND review.method = ANY($7::text[]))))
-    AND NOT EXISTS (SELECT 1 FROM policy_feedback_evaluation feedback
-      WHERE feedback.tmdb_id = h.tmdb_id AND feedback.media_type = h.media_type AND feedback.selected_library_id = h.library_id
-        AND feedback.responded_at IS NOT NULL AND feedback.evaluation_correct IS NOT NULL)
-    AND NOT EXISTS (SELECT 1 FROM policy_authorized_outcome_source_event_receipts receipt
-      WHERE receipt.classification_id = h.id AND receipt.destination_library_id = h.library_id
-        AND receipt.source_id IN ('manual_classification_change', 'operator_confirmation')
-        AND receipt.final_outcome_status_id IN ('resolved', 'routed'))
+    AND ${reviewTests('h').map(test => `NOT ${test}`).join('\n    AND ')}
   ORDER BY h.id LIMIT $2
 `;
 
@@ -93,7 +107,7 @@ async function readPlacementsToLeaveOut(client, { mediaType, libraryIds, signal 
   const names = new Set();
   const addAll = rows => rows.forEach(row => placementNames(row).forEach(name => names.add(name)));
   for await (const rows of readPages(client, UNREVIEWED_PLACEMENTS_SQL,
-    [mediaType, libraryIds, AUTOMATIC_METHODS, UNREVIEWED_PLACEMENT_DAYS, OPERATOR_METHODS], signal)) addAll(rows);
+    [mediaType, libraryIds, AUTOMATIC_METHODS, UNREVIEWED_PLACEMENT_DAYS], signal)) addAll(rows);
   for await (const rows of readPages(client, CORRECTED_AWAY_SQL, [mediaType], signal)) {
     addAll(rows.filter(row => row.library_id !== row.corrected_library_id));
   }

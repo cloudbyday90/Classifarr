@@ -1,17 +1,109 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+/* eslint-disable security/detect-non-literal-fs-filename -- folders come from the move plan, never from a request */
+import fs from 'node:fs/promises';
 import * as db from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { radarrService } from './radarr.mjs';
+import { sonarrService } from './sonarr.mjs';
 import { createReclassificationMoveAdapter } from './reclassificationMoves.mjs';
-import { createReclassificationMoveRepository } from './reclassificationMoveRepository.mjs';
-import { classificationMoveRevision, moveBlocked } from './reclassificationMoveContract.mjs';
+import { createReclassificationMoveRepository, isStoppedMove, titleChangedBeforeMove } from './reclassificationMoveRepository.mjs';
+import { prepareMoveEvidence, verifyMoveEvidence } from './reclassificationMoveEvidence.mjs';
+import { arrPath, assertSeparatePaths, classificationMoveRevision, moveBlocked } from './reclassificationMoveContract.mjs';
 import { previewReclassification, triggerPlexScan } from './reclassificationQueries.mjs';
 import { positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 import { canonicalDatabaseBigintId } from './databaseIntegerValues.mjs';
 import { NotFoundError, ValidationError, AppError } from '../utils/appError.mjs';
 
+// Radarr and Sonarr normally create a title's folder with its first download. Until then there is nothing to copy or
+// to fingerprint, and moving the title means giving it the new path. The plan keeps this value as its fingerprint.
+const NO_FILES = 'no_files';
+
+/** Stops at the first file. A link or a file in place of the folder counts as one, so the file checks refuse it. */
+async function holdsFiles(folder) {
+  let stats;
+  try { stats = await fs.lstat(folder); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  if (!stats.isDirectory()) return true;
+  for await (const entry of await fs.opendir(folder, { recursive: true })) {
+    if (!entry.isDirectory()) return true;
+  }
+  return false;
+}
+
+/** Only an explicit zero counts: an answer without a file count is not evidence that there are no files. */
+function reportsNoFiles(remote, mediaType) {
+  return mediaType === 'movie' ? remote?.hasFile === false : remote?.statistics?.episodeFileCount === 0;
+}
+
+/** The file move, and the path-only move of a title that Radarr/Sonarr has not downloaded yet. */
+export function createTitleMoveAdapter({ database = db, radarr = radarrService, sonarr = sonarrService, ...dependencies } = {}) {
+  const adapter = createReclassificationMoveAdapter({ ...dependencies, database, radarr, sonarr,
+    prepareEvidence: async (source, destination, options) => {
+      if (await holdsFiles(source)) return prepareMoveEvidence(source, destination, options);
+      assertSeparatePaths(source, destination);
+      if (await holdsFiles(destination)) throw moveBlocked('move_destination_exists', 'The destination already holds files. Inspect both folders before retrying.');
+      return NO_FILES;
+    },
+    // A plan without files is checked by reconcile below, which also knows where Radarr/Sonarr points.
+    verifyEvidence: async (plan, options) => {
+      if (plan.contentDigest !== NO_FILES) await verifyMoveEvidence(plan, options);
+    },
+  });
+
+  async function readRemote(plan) {
+    const movie = plan.mediaType === 'movie', service = movie ? radarr : sonarr;
+    const { rows: [config] } = movie
+      ? await database.query('SELECT * FROM radarr_config WHERE id = $1 AND is_active IS TRUE', [plan.configId])
+      : await database.query('SELECT * FROM sonarr_config WHERE id = $1 AND is_active IS TRUE', [plan.configId]);
+    if (!config) return null;
+    const url = config.url || service.buildUrl(config);
+    return movie ? service.getMovieById(url, config.api_key, plan.remoteId) : service.getSeriesById(url, config.api_key, plan.remoteId);
+  }
+
+  return {
+    async prepare(classification, targetLibraryId, options) {
+      const plan = await adapter.prepare(classification, targetLibraryId, options);
+      // An empty or missing folder can also mean a wrong path mapping. Radarr/Sonarr knows whether it has files.
+      if (plan.contentDigest === NO_FILES && !reportsNoFiles(await readRemote(plan), plan.mediaType)) {
+        throw moveBlocked('move_files_unreachable', 'Classifarr sees no files for this title, but Radarr/Sonarr does not confirm that there are none. Check the path mappings and media folders before retrying.');
+      }
+      return plan;
+    },
+    async moveFiles(plan, options) {
+      if (plan.contentDigest !== NO_FILES) await adapter.moveFiles(plan, options);
+    },
+    async reconcile(plan, options) {
+      if (plan.contentDigest !== NO_FILES) return adapter.reconcile(plan, options);
+      const remote = await readRemote(plan);
+      // At the new path, files there are the title's own download. At the old path, any file needs a file move.
+      if (remote && arrPath(remote.path) === plan.oldPath && (!reportsNoFiles(remote, plan.mediaType) ||
+          await holdsFiles(plan.localOldPath) || await holdsFiles(plan.localNewPath))) {
+        throw moveBlocked('move_files_arrived', 'Files arrived for this title before it was moved. Nothing was changed. Move it to the same library again to move them too.');
+      }
+      await adapter.reconcile(plan, options);
+      // A download that was being imported during the change ends up in the old folder.
+      if (await holdsFiles(plan.localOldPath)) {
+        throw moveBlocked('move_files_left_behind', 'Radarr/Sonarr uses the new folder, but files arrived in the old one. Move them to the new folder, then retry the same move. Classifarr removed nothing.');
+      }
+    },
+  };
+}
+
+/**
+ * Marks a move that never began: the operator may record the correction without moving anything. A title that someone
+ * else changed meanwhile has to be looked at first.
+ */
+const nothingStarted = error => (error instanceof AppError && error.code?.startsWith('move_') &&
+  error.code !== 'move_classification_changed' ? Object.assign(error, { recordOnly: true }) : error);
+
+/** A stopped move cannot be finished or replaced, so recording the correct library is all that is left to do. */
+const moveStopped = (subject = 'An earlier move of this title') => Object.assign(new AppError(
+  `${subject} stopped because the title changed. Its files may be in the old or the new folder. Check where they are. You can then record the correct library without moving.`,
+  409, { code: 'move_classification_changed' }), { recordOnly: true });
+
 export class ReclassificationService {
   constructor({ database = db, repository = createReclassificationMoveRepository(database),
-    adapter = createReclassificationMoveAdapter({ database }), logger = createLogger('ReclassificationService'),
+    adapter = createTitleMoveAdapter({ database }), logger = createLogger('ReclassificationService'),
     scan = triggerPlexScan } = {}) {
     this.db = database;
     this.repository = repository;
@@ -30,42 +122,88 @@ export class ReclassificationService {
     return result;
   }
 
-  async executeReclassification({ classificationId, targetLibraryId, correctedBy = 'user', batchItemId = null, signal }) {
+  /**
+   * `recording` says what completion saves besides the correction, also when recovery completes the move later:
+   * `authorization` (a signed-in operator) saves the outcome and the memory for the title, `outcomeSource` alone saves
+   * only the outcome. `expectedRevision` refuses a title that changed after the caller checked it.
+   */
+  async executeReclassification({ classificationId, targetLibraryId, correctedBy = 'user', batchItemId = null, signal,
+    recording = null, expectedRevision = null }) {
     classificationId = canonicalDatabaseBigintId(classificationId);
     targetLibraryId = positiveDatabaseInteger(targetLibraryId);
     if ((batchItemId !== null && !positiveDatabaseInteger(batchItemId)) || !classificationId || !targetLibraryId || typeof correctedBy !== 'string' ||
         !correctedBy.trim() || correctedBy.length > 100) {
       throw new ValidationError('Valid classification/destination IDs and an actor of 1–100 characters are required.');
     }
+    const request = { classificationId, targetLibraryId, correctedBy, batchItemId, recording };
     return this.exclusive(async options => {
       if (signal) options.signal = options.signal ? AbortSignal.any([signal, options.signal]) : signal;
       options.signal?.throwIfAborted();
       const existing = await this.repository.find(classificationId);
       const classification = await this.repository.classification(classificationId);
       if (existing && existing.state !== 'completed') {
+        const stopped = isStoppedMove(existing);
         if (existing.target_library_id !== targetLibraryId) {
-          throw moveBlocked('move_target_conflict', 'This classification already has an unfinished move. Retry its original destination; do not start a second move.');
+          throw stopped ? moveStopped()
+            : moveBlocked('move_target_conflict', 'This classification already has an unfinished move. Retry its original destination; do not start a second move.');
         }
         if (batchItemId !== null) await this.repository.bind(existing, batchItemId);
-        return this.resume(existing, options);
+        if (stopped) throw moveStopped();
+        try { return await this.resume(existing, options); }
+        catch (error) {
+          if (error.code === 'move_classification_changed') throw moveStopped();
+          // Nothing was moved or changed for this title yet, so this request may plan it again, now with its files.
+          if (error.code !== 'move_files_arrived') throw error;
+        }
+        return this.start(classification, request, options, existing);
       }
       if (!classification) throw new NotFoundError('Classification not found');
       if (classification.library_id === targetLibraryId) {
-        if (existing?.target_library_id === targetLibraryId &&
-            classificationMoveRevision({ ...classification, library_id: existing.plan.originalLibraryId,
-              status: existing.plan.classificationStatus ?? null }) === existing.plan.classificationRevision) {
+        if (existing?.target_library_id === targetLibraryId && this.isUnchangedSince(existing, classification)) {
           return this.result(existing, classification.title);
         }
         throw new ValidationError('This item is already assigned to the destination library; no move was started.');
       }
-      const plan = await this.adapter.prepare(classification, targetLibraryId, options);
-      options.signal?.throwIfAborted();
-      const operation = await this.repository.reserve(classificationId, targetLibraryId, correctedBy, plan, batchItemId);
-      // Only the request which durably reserved the intent may start filesystem work.
-      try { await this.adapter.moveFiles(plan, options); }
-      catch (error) { return this.failed(operation, error); }
-      return this.resume(operation, options);
+      if (expectedRevision !== null && classificationMoveRevision(classification) !== expectedRevision) {
+        throw titleChangedBeforeMove();
+      }
+      return this.start(classification, request, options);
     });
+  }
+
+  /** A repeated request for a completed move succeeds without effects, unless the title was changed again since. */
+  isUnchangedSince(operation, classification) {
+    const { completedRevision, classificationRevision, originalLibraryId, classificationStatus } = operation.plan;
+    if (completedRevision) return classificationMoveRevision(classification) === completedRevision;
+    return classificationMoveRevision({ ...classification, library_id: originalLibraryId,
+      status: classificationStatus ?? null }) === classificationRevision;
+  }
+
+  async start(classification, { classificationId, targetLibraryId, correctedBy, batchItemId, recording }, options, replaced = null) {
+    let operation, plan;
+    try {
+      plan = await this.prepare(classification, targetLibraryId, options);
+      if (recording) plan = { ...plan, recording };
+      options.signal?.throwIfAborted();
+      operation = replaced
+        ? await this.repository.replace(replaced, correctedBy, plan, batchItemId)
+        : await this.repository.reserve(classificationId, targetLibraryId, correctedBy, plan, batchItemId);
+    } catch (error) { throw replaced ? error : nothingStarted(error); }
+    // Only the request which durably reserved the intent may start filesystem work.
+    try { await this.adapter.moveFiles(plan, options); }
+    catch (error) { return this.failed(operation, error); }
+    try { return await this.resume(operation, options); }
+    catch (error) { throw error.code === 'move_classification_changed' ? moveStopped('The move') : error; }
+  }
+
+  async prepare(classification, targetLibraryId, options) {
+    try { return await this.adapter.prepare(classification, targetLibraryId, options); }
+    catch (error) {
+      if (error instanceof AppError || options.signal?.aborted) throw error;
+      this.logger.warn('Reclassification move not started', { classificationId: classification.id, error: error.name, code: error.code });
+      throw new AppError('Classifarr could not check this title in Radarr/Sonarr or its folder, so nothing was moved. Check the connection and the path mappings, then try again.',
+        409, { code: 'move_not_started' });
+    }
   }
 
   async resume(operation, options) {
@@ -81,6 +219,8 @@ export class ReclassificationService {
       options.signal?.throwIfAborted();
       await this.repository.complete(operation);
       this.logger.info('Reclassification move reconciled', { operationId: operation.id, classificationId: operation.classification_id });
+      // Without files there is nothing for a media server to find yet.
+      if (operation.plan.contentDigest === NO_FILES) return this.result(operation, classification.title);
       // A scan is a best-effort notification, never evidence of file movement.
       try {
         const scan = await this.scan({ targetLibraryId: operation.target_library_id,

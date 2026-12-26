@@ -47,6 +47,45 @@ export function submitCorrection(data) {
   return apiClient.post('/classification/corrections', data)
 }
 
+/**
+ * Saves the right library without moving any file. Not repeated on its own: a second one would be a second correction.
+ * 409 { code: 'move_in_progress', message, record_only: false } while a move of the title is unfinished.
+ */
+export function recordCorrectionWithoutMoving(classificationId, libraryId) {
+  const id = canonicalClassificationHistoryId(classificationId)
+  if (!id) return Promise.reject(new TypeError('Invalid classification id'))
+  return apiClient.post('/classification/corrections',
+    { classification_id: id, corrected_library_id: libraryId }, { skipAutomaticRetry: true })
+}
+
+/**
+ * Moves the files and records the right library. Not repeated on its own, so the caller sees the first answer:
+ * 409 { code: 'move_*', message, record_only } when nothing was moved,
+ * 503 { code: 'move_dependency_unavailable', message } when the move is being finished in the background.
+ */
+export function moveToLibrary(classificationId, libraryId) {
+  const id = canonicalClassificationHistoryId(classificationId)
+  if (!id) return Promise.reject(new TypeError('Invalid classification id'))
+  return apiClient.post('/classification/reclassify',
+    { classification_id: id, target_library_id: libraryId }, { skipAutomaticRetry: true })
+}
+
+/**
+ * What Classifarr placed on its own in the last 90 days, newest first:
+ * { version, review_days, counts: { unreviewed, right, corrected, aged }, items, next }.
+ * Pass `next` as `before` to read the page after it.
+ */
+export function getAutomaticPlacements(params = {}) {
+  return getDataRequest('/classification/automatic-placements', { params })
+}
+
+/** Repeating it changes nothing. 409 { code, message } when the title cannot be marked right. */
+export function markPlacementRight(classificationId) {
+  const id = canonicalClassificationHistoryId(classificationId)
+  if (!id) return Promise.reject(new TypeError('Invalid classification id'))
+  return apiClient.post(`/classification/automatic-placements/${id}/right`)
+}
+
 export function getStats() {
   return getDataRequest('/classification/stats')
 }
@@ -133,6 +172,10 @@ const classificationOperationsApi = {
   getHistoryMethods,
   getClassificationHistoryItem,
   submitCorrection,
+  recordCorrectionWithoutMoving,
+  moveToLibrary,
+  getAutomaticPlacements,
+  markPlacementRight,
   getStats,
   getClassificationProfile,
   getClassificationProgress,

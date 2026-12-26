@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261226_110000_add_classification_contents_scores.sql",
+  "snapshotMigration": "20261226_120000_add_library_automatic_placement_resume.sql",
   "keys": [
     {
       "table": "ai_provider_config",
@@ -7514,7 +7514,9 @@
       ],
       "readers": [
         "server/src/services/libraryContentsRequestScoring.mjs",
-        "server/src/services/libraryContentsScoreRepository.mjs"
+        "server/src/services/libraryContentsScoreRepository.mjs",
+        "server/src/services/placementQuestionContents.mjs",
+        "server/src/services/placementQuestionReason.mjs"
       ],
       "paths": [
         {
@@ -7543,7 +7545,9 @@
             "server/src/services/libraryContentsRequestRecorder.mjs"
           ],
           "readers": [
-            "server/src/services/libraryContentsScoreRepository.mjs"
+            "server/src/services/libraryContentsScoreRepository.mjs",
+            "server/src/services/placementQuestionContents.mjs",
+            "server/src/services/placementQuestionReason.mjs"
           ]
         },
         {
@@ -7573,7 +7577,7 @@
           ]
         }
       ],
-      "note": "Kept 30 days; a configuration restore deletes the rows, so no stored ID has to be translated."
+      "note": "Kept 30 days, or until its question is answered; a configuration restore deletes the rows, so no stored ID has to be translated."
     },
     {
       "table": "classification_contents_scores",
@@ -7586,7 +7590,10 @@
         "server/src/services/libraryContentsScoreRepository.mjs"
       ],
       "readers": [
-        "server/src/services/libraryContentsScoreRepository.mjs"
+        "server/src/services/automaticPlacementReview.mjs",
+        "server/src/services/libraryContentsScoreRepository.mjs",
+        "server/src/services/placementQuestionContents.mjs",
+        "server/src/services/placementQuestionReason.mjs"
       ],
       "paths": [
         {
@@ -7599,7 +7606,10 @@
             "server/src/services/libraryContentsScore.mjs"
           ],
           "readers": [
-            "server/src/services/libraryContentsScoreRepository.mjs"
+            "server/src/services/automaticPlacementReview.mjs",
+            "server/src/services/libraryContentsScoreRepository.mjs",
+            "server/src/services/placementQuestionContents.mjs",
+            "server/src/services/placementQuestionReason.mjs"
           ]
         },
         {
@@ -7612,11 +7622,27 @@
             "server/src/services/libraryContentsScore.mjs"
           ],
           "readers": [
-            "server/src/services/libraryContentsScoreRepository.mjs"
+            "server/src/services/libraryContentsScoreRepository.mjs",
+            "server/src/services/placementQuestionContents.mjs",
+            "server/src/services/placementQuestionReason.mjs"
+          ]
+        },
+        {
+          "path": "$.unreadable[*].libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsRequestScoring.mjs"
+          ],
+          "readers": [
+            "server/src/services/automaticPlacementReview.mjs",
+            "server/src/services/placementQuestionReason.mjs"
           ]
         }
       ],
-      "note": "Kept 30 days; a configuration restore deletes the rows, so no stored ID has to be translated."
+      "note": "Kept 30 days, or until its question is answered; a configuration restore deletes the rows, so no stored ID has to be translated."
     },
     {
       "table": "classification_correction_outcomes",
@@ -12249,9 +12275,11 @@
       ],
       "nonReferenceKeys": [
         "$.classificationRevision",
+        "$.completedRevision",
         "$.mappingRevision",
         "$.providerId",
         "$.qualityProfileId",
+        "$.recording",
         "$.remoteId"
       ],
       "note": "Two derived hashes over ids: classificationRevision (reclassificationMoveContract.mjs:12-17, checked reclassificationService.mjs:75 and reclassificationMoveRepository.mjs:69) and mappingRevision (reclassificationMoveContract.mjs:63-67, checked reclassificationMoves.mjs:44). Any id or metadata rewrite invalidates in-flight plans; drain/complete moves before the cutover."

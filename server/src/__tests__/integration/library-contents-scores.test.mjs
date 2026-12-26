@@ -17,7 +17,7 @@ const { resetLibraryContentsForRestore } = await import('../../services/libraryC
 const { assessStrongMatch } = await import('../../services/libraryContentsStrength.mjs');
 const { createContentsRequestScorer } = await import('../../services/libraryContentsRequestScoring.mjs');
 const { createContentsScoreWorker } = await import('../../services/libraryContentsScoreWorker.mjs');
-const { closeUnfinishedContentsScores, insertContentsScoreRequest, pruneContentsScores, readContentsScores,
+const { closeUnfinishedContentsScores, insertContentsScoreRequest, pruneContentsScores, readContentsScores, readContentsScoresFor,
 } = await import('../../services/libraryContentsScoreRepository.mjs');
 const { createSimilarTitlesFinder } = await import('../../services/libraryContentsSimilarTitles.mjs');
 const { createDescriptionVectorMemory } = await import('../../services/libraryContentsVectorMemory.mjs');
@@ -48,6 +48,8 @@ const note = async (title, { metadata, candidates = installation.libraryIds } = 
   return id;
 };
 const rowOf = async id => (await db.query('SELECT * FROM classification_contents_scores WHERE classification_id = $1', [id])).rows[0];
+const letExpire = ids => db.query(`UPDATE classification_contents_scores SET decided_at = decided_at - INTERVAL '30 days',
+  expires_at = expires_at - INTERVAL '30 days' WHERE classification_id = ANY($1)`, [ids]);
 const recordOf = async id => (await readContentsScores(db, { limit: 200 })).records.find(record => record.classificationId === id);
 const createWorker = (options = {}) => createContentsScoreWorker({ database: db, logger, admission,
   scoreRequests: createContentsRequestScorer(db, { createFinder: input => createSimilarTitlesFinder({ ...input,
@@ -153,6 +155,20 @@ describe('scoring a noted request', () => {
     }
   });
 
+  test('says where a library would stand that was left out for a limit it could not check', async () => {
+    const [own] = requested[3].libraryIds.map(index => installation.libraryIds[index - 1]);
+    const others = installation.libraryIds.filter(id => id !== own);
+    const plain = await note(requested[3], { candidates: others });
+    const id = await saveHistory(requested[3]);
+    await insertContentsScoreRequest(db, { classificationId: id, status: 'pending', request: { ...requestFor(others),
+      excluded: [{ libraryId: own, reason: 'hard_limit_unknown' }] } });
+    await createWorker().run();
+    const { unreadable, ...result } = (await recordOf(id)).result, { unreadable: none, ...expected } = (await recordOf(plain)).result;
+    expect(result).toEqual(expected);
+    expect(none).toEqual([]);
+    expect(unreadable).toEqual([{ libraryId: own, share: expect.any(Number), standing: expect.stringMatching(/^(leads|close|behind)$/) }]);
+  });
+
   test('keeps no title, description or link in the record', async () => {
     const id = await note(requested[5], { metadata: { poster_path: '/invented.jpg' } });
     await createWorker().run();
@@ -238,8 +254,8 @@ describe('storage', () => {
 
   test('ends after 30 days and goes with its History row', async () => {
     const old = await note(requested[0]), current = await note(requested[1]), deleted = await note(requested[2]);
-    await db.query(`UPDATE classification_contents_scores SET decided_at = decided_at - INTERVAL '30 days', expires_at = expires_at - INTERVAL '30 days'
-      WHERE classification_id = $1`, [old]);
+    await letExpire([old]);
+    await db.query("UPDATE classification_history SET status = 'verified' WHERE id = $1", [old]);
     expect((await readContentsScores(db)).records.map(({ classificationId }) => classificationId)).toEqual([deleted, current]);
     expect(await pruneContentsScores(db)).toBe(1);
     expect(await pruneContentsScores(db)).toBe(0);
@@ -248,6 +264,36 @@ describe('storage', () => {
     await db.query('DELETE FROM classification_history WHERE id = $1', [deleted]);
     expect(await rowOf(deleted)).toBeUndefined();
     expect(await rowOf(current)).toBeDefined();
+  });
+
+  test('a question keeps its record until it has been answered', async () => {
+    const [waiting, answered] = [await note(requested[0]), await note(requested[1])];
+    await createWorker().run();
+    await letExpire([waiting, answered]);
+    await db.query("UPDATE classification_history SET status = 'verified' WHERE id = $1", [answered]);
+    expect((await readContentsScoresFor(db, [waiting, answered])).size).toBe(2);
+    expect(await pruneContentsScores(db)).toBe(1);
+
+    const records = await readContentsScoresFor(db, [waiting, answered, '9000000000000000000', 'not an id']);
+    expect([...records.keys()]).toEqual([waiting]);
+    const { result } = await rowOf(waiting);
+    expect(records.get(waiting)).toEqual({ status: 'scored', reasonCode: null, scoreVersion: 'library_contents_score_v1', result,
+      request: { candidates: installation.libraryIds.map(libraryId => ({ libraryId, declared: null })), excluded: [],
+        decision: expect.objectContaining({ method: 'policy_auto' }) } });
+
+    await db.query("UPDATE classification_history SET status = 'verified' WHERE id = $1", [waiting]);
+    expect(await pruneContentsScores(db)).toBe(1);
+  });
+
+  test('is read for named classifications, whatever its state', async () => {
+    const pending = await note(requested[0]), bare = await saveHistory(requested[1]);
+    await insertContentsScoreRequest(db, { classificationId: bare, status: 'not_applicable', reasonCode: 'known_title', request: {} });
+    const records = await readContentsScoresFor(db, [pending, bare]);
+    expect(records.get(pending)).toMatchObject({ status: 'pending', reasonCode: null, scoreVersion: null, result: null });
+    expect(records.get(bare)).toEqual({ status: 'not_applicable', reasonCode: 'known_title', scoreVersion: null, result: null,
+      request: { candidates: [], excluded: [], decision: null } });
+    expect(await readContentsScoresFor(db, [])).toEqual(new Map());
+    await expect(readContentsScoresFor(db, Array(201).fill(pending))).rejects.toThrow(RangeError);
   });
 
   test('stays out of configuration backups and is cleared by a configuration restore', async () => {

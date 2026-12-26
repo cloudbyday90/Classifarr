@@ -13,6 +13,7 @@ import { projectLiveInventoryQueryMetadata } from '../services/liveInventoryLear
 import { buildRetryPayload } from '../utils/classificationRetryPayloads.mjs';
 import { currentPolicyReviewFixture } from './fixtures/currentPolicyReviewFixture.mjs';
 import { rememberSavedCurrentPolicyReview } from '../services/currentPolicyReviewFrameLive.mjs';
+import { createContentsEvaluationCollector } from '../services/libraryContentsCandidates.mjs';
 import { bindNativeQuestionHandoff } from '../services/nativeQuestionHandoffBinding.mjs';
 import {
   createClassificationService,
@@ -107,6 +108,9 @@ function boundHandoffBuilder(value) {
   return jest.fn(async ({ classificationResult }) => bindNativeQuestionHandoff({ ...value }, classificationResult, 6));
 }
 
+const isProviderRead = sql => sql.includes('ai_provider_config');
+const PROVIDER = { rows: [{ primary_provider: 'openai', ollama_fallback_enabled: false }] };
+
 function createService({ handoff, admission } = {}) {
   const logger = {
     debug: jest.fn(),
@@ -116,7 +120,7 @@ function createService({ handoff, admission } = {}) {
   };
   const service = createClassificationService({
     queuedRoutingReplayGuard: { read: jest.fn().mockResolvedValue(null), admit: jest.fn().mockResolvedValue() },
-    db: { query: jest.fn().mockResolvedValue({ rows: [] }) },
+    db: { query: jest.fn(async sql => (isProviderRead(sql) ? PROVIDER : { rows: [] })) },
     tmdbService: {},
     discordBot: { isInitialized: false },
     contentTypeAnalyzer: {},
@@ -261,6 +265,180 @@ describe('supported classification content', () => {
       expect(service.classificationPersistenceService.logClassification).not.toHaveBeenCalled();
       expect(service.classificationRoutingService.routeToArr).not.toHaveBeenCalled();
     });
+});
+
+describe('an automatic placement that is held', () => {
+  const task = { id: 42, claim_token: 'claim' };
+  const pauseOf = corrected => ({ rows: [{ corrected, placements: 20, resumed_at: null }] });
+  const isPauseRead = sql => sql.includes('automatic_placement_resumed_at');
+  const isSavedRead = sql => sql.includes('policy_auto_classify_threshold');
+
+  function createHeldService({ readPause = async () => pauseOf(0), readProvider = async () => PROVIDER, readSaved = async () => ({ rows: [] }),
+    excluded = [], method = 'policy_auto', confidence = 95, score = confidence, threshold = 85 } = {}) {
+    const service = createService();
+    service.db.query.mockImplementation(async (sql) => {
+      if (isPauseRead(sql)) return readPause();
+      if (isProviderRead(sql)) return readProvider();
+      return isSavedRead(sql) ? readSaved() : { rows: [], rowCount: 0 };
+    });
+    service.classificationRoutingService.ensureDecisionQuestion = jest.fn(async ({ result }) => Object.assign(result,
+      { pending_reason: 'Missing evidence', policy_question: { question: 'Send it here?' } }));
+    service.discordBot = { isInitialized: true, sendConfidenceBasedNotification: jest.fn() };
+    const policyResult = { action: 'auto_classify', library: { library_id: 6 }, ranked: [{ library_id: 6, score, auto_classify_threshold: threshold }] };
+    const collector = createContentsEvaluationCollector({ media_type: 'movie' });
+    collector.record({ id: 1, library_id: 6 }, { candidate_diagnostics: { policy_constraints: { failed: false, unknown_count: 0 } } });
+    for (const libraryId of excluded) {
+      collector.record({ id: libraryId, library_id: libraryId }, { native_intent_runtime: { statusId: 'native_intent_runtime_hard_limit_unknown' },
+        candidate_diagnostics: { policy_constraints: { failed: false, unknown_count: 1 } } });
+    }
+    service.normalizePolicyDecisionThresholds = () => ({ autoClassifyThreshold: threshold });
+    service.runDecisionTree = jest.fn(async () => ({ library: { id: 6, name: 'Animated Movies' }, confidence, method, policyResult: collector.attachTo(policyResult) }));
+    return service;
+  }
+  const notified = service => service.discordBot.sendConfidenceBasedNotification.mock.calls[0][1];
+
+  test.each([
+    ['library_paused', 'its library is paused', { readPause: async () => pauseOf(3) }],
+    ['library_paused', 'its library is paused and only the threshold was met', { readPause: async () => pauseOf(3), method: 'signal_calculation' }],
+    ['hard_limit_unreadable', 'another library was left out for a limit nobody could check', { excluded: [9], readPause: async () => pauseOf(3) }],
+    ['placement_pause_unknown', 'the pause cannot be read', { readPause: async () => { throw new Error('invented outage'); } }],
+  ])('waits as %s when %s, before the queue admits it and before anything is sent', async (reason, _name, options) => {
+    const service = createHeldService(options);
+    const { routingOutcome, confidence } = await service.classifyQueueTask(task);
+    expect(routingOutcome).toMatchObject({ shouldRoute: false, reason, routeResult: { attempted: false, routed: false } });
+    expect(confidence).toBe(95);
+    expect(service.queuedRoutingReplayGuard.admit).not.toHaveBeenCalled();
+    expect(service.classificationRoutingService.routeToArr).not.toHaveBeenCalled();
+    expect(service.db.query).toHaveBeenCalledWith(expect.stringContaining("status = 'awaiting_decision'"),
+      [expect.not.stringContaining('Missing evidence'), JSON.stringify({ question: 'Send it here?' }), 94, options.method ?? 'policy_auto']);
+    expect(service.db.query).toHaveBeenLastCalledWith(expect.stringContaining('UPDATE classification_history'), [reason, null, null, '94']);
+    expect(notified(service)).toMatchObject({ needs_clarification: true, placed_automatically: false });
+  });
+
+  test('waits when the pause is not read in time', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = createHeldService({ readPause: () => new Promise(() => {}) });
+      const classified = service.classify({ media: { tmdbId: 10674 } });
+      await jest.advanceTimersByTimeAsync(5000);
+      expect((await classified).routingOutcome).toMatchObject({ shouldRoute: false, reason: 'placement_pause_unknown' });
+      expect(service.classificationRoutingService.routeToArr).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+  });
+
+  test.each([
+    ['policy_auto', 69.9, 'low_confidence'], ['signal_calculation', 69.9, 'low_confidence'], ['policy_auto', 70, 'policy_auto'],
+  ])('found by %s with a confidence of %d ends in the queue as %s, although its policy accepts it', async (method, confidence, reason) => {
+    const service = createHeldService({ method, confidence, threshold: 50 });
+    const isHeld = reason === 'low_confidence';
+    const { routingOutcome } = await service.classifyQueueTask(task);
+    expect(routingOutcome).toMatchObject({ shouldRoute: !isHeld, reason });
+    expect(service.queuedRoutingReplayGuard.admit).toHaveBeenCalledTimes(isHeld ? 0 : 1);
+    expect(service.classificationRoutingService.routeToArr).toHaveBeenCalledTimes(isHeld ? 0 : 1);
+
+    // Nothing refuses it outside the queue, where it is sent as before.
+    const direct = createHeldService({ method, confidence, threshold: 50 });
+    expect((await direct.classify({ media: { tmdbId: 10674 } })).routingOutcome.shouldRoute).toBe(true);
+    expect(direct.classificationRoutingService.routeToArr).toHaveBeenCalledTimes(1);
+  });
+
+  test('says that its library is paused, also when its confidence is too low for the queue', async () => {
+    const service = createHeldService({ readPause: async () => pauseOf(3), confidence: 65, threshold: 50 });
+    expect((await service.classifyQueueTask(task)).routingOutcome.reason).toBe('library_paused');
+  });
+
+  describe('from the queue without an AI provider', () => {
+    const NO_PROVIDER = { rows: [] };
+    const saved = value => async () => ({ rows: [{ setting_value: value }] });
+    const inTurn = (...answers) => async () => { const answer = answers.length > 1 ? answers.shift() : answers[0]; if (answer instanceof Error) throw answer; return answer; };
+    const alone = { readProvider: async () => NO_PROVIDER, readSaved: saved('85') };
+    const expectSent = async (options, isSent, reason) => {
+      const service = createHeldService({ ...alone, ...options });
+      const { routingOutcome } = await service.classifyQueueTask(task);
+      expect(routingOutcome).toMatchObject({ shouldRoute: isSent, reason });
+      expect(service.queuedRoutingReplayGuard.admit).toHaveBeenCalledTimes(isSent ? 1 : 0);
+      expect(service.classificationRoutingService.routeToArr).toHaveBeenCalledTimes(isSent ? 1 : 0);
+      expect(notified(service)).toMatchObject({ placed_automatically: isSent });
+      return service;
+    };
+
+    test.each([
+      ['both thresholds are met', { confidence: 85 }, true, 'policy_auto'],
+      ['both thresholds are met without the policy naming it', { confidence: 85, method: 'signal_calculation' }, true, 'policy_threshold_met'],
+      ['a fraction is missing', { confidence: 84.9 }, false, 'below_automatic_threshold'],
+      ['only the policy is satisfied', { confidence: 90, threshold: 80, readSaved: saved('95') }, false, 'below_automatic_threshold'],
+      ['only the policy is satisfied and does not name it', { confidence: 90, threshold: 80, readSaved: saved('95'), method: 'signal_calculation' }, false, 'below_automatic_threshold'],
+      ['only Settings is satisfied, whatever called it automatic', { confidence: 88, threshold: 90 }, false, 'below_automatic_threshold'],
+      ['its confidence comes from another library', { confidence: 92, score: 86, readSaved: saved('90') }, false, 'below_automatic_threshold'],
+      ['its policy has no score, as for a library that the policy names itself', { confidence: 100, score: NaN }, true, 'policy_auto'],
+      ['Settings asks for less than the general limit', { confidence: 69.9, threshold: 50, readSaved: saved('1') }, false, 'low_confidence'],
+      ['its library is paused as well', { confidence: 50, readPause: async () => pauseOf(3) }, false, 'library_paused'],
+    ])('when %s', async (_name, options, isSent, reason) => { await expectSent(options, isSent, reason); });
+
+    test.each([
+      ['is missing', async () => ({ rows: [] })], ['cannot be read', async () => { throw new Error('invented outage'); }], ['is not an answer', async () => undefined],
+      ...[null, '', ' ', 'high', '85%', '-85', 'NaN', 'Infinity', 'true', '0', '0.85', '101', '850'].map(value => [`is ${JSON.stringify(value)}`, saved(value)]),
+    ])('waits when the saved threshold %s', async (_name, readSaved) => {
+      const service = await expectSent({ confidence: 100, readSaved }, false, 'automatic_threshold_unknown');
+      expect(service.db.query).toHaveBeenCalledWith(expect.stringContaining("status = 'awaiting_decision'"),
+        ['Classifarr could not read the threshold for automatic placement.', JSON.stringify({ question: 'Send it here?' }), 94, 'policy_auto']);
+    });
+
+    test('reads the saved threshold again for each title', async () => {
+      const service = createHeldService({ ...alone, confidence: 90, readSaved: inTurn(...['95', '85'].map(value => ({ rows: [{ setting_value: value }] }))) });
+      expect((await service.classifyQueueTask(task)).routingOutcome.reason).toBe('below_automatic_threshold');
+      expect((await service.classifyQueueTask(task)).routingOutcome.reason).toBe('policy_auto');
+    });
+
+    const outage = new Error('invented outage');
+    test.each([
+      ['a provider all the time', [PROVIDER], false], ['no provider', [NO_PROVIDER], true],
+      ['a provider that is removed meanwhile', [PROVIDER, NO_PROVIDER], true], ['a provider that is added meanwhile', [NO_PROVIDER, PROVIDER], true],
+      ['a provider that cannot be read at the start', [outage, PROVIDER], true], ['a provider that cannot be read at the end', [PROVIDER, outage], true],
+      ['the Ollama fallback', [{ rows: [{ primary_provider: 'none', ollama_fallback_enabled: true }] }], false],
+    ])('looks at the saved threshold with %s: %#', async (_name, answers, isChecked) => {
+      const service = await expectSent({ confidence: 90, readProvider: inTurn(...answers), readSaved: saved('95') }, !isChecked,
+        isChecked ? 'below_automatic_threshold' : 'policy_auto');
+      expect(service.db.query.mock.calls.filter(([sql]) => isSavedRead(sql))).toHaveLength(isChecked ? 1 : 0);
+    });
+
+    test('is checked by nothing outside the queue', async () => {
+      const service = createHeldService({ ...alone, confidence: 86, readSaved: saved('95') });
+      expect((await service.classify({ media: { tmdbId: 10674 } })).routingOutcome.reason).toBe('policy_auto');
+      expect(service.db.query.mock.calls.filter(([sql]) => isProviderRead(sql) || isSavedRead(sql))).toEqual([]);
+    });
+
+    test('goes to the library that the operator chose for it before', async () => {
+      const service = createHeldService({ ...alone, confidence: 86, readSaved: saved('95') });
+      service.buildAutoRouteDecision = jest.fn().mockReturnValue({ shouldRoute: true, reason: 'remembered_placement' });
+      await service.classifyQueueTask(task);
+      expect(service.classificationRoutingService.routeToArr).toHaveBeenCalledTimes(1);
+      expect(service.db.query.mock.calls.filter(([sql]) => isSavedRead(sql))).toEqual([]);
+    });
+  });
+
+  test('is sent otherwise, and only then told to be placed automatically', async () => {
+    const service = createHeldService({ readPause: async () => pauseOf(2) });
+    await service.classifyQueueTask(task);
+    expect(service.queuedRoutingReplayGuard.admit).toHaveBeenCalledTimes(1);
+    expect(service.classificationRoutingService.routeToArr).toHaveBeenCalledTimes(1);
+    expect(service.db.query.mock.calls.filter(([sql]) => isPauseRead(sql))).toHaveLength(1);
+    expect(notified(service)).toMatchObject({ classification_id: 94, placed_automatically: true });
+
+    const refused = createHeldService();
+    refused.classificationRoutingService.routeToArr.mockResolvedValue({ attempted: true, routed: false, reason: 'arr_add_failed' });
+    await refused.classify({ media: { tmdbId: 10674 } });
+    expect(notified(refused)).toMatchObject({ placed_automatically: false });
+  });
+
+  test('is never looked for when the operator already decided on the title', async () => {
+    const service = createHeldService({ readPause: async () => pauseOf(3), excluded: [9] });
+    service.buildAutoRouteDecision = jest.fn().mockReturnValue({ shouldRoute: true, reason: 'remembered_placement' });
+    await service.classify({ media: { tmdbId: 10674 } });
+    expect(service.classificationRoutingService.routeToArr).toHaveBeenCalledTimes(1);
+    expect(service.db.query.mock.calls.filter(([sql]) => isPauseRead(sql))).toEqual([]);
+    expect(notified(service)).toMatchObject({ placed_automatically: false });
+  });
 });
 
 describe('organization metadata arrival and retry parity', () => {
@@ -534,7 +712,7 @@ describe('classificationServiceCore native question-reduction handoff', () => {
         service.discordBot.sendConfidenceBasedNotification = jest.fn(async () => changeSelection());
       }
 
-      const result = await service.classify({ media: { tmdbId: 10674 } }, { beforeAutomaticRoute });
+      const result = await service.classify({ media: { tmdbId: 10674 } }, { beforeAutomaticRoute, hadAiProvider: true });
 
       const providerEntered = stage === 'provider' || stage === 'notification';
       expect(result).toMatchObject({

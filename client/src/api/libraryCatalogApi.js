@@ -78,6 +78,19 @@ export function getSyncStatus() {
   return getDataRequest('/sync/status')
 }
 
+/**
+ * Libraries that Classifarr placed titles into on its own, with whether that is paused:
+ * { version, limit: { corrected, of }, libraries: [{ library_id, library_name, media_type, paused, corrected, placements, resumed_at }] }.
+ */
+export function getPlacementPauses() {
+  return getDataRequest('/libraries/placement-pauses')
+}
+
+/** Administrators only. Answers with the library's entry; it changes nothing for a library that is not paused. */
+export function resumeAutomaticPlacement(id) {
+  return apiClient.post(`/libraries/${encodeURIComponent(id)}/placement-pause/resume`)
+}
+
 const libraryCatalogApi = {
   getLibraries,
   getLibraryOverlap,
@@ -93,6 +106,8 @@ const libraryCatalogApi = {
   updateLibrary,
   syncLibrary,
   getSyncStatus,
+  getPlacementPauses,
+  resumeAutomaticPlacement,
 }
 
 export default libraryCatalogApi

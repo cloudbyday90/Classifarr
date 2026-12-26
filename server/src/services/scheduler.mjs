@@ -93,6 +93,7 @@ import { registerManualRoutingCheckSchedule } from './manualRoutingCheckSchedule
 import { registerQueueMetadataRecoverySchedule } from './queueMetadataRecoveryScheduler.mjs';
 import { registerUuidReconcileSchedule } from './uuidReconcileScheduler.mjs';
 import { registerUpgradeReadinessSchedule } from './upgradeReadinessScheduler.mjs';
+import { registerWaitingReminderSchedule } from './waitingQuestionReminder.mjs';
 
 const { withSessionAdvisoryLock, DB_ADVISORY_LOCKS } = db;
 const logger = createLogger('SchedulerService');
@@ -175,6 +176,7 @@ class SchedulerService {
         registerQueueMetadataRecoverySchedule(this);
         registerUuidReconcileSchedule(this);
         registerUpgradeReadinessSchedule(this);
+        registerWaitingReminderSchedule(this);
         registerLibraryObservationHistorySchedule(this);
         registerDatabaseHealthTransitionObservationSchedule(this);
         registerQueueVacuumRecoverySchedule(this);

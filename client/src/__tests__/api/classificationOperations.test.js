@@ -33,6 +33,10 @@ import {
   getHistory,
   getHistoryMethods,
   submitCorrection,
+  recordCorrectionWithoutMoving,
+  moveToLibrary,
+  getAutomaticPlacements,
+  markPlacementRight,
   getStats,
   getClassificationProfile,
   getClassificationHistoryItem,
@@ -53,6 +57,26 @@ import {
 describe('classificationOperations', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it.each([
+    [moveToLibrary, '/classification/reclassify', 'target_library_id'],
+    [recordCorrectionWithoutMoving, '/classification/corrections', 'corrected_library_id'],
+  ])('sends a change of library once, whatever the answer is: %o', async (send, path, field) => {
+    mockPost.mockResolvedValueOnce({ data: {} })
+    await send('9223372036854775807', 8)
+    expect(mockPost).toHaveBeenCalledWith(path, { classification_id: '9223372036854775807', [field]: 8 }, { skipAutomaticRetry: true })
+    await expect(send('1 OR 1', 8)).rejects.toThrow('Invalid classification id')
+    expect(mockPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads automatic placements and marks one right', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ items: [] })
+    await getAutomaticPlacements({ state: 'right', before: '12', limit: 20 })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/classification/automatic-placements', { params: { state: 'right', before: '12', limit: 20 } })
+    await markPlacementRight('9223372036854775807')
+    expect(mockPost).toHaveBeenCalledWith('/classification/automatic-placements/9223372036854775807/right')
+    await expect(markPlacementRight('../1')).rejects.toThrow('Invalid classification id')
   })
 
   it('classify calls POST /classification/classify with data', async () => {

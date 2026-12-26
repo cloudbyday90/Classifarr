@@ -47,6 +47,8 @@ const deliver = jest.fn(async ({ channel, payload }) => {
 });
 jest.unstable_mockModule('../services/discordDelivery.mjs', () => ({ discordDelivery: { send: deliver } }));
 
+const { createContentsEvaluationCollector } = await import('../services/libraryContentsCandidates.mjs');
+const { buildPlacementQuestionReason } = await import('../services/placementQuestionContents.mjs');
 const { sendPendingDecisionNotification } = await import('../services/discordPendingNotification.mjs');
 const { sendConfidenceBasedNotification } = await import('../services/discordConfidenceNotification.mjs');
 const { clarificationService } = await import('../services/clarificationService.mjs');
@@ -392,6 +394,72 @@ describe('discordPendingNotification', () => {
       classificationId: 77, kind: 'pending', client, channelId: 'channel-1',
     }));
     expect(warnFn).not.toHaveBeenCalled();
+  });
+
+  describe('the reason in the message', () => {
+    const DETAILS = {
+      version: 'classification.route_safety.v1', primary_gate: null,
+      blocking_gates: [{ id: 'administrative_confirmation_required', label: 'Invented', message: 'Invented' }],
+    };
+    const send = async ({ metadata = {}, result = {}, routing = null, decision = null, names = [] }) => {
+      mockDb.query.mockImplementation(async (sql) => {
+        if (!sql.includes('FROM libraries')) return { rows: [{ discord_message_id: null, routing, destination_decision: decision }] };
+        if (names instanceof Error) throw names;
+        return { rows: names };
+      });
+      const deliverTo = jest.fn(async () => ({ id: 'synthetic-message' })), warnFn = jest.fn();
+      const sent = { classification_id: 92, confidence: 72, pending_reason: 'Text of the decision', policy_question: normalizedPolicyQuestion(), ...result };
+      const item = { title: 'Invented title', media_type: 'movie', ...metadata };
+      await sendPendingDecisionNotification(item, sent, { client: { channels: { fetch: async () => ({ send: deliverTo }) } },
+        channelId: 'synthetic-channel', config: { enabled: true, notify_on_pending_items: true }, warnFn });
+      expect(warnFn).not.toHaveBeenCalled();
+      const answerContract = buildPolicyRuntimeQuestionAnswerContract({ classification: { ...item, id: 92, metadata: item }, question: sent.policy_question });
+      return { shown: deliverTo.mock.calls[0][0].embeds[0].data.fields.find(({ name }) => name === 'Reason').value,
+        block: contents => buildPlacementQuestionReason({ answerContract, contents, libraryNames: new Map(names.map?.(({ id, name }) => [id, name])),
+          classification: { pending_reason: sent.pending_reason, metadata: { classification_details: { ...item.classification_details,
+            ...(routing ? { routing } : {}), destination_decision: decision } } } }) };
+    };
+    /** A decision for which one library was skipped, because the title has no value for its limit. */
+    const skipping = (libraryId) => {
+      const collector = createContentsEvaluationCollector({});
+      collector.record({ id: 1, library_id: libraryId }, { candidate_diagnostics: { policy_constraints: { failed: false, unknown_count: 1 } }, native_intent_runtime: {} });
+      return { policyResult: collector.attachTo({ action: 'auto_classify', ranked: [] }) };
+    };
+
+    test.each([
+      ['a best guess', {}, 'Classifarr has a best guess for Invented title, but is not sure enough to place it alone.'],
+      ['the setting to ask first', { metadata: { classification_details: { route_safety: DETAILS } } }, 'You asked Classifarr to check with you before every placement.'],
+      ['a paused library', { routing: 'library_paused' }, 'Automatic placement into Movies is paused, so Classifarr is asking.'],
+    ])('is the headline that the app shows for %s', async (_name, input, headline) => {
+      const { shown, block } = await send(input);
+      expect(shown).toBe(headline);
+      expect(block(null).headline).toBe(headline);
+    });
+
+    test('names the library that was skipped for an unreadable limit', async () => {
+      const input = { routing: 'hard_limit_unreadable', result: skipping(9) };
+      const { shown, block } = await send({ ...input, names: [{ id: 9, name: 'Invented library 9' }] });
+      expect(shown).toBe("Classifarr couldn't check a limit of Invented library 9 for Invented title.");
+      expect(block({ status: 'pending', result: null, request: { excluded: [{ libraryId: 9, reason: 'hard_limit_unknown' }] } }).headline).toBe(shown);
+    });
+
+    test.each([
+      ['library_paused', 'Automatic placement into Invented library 9 is paused, so Classifarr is asking.'],
+      ['placement_pause_unknown', "Classifarr couldn't finish checking Invented title."],
+      ['automatic_threshold_unknown', "Classifarr couldn't finish checking Invented title."],
+      ['below_automatic_threshold', 'Classifarr has a best guess for Invented title, but is not sure enough to place it alone.'],
+    ])('says for %s what the app says, also about a library that the question does not offer', async (routing, headline) => {
+      const decision = { version: 'classification.destination_decision.v1', mediaType: 'movie', tmdbId: 7, method: 'policy_auto', status: 'completed', libraryId: 9 };
+      const { shown, block } = await send({ routing, decision, names: [{ id: 9, name: 'Invented library 9' }] });
+      expect(shown).toBe(headline);
+      expect(block(null).headline).toBe(headline);
+    });
+
+    test('never keeps the message from being sent', async () => {
+      const { shown } = await send({ routing: 'hard_limit_unreadable', result: skipping(9), names: new Error('invented outage') });
+      expect(shown).not.toMatch(/invented outage|undefined|null/);
+      expect((await send({ result: { policy_question: null } })).shown).toBe('Text of the decision');
+    });
   });
 
   test('sends only explicitly configured pending mentions', async () => {

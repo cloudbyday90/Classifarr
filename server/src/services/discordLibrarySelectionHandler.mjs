@@ -7,10 +7,9 @@
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  */
-import { ActionRowBuilder, StringSelectMenuBuilder } from 'discord.js';
 import * as db from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
-import { VERIFICATION_CORRECTION_PLACEHOLDER } from './discordLibrarySelectionControl.mjs';
+import { createDiscordLibraryMenus, VERIFICATION_CORRECTION_PLACEHOLDER } from './discordLibrarySelectionControl.mjs';
 import { getDiscordCompletedControlRefusal } from './discordCompletedControlAdmission.mjs';
 
 const logger = createLogger('discordLibrarySelectionHandler');
@@ -21,39 +20,33 @@ export async function showLibrarySelection(classificationId, interaction, bindin
 
     const result = await db.withTransaction(async client => {
       const { rows: [classification] } = await client.query(
-        'SELECT id, status, discord_message_id, media_type FROM classification_history WHERE id = $1 FOR SHARE',
+        'SELECT id, status, discord_message_id, media_type, library_id FROM classification_history WHERE id = $1 FOR SHARE',
         [classificationId],
       );
       if (!classification) return { message: 'Classification not found' };
       const refusal = await getDiscordCompletedControlRefusal(client, classification, binding);
       if (refusal) return { message: refusal };
       const { rows } = await client.query(
-        'SELECT id, name, media_type FROM libraries WHERE media_type = $1 AND is_active = true',
-        [classification.media_type],
+        `SELECT id, name, media_type FROM libraries
+         WHERE media_type = $1 AND is_active = true AND id IS DISTINCT FROM $2 ORDER BY name, id`,
+        [classification.media_type, classification.library_id],
       );
-      return rows.length ? { libraries: rows } : { message: 'No libraries available' };
+      return rows.length ? { libraries: rows } : { message: 'There is no other active library for this title.' };
     });
     if (result.message) {
       await interaction.followUp({ content: result.message, ephemeral: true });
       return;
     }
 
-    const options = result.libraries.map((lib) => ({
-      label: lib.name,
-      value: `${classificationId}_${lib.id}`,
-      description: `${lib.media_type} library`,
-    }));
-
-    await interaction.editReply({
-      components: [
-        new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId('library_select')
-            .setPlaceholder(VERIFICATION_CORRECTION_PLACEHOLDER)
-            .addOptions(options),
-        ),
-      ],
-    });
+    const { rows, omitted } = createDiscordLibraryMenus(classificationId, result.libraries,
+      { placeholder: VERIFICATION_CORRECTION_PLACEHOLDER });
+    await interaction.editReply({ components: rows });
+    if (omitted > 0) {
+      await interaction.followUp({
+        content: `Libraries that do not fit in this message: ${omitted}. Open Classifarr to choose one of them.`,
+        ephemeral: true,
+      });
+    }
   } catch (error) {
     logger.error('Error showing library selection:', error);
     try {

@@ -118,14 +118,15 @@ test.each(['delayed', 'lost'])('large History link survives a %s final COMMIT ac
   const { createReadinessDatabase } = await import('../helpers/readinessDatabase.mjs');
   const owner = createReadinessDatabase({ max: 1 });
   const committed = Promise.withResolvers(), release = Promise.withResolvers();
-  let execution, spy;
+  let execution, spy, commits = 0;
   try {
     row = (await db.query('UPDATE classification_history SET id=$1 WHERE id=$2 RETURNING *', ['9223372036854775807', row.id])).rows[0];
     const client = await owner.pool.connect();
     const nativeQuery = client.query.bind(client);
     spy = jest.spyOn(client, 'query').mockImplementation(async (sql, params) => {
       const result = await nativeQuery(sql, params);
-      if (sql === 'COMMIT') {
+      // The first commit saves the reservation, before any file work.
+      if (sql === 'COMMIT' && ++commits === 2) {
         committed.resolve();
         await release.promise;
         if (mode === 'lost') throw new Error('Owned lost move acknowledgement');
@@ -149,7 +150,7 @@ test.each(['delayed', 'lost'])('large History link survives a %s final COMMIT ac
     await expect(execute()).resolves.toMatchObject({ success: true });
     expect(adapter.moveFiles).toHaveBeenCalledTimes(1);
     expect((await corrections()).rows).toEqual(saved);
-    expect(spy.mock.calls.filter(([sql]) => sql === 'COMMIT')).toHaveLength(1);
+    expect(commits).toBe(2);
   } finally {
     release.resolve();
     if (execution) await Promise.allSettled([execution]);

@@ -98,12 +98,43 @@ are supporting evidence, not acceptance criteria.
    kept out of the examples; a library pauses itself after more than 2 corrections
    in its last 20 placements; reminders.
 4. **The switch for automatic placement,** then removal of the older logic.
+5. **Suggested rules** from repeated answers, with Discord users linked to operator
+   accounts.
 
 Found while building stage 1, to settle in stage 3: a library whose own hard limit
 cannot be checked for a title (no readable rating, for example) stops being a
 candidate. Another library can then be chosen without a word about it. If the
 skipped library would otherwise have led or come close, the title should become a
 question that names the unreadable limit.
+
+Settled with the owner on 2026-12-25, before building stage 3:
+
+- **Unreadable limits until stage 4.** Whether the skipped library would have led can
+  only be tested once the contents score is available at decision time. Until then,
+  ask whenever current scoring would place a title while a library was skipped for an
+  unreadable limit.
+- **Moving from Discord.** Anyone who can press the button on a delivered message may
+  move the title. It records the correction and never remembers it for the title.
+- **Reminder.** One notice in the app, and one Discord message a day when
+  notifications for waiting titles are on.
+- **Units without a stage.** One possible library (decision 3), the request's quality
+  flag, tie rules and a single source for thresholds belong to stage 4. Suggested
+  rules (decision 8) and linking Discord users to operator accounts are a fifth stage.
+- **An extra reason to ask.** `automatic_placement_off`: the contents match is strong
+  and current scoring asked. It disappears once the operator turns automatic placement on.
+- **Requests on installations without an AI provider.** They waited in the queue forever,
+  because it waits for AI. The queue now runs there, also for requests that waited
+  before the update, with a warning in the release notes. A title is placed without
+  asking only when its confidence reaches both its policy's threshold and the
+  Auto-Classify Threshold in Settings → Confidence. The server had never read that
+  setting. For every other installation it takes effect with the single source for
+  thresholds in stage 4.
+
+Left for stage 4 after stage 3:
+
+- A title that is held although current scoring had chosen a library, for example because
+  that library is paused, can still say "No destination is recommended yet". Offer the held
+  library for one-step confirmation once the contents score decides what is recommended.
 
 Left for later stages after stage 1:
 

@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-25T15:36:01.759Z
--- Latest Migration: 20261226_110000_add_classification_contents_scores.sql
+-- Generated: 2026-12-25T23:19:44.935Z
+-- Latest Migration: 20261226_120000_add_library_automatic_placement_resume.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -2873,7 +2873,7 @@ CREATE TABLE public.classification_contents_scores (
 -- Name: TABLE classification_contents_scores; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.classification_contents_scores IS 'Scoring from library contents beside each decision, for comparison only; removed after 30 days, with its History row or on configuration restore; no configuration backup, routing or learning authority.';
+COMMENT ON TABLE public.classification_contents_scores IS 'Scoring from library contents beside each decision, for comparison and to explain a waiting question; removed after 30 days unless its question still waits, with its History row or on configuration restore; no configuration backup, routing or learning authority.';
 
 
 --
@@ -4836,10 +4836,19 @@ CREATE TABLE public.libraries (
     avg_confidence numeric(5,2) DEFAULT 0,
     last_analyzed_at timestamp with time zone,
     archived_at timestamp with time zone,
+    automatic_placement_resumed_at timestamp with time zone,
     CONSTRAINT libraries_arr_type_check CHECK (((arr_type)::text = ANY (ARRAY[('radarr'::character varying)::text, ('sonarr'::character varying)::text]))),
+    CONSTRAINT libraries_automatic_placement_resumed_at_finite CHECK (isfinite(automatic_placement_resumed_at)),
     CONSTRAINT libraries_media_type_check CHECK (((media_type)::text = ANY (ARRAY[('movie'::character varying)::text, ('tv'::character varying)::text]))),
     CONSTRAINT library_archive_disabled CHECK (((archived_at IS NULL) OR (is_active IS FALSE)))
 );
+
+
+--
+-- Name: COLUMN libraries.automatic_placement_resumed_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.libraries.automatic_placement_resumed_at IS 'When an administrator last ended the pause of automatic placements into this library; corrections of earlier placements no longer count. Not restored from a configuration backup.';
 
 
 --
@@ -15958,7 +15967,7 @@ CREATE TRIGGER trg_embedding_provider_availability_updated_at BEFORE UPDATE ON p
 -- Name: libraries trg_libraries_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_libraries_updated_at BEFORE UPDATE ON public.libraries FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE TRIGGER trg_libraries_updated_at BEFORE UPDATE ON public.libraries FOR EACH ROW WHEN ((NOT (old.automatic_placement_resumed_at IS DISTINCT FROM new.automatic_placement_resumed_at))) EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -19563,6 +19572,7 @@ FROM unnest(ARRAY[
     '20261224_130000_add_embedding_text_format_version.sql',
     '20261224_130100_remove_library_name_from_search_text.sql',
     '20261226_100000_add_library_contents_self_checks.sql',
-    '20261226_110000_add_classification_contents_scores.sql'
+    '20261226_110000_add_classification_contents_scores.sql',
+    '20261226_120000_add_library_automatic_placement_resume.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

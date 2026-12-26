@@ -18,6 +18,17 @@ import { normalizeDatabaseBigintId } from './databaseIntegerValues.mjs';
 
 const logger = createLogger('discordConfidenceNotification');
 
+const PLACED_AUTOMATICALLY = Object.freeze({
+  tier: 'auto', action: 'auto_route', description: 'Choose "Wrong library" to move it.',
+});
+
+/** Confidence says how sure the scoring is, not whether the title was sent. Only a real placement is announced as one. */
+function asConfirmation(tier, status) {
+  if (tier?.tier !== 'auto') return tier;
+  return { ...tier, tier: 'verify', action: 'verify_buttons',
+    description: status === 'routed' ? 'Already sent to this library.' : 'High confidence.' };
+}
+
 export async function sendConfidenceBasedNotification(
   metadata,
   result,
@@ -82,7 +93,9 @@ export async function sendConfidenceBasedNotification(
       return;
     }
 
-    const requireAllConfirmations =
+    const placedAutomatically = result?.placed_automatically === true;
+    // The setting asks before a placement. This title is already placed.
+    const requireAllConfirmations = !placedAutomatically &&
       await clarificationService.isRequireAllConfirmationsEnabled();
 
     let policyThresholds = null;
@@ -102,12 +115,14 @@ export async function sendConfidenceBasedNotification(
       }
     }
 
-    const tier =
+    const tier = placedAutomatically ? PLACED_AUTOMATICALLY : asConfirmation(
       clarificationService.getTierFromPolicyThresholds(
         result.confidence,
         policyThresholds,
         requireAllConfirmations,
-      ) || (await clarificationService.getTierForConfidence(result.confidence));
+      ) || (await clarificationService.getTierForConfidence(result.confidence)),
+      existingRow?.status,
+    );
 
     logger.info('[Discord] Tier lookup result', {
       confidence: result.confidence,
@@ -139,7 +154,7 @@ export async function sendConfidenceBasedNotification(
       return;
     }
 
-    const hasClarification =
+    const hasClarification = !placedAutomatically &&
       result.needs_clarification && result.clarification;
 
     logger.info('[Discord] Creating notification', {

@@ -97,7 +97,7 @@ test.each(['genuine', 'copied'])('%s policy recovery persists pending state and 
   const { libraries, item } = await fixture();
   const engine = state === 'copied' ? { evaluateItem: async (...args) => ({ ...await policyEngine.evaluateItem(...args) }) } : policyEngine;
   const generate = jest.fn(async () => { throw new Error('Owned non-transient provider refusal'); });
-  const owner = new ClassificationPolicyPathService({ logger, policyEngine: engine,
+  const owner = new ClassificationPolicyPathService({ logger, policyEngine: engine, isAiProviderAbsent: async () => false,
     classificationAiService: { aiClassify: generate }, classificationRoutingService: { ensureDecisionQuestion } });
   const { result } = await owner.execute({ metadata: item, libraries, relatedEvidence: [] });
   expect(generate).toHaveBeenCalledTimes(1);

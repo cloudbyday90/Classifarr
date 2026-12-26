@@ -27,7 +27,7 @@ test('real semantic SQL retains status, image reranking, missing-image fallback 
   try {
     await client.query(`CREATE TEMP TABLE libraries(id integer, name text) ON COMMIT DROP;
       CREATE TEMP TABLE classification_history(id integer, title text, media_type text, library_id integer,
-        library_name text, status text, method text, confidence integer, created_at timestamptz) ON COMMIT DROP;
+        library_name text, status text, method text, confidence integer, created_at timestamptz, tmdb_id integer, metadata jsonb) ON COMMIT DROP;
       CREATE TEMP TABLE classification_embeddings(id integer, classification_id integer,
         embedding vector(3), image_embedding vector(3), is_stale boolean) ON COMMIT DROP;
       INSERT INTO libraries VALUES (1,'Synthetic');

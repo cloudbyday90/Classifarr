@@ -79,4 +79,14 @@ describe('classificationRoutingMetadataPersistence', () => {
       ['threshold_not_met', null, null, '9'],
     );
   });
+
+  test('a title that was sent is saved with its library in the same statement as its routing state', async () => {
+    const query = jest.fn(), service = new ClassificationRoutingMetadataPersistenceService({ db: { query } });
+    await service.persistSent({ classificationId: 9, library: { id: 4, name: 'Invented' } });
+    expect(query.mock.calls).toEqual([[expect.stringContaining('UPDATE classification_history'), ['routed', null, 'routed', '9', 4, 'Invented']]]);
+    // It was sent, whatever is known about its library, so that must be saved in any case.
+    await service.persistSent({ classificationId: 9 });
+    expect(query).toHaveBeenLastCalledWith(expect.any(String), ['routed', null, 'routed', '9', null, null]);
+    await expect(service.persistSent({ classificationId: '09' })).rejects.toThrow(TypeError);
+  });
 });

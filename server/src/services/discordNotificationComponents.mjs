@@ -11,9 +11,14 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  StringSelectMenuBuilder,
 } from 'discord.js';
-import { CLASSIFICATION_CORRECTION_PLACEHOLDER } from './discordLibrarySelectionControl.mjs';
+import {
+  CLASSIFICATION_CORRECTION_PLACEHOLDER, createDiscordLibraryMenus, discordLibraryLabel, distinctLibraries,
+} from './discordLibrarySelectionControl.mjs';
+
+const BUTTONS_PER_ROW = 5;
+// The settings page offers up to 4. More than two full rows of buttons would leave too little room for the menus.
+const MAXIMUM_ALTERNATIVE_BUTTONS = 9;
 
 export function createTieredComponents(
   classificationId,
@@ -29,9 +34,13 @@ export function createTieredComponents(
     components.push(
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setCustomId(`acknowledge_${classificationId}`)
-          .setLabel('\u2713 Acknowledged')
+          .setCustomId(`verify_yes_${classificationId}`)
+          .setLabel('\u2713 Looks right')
           .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`verify_no_${classificationId}`)
+          .setLabel('\u2717 Wrong library')
+          .setStyle(ButtonStyle.Danger),
       ),
     );
   } else if (effectiveTier === 'verify') {
@@ -49,20 +58,8 @@ export function createTieredComponents(
     );
   } else if (effectiveTier === 'clarify' || effectiveTier === 'manual') {
     if (libraries.length > 1) {
-      const options = libraries.map((lib) => ({
-        label: lib.name,
-        value: `${classificationId}_${lib.id}`,
-        description: `${lib.media_type} library`,
-      }));
-
-      components.push(
-        new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId('library_select')
-            .setPlaceholder('Or manually select a library...')
-            .addOptions(options),
-        ),
-      );
+      components.push(...createDiscordLibraryMenus(classificationId, libraries,
+        { placeholder: 'Or manually select a library...' }).rows);
     }
   }
 
@@ -77,7 +74,7 @@ export function createCorrectionComponents(
 ) {
   const components = [];
 
-  const alternativeLibraries = libraries.slice(1, buttonCount + 1);
+  const alternativeLibraries = distinctLibraries(libraries).slice(1, Math.min(buttonCount, MAXIMUM_ALTERNATIVE_BUTTONS) + 1);
 
   if (alternativeLibraries.length > 0) {
     const buttons = [
@@ -91,27 +88,19 @@ export function createCorrectionComponents(
       buttons.push(
         new ButtonBuilder()
           .setCustomId(`reclassify_${classificationId}_${lib.id}`)
-          .setLabel(`\u2192 ${lib.name}`)
+          .setLabel(`\u2192 ${discordLibraryLabel(lib, 78)}`)
           .setStyle(ButtonStyle.Secondary),
       );
     });
 
-    components.push(new ActionRowBuilder().addComponents(buttons));
+    for (let start = 0; start < buttons.length; start += BUTTONS_PER_ROW) {
+      components.push(new ActionRowBuilder().addComponents(buttons.slice(start, start + BUTTONS_PER_ROW)));
+    }
   }
 
   if (includeDropdown && libraries.length > 1) {
-    const options = libraries.map((lib) => ({
-      label: lib.name,
-      value: `${classificationId}_${lib.id}`,
-      description: `${lib.media_type} library`,
-    }));
-
-    const selectMenu = new StringSelectMenuBuilder()
-      .setCustomId('library_select')
-      .setPlaceholder(CLASSIFICATION_CORRECTION_PLACEHOLDER)
-      .addOptions(options);
-
-    components.push(new ActionRowBuilder().addComponents(selectMenu));
+    components.push(...createDiscordLibraryMenus(classificationId, libraries,
+      { placeholder: CLASSIFICATION_CORRECTION_PLACEHOLDER, usedRows: components.length }).rows);
   }
 
   return components;

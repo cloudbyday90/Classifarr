@@ -68,6 +68,7 @@ learning state, task, library, or media-server record.
 | `manual` or `requires_manual_review` | `abstain` | No | The existing server-owned evidence-review question is generated. |
 | Missing active destination or unsupported/malformed policy action | `abstain` | No | The operator receives a bounded decision question; generic fallback is not used. |
 | Policy evaluation failure | `abstain` | No | The operator receives a bounded recovery decision question; a failure is not treated as no policy. |
+| An outcome that would ask AI while no provider and no Ollama fallback is set up | `abstain` | No | The operator gets the same question at once, with reason `ai_provider_absent`. An unreadable configuration, a failing provider and a budget pause keep the retry. |
 | RAG second-pass recheck | Re-resolved | Conditional | The same resolver runs again against the rechecked policy result; RAG can never force verification. Only this recheck can still resolve to `classify`, when the rechecked result has no action and no candidate. |
 
 The default in `classificationAiService.mjs` is now explicit generic

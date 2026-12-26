@@ -239,6 +239,8 @@
           </section>
         </div>
 
+        <AutomaticPlacementsPanel :libraries="activeLibraries" />
+
         <ProcessingDetailsSheet
           :open="showProcessingBottomSheet"
           :task="processingDetailTask"
@@ -322,6 +324,7 @@ import CommandCenterOverviewSections from '@/components/command-center/CommandCe
 import ResourceAdmissionStatus from '@/components/queue/ResourceAdmissionStatus.vue'
 import LibraryRecoveryBanner from '@/components/command-center/LibraryRecoveryBanner.vue'
 import BatchActivityPanel from '@/components/command-center/BatchActivityPanel.vue'
+import AutomaticPlacementsPanel from '@/components/command-center/AutomaticPlacementsPanel.vue'
 import NeedsAttentionPanel from '@/components/command-center/NeedsAttentionPanel.vue'
 import AutomaticRerunStatus from '@/components/command-center/AutomaticRerunStatus.vue'
 import RerunResultCheckStatus from '@/components/command-center/RerunResultCheckStatus.vue'

@@ -297,6 +297,17 @@ describe('handleInteraction', () => {
 // ── processVerification ───────────────────────────────────────────────────────
 
 describe('processVerification', () => {
+    /** Answers what one press reads and writes. A saved status is what the next press finds. */
+    const saveTitle = (title, { unfinishedMove = false, state = 'unreviewed' } = {}) => db.query.mockImplementation(async sql => {
+        if (sql.startsWith('SELECT * FROM classification_history')) return { rows: [{ ...title }] };
+        if (sql.includes('FROM discord_notification_deliveries')) return deliveryMatch;
+        if (sql.includes('FROM reclassification_move_operations')) return { rows: unfinishedMove ? [{}] : [] };
+        if (sql.includes('AS state')) return { rows: [{ state }] };
+        if (sql.startsWith('UPDATE classification_history')) Object.assign(title, { status: 'verified' });
+        return { rows: [], rowCount: 1 };
+    });
+    const sentTitle = { ...MOCK_CLASSIFICATION, status: 'routed', metadata: { classification_details: { routing: 'routed' } } };
+
     test('calls deferUpdate before performing DB work', async () => {
         const callOrder = [];
 
@@ -320,10 +331,7 @@ describe('processVerification', () => {
     });
 
     test('uses editReply for the success embed — NOT update() or reply()', async () => {
-        db.query
-            .mockResolvedValueOnce({ rows: [completedClassification] })
-            .mockResolvedValueOnce(deliveryMatch)
-            .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+        saveTitle({ ...completedClassification });
 
         const interaction = makeInteraction();
         await processVerification(100, interaction, confidenceBinding);
@@ -364,6 +372,40 @@ describe('processVerification', () => {
             expect.objectContaining({ content: expect.stringContaining('Already processed') })
         );
         expect(interaction.editReply).not.toHaveBeenCalled();
+    });
+
+    test.each(['routed', 'completed'])('a title that was sent (%s) is marked right and never sent again, also when pressed twice', async status => {
+        saveTitle({ ...sentTitle, status });
+        const [first, second] = [makeInteraction(), makeInteraction()];
+        await processVerification(100, first, confidenceBinding);
+        await processVerification(100, second, confidenceBinding);
+
+        expect(first.editReply).toHaveBeenCalledTimes(1);
+        expect(second.editReply).not.toHaveBeenCalled();
+        expect(second.followUp).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('Already processed') }));
+        expect(classificationOutcomeService.recordOutcome).toHaveBeenCalledTimes(1);
+        expect(classificationRoutingService.routeToArr).not.toHaveBeenCalled();
+        expect(db.query.mock.calls.some(([sql]) => sql.includes('JOIN libraries l ON ch.library_id'))).toBe(false);
+    });
+
+    test('a title that was not sent is still sent after it is marked right', async () => {
+        saveTitle({ ...completedClassification, metadata: { classification_details: { routing: 'threshold_not_met' } } });
+        await processVerification(100, makeInteraction(), confidenceBinding);
+        expect(db.query.mock.calls.filter(([sql]) => sql.includes('JOIN libraries l ON ch.library_id'))).toHaveLength(1);
+    });
+
+    test.each([
+        ['has an unfinished move', { ...sentTitle }, { unfinishedMove: true }, 'still being finished'],
+        ['was not sent and has an unfinished move', { ...completedClassification }, { unfinishedMove: true }, 'still being finished'],
+        ['was moved under another request', { ...sentTitle }, { state: 'corrected' }, 'moved to another library'],
+    ])('a title that %s is not marked right', async (_name, title, found, message) => {
+        saveTitle(title, found);
+        const interaction = makeInteraction();
+        await processVerification(100, interaction, confidenceBinding);
+        expect(interaction.followUp).toHaveBeenCalledWith({ content: expect.stringContaining(message), ephemeral: true });
+        expect(interaction.editReply).not.toHaveBeenCalled();
+        expect(classificationOutcomeService.recordOutcome).not.toHaveBeenCalled();
+        expect(classificationRoutingService.routeToArr).not.toHaveBeenCalled();
     });
 
     test('followUp (not reply) when classification is not found', async () => {
@@ -595,7 +637,7 @@ describe('showLibrarySelection', () => {
         await showLibrarySelection(100, interaction, confidenceBinding);
 
         expect(interaction.followUp).toHaveBeenCalledWith(
-            expect.objectContaining({ content: 'No libraries available', ephemeral: true })
+            expect.objectContaining({ content: 'There is no other active library for this title.', ephemeral: true })
         );
         expect(interaction.editReply).not.toHaveBeenCalled();
         expect(interaction.reply).not.toHaveBeenCalled();

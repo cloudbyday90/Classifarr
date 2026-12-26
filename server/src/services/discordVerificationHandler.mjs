@@ -14,6 +14,7 @@ import { createLogger } from '../utils/logger.mjs';
 import { classificationOutcomeService } from './classificationOutcomeService.mjs';
 import { persistDiscordVerification } from './discordVerificationPersistence.mjs';
 import { routeAfterClarification } from './discordClarificationRouting.mjs';
+import { NOT_SENT_AFTER_STOPPED_MOVE_MESSAGE } from './reclassificationMoveRepository.mjs';
 import {
   DISCORD_PENDING_ANSWER_ACTION_IDS,
   policyDiscordPendingAnswerIntakeService,
@@ -25,7 +26,7 @@ export async function processVerification(classificationId, interaction, binding
   try {
     await interaction.deferUpdate();
 
-    const { classification, message } = await persistDiscordVerification(db, classificationOutcomeService, {
+    const { classification, sent, recordOnly, message } = await persistDiscordVerification(db, classificationOutcomeService, {
       classificationId, actor: interaction.user.username, binding,
     });
     if (message) {
@@ -53,18 +54,22 @@ export async function processVerification(classificationId, interaction, binding
       reasonCodes: pendingAnswerIntake.reasonCodes,
     });
 
-    try {
-      await routeAfterClarification(classificationId);
-    } catch (routeError) {
-      logger.error('Error routing after verification:', routeError);
+    // Sending it again would add the title twice and replace the status that was just saved.
+    if (!sent && !recordOnly) {
+      try {
+        await routeAfterClarification(classificationId);
+      } catch (routeError) {
+        logger.error('Error routing after verification:', routeError);
+      }
     }
 
+    const embed = EmbedBuilder.from(interaction.message.embeds[0]).setColor(0x22c55e);
+    if (recordOnly) {
+      embed.addFields({ name: 'Routing', value: `\u26A0\uFE0F ${NOT_SENT_AFTER_STOPPED_MOVE_MESSAGE}`, inline: false });
+    }
     await interaction.editReply({
       components: [],
-      embeds: [
-        setDeliveryFooter(EmbedBuilder.from(interaction.message.embeds[0])
-          .setColor(0x22c55e), `\u2705 Verified by ${interaction.user.username} \u2022 Outcome recorded`),
-      ],
+      embeds: [setDeliveryFooter(embed, `\u2705 Verified by ${interaction.user.username} \u2022 Outcome recorded`)],
     });
 
     await interaction.followUp({

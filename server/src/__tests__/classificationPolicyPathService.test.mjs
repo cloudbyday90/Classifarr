@@ -222,6 +222,44 @@ describe('classificationPolicyPathService.execute', () => {
     });
   });
 
+  describe('when AI would be asked', () => {
+    const uncertain = { action: 'prompt_confirm', ranked: [{ library_id: 1, score: 75 }], library: { library_id: 1, library_name: 'Movies' }, confidence: 75 };
+    const createOwner = isAiProviderAbsent => new ClassificationPolicyPathService({ isAiProviderAbsent });
+    beforeEach(() => {
+      policyEngine.evaluateItem.mockResolvedValue(uncertain);
+      policyScoringContextBuilder.buildSignalContext.mockReturnValue({ confidence: 75, suggestedLibrary: libraries[0] });
+      classificationProgressStageServiceObj.updateStage.mockClear();
+    });
+
+    it('asks the operator at once when no provider is set up', async () => {
+      const { handled, result } = await createOwner(async () => true).execute({ ...baseParams, taskId: 7 });
+      expect(handled).toBe(true);
+      expect(result).toMatchObject({ library: libraries[0], method: 'policy_engine', needs_clarification: true,
+        deterministic_ai_mode: { mode: 'abstain', shouldInvoke: false, reasonCode: 'ai_provider_absent' } });
+      expect(result).not.toHaveProperty('needs_retry');
+      expect(result).not.toHaveProperty('provider_recovery');
+      expect(classificationAiService.aiClassify).not.toHaveBeenCalled();
+      expect(classificationProgressStageServiceObj.updateStage).toHaveBeenLastCalledWith(7, 'decision', expect.objectContaining({
+        skippedStageMetadata: expect.objectContaining({ ai_analysis: { reason: 'ai_provider_absent' } }) }));
+    });
+
+    it('waits for a provider that is set up and fails', async () => {
+      classificationAiService.aiClassify.mockRejectedValue(new Error('AI is not available'));
+      classificationUtilsService.isAiTransientAvailabilityError.mockReturnValue(true);
+      const { result } = await createOwner(async () => false).execute(baseParams);
+      expect(result).toMatchObject({ needs_retry: true, provider_recovery: { mode: 'retry_queued' } });
+    });
+
+    it('does not look at the provider when no model is needed', async () => {
+      const isAiProviderAbsent = jest.fn(async () => true);
+      policyEngine.evaluateItem.mockResolvedValue({ ...uncertain, action: 'auto_classify', confidence: 99 });
+      expect((await createOwner(isAiProviderAbsent).execute(baseParams)).result.method).toBe('policy_auto');
+      policyEngine.evaluateItem.mockResolvedValue({ ...uncertain, action: 'manual' });
+      expect((await createOwner(isAiProviderAbsent).execute(baseParams)).result.deterministic_ai_mode.reasonCode).toBe('insufficient_policy_evidence');
+      expect(isAiProviderAbsent).not.toHaveBeenCalled();
+    });
+  });
+
   it('returns needs_retry result when AI is unavailable and confidence < 50', async () => {
     const ranked = [{ library_id: 1, score: 40 }];
     policyEngine.evaluateItem.mockResolvedValue({

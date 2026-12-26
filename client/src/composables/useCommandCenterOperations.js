@@ -19,6 +19,8 @@ export function useCommandCenterOperations({
   }
 
   async function runActionWithBusy(key, actionFn, refreshFn = refreshOperationalData) {
+    // A second press of the same button, before it could be switched off, must not send the action again.
+    if (isActionBusy(key)) return
     actionError.value = ''
     actionBusy.value = { ...actionBusy.value, [key]: true }
     try {

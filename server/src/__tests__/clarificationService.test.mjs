@@ -367,9 +367,9 @@ describe('isRequireAllConfirmationsEnabled', () => {
         expect(await svc.isRequireAllConfirmationsEnabled()).toBe(false);
     });
 
-    test('returns false on DB error', async () => {
+    test('asks when the setting cannot be read', async () => {
         db.query.mockRejectedValueOnce(new Error('DB error'));
-        expect(await svc.isRequireAllConfirmationsEnabled()).toBe(false);
+        expect(await svc.isRequireAllConfirmationsEnabled()).toBe(true);
     });
 });
 

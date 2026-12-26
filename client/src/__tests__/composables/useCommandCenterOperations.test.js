@@ -53,6 +53,21 @@ describe('useCommandCenterOperations composable', () => {
     expect(isActionBusy('cancel-first')).toBe(false)
   })
 
+  it('sends an action once when its button is pressed twice', async () => {
+    let answer
+    const action = vi.fn(() => new Promise((resolve) => { answer = resolve }))
+    const { runActionWithBusy } = useCommandCenterOperations({ pendingQueueTasks: ref([]), refreshOperationalData: vi.fn(), router: {} })
+    const first = runActionWithBusy('resolve-41', action)
+    await runActionWithBusy('resolve-41', action)
+    expect(action).toHaveBeenCalledTimes(1)
+    answer()
+    await first
+    const again = runActionWithBusy('resolve-41', action)
+    answer()
+    await again
+    expect(action).toHaveBeenCalledTimes(2)
+  })
+
   it('captures action failures as user-facing error state', async () => {
     const pendingQueueTasks = ref([])
     const refreshOperationalData = vi.fn().mockResolvedValue(undefined)

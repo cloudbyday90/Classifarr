@@ -685,6 +685,7 @@ describe('PolicyEngine -> AI flow', () => {
       if (query.includes('FROM libraries')) {
         return { rows: [{ id: 1, name: 'Movies', media_type: 'movie' }] };
       }
+      if (query.includes('FROM ai_provider_config')) return { rows: [{ primary_provider: 'ollama' }] };
       if (query.includes('INSERT INTO classification_history') || query.includes('INSERT INTO logs') || query.includes('INSERT INTO error_logs')) {
         return { rows: [{ id: 12345, error_id: 67890 }] };
       }
@@ -830,7 +831,7 @@ describe('Classification Details Storage', () => {
     db.query.mockImplementation((text) => {
       const query = typeof text === 'string' ? text : '';
       if (query.includes('ai_provider_config')) {
-        return { rows: [{ id: 1, rag_retrieval_loop_enabled: false }] };
+        return { rows: [{ id: 1, primary_provider: 'ollama', rag_retrieval_loop_enabled: false }] };
       }
       if (query.includes('FROM libraries')) {
         return { rows: [{ id: 1, name: 'Movies', media_type: 'movie' }] };
@@ -2836,7 +2837,7 @@ describe('AI availability fallback handling', () => {
         return { rows: [{ id: 1, name: 'Movies', media_type: 'movie' }] };
       }
       if (query.includes('FROM ai_provider_config WHERE id = 1')) {
-        return { rows: [{ rag_retrieval_loop_enabled: true, rag_loop_rollout_mode: 'apply' }] };
+        return { rows: [{ primary_provider: 'ollama', rag_retrieval_loop_enabled: true, rag_loop_rollout_mode: 'apply' }] };
       }
       if (query.includes('INSERT INTO classification_history') || query.includes('INSERT INTO logs') || query.includes('INSERT INTO error_logs')) {
         return { rows: [{ id: 12345, error_id: 67890 }] };

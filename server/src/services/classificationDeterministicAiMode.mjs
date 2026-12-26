@@ -32,6 +32,7 @@ export const CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS = Object.freeze({
   MANUAL_REVIEW_REQUIRED: 'manual_review_required',
   INVALID_POLICY_DESTINATION: 'invalid_policy_destination',
   UNSUPPORTED_POLICY_OUTCOME: 'unsupported_policy_outcome',
+  AI_PROVIDER_ABSENT: 'ai_provider_absent',
 });
 
 const VALID_MODE_IDS = new Set(Object.values(CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS));
@@ -243,7 +244,22 @@ export function resolveDeterministicOutcomeAiMode({
   });
 }
 
+/**
+ * What becomes of a decision when the installation has no AI provider: the operator is asked at once, as for any other
+ * outcome that no model looks at. A decision that needs no model stays as it is.
+ */
+export function abstainWithoutAiProvider(decision) {
+  return decision.shouldInvoke ? buildDecision({
+    ...decision,
+    mode: CLASSIFICATION_DETERMINISTIC_AI_MODE_IDS.ABSTAIN,
+    shouldInvoke: false,
+    reasonCode: CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.AI_PROVIDER_ABSENT,
+  }) : decision;
+}
+
 const ABSTENTION_REASONS = Object.freeze({
+  [CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.AI_PROVIDER_ABSENT]:
+    'The policy outcome requires an operator decision.',
   [CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_EVALUATION_FAILED]:
     'Policy evaluation did not complete, so an operator decision is required.',
   [CLASSIFICATION_DETERMINISTIC_AI_MODE_REASON_IDS.POLICY_RESULT_MISSING]:

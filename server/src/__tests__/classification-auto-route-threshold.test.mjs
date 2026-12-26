@@ -47,6 +47,9 @@ jest.unstable_mockModule('../services/discordBot.mjs', () => createNamedMockModu
 
 jest.unstable_mockModule('../services/clarificationService.mjs', () => createNamedMockModule('clarificationService', mockClarificationService));
 
+// The database here answers nothing, and a pause that cannot be read holds every title.
+jest.unstable_mockModule('../services/automaticPlacementPause.mjs', () => ({ isPlacementPaused: jest.fn(async () => false) }));
+
 jest.unstable_mockModule('../utils/logger.mjs', () => createLoggerModuleMock().module);
 
 const { classificationService } = await import('../services/classification.mjs');
@@ -270,7 +273,7 @@ describe('ClassificationService auto-routing thresholds', () => {
 
       expect(mockDb.query).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE classification_history'),
-        ['routed', null, 'routed', '42']
+        ['routed', null, 'routed', '42', 1, null]
       );
       expect(mockDb.query.mock.calls[0][0]).toContain("'{classification_details}'");
     });

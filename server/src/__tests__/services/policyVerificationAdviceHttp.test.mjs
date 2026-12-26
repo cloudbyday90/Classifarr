@@ -7,7 +7,7 @@ const logger = Object.fromEntries(['debug', 'info', 'warn', 'error'].map(level =
 jest.unstable_mockModule('../../utils/logger.mjs', () => ({ createLogger: () => logger }));
 let onConfiguration = () => {};
 jest.unstable_mockModule('../../config/database.mjs', () => ({ query: async (sql, params) => {
-  if (sql.includes('ai_provider_config')) { onConfiguration(); return { rows: [{ ollama_model: 'synthetic:latest', ai_response_repair_enabled: true }] }; }
+  if (sql.includes('ai_provider_config')) { onConfiguration(); return { rows: [{ primary_provider: 'ollama', ollama_model: 'synthetic:latest', ai_response_repair_enabled: true }] }; }
   if (!/^\s*SELECT/u.test(sql)) writes.push({ sql, params });
   return { rows: [], rowCount: 1 };
 } }));

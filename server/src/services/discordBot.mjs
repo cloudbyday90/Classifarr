@@ -236,6 +236,40 @@ class DiscordBotService {
       });
     }
   }
+
+  /**
+   * The daily count of waiting titles. It belongs to no classification, so like a system alert it has no
+   * delivery receipt. `claim` takes the day before anything is sent: a send that fails, or whose result is
+   * unknown, is not repeated until the next day.
+   */
+  async sendWaitingReminder({ text, nonce, claim }) {
+    const config = await this.loadConfig();
+    if (!config.enabled || config.notify_on_pending_items === false) {
+      return { sent: false, reason: 'disabled' };
+    }
+    // Still connecting: the day stays unclaimed, so a later run sends it.
+    if (!this.isInitialized || !this.client) {
+      return { sent: false, reason: 'not_initialized' };
+    }
+    if (!await claim()) {
+      return { sent: false, reason: 'already_handled' };
+    }
+
+    try {
+      const channel = await this.client.channels.fetch(this.channelId);
+      if (!channel) throw new Error('channel_not_found');
+      await channel.send({ content: text, allowedMentions: { parse: [] }, nonce, enforceNonce: true });
+      return { sent: true };
+    } catch (err) {
+      warnDiscordRuntimeFailure({
+        category: 'waiting_reminder_send_failed',
+        message: 'Discord reminder of waiting titles failed to send; the next one follows tomorrow',
+        metadata: { error: err.message },
+        dedupeSignature: `waiting_reminder:${err.code || err.name || err.message}`,
+      });
+      return { sent: false, reason: 'send_failed' };
+    }
+  }
 }
 
 export const discordBotService = new DiscordBotService();

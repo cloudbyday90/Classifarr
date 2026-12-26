@@ -492,12 +492,12 @@ describe('ClarificationService', () => {
       expect(result).toBe(false);
     });
 
-    test('should return false on database error', async () => {
+    test('should ask when the setting cannot be read', async () => {
       db.query.mockRejectedValueOnce(new Error('Database error'));
 
       const result = await clarificationService.isRequireAllConfirmationsEnabled();
 
-      expect(result).toBe(false);
+      expect(result).toBe(true);
     });
   });
 

@@ -46,6 +46,10 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Titles you already placed or corrected go to the same library when they are requested again.
 - An **Ask me before every placement** switch in **Settings → Classification → Confidence**, with the number of placements it held back in the last 30 days.
 - Genres and age ratings are compared by meaning, so policies work with titles, genre names and ratings from other countries and languages. A rating Classifarr cannot read never passes a hard rating limit unnoticed.
+- Every question says why Classifarr is asking, and what speaks for and against each library.
+- When a library was skipped because one of its limits could not be checked for a title, Classifarr asks instead of placing the title in another library.
+- Automatic placement into a library pauses when more than 2 of its last 20 automatic placements were corrected. Titles for it then come to you as questions until an administrator resumes it.
+- **Placed automatically** in the Command Center lists what Classifarr placed on its own in the last 90 days. Mark a placement as right, or move the title to another library.
 - Content categories, such as anime, concerts and documentaries, shown with each request in History, in Needs Attention and in Discord messages. They are information only and never decide where a title goes. **Settings → Classification → Confidence** shows what was found in each library, which data was available, whether the last check failed, and whether categories help to tell your libraries apart. A switch there, off by default, tells the AI about them.
 - An **Age ratings from** country in **Settings → Metadata → TMDB**. It is the United States until you change it.
 - Classification history with profile snapshots and correction workflows.
@@ -86,6 +90,7 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Text embedding modes for local, cloud, and split-provider deployments.
 - Image embedding support via local image embedding service and cloud providers.
 - Similar-title search compares titles of the same media type and leaves out the title being classified. The names of libraries play no part in finding similar titles.
+- A title that Classifarr placed on its own counts less in this comparison for 14 days, until an operator marks it right.
 - When an update changes how titles are described for similar-title search, stored titles are updated in the background while the app is idle. The RAG page's Backfill tab shows progress and can pause the embedding update. A remote embedding provider receives one request per stored title; keyword search data is updated without a provider.
 - Backfill orchestration: manual, scheduled, idle-time, and real-time options.
 - RAG health, circuit breaker status, migration tooling, and metrics/export endpoints.
@@ -95,7 +100,8 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Webhook listener endpoints for Overseerr/Jellyseerr style integrations.
 - Webhook configuration management with generated Authorization Header secrets.
 - API keys for automation with route-level permission enforcement.
-- Notification center plus Discord integration, including policy-driven questions and response handling.
+- Notification center plus Discord integration, including policy-driven questions, response handling, and moving a wrongly placed title.
+- A daily reminder, in the app and optionally in Discord, of titles that wait for your answer.
 
 ### 8. Security and Access Control
 
@@ -1023,6 +1029,8 @@ Common endpoints:
 - `POST /api/media-server/sync`
 - `GET /api/classification/pending`
 - `POST /api/classification/pending/:id/resolve`
+- `GET /api/classification/automatic-placements`
+- `POST /api/classification/automatic-placements/:id/right`
 - `GET /api/classification/history`
 - `GET /api/queue/live-stats`
 

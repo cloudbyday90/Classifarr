@@ -25,6 +25,7 @@ import {
   buildPolicyRuntimeQuestionAnswerContract,
   parsePolicyRuntimeQuestionAnswer,
 } from '../services/policyRuntimeQuestionAnswerContract.mjs';
+import { readPlacementQuestionReasons } from '../services/placementQuestionContents.mjs';
 
 function resolveActor(req) {
   const candidates = [
@@ -44,7 +45,7 @@ export function registerPendingRoutes(router, {
 }) {
   router.get('/pending', asyncHandler(async (_req, res) => {
     const pending = await clarificationService.getPendingClassifications();
-    const items = pending.map((item) => {
+    const questions = pending.map((item) => {
       const policyQuestion = safeParsePolicyQuestion(item.policy_question);
       return {
         ...item,
@@ -60,6 +61,9 @@ export function registerPendingRoutes(router, {
           }),
       };
     });
+    // Beside the answer contract and after it was built, so its fingerprint cannot depend on the reason.
+    const reasons = await readPlacementQuestionReasons(db, questions, { logger });
+    const items = questions.map((item, index) => ({ ...item, policy_question_reason: reasons[index] }));
 
     // The saved result of the daily automatic re-run; a failed read never fails the list.
     let automaticRerun = null;

@@ -58,7 +58,8 @@ export async function claimContentsScoreRequests(database, { limit }) {
       FROM claimed JOIN classification_history h ON h.id = claimed.classification_id
       ORDER BY claimed.classification_id`, [limit, MAXIMUM_ATTEMPTS]);
   return rows.map(({ classification_id: classificationId, media_type: mediaType, tmdb_id: tmdbId, metadata, request }) => ({
-    classificationId, mediaType, tmdbId, metadata: metadata ?? {}, candidates: request.candidates, failed: request.failed }));
+    classificationId, mediaType, tmdbId, metadata: metadata ?? {}, candidates: request.candidates,
+    excluded: request.excluded ?? [], failed: request.failed }));
 }
 
 /** A result, or the reason that there will be none. False when the row was finished, closed or deleted in the meantime. */
@@ -71,12 +72,36 @@ export async function saveContentsScore(database, { classificationId, inventoryR
   return rowCount === 1;
 }
 
-/** Bounded like the other evidence. Nothing writes a second row for a classification, so no marker has to stay behind. */
+/**
+ * Bounded like the other evidence, except that a question keeps its facts for as long as it waits for an answer.
+ * Nothing writes a second row for a classification, so no marker has to stay behind.
+ */
 export async function pruneContentsScores(database) {
   const { rowCount } = await database.query(`DELETE FROM classification_contents_scores WHERE classification_id IN (
-    SELECT classification_id FROM classification_contents_scores WHERE expires_at <= now()
-    ORDER BY expires_at, classification_id LIMIT $1 FOR UPDATE SKIP LOCKED)`, [PRUNE_ROWS]);
+    SELECT s.classification_id FROM classification_contents_scores s JOIN classification_history h ON h.id = s.classification_id
+    WHERE s.expires_at <= now() AND h.status IS DISTINCT FROM 'awaiting_decision'
+    ORDER BY s.expires_at, s.classification_id LIMIT $1 FOR UPDATE OF s SKIP LOCKED)`, [PRUNE_ROWS]);
   return rowCount;
+}
+
+/**
+ * The saved records of these classifications, also after their 30 days. One without a record is left out.
+ *
+ * @param {{ query: Function }} database
+ * @param {string[]} classificationIds at most 200
+ * @returns {Promise<Map<string, { status: string, reasonCode: string | null, scoreVersion: string | null,
+ *   request: { candidates: object[], excluded: object[], decision: object | null }, result: object | null }>>}
+ *   by classification ID as text. `result` is null unless the status is 'scored' or 'too_little_evidence'
+ */
+export async function readContentsScoresFor(database, classificationIds) {
+  if (classificationIds.length > MAXIMUM_PAGE) throw new RangeError('contents_score_limit_invalid');
+  const ids = classificationIds.map(canonicalDatabaseBigintId).filter(id => id !== null);
+  if (ids.length === 0) return new Map();
+  const { rows } = await database.query(`SELECT classification_id::text AS classification_id, status, reason_code, score_version, request, result
+    FROM classification_contents_scores WHERE classification_id = ANY($1::bigint[])`, [ids]);
+  return new Map(rows.map(({ classification_id: id, status, reason_code: reasonCode, score_version: scoreVersion, request, result }) => [id,
+    { status, reasonCode, scoreVersion, result,
+      request: { candidates: request.candidates ?? [], excluded: request.excluded ?? [], decision: request.decision ?? null } }]));
 }
 
 /**

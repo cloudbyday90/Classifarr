@@ -17,7 +17,7 @@ import { libraryProfileService } from './libraryProfileService.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import * as policyQuestionContext from '../utils/policyQuestionContext.mjs';
 import * as ragErrorHandler from '../utils/ragErrorHandler.mjs';
-import { buildRagLoopSummary } from './classificationPersistenceServiceShared.mjs';
+import { buildRagLoopSummary, isSavedAsWaiting } from './classificationPersistenceServiceShared.mjs';
 import {
   buildDecisionTraceMetadata,
   createDecisionTraceContext,
@@ -282,11 +282,7 @@ export class ClassificationPersistenceService {
     if (result.needs_retry) {
       status = 'pending_retry';
     } else {
-      status = (
-        result.needs_clarification ||
-        result.method === 'fallback' ||
-        (result.confidence && result.confidence < 70)
-      ) ? 'awaiting_decision' : 'completed';
+      status = isSavedAsWaiting(result) ? 'awaiting_decision' : 'completed';
     }
 
     const isAwaitingDecision = status === 'awaiting_decision' || status === 'pending_retry';

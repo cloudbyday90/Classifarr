@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { unreviewedPlacementSql } from './automaticPlacements.mjs';
 import { applyPgvectorRecallSettings, resolvePgvectorRecallTuning } from './pgvectorRecallTuning.mjs';
 import { heldOutSemanticStudyParameters, applyHeldOutSemanticStudyQuerySettings } from './heldOutSemanticStudyScope.mjs';
 import { buildRetrievalIdentityFilter } from './ragRetrieverIdentity.mjs';
@@ -23,7 +24,8 @@ import { buildRetrievalIdentityFilter } from './ragRetrieverIdentity.mjs';
 /**
  * One parameterized SQL definition for production and isolated plan measurements.
  * A live search passes the identity of the title being classified; a held-out
- * study defines its own exclusions instead.
+ * study defines its own exclusions instead. Only a live search also reads which
+ * matches are automatic placements that nobody reviewed yet.
  */
 export function buildSemanticVectorSearchQuery({ vectorString, imageVectorString, textWeight, imageWeight, candidateLimit, limit, heldOutScope, identity }) {
   const identityFilter = buildRetrievalIdentityFilter(heldOutScope === undefined ? identity : undefined, 7);
@@ -80,7 +82,9 @@ export function buildSemanticVectorSearchQuery({ vectorString, imageVectorString
                     ELSE
                         ($3 * c.text_similarity) +
                         ($4 * (1 - (c.image_embedding <=> $2::vector)))
-                END as combined_similarity
+                END as combined_similarity${heldOutScope === undefined ? `,
+                (SELECT ${unreviewedPlacementSql('placed')} FROM classification_history placed
+                  WHERE placed.id = c.classification_id) AS unreviewed_automatic_placement` : ''}
             FROM candidates c
             ORDER BY combined_similarity DESC${heldOutScope === undefined ? '' : ', c.id ASC'}
             LIMIT $6
@@ -134,6 +138,7 @@ export function mapSearchResults(rows, { textWeight, imageWeight, threshold, app
       textWeight: normalizedTextWeight,
       imageWeight: normalizedImageWeight,
       date: row.created_at,
+      ...(row.unreviewed_automatic_placement === true && { unreviewedAutomaticPlacement: true }),
     }));
 
   const allBelowThreshold = applyThreshold && matches.length === 0 && rows.length > 0;

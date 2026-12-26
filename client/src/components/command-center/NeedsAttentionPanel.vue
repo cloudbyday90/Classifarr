@@ -24,6 +24,7 @@
 
   <div
     v-if="readState === 'ready' && items.length"
+    ref="queueRef"
     class="action-queue"
   >
     <article
@@ -44,9 +45,14 @@
         <span>{{ confidenceLabel(item) }}</span>
         <span>{{ formatMediaType(item.media_type) }}</span>
         <span v-if="suggestedLibraryLabel(item)">→ {{ suggestedLibraryLabel(item) }}</span>
+        <span v-if="placementQuestionReason(item) && waitingAge(item)">{{ waitingAge(item) }}</span>
       </div>
+      <PlacementQuestionReason
+        v-if="placementQuestionReason(item)"
+        :reason="placementQuestionReason(item)"
+      />
       <p
-        v-if="needsAttentionReason(item)"
+        v-else-if="needsAttentionReason(item)"
         class="action-item-reason"
       >
         {{ needsAttentionReason(item) }}
@@ -78,7 +84,7 @@
           {{ questionText(item) }}
         </p>
         <p
-          v-if="questionExplanation(item)"
+          v-if="!placementQuestionReason(item) && questionExplanation(item)"
           class="question-why"
         >
           {{ questionExplanation(item) }}
@@ -114,6 +120,10 @@
           :answer="answerContract(item)"
           :is-action-busy="isActionBusy"
           :item-id="item.id"
+          :reason-shown="Boolean(placementQuestionReason(item))"
+          :try-again-first="placementQuestionReason(item)?.try_again_first === true"
+          :choosing="Boolean(changeMode[item.id])"
+          :labels="labelsFor(item)"
           @choose-destination="$emit('toggle-change-mode', item.id)"
           @confirm-destination="emitResolveOption(item, $event.actionId, $event.destinationLibraryId)"
           @retry="$emit('retry-item', item)"
@@ -179,23 +189,24 @@
         <select
           :value="manualLibraryValue(item.id)"
           class="change-select"
+          :aria-label="placementQuestionReason(item) ? `Another library for ${item.title}` : undefined"
           @change="$emit('update-manual-library', { itemId: item.id, value: $event.target.value || null })"
         >
           <option value="">
             Choose library...
           </option>
           <option
-            v-for="library in librariesForMediaType(item.media_type)"
+            v-for="library in otherLibraries(item)"
             :key="`${item.id}-lib-${library.id}`"
             :value="library.id"
           >
-            {{ library.name }}
+            {{ library.label }}
           </option>
         </select>
         <Button
           variant="success"
           size="sm"
-          :disabled="!manualLibraryValue(item.id)"
+          :disabled="!manualLibraryValue(item.id) || isActionBusy(`resolve-${item.id}`)"
           @click="emitResolveOption(item, changeDestinationActionId, manualLibraryValue(item.id))"
         >
           Resolve
@@ -204,12 +215,20 @@
           v-if="canResolveWithoutRouting(item)"
           variant="secondary"
           size="sm"
-          :disabled="!manualLibraryValue(item.id)"
+          :disabled="!manualLibraryValue(item.id) || isActionBusy(`resolve-${item.id}`)"
           @click="emitResolveOption(item, routeNotApplicableActionId, manualLibraryValue(item.id))"
         >
           Resolve without routing
         </Button>
       </div>
+
+      <!-- Last on the card: it grows when the comparison arrives, and nothing that can be pressed may move then. -->
+      <PlacementQuestionComparison
+        v-if="placementQuestionReason(item)"
+        :reason="placementQuestionReason(item)"
+        :title="item.title"
+        :labels="labelsFor(item)"
+      />
     </article>
 
     <section
@@ -310,6 +329,8 @@
 <script setup>
 import { Button } from '@/components/common'
 import PendingQuestionRecommendationActions from './PendingQuestionRecommendationActions.vue'
+import PlacementQuestionComparison from './PlacementQuestionComparison.vue'
+import PlacementQuestionReason from './PlacementQuestionReason.vue'
 import PolicyScoreExplanationComparison from './PolicyScoreExplanationComparison.vue'
 import { computed, nextTick, ref } from 'vue'
 import {
@@ -321,6 +342,9 @@ import {
   targetedRecheckLine,
 } from '@/utils/needsAttention'
 import { contentCategoryLine } from '@/utils/contentCategories'
+import { libraryLabels } from '@/utils/libraryLabels'
+import { placementQuestionReason, waitingAge } from '@/utils/placementQuestion'
+import { useSteadyControls } from '@/composables/useSteadyControls'
 import {
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS,
   availablePolicyQuestionAnswerAction,
@@ -387,6 +411,9 @@ const routeNotApplicableActionId = POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS.ROU
 const selectedScoreExplanationItemIds = ref([])
 const isScoreExplanationComparisonVisible = ref(false)
 const scoreExplanationComparisonRef = ref(null)
+const queueRef = ref(null)
+
+useSteadyControls(queueRef, () => props.items, '.pending-question-actions')
 
 function answerContract(item) {
   return policyQuestionAnswer(item)
@@ -554,6 +581,17 @@ function emitResolveOption(item, actionId, destinationLibraryId) {
       destinationLibraryId,
     },
   })
+}
+
+/** The same name for a library everywhere on a card with a reason. Other cards keep the names as they are. */
+function labelsFor(item) {
+  const reason = placementQuestionReason(item)
+  return reason && libraryLabels([...props.librariesForMediaType(item.media_type), ...reason.candidates])
+}
+
+function otherLibraries(item) {
+  const labels = labelsFor(item)
+  return props.librariesForMediaType(item.media_type).map(({ id, name }) => ({ id, label: labels?.get(String(id)) ?? name }))
 }
 
 function manualLibraryValue(itemId) {

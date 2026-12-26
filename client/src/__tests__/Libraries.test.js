@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import Libraries from '@/views/Libraries.vue'
+import { failure, pauseList, pausedLibrary } from './fixtures/automaticPlacements'
 import { libraryContentsEntry, libraryContentsReport, libraryContentsResponse, libraryResult } from './fixtures/libraryContentsCheck'
 
 const {
@@ -47,7 +48,8 @@ const {
   return {
     state,
     makeRef,
-    apiMock: { syncMediaServer: vi.fn(), getLibraryContentsCheck: vi.fn() },
+    apiMock: { syncMediaServer: vi.fn(), getLibraryContentsCheck: vi.fn(), getPlacementPauses: vi.fn(), resumeAutomaticPlacement: vi.fn(),
+      getUserProfile: vi.fn() },
     mockToast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
     mockPush: vi.fn(),
     mockFetchLibraries: vi.fn().mockResolvedValue(),
@@ -188,9 +190,69 @@ describe('Libraries.vue', () => {
     resetState()
     apiMock.syncMediaServer.mockResolvedValue({})
     apiMock.getLibraryContentsCheck.mockRejectedValue({ response: { status: 403 } })
+    apiMock.getPlacementPauses.mockResolvedValue(pauseList([]))
+    apiMock.getUserProfile.mockResolvedValue({ role: 'admin' })
+  })
+
+  describe('Automatic placement pause', () => {
+    const LINE = 'Automatic placement paused'
+    const cardTexts = wrapper => wrapper.findAll('[data-testid="library-card"]').map(card => card.text())
+    const notice = wrapper => wrapper.find('[aria-label="Paused automatic placement"]')
+
+    it('shows it on the card, resumes it without opening the library, and reads it again', async () => {
+      apiMock.getPlacementPauses.mockResolvedValue(pauseList([pausedLibrary(1, 'Movies'), pausedLibrary(2, 'TV Shows', { paused: false })]))
+      const wrapper = createWrapper()
+      await flushPromises()
+      const [movies, shows] = cardTexts(wrapper)
+      expect(movies).toContain(LINE)
+      expect(shows).not.toContain(LINE)
+      expect(notice(wrapper).text()).toContain('Automatic placement into Movies is paused.')
+
+      const entry = pausedLibrary(1, 'Movies', { paused: false, corrected: 0, placements: 0 })
+      apiMock.resumeAutomaticPlacement.mockResolvedValue({ data: entry })
+      apiMock.getPlacementPauses.mockResolvedValue(pauseList([entry]))
+      await notice(wrapper).find('button').trigger('click')
+      await flushPromises()
+      expect(apiMock.resumeAutomaticPlacement.mock.calls).toEqual([[1]])
+      expect(cardTexts(wrapper).join()).not.toContain(LINE)
+      expect(notice(wrapper).text()).toBe('Resumed. Classifarr counts again from now.')
+      expect(mockPush).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('shows nothing when no library is paused or the account may not know', async () => {
+      const wrapper = createWrapper()
+      await flushPromises()
+      expect(notice(wrapper).exists()).toBe(false)
+      wrapper.unmount()
+      apiMock.getPlacementPauses.mockRejectedValue(failure(403))
+      const other = createWrapper()
+      await flushPromises()
+      expect(notice(other).exists()).toBe(false)
+      expect(other.findAll('[data-testid="library-card"]')).toHaveLength(2)
+      other.unmount()
+    })
+
+    it('says which one is meant when a movie and a TV library have the same name', async () => {
+      state.libraries = state.libraries.map(library => ({ ...library, name: 'Fixture Attic' }))
+      apiMock.getPlacementPauses.mockResolvedValue(pauseList([pausedLibrary(2, 'Fixture Attic', { media_type: 'tv' })]))
+      const wrapper = createWrapper()
+      await flushPromises()
+      expect(notice(wrapper).text()).toContain('Automatic placement into Fixture Attic (TV) is paused.')
+      wrapper.unmount()
+    })
+
+    it('says when it could not be loaded', async () => {
+      apiMock.getPlacementPauses.mockRejectedValue(failure(503))
+      const wrapper = createWrapper()
+      await flushPromises()
+      expect(notice(wrapper).text()).toContain("Classifarr couldn't load whether automatic placement is paused.")
+      wrapper.unmount()
+    })
   })
 
   describe('Library contents', () => {
+
     const cardTexts = wrapper => wrapper.findAll('[data-testid="library-card"]').map(card => card.text())
 
     beforeEach(() => {

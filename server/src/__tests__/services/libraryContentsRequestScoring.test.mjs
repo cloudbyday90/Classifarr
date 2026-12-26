@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { beforeEach, expect, jest, test } from '@jest/globals';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { projectLibraryContents } from '../../services/libraryContentsProjection.mjs';
 import { learnForRequests } from '../../services/libraryContentsRequestLearning.mjs';
 import { createContentsRequestScorer } from '../../services/libraryContentsRequestScoring.mjs';
@@ -78,6 +78,53 @@ test('a request whose candidate library is gone gets a reason instead of another
   current = { ...inventory, libraryIds: libraryIds.slice(1) };
   expect(await score([request('1')])).toEqual([{ classificationId: '1', reasonCode: 'libraries_changed' }]);
   expect(learn).not.toHaveBeenCalled();
+});
+
+describe('a library left out for a limit that could not be checked', () => {
+  const leaveOut = (libraryId, reason = 'hard_limit_unknown') => ({
+    candidates: libraryIds.filter(id => id !== libraryId).map(id => ({ libraryId: id, declared: null })), excluded: [{ libraryId, reason }] });
+
+  // Three invented installations; in each, many titles lose each of their libraries once to an unreadable limit.
+  test.each([['different_contents', 5], ['same_contents_halves', 6], ['different_contents_each_halved', 7]])('%s: says whether it would lead', async (setup, seed) => {
+    const installation = GENERATED_SETUPS[setup](seed);
+    const asked = installation.titles.splice(0, 40);
+    current = { libraryIds: installation.libraryIds, ratingCountry: 'US', revision: 'd'.repeat(64), entries: installation.titles.flatMap(title =>
+      title.libraryIds.map(libraryId => ({ key: title.key, libraryId, descriptionHash: null, identity: {},
+        contents: projectLibraryContents(toLibraryRow(title, libraryId), { ratingCountry: 'US' }) }))) };
+    find.mockResolvedValue({ status: 'missing', reason: 'no_description' });
+    const requests = excludes => asked.flatMap(title => installation.libraryIds.map(left => ({
+      classificationId: `${title.key}/${left}`, mediaType: 'movie', tmdbId: title.tmdbId, failed: [], metadata: toRequestMetadata(title),
+      candidates: installation.libraryIds.filter(id => id !== left).map(libraryId => ({ libraryId, declared: null })),
+      excluded: excludes ? [{ libraryId: left, reason: 'hard_limit_unknown' }] : [] })));
+    const withLimit = await score(requests(true)), without = await score(requests(false));
+
+    const standings = {};
+    withLimit.forEach(({ result: { unreadable, ...real } }, index) => {
+      const { unreadable: none, ...expected } = without[index].result;
+      expect(JSON.stringify(real)).toBe(JSON.stringify(expected));
+      expect(none).toEqual([]);
+      expect(unreadable).toHaveLength(1);
+      standings[unreadable[0].standing] = (standings[unreadable[0].standing] ?? 0) + 1;
+    });
+    expect(Object.keys(standings).sort()).toEqual(['behind', 'close', 'leads']);
+  });
+
+  test('is ignored when it was left out for another reason, or is gone by now', async () => {
+    const [last] = libraryIds.slice(-1);
+    const [ruledOut] = await score([request('1', leaveOut(last, 'hard_limit'))]);
+    expect(ruledOut.result.unreadable).toEqual([]);
+    current = { ...inventory, revision: 'e'.repeat(64), libraryIds: libraryIds.slice(0, -1), entries: entries.filter(({ libraryId }) => libraryId !== last) };
+    const [gone] = await score([request('2', leaveOut(last))]);
+    expect(gone.result).toMatchObject({ status: 'scored', unreadable: [] });
+  });
+
+  test('is behind when nothing says where the title belongs', async () => {
+    find.mockResolvedValue({ status: 'missing', reason: 'no_description' });
+    const bare = { media_type: 'movie', genres: [], genre_ids: [], keywords: [], production_companies: [], original_language: null, year: null,
+      certification: 'NR', certification_country: undefined, contentAnalysis: { detections: [] } };
+    const [scored] = await score([request('1', { ...leaveOut(libraryIds[0]), metadata: bare })]);
+    expect(scored.result).toMatchObject({ status: 'too_little_evidence', unreadable: [{ libraryId: libraryIds[0], share: 0, standing: 'behind' }] });
+  });
 });
 
 test('a request whose comparison fails is reported and does not stop the others', async () => {

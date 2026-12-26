@@ -30,6 +30,7 @@ import {
 import { classificationUtilsService } from './classificationUtilsService.mjs';
 import { classificationRoutingService } from './classificationRoutingService.mjs';
 import {
+	abstainWithoutAiProvider,
 	buildDeterministicOutcomeAiAbstentionResult,
 	resolveDeterministicOutcomeAiMode,
 } from './classificationDeterministicAiMode.mjs';
@@ -55,6 +56,7 @@ import {
 	buildPolicyCandidateContrastiveEvidence,
 } from './policyCandidateContrastiveEvidence.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { isAiProviderAbsent } from './aiProviderAbsence.mjs';
 import { createPolicyCandidateShortlistService } from './policyCandidateShortlistService.mjs';
 import { observeRepresentativeDecision } from './inventoryRepresentativeShadowRuntime.mjs';
 import { holdLivePolicyCandidatePurpose } from './policyCandidatePurposeLiveCapture.mjs';
@@ -76,6 +78,7 @@ export class ClassificationPolicyPathService {
 		this.classificationRoutingService = deps.classificationRoutingService || classificationRoutingService;
 		this.resolveDeterministicOutcomeAiMode = deps.resolveDeterministicOutcomeAiMode || resolveDeterministicOutcomeAiMode;
 		this.buildDeterministicOutcomeAiAbstentionResult = deps.buildDeterministicOutcomeAiAbstentionResult || buildDeterministicOutcomeAiAbstentionResult;
+		this.isAiProviderAbsent = deps.isAiProviderAbsent || isAiProviderAbsent;
 		this.buildPolicyCandidateAdjudicationContract = deps.buildPolicyCandidateAdjudicationContract || buildPolicyCandidateAdjudicationContract;
 		this.policyCandidateShortlistService = deps.policyCandidateShortlistService ||
 			createPolicyCandidateShortlistService({ buildContract: this.buildPolicyCandidateAdjudicationContract });
@@ -281,11 +284,14 @@ export class ClassificationPolicyPathService {
 			retrieval: candidateContrastiveRetrieval,
 		});
 
-		const aiModeDecision = this.resolveDeterministicOutcomeAiMode({
+		const outcomeAiMode = this.resolveDeterministicOutcomeAiMode({
 			policyResult,
 			libraries,
 			candidateAdjudication,
 		});
+		// Without a provider there is nothing to wait for, so the operator is asked instead of a retry being planned.
+		const aiModeDecision = outcomeAiMode.shouldInvoke && await this.isAiProviderAbsent()
+			? abstainWithoutAiProvider(outcomeAiMode) : outcomeAiMode;
 
 		if (!aiModeDecision.shouldInvoke) {
 			const result = {

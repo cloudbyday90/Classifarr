@@ -25,6 +25,7 @@ import { registerSecondPassRoute } from './classificationRouteSecondPass.mjs';
 import { registerCorrectionRoutes } from './classificationRouteCorrections.mjs';
 import { registerExactItemMemoryRoutes } from './classificationRouteExactItemMemory.mjs';
 import { registerPendingRoutes } from './classificationRoutePending.mjs';
+import { registerPlacementRoutes } from './classificationRoutePlacements.mjs';
 import {
   registerPendingQuestionCleanupInventoryRoute,
 } from './classificationRoutePendingCleanupInventory.mjs';
@@ -98,6 +99,7 @@ export function createClassificationRouter({
     requireReadWrite,
     policyRuntimeExactItemMemoryCommandService,
   });
+  registerPlacementRoutes(router, { db, requireReadWrite });
   registerPendingRoutes(router, { db, clarificationService, classificationService, STALE_AWAITING_DECISION_DAYS, logger });
   if (policyRuntimePendingQuestionCleanupInventoryService) {
     registerPendingQuestionCleanupInventoryRoute(router, {

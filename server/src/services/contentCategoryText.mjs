@@ -22,6 +22,11 @@ const EVIDENCE_NAMES = Object.freeze({
   'genre+certification': 'genre and age rating',
 });
 
+/** A category that has no name here keeps its own. */
+export function nameContentCategory(type) {
+  return Object.hasOwn(CATEGORY_NAMES, type) ? CATEGORY_NAMES[type] : String(type);
+}
+
 /**
  * `stand-up (strong: catalogue keyword), documentary (strong: genre)`. The first evidence is the deciding one.
  * Results saved by the earlier detector carry no strength; they are left out because nothing can be said about them.

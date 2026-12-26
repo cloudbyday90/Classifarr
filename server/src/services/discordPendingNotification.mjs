@@ -22,6 +22,9 @@ import {
   getMediaTypeEmoji,
   safeParseJson,
 } from './discordNotificationBuilder.mjs';
+import { EXCLUDED_LIBRARY_REASON_IDS, readContentsCandidates } from './libraryContentsCandidates.mjs';
+import { buildPlacementQuestionReason, readLibraryNames } from './placementQuestionContents.mjs';
+import { QUESTION_HOLD_IDS } from './placementQuestionReason.mjs';
 import {
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS,
   buildPolicyRuntimeQuestionAnswerContract,
@@ -69,6 +72,26 @@ function buildPendingDecisionAnswerContract(metadata, result, classificationId) 
   });
 }
 
+/** These name the library that was chosen, which the question need not offer. */
+const PAUSE_HOLDS = new Set([QUESTION_HOLD_IDS.LIBRARY_PAUSED, QUESTION_HOLD_IDS.PLACEMENT_PAUSE_UNKNOWN]);
+
+/**
+ * The reason that the app shows for the same question at this moment. The comparison with the libraries has not been
+ * made yet, and the libraries that were skipped for an unreadable limit are read from the decision itself, because
+ * their record is still being saved. Without a reason the message is sent with the text of the decision.
+ */
+async function readPendingReason(metadata, result, answerContract, { routing, destination_decision: decision } = {}) {
+  try {
+    const excluded = readContentsCandidates(result, metadata).excluded ?? [];
+    const details = { ...metadata?.classification_details, ...(routing ? { routing } : {}), ...(decision ? { destination_decision: decision } : {}) };
+    const namesOthers = PAUSE_HOLDS.has(routing) || excluded.some(({ reason }) => reason === EXCLUDED_LIBRARY_REASON_IDS.HARD_LIMIT_UNKNOWN);
+    return buildPlacementQuestionReason({
+      classification: { method: result?.method, pending_reason: result?.pending_reason, metadata: { classification_details: details } },
+      answerContract, contents: { request: { excluded } }, libraryNames: namesOthers ? await readLibraryNames(db) : undefined,
+    });
+  } catch { return null; }
+}
+
 function buildPendingDecisionComponents(answerContract) {
   const confirmAction = answerContract?.allowed_actions?.find(
     action => action.id === POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS.CONFIRM_DESTINATION,
@@ -106,7 +129,7 @@ function buildPendingDecisionComponents(answerContract) {
   return buttons.length > 0 ? [new ActionRowBuilder().addComponents(buttons)] : [];
 }
 
-function buildPendingDecisionEmbed(metadata = {}, result = {}, answerContract) {
+function buildPendingDecisionEmbed(metadata = {}, result = {}, answerContract, questionReason = null) {
   const question = normalizePolicyQuestion(result.policy_question || result.clarification);
   const title = typeof metadata.title === 'string' && metadata.title.trim()
     ? metadata.title.trim()
@@ -153,7 +176,7 @@ function buildPendingDecisionEmbed(metadata = {}, result = {}, answerContract) {
   if (reason) {
     fields.push({
       name: 'Reason',
-      value: truncateText(answerContract?.recommendation?.why_not_automatic?.message || reason, MAX_FIELD_VALUE_LENGTH),
+      value: truncateText(questionReason?.headline || answerContract?.recommendation?.why_not_automatic?.message || reason, MAX_FIELD_VALUE_LENGTH),
       inline: false,
     });
   }
@@ -261,7 +284,9 @@ export async function sendPendingDecisionNotification(
     }
 
     const existing = await db.query(
-      'SELECT discord_message_id FROM classification_history WHERE id = $1 LIMIT 1',
+      `SELECT discord_message_id, metadata #>> '{classification_details,routing}' AS routing,
+         metadata #> '{classification_details,destination_decision}' AS destination_decision
+       FROM classification_history WHERE id = $1 LIMIT 1`,
       [classificationId],
     );
     if (existing.rows[0]?.discord_message_id) {
@@ -280,7 +305,8 @@ export async function sendPendingDecisionNotification(
     }
 
     const answerContract = buildPendingDecisionAnswerContract(metadata, result, classificationId);
-    const embed = buildPendingDecisionEmbed(metadata, result, answerContract);
+    const questionReason = await readPendingReason(metadata, result, answerContract, existing.rows[0]);
+    const embed = buildPendingDecisionEmbed(metadata, result, answerContract, questionReason);
     const components = buildPendingDecisionComponents(answerContract);
 
     const mentionPayload = buildPendingMentionPayload(config);

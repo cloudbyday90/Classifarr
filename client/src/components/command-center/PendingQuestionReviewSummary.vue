@@ -22,7 +22,7 @@
           {{ presentation.destination }}
         </dd>
       </div>
-      <div>
+      <div v-if="presentation.review_message">
         <dt>{{ presentation.review_label }}</dt>
         <dd>{{ presentation.review_message }}</dd>
       </div>

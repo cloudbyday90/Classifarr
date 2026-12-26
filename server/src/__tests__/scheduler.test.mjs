@@ -233,6 +233,7 @@ describe('SchedulerService', () => {
             const stopDiscordDispatch = jest.spyOn(scheduler.discordDeliveryDispatchWorker, 'stop');
             expect(scheduler.tasks.has('discord-deferred-delivery')).toBe(true);
             expect(scheduler.initialTaskTimers.has('discord-deferred-delivery')).toBe(false);
+            expect(scheduler.tasks.has('waiting-question-reminder')).toBe(true);
             expect(scheduler.tasks.has('ollama-readiness-backfill')).toBe(true);
             expect(scheduler.initialTaskTimers.has('ollama-readiness-backfill')).toBe(true);
             expect(scheduler.tasks.has('automatic-source-pair-evaluation')).toBe(true);

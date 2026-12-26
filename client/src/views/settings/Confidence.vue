@@ -53,7 +53,7 @@
               <span class="text-2xl font-bold text-green-400">{{ policySettings.autoClassifyThreshold }}%</span>
             </div>
             <p class="text-sm text-gray-400">
-              High-confidence items at or above this threshold are automatically classified, saving you time on obvious matches.
+              Without an AI provider, a request from the queue is placed automatically only when its confidence reaches both this value and the threshold of the library's policy. With an AI provider, only the policy's threshold counts.
             </p>
             <Slider
               id="auto-classify-threshold"

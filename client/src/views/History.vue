@@ -17,13 +17,11 @@
         class="flex items-center gap-3"
       >
         <span class="text-sm text-gray-400">{{ selectedItems.length }} selected</span>
-        <Button 
-          variant="warning" 
-          :disabled="!canReclassify"
-          :title="!canReclassify ? lockdownTooltip : undefined"
-          @click="handleReclassifyClick"
+        <Button
+          variant="warning"
+          @click="showBatchModal = true"
         >
-          <span v-if="!canReclassify">🔒 </span>🔄 {{ reclassifyActionLabel }}
+          🔄 {{ reclassifyActionLabel }}
         </Button>
         <Button
           variant="secondary"
@@ -1138,9 +1136,8 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useLibrariesStore } from '@/stores/libraries'
-import { useServiceRequirements } from '@/composables/useServiceRequirements'
-import { useServiceLockdownDialog } from '@/composables/useServiceLockdownToast'
 import api from '@/api'
 import { buildRagLoopTraceSummary } from '@/utils/ragLoopUi'
 import { buildSignalSnapshot, formatPercentValue } from '@/utils/historySignalSnapshot'
@@ -1167,10 +1164,6 @@ import SignalRow from '@/components/history/SignalRow.vue'
 const librariesStore = useLibrariesStore()
 const libraries = computed(() => librariesStore.libraries)
 
-// Service lockdown for AI provider
-const { canUseFeature: canReclassify, lockdownTooltip, firstUnavailableService } = useServiceRequirements(['aiProvider'])
-const { showLockdownNotification } = useServiceLockdownDialog()
-
 const history = ref([])
 const loading = ref(true)
 const pagination = ref(null)
@@ -1188,8 +1181,10 @@ const classificationEvents = computed(() => {
     : []
 })
 
+const route = useRoute()
 const filters = ref({
-  search: '',
+  // Other pages can open History with the title that they are about.
+  search: String(route.query.search ?? ''),
   media_type: '',
   library_id: '',
   method: '',
@@ -1234,16 +1229,6 @@ const toggleSelectAll = () => {
 
 const clearSelection = () => {
   selectedItems.value = []
-}
-
-const handleReclassifyClick = () => {
-  // Check if AI provider is available
-  if (!canReclassify.value) {
-    showLockdownNotification(firstUnavailableService.value)
-    return
-  }
-  
-  showBatchModal.value = true
 }
 
 const onBatchComplete = () => {
@@ -1513,7 +1498,8 @@ const formatOutcomeSource = (source) => {
     api_correction: 'API Correction',
     manual_retry: 'Manual Retry',
     retry_queue: 'Scheduler Retry',
-    stale_decision_rerun: 'Stale Decision Re-run'
+    stale_decision_rerun: 'Stale Decision Re-run',
+    placement_review: 'Marked right'
   }
   return labels[source] || source || 'Unknown'
 }
@@ -1553,6 +1539,12 @@ const routingDisplayNames = {
   'unexpected_error': 'Unexpected Error',
   'policy_auto': 'Completed (Policy Auto)',
   'policy_threshold_met': 'Completed (Policy Threshold Met)',
+  'library_paused': 'Automatic placement paused',
+  'hard_limit_unreadable': 'A limit could not be checked',
+  'placement_pause_unknown': 'Not sent: could not check whether automatic placement is paused',
+  'low_confidence': 'Not sent: Classifarr was not sure enough',
+  'below_automatic_threshold': 'Not sent: confidence below the threshold for automatic placement',
+  'automatic_threshold_unknown': 'Not sent: could not read the threshold for automatic placement',
 }
 
 const getFriendlyRoutingLabel = (routing) => {
@@ -1745,7 +1737,9 @@ const submitCorrection = async () => {
       : 'Correction saved.')
   } catch (error) {
     console.error('Failed to submit correction:', error)
-    alert('Failed to save correction: ' + error.message)
+    // The server says why it refused, as the message or only as the error.
+    const { message, error: refusal } = error.response?.data ?? {}
+    alert('Failed to save correction: ' + (message || refusal || error.message))
   } finally {
     submitting.value = false
   }

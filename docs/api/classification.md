@@ -115,6 +115,37 @@ with `pending_reviews_unavailable`, or `DATABASE_STATEMENT_TIMEOUT` with
 `Retry-After` for a statement timeout. A successful empty list returns `200`
 with `count: 0` and `items: []`.
 
+`items[].waiting_since` is the time the title began to wait, in ISO 8601 UTC. It
+stays the same when the title is checked again automatically, retried or replaced
+by a newer record. A title that was answered or placed and is requested again
+starts a new wait. `created_at` belongs to the current record only. When no link
+to an earlier record is stored, both describe the current record.
+
+`items[].policy_question_reason` says why Classifarr is asking. It is `null` when
+the question cannot be answered. It is not part of the answer contract, so it can
+become more precise after the title was compared with your libraries without
+making a displayed question stale.
+
+| Field | Meaning |
+|-------|---------|
+| `version` | `placement_question_reason.v1` |
+| `reason` | The first of these that applies: `destination_unavailable`, `source_failed`, `hard_limit_unreadable`, `library_paused`, `confirmation_required`, `declared_vs_observed`, `new_library`, `not_separable`, `close_candidates`, `not_strong_enough`, `too_little_evidence`, `automatic_placement_off` |
+| `source` | `library_contents`, or `current_scoring` while there is no readable comparison with your libraries |
+| `score_state` | `scored`, `waiting` (the comparison is still expected) or `none` |
+| `headline`, `detail` | The sentence the app shows, and what it adds to it or `null` |
+| `candidates[]` | The libraries of the question in the same order: `library_id`, `library_name`, `share` (of 100, or `null`), `not_compared` (why the library was left out, or `null`), and `supports` (at most 3) and `against` (at most 2) as `{ code, text }` |
+| `separating` | What tells the libraries apart, or `null` |
+| `missing`, `failed` | Names of what the title or the libraries gave nothing for, and of what did not answer |
+| `disagreement` | A sentence when the two scorings suggest different libraries, or `null` |
+| `try_again_first` | `true` when a retry is the better first step |
+
+`source_failed` is also given for every title that was held because Classifarr
+could not check whether automatic placement into the chosen library is paused
+(routing value `placement_pause_unknown`) or what the threshold for automatic
+placement is (`automatic_threshold_unknown`), whatever the scores say. `failed` is
+then empty and `detail` says what could not be checked. A source that failed as well, or a
+limit that could not be read, is given first.
+
 The list response also includes `automatic_rerun`. It reports the daily
 re-run of decisions that have waited longer than `threshold_days`:
 
@@ -341,12 +372,18 @@ or deleted. With `require_all_confirmations` on, the result waits as a pending
 decision for you to confirm.
 
 `metadata.classification_details.routing` records what happened to the request.
-Two of its values concern titles that already have a place:
+Some of its values:
 
 | Value | Meaning |
 |-------|---------|
 | `already_in_library` | The title is already in a library (`existing_media` or `source_library`), so nothing was sent. Earlier versions recorded `threshold_not_met` |
 | `remembered_placement_unverified` | The result names a remembered library, but the server could not verify that the result came from your saved decision. Nothing was sent and the title waits for review |
+| `library_paused` | Automatic placement into the chosen library is paused after corrections. Nothing was sent and the title waits for an answer |
+| `hard_limit_unreadable` | A library was skipped because one of its limits could not be checked for this title. Nothing was sent and the title waits for an answer |
+| `placement_pause_unknown` | Classifarr could not check whether the chosen library is paused. Nothing was sent and the title waits for an answer |
+| `low_confidence` | The policy of the library accepts the title, but its confidence is below 70 and the request came through the queue. Nothing was sent and the title waits for an answer |
+| `below_automatic_threshold` | The request came through the queue without an AI provider, and its confidence is below the policy's threshold or the Auto-Classify Threshold in Settings. Nothing was sent and the title waits for an answer |
+| `automatic_threshold_unknown` | The same, but a threshold is missing, is not a number from 1 to 100, or could not be read. Nothing was sent and the title waits for an answer |
 
 **Example:**
 ```bash
@@ -437,40 +474,121 @@ the classification or snapshot is missing.
 
 ---
 
+### GET /api/classification/automatic-placements
+
+List the titles that Classifarr placed without asking in the last 90 days, newest first.
+Placements whose first library was deleted are left out.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Query Parameters:** `state` (`unreviewed`, `right`, `corrected` or `aged`), `limit` (1–100,
+default 50) and `before` (the `next` value of the previous page). Invalid values return `400`.
+
+**Success Response (200):**
+```json
+{
+  "version": "automatic_placements.v1",
+  "review_days": 14,
+  "counts": { "unreviewed": 1, "right": 0, "corrected": 0, "aged": 0 },
+  "items": [
+    {
+      "classification_id": "12",
+      "title": "Example",
+      "year": 2020,
+      "media_type": "movie",
+      "placed_at": "2026-12-25T12:00:00.000Z",
+      "library": { "id": 1, "name": "Movies" },
+      "state": "unreviewed",
+      "days_left": 12,
+      "corrected_to": null,
+      "move": "none",
+      "score": 91.5,
+      "contents": { "share": 71.2, "runner_up": { "library_id": 2, "library_name": "Family", "share": 20 } },
+      "unreadable_limit": []
+    }
+  ],
+  "next": null
+}
+```
+
+- `library` is where the title was first placed. IDs of classifications are always strings.
+- `days_left` is set only for `unreviewed`.
+- `move` is `none`, `in_progress`, `needs_attention` or `stopped`. A move stops for good when the title
+  changed after it started. Its files may then be in the old or the new folder.
+- `contents` is `null` without a score from library contents.
+- `unreadable_limit` lists libraries that were skipped because the title had no value for one of their limits.
+
+### POST /api/classification/automatic-placements/:id/right
+
+Mark an automatic placement as right. Repeating it changes nothing.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):** `{ "classification_id": "12", "state": "right", "changed": true }`
+
+Returns `404` for an unknown title, and `409` with one of these codes: `not_an_automatic_placement`,
+`already_corrected`, or `move_in_progress` while a move of the title is unfinished.
+
 ### POST /api/classification/corrections
 
-Submit a correction/override for a classification.
+Record the correct library for a title. Its files are not moved.
 
-**Authentication:** Required (`read_write` permission)
+**Authentication:** Administrator session or administrator bearer JWT.
 
 **Request Body:**
 ```json
 {
   "classification_id": 1,
-  "correct_library_id": 2,
-  "reason": "Should be in 4K library"
+  "corrected_library_id": 2
 }
 ```
 
-**Success Response (200):**
-```json
-{
-  "success": true,
-  "correction_id": 1
-}
-```
+**Success Response (200):** the saved correction, with `policy_learning` saying whether the library is
+remembered for this title.
+
+While a move of the title is unfinished, the answer is `409` with
+`{ "error", "code": "move_in_progress", "message", "record_only": false }`. This does not apply to a move
+that stopped because the title changed.
 
 **Example:**
 ```bash
 curl -X POST http://localhost:21324/api/classification/corrections \
-  -H "X-API-Key: clf_your_key" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "classification_id": 1,
-    "correct_library_id": 2,
-    "reason": "Should be in 4K library"
+    "corrected_library_id": 2
   }'
 ```
+
+### POST /api/classification/reclassify
+
+Move a title and its files to another library in Radarr or Sonarr, and record the correction. Both libraries
+must use the same instance. A title without files gets its new path only.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Request Body:**
+```json
+{
+  "classification_id": 1,
+  "target_library_id": 2
+}
+```
+
+The actor is always the signed-in administrator. A `corrected_by` value in the body is ignored.
+
+| Status | Meaning |
+|--------|---------|
+| `200` | The title was moved, and the library is remembered for it |
+| `400` | Invalid IDs, or the title is already in this library |
+| `404` | Unknown title |
+| `409` | `{ error, code, message, record_only }` with a `code` that starts with `move_`. When `record_only` is `true`, nothing will be moved and the correct library can be recorded with `POST /api/classification/corrections` |
+| `503` | `code` is `move_dependency_unavailable`. The move started and is finished in the background. Do not move or delete either folder |
+
+`move_classification_changed` with `record_only: true` means that an earlier move stopped because the title
+changed. Check where its files are before you record the library. With `record_only: false`, the title changed
+before anything was moved.
 
 ---
 
@@ -804,17 +922,16 @@ recent = get_recent_classifications(limit=10)
 ### Submit Correction
 
 ```javascript
-async function correctClassification(classificationId, correctLibraryId, reason) {
+async function correctClassification(classificationId, correctedLibraryId) {
   const response = await fetch('http://localhost:21324/api/classification/corrections', {
     method: 'POST',
     headers: {
-      'X-API-Key': API_KEY,
+      'Authorization': `Bearer ${JWT_TOKEN}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
       classification_id: classificationId,
-      correct_library_id: correctLibraryId,
-      reason: reason
+      corrected_library_id: correctedLibraryId
     })
   });
   

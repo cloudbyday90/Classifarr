@@ -9,6 +9,20 @@
 <template>
   <section class="pending-question-actions">
     <div
+      v-if="tryAgainStaysFirst"
+      class="secondary-actions"
+    >
+      <Button
+        variant="warning"
+        size="sm"
+        :disabled="isRetrying"
+        :loading="isRetrying"
+        @click="$emit('retry')"
+      >
+        {{ retryLabel }}
+      </Button>
+    </div>
+    <div
       v-if="primaryDestination || decisionPresentation"
       class="leading-recommendation"
     >
@@ -22,12 +36,12 @@
         <template v-if="leadingDestination || recommendation?.policy_destination">
           {{ deterministicScoreLabel }}
         </template>
-        <template v-else-if="primaryDestination">
+        <template v-else-if="primaryDestination && !reasonShown">
           {{ answer?.question?.why_uncertain || 'The runtime decision requires a bounded operator outcome.' }}
         </template>
       </p>
       <p
-        v-if="!decisionPresentation"
+        v-if="!decisionPresentation && !(reasonShown && leadingDestination)"
         class="recommendation-explanation"
       >
         {{ leadingDestination
@@ -186,7 +200,7 @@
         :loading="isResolving"
         @click="emitConfirmDestination(primaryDestination)"
       >
-        Confirm {{ primaryDestination.library_name }}
+        Confirm {{ destinationLabel(primaryDestination) }}
       </Button>
     </div>
 
@@ -197,7 +211,10 @@
       <p class="recommendation-label">
         Manual destination decision
       </p>
-      <p class="recommendation-explanation">
+      <p
+        v-if="!reasonShown"
+        class="recommendation-explanation"
+      >
         {{ recommendation?.why_not_automatic?.message || 'No single destination has enough evidence to lead this decision.' }}
       </p>
     </div>
@@ -219,7 +236,7 @@
           :loading="isResolving"
           @click="emitConfirmDestination(destination)"
         >
-          {{ leadingDestination ? `Use ${destination.library_name} instead` : `Use ${destination.library_name}` }}
+          {{ leadingDestination ? `Use ${destinationLabel(destination)} instead` : `Use ${destinationLabel(destination)}` }}
         </Button>
       </div>
     </details>
@@ -229,18 +246,20 @@
         v-if="canChangeDestination"
         variant="ghost"
         size="sm"
+        :aria-expanded="reasonShown ? choosing : undefined"
         @click="$emit('choose-destination')"
       >
-        {{ primaryDestination ? 'Choose a different destination' : 'Choose destination' }}
+        {{ chooseLabel }}
       </Button>
       <Button
+        v-if="!tryAgainStaysFirst"
         variant="warning"
         size="sm"
         :disabled="isRetrying"
         :loading="isRetrying"
         @click="$emit('retry')"
       >
-        Retry Classification
+        {{ retryLabel }}
       </Button>
     </div>
 
@@ -251,7 +270,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import { Button } from '@/components/common'
 import {
@@ -294,6 +313,24 @@ const props = defineProps({
     type: [Number, String],
     required: true,
   },
+  /** The card already says why it asks, so the older texts about it are left out here. */
+  reasonShown: {
+    type: Boolean,
+    default: false,
+  },
+  tryAgainFirst: {
+    type: Boolean,
+    default: false,
+  },
+  choosing: {
+    type: Boolean,
+    default: false,
+  },
+  /** What to call the libraries, by ID. Without it they have the names of the question. */
+  labels: {
+    type: Map,
+    default: null,
+  },
 })
 
 const emit = defineEmits([
@@ -302,6 +339,9 @@ const emit = defineEmits([
   'retry',
 ])
 
+// Decided when the card appears. The reason can change while it is open, but no button changes its place then.
+const tryAgainStaysFirst = ref(props.tryAgainFirst)
+const retryLabel = computed(() => (props.reasonShown ? 'Try again' : 'Retry Classification'))
 const recommendation = computed(() => policyQuestionRecommendation(props.answer))
 const decisionPresentation = computed(() => policyQuestionDecisionPresentation(props.answer))
 const scoreExplanation = computed(() => (
@@ -330,6 +370,10 @@ const primaryDestination = computed(() => {
     ? candidateDestinations.value[0]
     : null
 })
+const chooseLabel = computed(() => {
+  if (props.reasonShown) return 'Another library…'
+  return primaryDestination.value ? 'Choose a different destination' : 'Choose destination'
+})
 const canConfirmDestination = computed(() => Boolean(availablePolicyQuestionAnswerAction(
   props.answer,
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS.CONFIRM_DESTINATION,
@@ -338,12 +382,15 @@ const canChangeDestination = computed(() => Boolean(availablePolicyQuestionAnswe
   props.answer,
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS.CHANGE_DESTINATION,
 )))
-const reviewSummaryPresentation = computed(() => getPendingQuestionReviewSummaryPresentation({
-  destination: primaryDestination.value,
-  recommendation: recommendation.value,
-  canConfirmDestination: canConfirmDestination.value,
-  canChangeDestination: canChangeDestination.value,
-}))
+const reviewSummaryPresentation = computed(() => {
+  const presentation = getPendingQuestionReviewSummaryPresentation({
+    destination: primaryDestination.value,
+    recommendation: recommendation.value,
+    canConfirmDestination: canConfirmDestination.value,
+    canChangeDestination: canChangeDestination.value,
+  })
+  return props.reasonShown ? { ...presentation, review_message: null } : presentation
+})
 const isResolving = computed(() => props.isActionBusy(`resolve-${props.itemId}`))
 const isRetrying = computed(() => props.isActionBusy(`retry-classification-${props.itemId}`))
 const alternativeDestinations = computed(() => {
@@ -417,6 +464,10 @@ const scoreExplanationCalibrationMessage = computed(() => {
   }
   return messages[statusId] || 'No additional calibration information is available.'
 })
+
+function destinationLabel(destination) {
+  return props.labels?.get(String(destination.library_id)) ?? destination.library_name
+}
 
 function scoreExplanationSourceLabel(sourceId) {
   const labels = {
@@ -638,5 +689,16 @@ function emitConfirmDestination(destination) {
 
 .resolution-scope {
   color: #94a3b8;
+}
+
+/* Without a leading candidate there is no score, and nothing to divide from the summary. */
+.recommendation-score:empty {
+  display: none;
+}
+
+.recommendation-score:empty + .pending-question-review-summary {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 </style>
