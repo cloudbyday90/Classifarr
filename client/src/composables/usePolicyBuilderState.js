@@ -10,6 +10,7 @@
 
 import { computed, ref, unref, watch } from 'vue'
 import { usePolicyIntentDraft } from '@/composables/usePolicyIntentDraft'
+import { findAutomaticThresholdProblem } from '@/utils/policyAutomaticThreshold'
 import { clonePolicyIntentDraftForWrite } from '@/utils/policyIntentWritePreflight'
 
 export function createDefaultPolicyForm(libraryId = null) {
@@ -22,7 +23,6 @@ export function createDefaultPolicyForm(libraryId = null) {
     sort_order: 0,
     auto_classify_threshold: 85,
     prompt_threshold: 60,
-    require_ai_validation: true,
     trust_patterns: true,
     trust_rag: true,
     trust_history: true,
@@ -56,9 +56,9 @@ export function mapPolicyToForm(policy) {
     enabled: policy.enabled !== false,
     priority: policy.priority ?? 5,
     sort_order: policy.sort_order ?? 0,
-    auto_classify_threshold: policy.auto_classify_threshold ?? 85,
+    // Titles are asked about while there is none, so a missing value is shown as missing.
+    auto_classify_threshold: policy.auto_classify_threshold ?? null,
     prompt_threshold: policy.prompt_threshold ?? 60,
-    require_ai_validation: policy.require_ai_validation !== false,
     trust_patterns: policy.trust_patterns !== false,
     trust_rag: policy.trust_rag !== false,
     trust_history: policy.trust_history !== false,
@@ -130,6 +130,9 @@ export function buildPolicySavePayload(formValue, selectedPresets, currentLibrar
     })),
   }
 
+  // The server keeps the saved value of a field that is left out, and refuses an empty one.
+  if (payload.auto_classify_threshold === null) delete payload.auto_classify_threshold
+
   const policyIntentDraft = clonePolicyIntentDraftForWrite(intentDraft)
   if (policyIntentDraft) {
     payload.policyIntentDraft = policyIntentDraft
@@ -162,6 +165,13 @@ export function usePolicyBuilderState({ policy, libraryId, libraries }) {
   const isValid = computed(() => {
     return Boolean(form.value.library_id)
   })
+
+  const savedAutomaticThreshold = computed(() => unref(policy)?.auto_classify_threshold ?? null)
+  const automaticThresholdProblem = computed(() => (unref(policy) ? findAutomaticThresholdProblem({
+    value: form.value.auto_classify_threshold,
+    saved: savedAutomaticThreshold.value,
+    confirmationThreshold: form.value.prompt_threshold,
+  }) : ''))
 
   const resetForm = () => {
     form.value = createDefaultPolicyForm(unref(libraryId))
@@ -228,6 +238,8 @@ export function usePolicyBuilderState({ policy, libraryId, libraries }) {
     intentDraft,
     currentLibrary,
     isValid,
+    savedAutomaticThreshold,
+    automaticThresholdProblem,
     resetForm,
     loadPolicy,
     addIntentSignal,

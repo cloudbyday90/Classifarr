@@ -14,6 +14,7 @@ const sections = [
   ['libraries', 'SELECT * FROM libraries ORDER BY id', 'librariesCount'],
   ['libraryArrMappings', 'SELECT * FROM library_arr_mappings ORDER BY id', 'libraryArrMappingsCount'],
   ['libraryLabels', 'SELECT * FROM library_labels ORDER BY id'],
+  ['libraryTieRules', 'SELECT first_library_id, second_library_id, rule, chosen_library_id FROM library_tie_rules ORDER BY first_library_id, second_library_id', 'libraryTieRulesCount'],
   ['libraryPolicies', 'SELECT * FROM library_policies ORDER BY id', 'policiesCount'],
   ['policyIntents', 'SELECT * FROM policy_intents ORDER BY id', 'policyIntentsCount'],
   ['policyIntentRules', 'SELECT * FROM policy_intent_rules ORDER BY id', 'policyIntentRulesCount'],

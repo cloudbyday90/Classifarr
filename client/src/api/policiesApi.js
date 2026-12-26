@@ -144,6 +144,19 @@ export function applyPolicyNativeIntentPurposeChange(
   )
 }
 
+/**
+ * Changes from which score a policy with a stored purpose is placed without asking.
+ *
+ * @param {number} id
+ * @param {number} expectedRevision the revision that is shown; the server refuses the change when it is another one now
+ * @param {number} threshold
+ * @param {{ idempotencyKey?: string }} [options]
+ */
+export function changePolicyAutomaticThreshold(id, expectedRevision, threshold, options) {
+  return applyPolicyNativeIntentPurposeChange(id, expectedRevision,
+    { command_id: 'update_automatic_threshold', values: [threshold] }, options)
+}
+
 export function validatePolicyOperatorWorkflowCustomIntentSignal(libraryId, payload) {
   return apiClient.post(`/policies/operator-workflow/libraries/${libraryId}/intent-signals/custom`, payload)
 }
@@ -273,6 +286,7 @@ const policiesApi = {
   getPolicyNativeIntentChangeRecentReceipt,
   preflightPolicyNativeIntentPurposeChange,
   applyPolicyNativeIntentPurposeChange,
+  changePolicyAutomaticThreshold,
   validatePolicyOperatorWorkflowCustomIntentSignal,
   createPolicy,
   updatePolicy,

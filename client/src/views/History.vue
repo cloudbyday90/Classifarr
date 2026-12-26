@@ -1545,6 +1545,7 @@ const routingDisplayNames = {
   'low_confidence': 'Not sent: Classifarr was not sure enough',
   'below_automatic_threshold': 'Not sent: confidence below the threshold for automatic placement',
   'automatic_threshold_unknown': 'Not sent: could not read the threshold for automatic placement',
+  'contents_placement_unverified': 'Not sent: could not confirm how this library was chosen',
 }
 
 const getFriendlyRoutingLabel = (routing) => {

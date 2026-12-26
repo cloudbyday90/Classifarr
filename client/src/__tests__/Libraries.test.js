@@ -269,7 +269,7 @@ describe('Libraries.vue', () => {
       const wrapper = createWrapper()
       await flushPromises()
       const [attic, barn, cellar] = cardTexts(wrapper)
-      expect(attic).toContain("Library contents: Reliable enough for automatic placement, but that isn't available yet")
+      expect(attic).toContain('Library contents: Reliable enough for automatic placement')
       expect(barn).toContain('Library contents: Not enough titles yet (12 of 30)')
       expect(cellar).not.toContain('Library contents')
 

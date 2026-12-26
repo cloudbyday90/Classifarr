@@ -42,10 +42,22 @@ Each change command is one of:
 | `update_avoid_rules` | Replace declared avoid values |
 | `update_helpful_matches` | Replace declared helpful-match signals |
 | `update_routing_target` | Replace the routing target reference |
-| `update_review_triggers` | Replace the review-trigger configuration |
+| `update_review_triggers` | Replace the review-trigger configuration. A threshold for automatic placement in it must be a number from 0 to 100 |
+| `update_automatic_threshold` | Set only the policy's threshold for placing a title without asking, and keep the rest of the review-trigger configuration. One whole number from 70 to 95 |
+
+`update_automatic_threshold` cannot be sent twice in one change, nor together
+with `update_review_triggers`: both write the same threshold, so the change would
+not say which value is meant. Whether the value is below the policy's threshold
+for a confirmation depends on what is stored, so the transaction checks that on
+the locked rows and changes nothing when it is.
+
+The threshold is stored with the intent only. The column of the policy keeps the
+value it had, as with every other command. Writing it would also move the time
+of the policy's last change, which makes open questions about the library count
+as out of date.
 
 A browser-synthesized compatibility projection (legacy `customSignals`,
-preset weights, thresholds, combination mode) is explicitly rejected. The
+preset weights, legacy thresholds, combination mode) is explicitly rejected. The
 admission does not accept a generic policy `PUT` body.
 
 ## Outcome Mapping
@@ -180,8 +192,8 @@ Cons:
    policy identifier derived from the route, not the client body.
 3. Use optimistic concurrency: compare `expectedRevision` against
    `currentRevision`; produce `stale_revision` on mismatch.
-4. Allow-list six typed change commands (purpose, hard limits, avoid,
-   helpful matches, routing target, review triggers).
+4. Allow-list seven typed change commands (purpose, hard limits, avoid,
+   helpful matches, routing target, review triggers, automatic threshold).
 5. Explicitly reject browser-synthesized compatibility projections and
    native establishment fields.
 6. Return bounded outcomes for success, stale revision, policy replaced,
@@ -195,7 +207,7 @@ Cons:
 ## Implementation Outcome
 
 `server/src/services/policyNativeIntentChangeAdmission.mjs` owns the
-admission contract. It defines the six allowed change-command IDs, eight
+admission contract. It defines the seven allowed change-command IDs, eight
 outcome status IDs, revision comparison, actor authorization, command
 validation, legacy field rejection, and a self-validating result envelope.
 

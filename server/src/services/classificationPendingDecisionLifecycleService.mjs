@@ -4,6 +4,10 @@
  */
 
 import * as defaultDb from '../config/database.mjs';
+import { createLogger } from '../utils/logger.mjs';
+import { REQUEST_QUALITY_IDS } from '../utils/requestQuality.mjs';
+import { hasQualityRule } from './libraryTieRuleQuality.mjs';
+import { OWN_4K_QUESTION } from './pendingDecisionIdentitySql.mjs';
 import { pendingDecisionPredecessorId, validatePendingDecisionInsertedId } from './pendingDecisionRowIds.mjs';
 import { MARK_SUPERSEDED_PENDING_NOTIFICATIONS_READ_SQL } from './pendingDecisionNotificationSql.mjs';
 
@@ -17,6 +21,8 @@ const SUPERSEDE_PENDING_DECISIONS_SQL = `UPDATE classification_history
                pending_reason = '${PENDING_DECISION_SUPERSEDED_REASON}',
                policy_question = NULL
            WHERE id = ANY($1::bigint[])`;
+
+const logger = createLogger('classificationPendingDecisionLifecycleService');
 
 const ACTIVE_PENDING_STATUSES = Object.freeze([
   'awaiting_decision',
@@ -143,6 +149,41 @@ export function buildPendingDecisionIdentity({
   }
 
   return null;
+}
+
+const IDENTITY_READ_TIMEOUT_MS = 3000;
+
+/** `metadata` is what is saved with the title, and says what was requested. */
+const isFor4k = metadata => metadata?.request?.quality === REQUEST_QUALITY_IDS.UHD;
+
+/**
+ * Like buildPendingDecisionIdentity, for a decision that is about to be saved. Where a rule sends requests for 4K and
+ * standard requests to different libraries, a title can wait for both answers, so a request for 4K has a question of its
+ * own. It keeps that key while it waits, also when the rule is removed. A key that was shared when the rule was made
+ * stays shared.
+ *
+ * When the rules can't be read, the request gets its own question as well: then none is replaced by mistake.
+ */
+export async function resolvePendingDecisionIdentity(database, input) {
+  const identity = buildPendingDecisionIdentity(input);
+  if (identity?.kind !== 'tmdb' || !isFor4k(input.metadata)) return identity;
+  let isSeparate = true;
+  try {
+    isSeparate = await hasQualityRule(database, normalizedMediaType(input.mediaType ?? input.metadata.media_type));
+  } catch (error) {
+    logger.warn('The rules for requests for 4K could not be read; this one gets a question of its own', { error: error.message });
+  }
+  return isSeparate ? { ...identity, key: `${identity.key}${OWN_4K_QUESTION}` } : identity;
+}
+
+/** The identity of a title that was saved already: its question belongs to the key it was saved with, whatever the rules are now. */
+export async function readSavedDecisionIdentity(database, { classificationId, metadata }) {
+  const identity = buildPendingDecisionIdentity({ metadata });
+  if (identity?.kind !== 'tmdb' || !isFor4k(metadata)) return identity;
+  const { rows: [saved] } = await database.withTransaction(client => client.query(
+    'SELECT pending_identity_key FROM classification_history WHERE id = $1 LIMIT 1', [classificationId]),
+  { signal: new AbortController().signal, readOnly: true, timeoutMs: IDENTITY_READ_TIMEOUT_MS });
+  return { ...identity, key: saved?.pending_identity_key ?? identity.key };
 }
 
 export function isActivePendingDecisionStatus(status) {

@@ -1,4 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { isContentsPlacementMethod } from './contentsPlacementIds.mjs';
+import { needsOperatorDecision } from './policyCandidateViability.mjs';
 import { POLICY_NATIVE_INTENT_RUNTIME_STATUS_IDS, evaluateAvoidRules } from './policyNativeIntentRuntimeEvaluator.mjs';
 import { isAlreadyPlacedMethod, isRememberedPlacementMethod } from './rememberedPlacementReceipt.mjs';
 
@@ -52,6 +54,15 @@ function findExclusion({ policy, evaluation }, item, conflictingPolicyIds) {
   return evaluateAvoidRules(policy.policy_intent_contract?.avoid, item).matchedCount > 0 ? reasons.AVOID_RULE : null;
 }
 
+const findEvaluatedPolicy = (result, metadata) => [result?.policyResult, result?.signalContext?.policyResult, metadata?.policyResult]
+  .find(value => value?.[evaluationsKey]);
+
+/** The libraries with a rule that nobody could check for the title. No score, however high, may place it there. */
+export function readUncheckedLibraries(result, metadata) {
+  const evaluations = findEvaluatedPolicy(result, metadata)?.[evaluationsKey].evaluations ?? [];
+  return evaluations.filter(({ evaluation }) => needsOperatorDecision(evaluation.candidate_diagnostics)).map(({ policy }) => policy.library_id);
+}
+
 /**
  * The libraries that may receive a title, read from the evaluation behind a decision.
  *
@@ -59,10 +70,10 @@ function findExclusion({ policy, evaluation }, item, conflictingPolicyIds) {
  *   excluded: { libraryId: number, reason: string }[] } | { unknown: string }}
  */
 export function readContentsCandidates(result, metadata) {
-  const policyResult = [result?.policyResult, result?.signalContext?.policyResult, metadata?.policyResult]
-    .find(value => value?.[evaluationsKey]);
+  const policyResult = findEvaluatedPolicy(result, metadata);
   if (!policyResult) {
-    const known = isAlreadyPlacedMethod(result?.method) || isRememberedPlacementMethod(result?.method);
+    // Of the placements from contents, only that of a known title comes without an evaluation.
+    const known = isAlreadyPlacedMethod(result?.method) || isRememberedPlacementMethod(result?.method) || isContentsPlacementMethod(result?.method);
     return { unknown: known ? NO_CANDIDATES_REASON_IDS.KNOWN_TITLE : NO_CANDIDATES_REASON_IDS.NOT_EVALUATED };
   }
   const { item, evaluations } = policyResult[evaluationsKey];

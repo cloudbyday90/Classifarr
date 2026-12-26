@@ -378,13 +378,168 @@ questions. For a library that is not paused, nothing changes.
 
 ---
 
+### GET /api/libraries/contents-placement
+
+Shows for each active library whether Classifarr may place titles there by comparing them with what your libraries
+hold, and what the last test found. An administrator turns this on for each library. It is off after an update and
+after a backup is restored.
+
+**Authentication:** Administrator session. API keys are refused. At most 120 requests in 15 minutes.
+
+**Success Response (200):**
+```json
+{
+  "libraries": [
+    {
+      "libraryId": 2, "name": "Movies", "mediaType": "movie",
+      "enabled": true, "enabledAt": "2027-01-02T12:00:00.000Z", "state": "in_use", "notInUse": null,
+      "canEnable": true, "cannotEnable": null, "onlyOfItsKind": false, "pair": null,
+      "test": {
+        "finishedAt": "2027-01-02T06:10:00.000Z", "confirmedAt": "2027-01-02T06:10:00.000Z",
+        "verifiedLevel": 90, "threshold": { "settings": 85, "policy": 80, "automatic": 85 }, "neededShare": 90,
+        "withLibraryId": null, "testedTitles": 750, "wouldPlace": 640, "wouldPlaceRight": 634
+      },
+      "notSeparableFrom": [],
+      "recent": { "requests": 24, "wouldPlace": 17, "elsewhereThanPlaced": 1 }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `off`, `in_use`, or `not_in_use`: turned on, but something speaks against using it now |
+| `notInUse` | Why a library that is turned on is not used now: a [reason](#contents-placement-reasons), otherwise `null`. It is used again by itself when the reason is gone, except for `confirm_again` |
+| `canEnable`, `cannotEnable` | Whether the library can be turned on now, and the [reason](#contents-placement-reasons) when it cannot |
+| `onlyOfItsKind` | The only active library for movies or for TV. It needs no test |
+| `pair` | A [rule](#get-apilibrariestie-rules) for this library and one that it cannot be told apart from: `withLibraryId`, `verifiedLevel`, `rule` and `chosenLibraryId` |
+| `test` | What the last test found; `null` without a test that fits the libraries as they are now |
+| `test.threshold` | The Auto-Classify Threshold in `settings`, that of the library's `policy`, and the score from which a title is placed automatically (`automatic`): the higher of both, and at least 70 |
+| `test.neededShare` | The score that a title needs: the highest of `threshold.automatic`, `verifiedLevel` and the lowest score that is tested |
+| `test.wouldPlace`, `test.wouldPlaceRight` | How many tested titles would have been placed in this library without asking, and how many of them it holds. Titles of other libraries are included in the first number |
+| `test.withLibraryId` | The counts are for this library and that one together, because a rule decides between the two |
+| `notSeparableFrom` | Libraries that the test could not tell apart from this one |
+| `recent` | Requests of the last 30 days that fit this library best, how many of them would have been placed, and how many of those are in another library now. `null` when there are none |
+
+#### Contents placement reasons
+
+| Reason | Meaning |
+| --- | --- |
+| `not_tested` | There is no test for the libraries as they are now |
+| `too_much_content` | The libraries are too large to be tested |
+| `too_many_descriptions` | The prepared descriptions need too much memory |
+| `too_few_titles` | The library has fewer than 30 tested titles |
+| `test_out_of_date` | The last test is older than seven days |
+| `no_similar_titles` | The test could not compare descriptions |
+| `descriptions_changed` | The embedding model changed since the test |
+| `not_separable` | The library holds the same kind of titles as another one, and no rule decides between them |
+| `not_reliable` | No score was right often enough |
+| `threshold_unknown` | The threshold of the policy or of Settings is missing |
+| `threshold_too_high` | The threshold is above every score that the test showed to be reliable |
+| `confirm_again` | An update changed the scoring. Only in `notInUse`: turning the library on again confirms the new test |
+
+---
+
+### PUT /api/libraries/:id/contents-placement
+
+Turns this on or off for one library. The body is `{ "enabled": true }` or `{ "enabled": false }`. Turning it off
+always works. Each change is recorded in the audit log.
+
+**Authentication:** Administrator session. API keys are refused. At most 60 requests in 15 minutes.
+
+**Success Response (200):** the entry of the library, as in the list above.
+
+**Errors:** 400 for an invalid library ID or body, 403 without an administrator session, 404 when the library does
+not exist. 409 when the library cannot be turned on now:
+
+```json
+{ "error": "library_not_passing", "reason": "not_reliable" }
+```
+
+---
+
+### POST /api/libraries/contents-placement/enable-passing
+
+Turns this on for those of the listed libraries that can be turned on now. A library that passes the test later stays
+off. The body is `{ "libraryIds": [1, 2] }` with 1 to 200 IDs.
+
+**Authentication:** Administrator session. API keys are refused. At most 30 requests in 15 minutes.
+
+**Success Response (200):**
+```json
+{ "enabled": [2], "skipped": [{ "libraryId": 1, "reason": "not_reliable" }] }
+```
+
+`enabled` includes listed libraries that were on already. `reason` is one of the reasons above, or `not_found`.
+
+---
+
+### GET /api/libraries/tie-rules
+
+Lists the pairs of libraries that the last test could not tell apart, such as a library and its 4K copy, and every
+other pair that has a rule. A rule says which of the two receives a title that belongs to one of them. Without a rule
+Classifarr asks.
+
+**Authentication:** Administrator session. API keys are refused. At most 120 requests in 15 minutes.
+
+**Success Response (200):**
+```json
+{
+  "pairs": [
+    {
+      "libraryIds": [2, 3], "names": ["Movies", "Movies 4K"], "mediaType": "movie", "notSeparable": true, "pairLevel": 85,
+      "rule": { "id": "0198a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b", "rule": "by_request_quality", "chosenLibraryId": 3 }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `notSeparable` | `true` when the two cannot be told apart, `false` when the rule is no longer needed, `null` when that is not known now |
+| `pairLevel` | The lowest score that reliably showed a title to belong to one of the two, or `null` |
+| `rule.rule` | `always`: every title goes to the chosen library. `by_request_quality`: requests for 4K go to the chosen library and standard requests to the other one. When a request does not say which it is, Classifarr asks. A 4K request for a title that only the other library holds goes to the chosen library too, unless a rule of its policy keeps the title out or cannot be checked: then Classifarr asks |
+
+---
+
+### PUT /api/libraries/tie-rules
+
+Sets the rule for two libraries, or replaces the one that they have. Both must be active and hold the same kind of
+titles.
+
+**Request Body:**
+```json
+{ "libraryIds": [2, 3], "rule": "by_request_quality", "chosenLibraryId": 3 }
+```
+
+**Authentication:** Administrator session. API keys are refused. At most 30 requests in 15 minutes.
+
+**Success Response (200):** the saved rule with `id`, `libraryIds`, `rule` and `chosenLibraryId`.
+
+**Errors:** 400 when the libraries or the rule are not valid, 403 without an administrator session.
+
+---
+
+### DELETE /api/libraries/tie-rules/:id
+
+Removes a rule. From then on Classifarr asks which of the two libraries a title belongs to.
+
+**Authentication:** Administrator session. API keys are refused. At most 30 requests in 15 minutes.
+
+**Success Response (200):** the removed rule.
+
+**Errors:** 400 for an invalid rule ID, 403 without an administrator session, 404 when the rule does not exist.
+
+---
 ### GET /api/stats/library-contents
 
 How well scoring from library contents does on this installation's own libraries.
 Classifarr tests it in the background: it takes titles that the libraries already
 hold, asks where each would go if it were requested now, and counts how often the
 answer is a library that has the title. The title itself is not used for its own
-answer. Nothing here changes where a title goes.
+answer. Asking for the result changes nothing. An administrator can let Classifarr
+place titles by it for each library, see
+[placement from contents](#get-apilibrariescontents-placement).
 
 A test runs once a day, after a library sync when the last test is at least six
 hours old, and when a library is added or removed. It is skipped when nothing
@@ -399,6 +554,7 @@ sent with `Cache-Control: no-store`.
 {
   "version": "library_contents_self_check_status.v1",
   "checkedAt": "2027-01-02T12:00:00.000Z",
+  "similarTitleData": { "prepared": 988, "total": 990, "countedAt": "2027-01-02T11:58:00.000Z" },
   "mediaTypes": [
     {
       "mediaType": "movie",
@@ -411,12 +567,15 @@ sent with `Cache-Control: no-store`.
       "testedAt": "2027-01-02T06:10:00.000Z",
       "confirmedAt": "2027-01-02T06:10:00.000Z",
       "report": {
-        "version": "library_contents_self_check.v1",
+        "version": "library_contents_self_check.v2",
         "formulaVersion": "library_contents_score_v1",
         "mediaType": "movie",
         "libraryIds": [1, 2],
         "titles": { "total": 1000, "tested": 1000, "comparable": 1000 },
-        "descriptions": { "status": "available", "titles": 990, "prepared": 988 },
+        "descriptions": {
+          "status": "available", "titles": 990, "prepared": 988,
+          "representation": { "model": "nomic-embed-text:latest", "digest": "0a109f422b47…", "dimensions": 768 }
+        },
         "contents": { "titles": 1000, "right": 930, "averagePerLibrary": 0.9 },
         "strong": { "titles": 700, "right": 690 },
         "categories": { "titles": 240, "right": 228, "rightWithout": 221, "gained": 9, "lost": 2 },
@@ -456,12 +615,16 @@ sent with `Cache-Control: no-store`.
         "pairs": [
           { "libraryIds": [1, 2], "titles": [250, 750], "correct": [210, 720], "separable": true, "lowerBound": 0.8723 }
         ],
+        "pairLevels": [],
         "sources": [{ "source": "genres", "missing": 3, "failed": 0, "unusable": 0 }]
       }
     }
   ]
 }
 ```
+
+`similarTitleData` counts the descriptions of movies and TV together that are ready for finding similar titles.
+It is `null` until they were counted for the first time after a start, and when there is nothing to prepare.
 
 `mediaTypes` always has `movie` and then `tv`. The example shows one of them, one
 library and one source.
@@ -485,7 +648,7 @@ The report has numbers and library IDs only. It names no title.
 | `titles.total` | Different titles in the libraries. Placements that Classifarr made itself count after someone confirmed them or after 14 days |
 | `titles.tested` | Titles that were tested: all of them up to about 22,000. In larger installations a fixed sample, with every small library tested completely or nearly so |
 | `titles.comparable` | Tested titles that are an equal share of every library. Everything that adds up several libraries counts only these |
-| `descriptions` | `titles` with a description, `prepared` descriptions that can be compared, and whether comparing them was `available` or `failed` |
+| `descriptions` | `titles` with a description, `prepared` descriptions that can be compared, and whether comparing them was `available` or `failed`. `representation` is the embedding model they were prepared with, or `null` without one |
 | `contents` | How many comparable titles were `right`. `averagePerLibrary` is the mean of the libraries' own shares from 0 to 1, or `null` |
 | `strong` | The titles that the score is sure about, and how many of those were right |
 | `categories` | The comparable titles with a content category that could be compared: how many were `right`, how many would be without the category (`rightWithout`), and how many are right only with it (`gained`) or only without it (`lost`) |
@@ -498,6 +661,7 @@ The report has numbers and library IDs only. It names no title.
 | `libraries[].levels` | Titles that this library was the answer for with at least this score, and how many of them it has |
 | `libraries[].verified` | The lowest level that proved reliable. `status` is `verified`, `not_reliable` or `too_few_titles`; `level` is `null` unless it is `verified` |
 | `pairs` | For two libraries, in the order of `libraryIds`: their tested titles, how many fitted their own library better than the other, and whether the two can be told apart. While one of them has fewer than 30 tested titles, the other decides alone |
+| `pairLevels` | For two libraries that cannot be told apart: the titles that belong to one of the two with at least this score, and how many of them one of the two has. `titles` counts the tested titles of the two, one that both have only once. `levels` as for a library |
 | `sources` | For each fact, the comparable titles that lacked it (`missing`), could not get it (`failed`) or had nothing to compare it with (`unusable`) |
 
 #### Library contents reasons

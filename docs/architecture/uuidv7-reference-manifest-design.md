@@ -28,7 +28,7 @@ names the newest packaged migration the manifest was reviewed against.
 | `nonReferenceIntegers` | Every other integer column, listed by table: counts, ordinals, revisions, singleton keys and external IDs |
 | `sharedKeys` | Primary keys that are a reference to another table's key (`shared_pk` or `loose_pk` references) |
 | `compositeKeys` | Multi-column primary keys that contain an integer column |
-| `existingUuidKeys` | The application-generated version 4 UUID primary keys, which the program does not normalise |
+| `existingUuidKeys` | UUID primary keys that need no conversion: application-generated version 4 keys, which the program does not normalise, and version 7 keys with the database default `uuidv7()` |
 | `gateway` | Declared-only gateway section (below) |
 
 A reference entry carries:

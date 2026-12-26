@@ -9,7 +9,6 @@
  */
 import * as db from '../config/database.mjs';
 import { createLogger } from '../utils/logger.mjs';
-import * as policyThresholds from '../utils/policyThresholds.mjs';
 import { idleDetector } from '../utils/idleDetector.mjs';
 import { tmdbService } from './tmdb.mjs';
 import { discordBotService as discordBot } from './discordBot.mjs';
@@ -33,9 +32,8 @@ import { classificationLegacySignalPathService } from './classificationLegacySig
 import { policyNativeClassificationQuestionHandoffService } from './policyNativeClassificationQuestionHandoff.mjs';
 import { policyRuntimeQuestionPersistenceAdmissionService } from './policyRuntimeQuestionPersistenceAdmission.mjs';
 import { createClassificationService } from './classificationServiceCore.mjs';
-import { readContentsRequestRecorder } from './libraryContentsRequestRuntime.mjs';
-
-const { normalizePolicyDecisionThresholds } = policyThresholds;
+import { readContentsDecider, readContentsRequestRecorder } from './libraryContentsRequestRuntime.mjs';
+import { createPlacementCombination } from './placementCombination.mjs';
 
 export const classificationService = createClassificationService({
 	infrastructure: {
@@ -64,7 +62,6 @@ export const classificationService = createClassificationService({
 	},
 	utilities: {
 		createLogger,
-		normalizePolicyDecisionThresholds,
 	},
 	runtimeServices: {
 		idleDetector,
@@ -73,5 +70,6 @@ export const classificationService = createClassificationService({
 		policyNativeClassificationQuestionHandoffService,
 		policyRuntimeQuestionPersistenceAdmissionService,
 		readContentsRequestRecorder,
+		combinePlacement: createPlacementCombination({ database: db, readDecider: readContentsDecider }),
 	},
 });

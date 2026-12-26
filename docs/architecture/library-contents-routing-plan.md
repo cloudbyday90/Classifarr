@@ -130,6 +130,34 @@ Settled with the owner on 2026-12-25, before building stage 3:
   setting. For every other installation it takes effect with the single source for
   thresholds in stage 4.
 
+Settled with the owner on 2026-12-26, before building stage 4:
+
+- **Threshold.** A title is placed without asking only when its score reaches both the
+  Auto-Classify Threshold in Settings and its library policy's own threshold, on every
+  path. The policy's threshold becomes visible and editable in the app.
+- **Weak or missing contents match.** While placement from contents is on for a library,
+  the current scoring no longer places titles there. A match that is not strong, or a check
+  that did not finish in time, becomes a question.
+- **One possible library** (decision 3) is part of the switch: it places only where the
+  operator turned it on. Such a library needs no test result, because there is no choice.
+- **4K requests.** Overseerr and Seerr name 4K only in the text of the event. A rule for two
+  libraries with the same contents may use it. When the text is missing or unfamiliar,
+  Classifarr asks.
+
+These follow from earlier decisions:
+
+- An update never turns anything on, so the current scoring stays for libraries whose
+  switch is off. Stage 4 removes the library-name guessing and the parts that do nothing;
+  the rest goes in a later release.
+- "Every library that passes" is one action, not a standing mode.
+- After an update that changes the score, the operator confirms each library once before
+  it places again. Ordinary new test results need no confirmation.
+- Placement from contents is available up to 50,000 titles per media type. The limit of
+  10,000 descriptions is lifted first.
+
+A version without stage 4 does not start on a database that has its migrations. Going back
+means restoring the backup made before the update; the release notes say so.
+
 Left for stage 4 after stage 3:
 
 - A title that is held although current scoring had chosen a library, for example because

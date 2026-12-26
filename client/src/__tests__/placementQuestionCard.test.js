@@ -1,14 +1,18 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RouterLinkStub, flushPromises, mount } from '@vue/test-utils'
+import { getUserProfile } from '@/api/userApi'
 import NeedsAttentionPanel from '@/components/command-center/NeedsAttentionPanel.vue'
+import { heldTitle } from './fixtures/heldPlacementQuestion'
 import { NAMES, REASON_EXAMPLES, TITLE, WAITING, contentsRecord, waitingTitle } from './fixtures/placementQuestion'
+
+vi.mock('@/api/userApi', () => ({ getUserProfile: vi.fn() }))
 
 const SHELVES = NAMES.map((name, index) => ({ id: index + 1, name, media_type: 'movie' }))
 const wrappers = []
 
 function mountCards(items, change = {}) {
-  const wrapper = mount(NeedsAttentionPanel, { attachTo: document.body, props: {
+  const wrapper = mount(NeedsAttentionPanel, { attachTo: document.body, global: { stubs: { RouterLink: RouterLinkStub } }, props: {
     items, changeMode: {}, manualLibraryByItemId: {}, formatMediaType: value => value, isActionBusy: () => false,
     librariesForMediaType: () => SHELVES, safePercent: value => value, ...change } })
   wrappers.push(wrapper)
@@ -19,6 +23,7 @@ const buttonTexts = wrapper => wrapper.findAll('button').map(button => button.te
 const button = (wrapper, text) => wrapper.findAll('button').find(entry => entry.text() === text)
 const comparison = wrapper => wrapper.find('.placement-comparison')
 
+beforeEach(() => { getUserProfile.mockReset().mockResolvedValue({ role: 'user' }) })
 afterEach(() => {
   while (wrappers.length) wrappers.pop().unmount()
   vi.useRealTimers()
@@ -114,6 +119,83 @@ describe('the question card says why it asks', () => {
   ])('says how long it has been waiting since %s', (waitingSince, text) => {
     vi.useFakeTimers({ now: new Date('2026-03-10T12:00:00Z'), toFake: ['Date'] })
     expect(mountCard(null, { waitingSince }).find('.action-item-meta').text()).toContain(text)
+  })
+})
+
+describe('a rule for two libraries that hold the same', () => {
+  const RULE = 'Set a rule for these two libraries'
+  const link = wrapper => wrapper.findAllComponents(RouterLinkStub).find(entry => entry.text() === RULE)
+  const alike = id => waitingTitle({ id, input: REASON_EXAMPLES.not_separable })
+  const mountFor = async (role, items) => {
+    getUserProfile.mockResolvedValue({ role })
+    const wrapper = mountCards(items)
+    await flushPromises()
+    return wrapper
+  }
+
+  it('is offered to an administrator, below the answers', async () => {
+    const wrapper = await mountFor('admin', [alike('41')])
+    expect(link(wrapper).props('to')).toEqual({ path: '/settings', query: { tab: 'libraries' } })
+    const isAfter = wrapper.find('.pending-question-actions').element.compareDocumentPosition(link(wrapper).element)
+    expect(isAfter & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.find('.action-item').element.lastElementChild).toBe(comparison(wrapper).element)
+  })
+
+  it('is not offered to anybody else, who could not open the rules', async () => {
+    const wrapper = await mountFor('user', [alike('41')])
+    expect(getUserProfile).toHaveBeenCalledTimes(1)
+    expect(link(wrapper)).toBeUndefined()
+  })
+
+  it.each(Object.keys(REASON_EXAMPLES).filter(id => id !== 'not_separable'))('is not offered for another reason: %s', async (reasonId) => {
+    const wrapper = await mountFor('admin', [waitingTitle({ input: REASON_EXAMPLES[reasonId] })])
+    expect(link(wrapper)).toBeUndefined()
+    expect(getUserProfile).not.toHaveBeenCalled()
+  })
+
+  it('asks who is signed in once, however often the waiting titles are read again', async () => {
+    const wrapper = await mountFor('admin', [alike('41'), alike('42')])
+    await wrapper.setProps({ items: [alike('41'), alike('42')] })
+    await flushPromises()
+    expect(wrapper.findAllComponents(RouterLinkStub).filter(entry => entry.text() === RULE)).toHaveLength(2)
+    expect(getUserProfile).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a title that was held after its library was chosen', () => {
+  const summary = wrapper => wrapper.find('.pending-question-review-summary').text()
+
+  it('names that library, says why it asks once, and is confirmed with one press', async () => {
+    const item = heldTitle(), wrapper = mountCards([item])
+    expect(wrapper.find('.placement-reason-headline').text()).toBe('Automatic placement into Invented Shelf 3 is paused, so Classifarr is asking.')
+    expect(summary(wrapper)).toContain('Classifarr was going to place this in Invented Shelf 3.')
+    expect(summary(wrapper)).not.toContain('Automatic placement into this library is paused.')
+    expect(wrapper.text()).not.toMatch(/No destination is recommended|undefined|Evidence score|Why Classifarr recommends this/)
+    await button(wrapper, 'Confirm Invented Shelf 3').trigger('click')
+    expect(wrapper.emitted('resolve-option')).toEqual([[{ item, answerSelection: { actionId: 'confirm_destination', destinationLibraryId: 3 } }]])
+  })
+
+  it.each([
+    ['library_paused', 'Automatic placement into this library is paused.'],
+    ['confirmation_required', 'You asked Classifarr to check with you before every placement.'],
+    ['placement_pause_unknown', 'Classifarr could not check whether automatic placement into this library is paused.'],
+    ['automatic_threshold_unknown', 'Classifarr could not read the threshold for automatic placement.'],
+    ['below_automatic_threshold', 'The confidence for this title is below the threshold for automatic placement.'],
+  ])('says what held it on a card without a reason: %s', (holdReason, sentence) => {
+    expect(summary(mountCards([heldTitle({ holdReason, withReason: false })])))
+      .toContain(`Classifarr was going to place this in Invented Shelf 3. ${sentence}`)
+  })
+
+  it('does not give it the score of another library', () => {
+    const wrapper = mountCards([heldTitle({ libraryId: 2, scored: true })])
+    expect(button(wrapper, 'Confirm Invented Shelf 2')).toBeDefined()
+    expect(wrapper.find('.recommendation-score').text()).toMatch(/^Policy candidate Invented Shelf 1 — .*80\/100/)
+  })
+
+  it('suggests no library after a limit that could not be read', () => {
+    const wrapper = mountCards([heldTitle({ holdReason: 'hard_limit_unreadable', scored: true })])
+    expect(buttonTexts(wrapper).some(text => text.startsWith('Confirm '))).toBe(false)
+    expect(button(wrapper, 'Use Invented Shelf 1')).toBeDefined()
   })
 })
 

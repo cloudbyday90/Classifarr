@@ -1,11 +1,21 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { createHash } from 'node:crypto';
+import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { createInventorySemanticSampler } from './inventorySemanticSampler.mjs';
 import { projectInventoryDescription } from './inventoryDescriptionProjection.mjs';
 import { inventorySourceDescriptionKey } from './inventorySourceDescriptionIdentity.mjs';
 import { inventoryCatalogScopeKey } from './inventoryCatalogScope.mjs';
 import { createEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, sourceConflictAuthorityExclusionForMediaServerItem } from './sourceConflictAuthorityGuard.mjs';
+
+/** Similar-title data is kept for up to this many different descriptions, of films and series together. */
+export const MAXIMUM_INVENTORY_DESCRIPTIONS = 100_000;
+/** A title that several libraries hold has a row for each of them. */
+export const MAXIMUM_INVENTORY_DESCRIPTION_ROWS = 120_000;
+export const INVENTORY_DESCRIPTION_PAGE_ITEMS = 5000;
+/** So many rows are prepared before other work gets its turn. */
+const ROWS_PER_TURN = 2000;
+const MEDIA_TYPES = Object.freeze(['movie', 'tv']);
 
 /** The stored synopsis of media_server_items `msi`. Every reader must take the same one, or its description hash finds no vector. */
 export const INVENTORY_ITEM_OVERVIEW_SQL = `left(COALESCE(
@@ -18,12 +28,16 @@ export const INVENTORY_ITEM_OVERVIEW_SQL = `left(COALESCE(
 
 export function buildInventoryDescriptionCorpusSql({ includeCandidateMetadata = false, includeEvaluationMetadata = false, includeReadinessMetadata = false,
   includeCompanyMetadata = false, includeSourceItems = false,
-  mediaTypeScoped = false, libraryScoped = false, limit = 50001 } = {}) {
-  if ((mediaTypeScoped && libraryScoped) || !Number.isInteger(limit) || limit < 1 || limit > 50001) {
+  mediaTypeScoped = false, libraryScoped = false, pageScoped = false,
+  limit = pageScoped ? MAXIMUM_INVENTORY_DESCRIPTION_ROWS + 1 : 50001 } = {}) {
+  if ((mediaTypeScoped && libraryScoped) || !Number.isInteger(limit) || limit < 1 ||
+      limit > (pageScoped ? MAXIMUM_INVENTORY_DESCRIPTION_ROWS + 1 : 50001)) {
     throw new Error('inventory_description_corpus_query_invalid');
   }
-  const scope = mediaTypeScoped ? 'AND msi.media_type = $2::text ' :
-    libraryScoped ? 'AND msi.library_id = $2::integer ' : '';
+  const pageParameter = mediaTypeScoped || libraryScoped ? 3 : 2;
+  const scope = (mediaTypeScoped ? 'AND msi.media_type = $2::text ' :
+    libraryScoped ? 'AND msi.library_id = $2::integer ' : '') +
+    (pageScoped ? `AND msi.id > $${pageParameter}::integer AND msi.id <= $${pageParameter + 1}::integer ` : '');
   // Keep history inside COALESCE: unused fallback rows and their full JSON must
   // not be joined into the corpus sort. Latest-row semantics stay unchanged.
   return `
@@ -73,6 +87,41 @@ export function buildInventoryDescriptionCorpusSql({ includeCandidateMetadata = 
 
 export const INVENTORY_DESCRIPTION_CORPUS_SQL = buildInventoryDescriptionCorpusSql();
 
+/** Where the next page ends. Items that the page itself leaves out count too, so a page without rows is not the last one. */
+export const INVENTORY_DESCRIPTION_PAGE_END_SQL = `
+  SELECT max(id) AS last, count(*)::integer AS items FROM (
+    SELECT id FROM media_server_items WHERE media_type = ANY($1::text[]) AND id > $2::integer ORDER BY id LIMIT $3::integer
+  ) page
+`;
+
+const byTitleAndLibrary = (a, b) => (a.media_type < b.media_type ? -1 : Number(a.media_type > b.media_type)) ||
+  // PostgreSQL puts missing values last.
+  (a.tmdb_id ?? Infinity) - (b.tmdb_id ?? Infinity) || a.library_id - b.library_id;
+
+/**
+ * Reads what one statement without pages would return, in the same order, so that no single statement gets long.
+ *
+ * @param {Function} query every page must see the same state, so it runs in one repeatable-read transaction
+ * @param {object} options
+ * @param {string} options.sql made with `pageScoped`, and with `mediaTypeScoped` when a media type is given
+ */
+export async function readInventoryDescriptionCorpusRows(query, { sql, mediaType = null, signal = null }) {
+  const scope = mediaType === null ? [] : [mediaType], found = [];
+  for (let after = 0, more = true; more;) {
+    signal?.throwIfAborted();
+    const { rows: [{ last, items }] } = await query(INVENTORY_DESCRIPTION_PAGE_END_SQL,
+      [mediaType === null ? MEDIA_TYPES : scope, after, INVENTORY_DESCRIPTION_PAGE_ITEMS]);
+    if (items === 0) break;
+    const { rows } = await query(sql, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, ...scope, after, last]);
+    for (const row of rows) found.push(row);
+    after = last;
+    // One row above the limit is enough: preparing them says so.
+    more = items === INVENTORY_DESCRIPTION_PAGE_ITEMS && found.length <= MAXIMUM_INVENTORY_DESCRIPTION_ROWS;
+  }
+  // Pages come in item order and the sort is stable, so rows of one title and library stay in item order.
+  return found.sort(byTitleAndLibrary);
+}
+
 export function inventoryDescriptionIdentity(item) {
   if (inventoryCatalogScopeKey(item)) throw new Error('inventory_description_whole_work_required');
   const { media_type: type, tmdb_id: id } = item?.metadata ?? item ?? {};
@@ -82,12 +131,14 @@ export function inventoryDescriptionIdentity(item) {
   return `${type}:${id}`;
 }
 
-/** Private text and membership in memory only; printable coverage is allowlisted. */
-export function prepareInventoryDescriptionCorpus(rows, { includeSourceItems = false } = {}) {
+/** Private text and membership in memory only; printable coverage is allowlisted. Between steps other work may run. */
+function* prepareCorpus(rows, { includeSourceItems, maximumRows, maximumDescriptions }) {
   if (!Array.isArray(rows)) throw new Error('inventory_description_corpus_limit_exceeded');
-  if (rows.length > 50000) throw createEvidenceBudgetError('inventory_description_corpus_limit_exceeded');
+  if (rows.length > maximumRows) throw createEvidenceBudgetError('inventory_description_corpus_limit_exceeded');
   const identities = new Map();
+  let handled = 0;
   for (const row of rows) {
+    if (++handled % ROWS_PER_TURN === 0) yield;
     const key = includeSourceItems ? inventorySourceDescriptionKey(row) : inventoryDescriptionIdentity(row);
     if (!Number.isInteger(row.library_id) || row.library_id < 1 || row.library_id > 2_147_483_647) {
       throw new Error('inventory_description_library_invalid');
@@ -103,6 +154,7 @@ export function prepareInventoryDescriptionCorpus(rows, { includeSourceItems = f
   const coverage = { membershipRows: rows.length, identities: identities.size, eligibleIdentities: 0,
     missingDescriptions: 0, conflictingDescriptions: 0, shortenedIdentities: 0, uniqueDescriptions: 0 };
   for (const entry of identities.values()) {
+    if (++handled % ROWS_PER_TURN === 0) yield;
     if (!entry.descriptions.size) { coverage.missingDescriptions++; continue; }
     if (entry.descriptions.size > 1) { coverage.conflictingDescriptions++; continue; }
     const [[text, shortened]] = entry.descriptions;
@@ -111,10 +163,30 @@ export function prepareInventoryDescriptionCorpus(rows, { includeSourceItems = f
     coverage.shortenedIdentities += Number(shortened);
     documents.push({ key: entry.key, type: entry.type, id: entry.id, libraryIds: [...entry.libraryIds], hash });
   }
-  if (texts.size > 10000) throw createEvidenceBudgetError('inventory_description_document_limit_exceeded');
+  if (texts.size > maximumDescriptions) throw createEvidenceBudgetError('inventory_description_document_limit_exceeded');
   coverage.eligibleIdentities = documents.length;
   coverage.uniqueDescriptions = texts.size;
   return { documents, texts, coverage };
+}
+
+export function prepareInventoryDescriptionCorpus(rows, { includeSourceItems = false } = {}) {
+  const preparation = prepareCorpus(rows, { includeSourceItems, maximumRows: 50000, maximumDescriptions: 10000 });
+  let step = preparation.next();
+  while (!step.done) step = preparation.next();
+  return step.value;
+}
+
+/** The same for the whole supported size. Other work gets its turn in between, because this many take about a second. */
+export async function prepareWholeInventoryDescriptionCorpus(rows, { includeSourceItems = false, signal = null } = {}) {
+  const preparation = prepareCorpus(rows, { includeSourceItems,
+    maximumRows: MAXIMUM_INVENTORY_DESCRIPTION_ROWS, maximumDescriptions: MAXIMUM_INVENTORY_DESCRIPTIONS });
+  let step = preparation.next();
+  while (!step.done) {
+    await yieldTurn();
+    signal?.throwIfAborted();
+    step = preparation.next();
+  }
+  return step.value;
 }
 
 export function createInventoryDescriptionSnapshot({ withTransaction }) {

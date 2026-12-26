@@ -55,9 +55,15 @@ jest.unstable_mockModule('../utils/logger.mjs', () => createLoggerModuleMock().m
 const { classificationService } = await import('../services/classification.mjs');
 const clarificationService = mockClarificationService;
 
+/** The threshold of the library's policy and the one in Settings, as they are saved when the title is decided on. */
+const saveThresholds = (policy, settings) => mockDb.query.mockImplementation(async sql => (sql.includes('policy_auto_classify_threshold')
+  ? { rows: [{ library_id: 1, auto_classify_threshold: policy, prompt_threshold: 60, setting_value: settings }] }
+  : { rows: [] }));
+
 describe('ClassificationService auto-routing thresholds', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    saveThresholds(85, '85');
     clarificationService.isRequireAllConfirmationsEnabled.mockReset();
     clarificationService.isRequireAllConfirmationsEnabled.mockResolvedValue(
       false,
@@ -217,6 +223,7 @@ describe('ClassificationService auto-routing thresholds', () => {
   });
 
   test('should normalize policy auto thresholds above 95 before auto-routing', async () => {
+    saveThresholds(100, '85');
     const library = { id: 1, name: 'Movies', arr_type: 'radarr' };
 
     jest
@@ -267,7 +274,6 @@ describe('ClassificationService auto-routing thresholds', () => {
       };
 
       jest.spyOn(classificationService, 'routeToArr').mockResolvedValue({ attempted: true, routed: true });
-      mockDb.query.mockResolvedValue({});
 
       await classificationService.routeClassificationResult(42, metadata, result, false);
 
@@ -275,14 +281,13 @@ describe('ClassificationService auto-routing thresholds', () => {
         expect.stringContaining('UPDATE classification_history'),
         ['routed', null, 'routed', '42', 1, null]
       );
-      expect(mockDb.query.mock.calls[0][0]).toContain("'{classification_details}'");
+      expect(mockDb.query.mock.lastCall[0]).toContain("'{classification_details}'");
     });
 
     test('updates metadata with skip reason when skipped', async () => {
       const metadata = { title: 'Test' };
       const result = { library: { id: 1 }, confidence: 80, method: 'signal_calculation' };
 
-      mockDb.query.mockResolvedValue({});
 
       await classificationService.routeClassificationResult(42, metadata, result, false);
 
@@ -305,7 +310,6 @@ describe('ClassificationService auto-routing thresholds', () => {
       };
 
       jest.spyOn(classificationService, 'routeToArr').mockResolvedValue({ attempted: true, routed: false, reason: 'missing_arr_id', error: 'API Error' });
-      mockDb.query.mockResolvedValue({});
 
       await classificationService.routeClassificationResult(42, metadata, result, false);
 

@@ -26,19 +26,20 @@ async function answerRequests(page, answers) {
     const request = route.request(), url = new globalThis.URL(request.url()), path = url.pathname
     let data = {}, status = 200
     if (path === '/api/setup/status') data = { setupRequired: false }
-    if (['/api/auth/me', '/api/user/me', '/api/user/profile'].includes(path)) data = { id: 1, role: 'admin', username: 'operator' }
+    if (['/api/auth/me', '/api/user/me', '/api/user/profile'].includes(path)) data = { id: 1, role: answers.role ?? 'admin', username: 'operator' }
     if (path === '/api/notifications') data = { data: [] }
     if (path === '/api/notifications/unread-count') data = { unread: 0 }
     if (path === '/api/reclassification/batches/activity') data = { batches: [], nextCursor: null }
     if (['/api/notifications/active', '/api/classification/progress', '/api/queue/pending', '/api/queue/failed'].includes(path)) data = []
     if (path === '/api/queue/live-stats') data = { queue: { pending: 0 }, health: { ai: false, worker: true } }
-    if (path === '/api/libraries') data = [...shelves, TV_SHELF]
+    if (path === '/api/libraries') data = answers.libraries ?? [...shelves, TV_SHELF]
     if (path === '/api/classification/history') {
       seen.history = url.searchParams.get('search')
       data = { data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } }
     }
     // The other panels of these pages have their own tests. Here they get no answer that they would show.
     if (/^\/api\/(libraries|stats|media-server)\/./.test(path) || path.includes('native-intent-reconciliation') || path.includes('held-out-semantic')) status = 403
+    if (path === '/api/libraries/tie-rules' && (answers.role ?? 'admin') === 'admin') { status = 200; data = { pairs: [] } }
     if (path === '/api/classification/pending') data = { items: answers.waiting ?? [] }
     if (path === '/api/classification/automatic-placements') data = placementList(answers.placed ?? [])
     if (path === '/api/libraries/placement-pauses') { status = 200; data = pauseList(answers.pauses ?? []) }
@@ -123,6 +124,36 @@ test('a question card explains itself, and nothing moves under the operator when
   await expect.poll(() => seen.writes.length).toBe(1)
   expect(seen.writes[0]).toMatchObject({ path: '/api/classification/pending/41/resolve', body: { action_id: 'confirm_destination', destination_library_id: 1 } })
   expect(seen.errors).toEqual([])
+})
+
+test('a question about two libraries that hold the same leads an administrator to the rules for them', async ({ page }, testInfo) => {
+  test.setTimeout(90_000)
+  const names = ['Movies', 'Movies 4K']
+  const similar = count => [{ code: 'similar_titles_share', count, of: 10 }]
+  const alike = waitingTitle({ title: 'Invented winter film', names,
+    input: { ...REASON_EXAMPLES.not_separable, contents: contentsRecord({ shares: [52, 46], supports: [similar(5), similar(4)] }) } })
+  const answers = { libraries: names.map((name, index) => ({ ...shelves[index], name })),
+    waiting: [alike, waitingTitle({ id: '42', title: 'Invented summer film', names, input: SCORED })] }
+  const seen = await answerRequests(page, answers)
+  const cards = page.locator('#needs-attention .action-item'), rule = page.getByRole('link', { name: 'Set a rule for these two libraries' })
+  await page.setViewportSize(WIDE)
+  await page.goto('/')
+  await expect(cards).toHaveCount(2, { timeout: 45_000 })
+  await expect(rule).toHaveCount(1)
+  await takePictures(page, cards.first(), testInfo, 'question-alike')
+  await page.setViewportSize(NARROW)
+  expect((await rule.boundingBox()).height).toBeGreaterThanOrEqual(44)
+  await rule.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Libraries with the same contents' })).toBeVisible({ timeout: 45_000 })
+  expect(new globalThis.URL(page.url()).search).toBe('?tab=libraries')
+
+  answers.role = 'user'
+  await page.goto('/')
+  await expect(cards.first()).toContainText('hold the same kind of titles.', { timeout: 45_000 })
+  await expect(cards.first().getByRole('button', { name: 'Confirm Movies', exact: true })).toBeEnabled()
+  await expect(rule).toHaveCount(0)
+  expect(seen).toMatchObject({ writes: [], errors: [] })
 })
 
 test('Placed automatically: marking right, moving, and what happens when a move cannot be done now', async ({ page }, testInfo) => {

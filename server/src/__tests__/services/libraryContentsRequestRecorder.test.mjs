@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { createContentsEvaluationCollector } from '../../services/libraryContentsCandidates.mjs';
 import { createContentsRequestRecorder } from '../../services/libraryContentsRequestRecorder.mjs';
-import { readContentsRequestRecorder, startContentsRequestScoring } from '../../services/libraryContentsRequestRuntime.mjs';
+import { readContentsDecider, readContentsRequestRecorder, startContentsRequestScoring } from '../../services/libraryContentsRequestRuntime.mjs';
 import { noteFailedRatingLookup } from '../../utils/ratingLookupFailures.mjs';
 import { createMockLogger } from '../helpers/mockFactory.mjs';
 
@@ -72,6 +72,75 @@ describe('noting a request', () => {
     await record(input);
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('a request that was compared while it was decided', () => {
+  const candidates = [{ libraryId: 4, declared: null }, { libraryId: 6, declared: null }];
+  const scored = { status: 'weak', unavailable: null, candidates, excluded: [], inventoryRevision: 'a'.repeat(64),
+    result: { status: 'scored', version: 'v', ranking: [] } };
+  let client;
+  beforeEach(() => {
+    client = { query: jest.fn(async () => ({ rowCount: 1 })) };
+    database.withTransaction = jest.fn(async callback => callback(client));
+  });
+  const statements = () => client.query.mock.calls.filter(([, values]) => values);
+
+  test('is saved with its score in one step, and nobody is asked to score it again', async () => {
+    recorder.record({ classificationId: 42, status: 'routed', metadata, result: decide(), contents: scored });
+    await settle();
+    expect(database.withTransaction).toHaveBeenCalledTimes(1);
+    const [inserted, finished] = statements().map(([, values]) => values);
+    expect(inserted.slice(0, 3)).toEqual([42, 'pending', null]);
+    expect(JSON.parse(inserted[3])).toMatchObject({ candidates, decision: { method: 'policy_auto', libraryId: 4 } });
+    expect(finished).toEqual([42, 'scored', 'v', scored.inventoryRevision, JSON.stringify(scored.result), null]);
+    expect(database.query).not.toHaveBeenCalled();
+    expect(onPending).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['could not be compared in time', { ...scored, status: 'unavailable', unavailable: 'deadline', result: null }],
+    ['was not compared', null],
+    ['was compared for other libraries', { ...scored, candidates: candidates.slice(1) }],
+    ['was compared before a library was left out', { ...scored, excluded: [{ libraryId: 9, reason: 'hard_limit' }] }],
+  ])('is scored later when it %s', async (_name, contents) => {
+    expect(await record({ contents })).toMatchObject({ id: 42, status: 'pending' });
+    expect(database.withTransaction).not.toHaveBeenCalled();
+    expect(onPending).toHaveBeenCalledTimes(1);
+  });
+
+  test('that turns out to be known keeps its reason', async () => {
+    expect(await record({ contents: scored, result: { method: 'exact_match', library: { id: 4 }, confidence: 100 } }))
+      .toMatchObject({ status: 'not_applicable', reason: 'known_title' });
+  });
+
+  test('a refused write never reaches the caller', async () => {
+    database.withTransaction.mockRejectedValue(new Error('refused'));
+    await record({ contents: scored });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('a request can be compared from the start of the app until it stops, and the first one asks for what it needs', async () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+  try {
+    expect(readContentsDecider()).toBeNull();
+    database.withTransaction = jest.fn(async () => ({ rows: [] }));
+    const scoring = startContentsRequestScoring({ database, logger });
+    const compare = states => readContentsDecider()({ request: { mediaType: 'movie', metadata }, candidates: [{ libraryId: 4, declared: null }],
+      states: new Map(states), thresholds: new Map() });
+    expect(await compare([])).toBeNull();
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(database.withTransaction).not.toHaveBeenCalled();
+    expect(await compare([[4, { state: 'in_use', onlyOfItsKind: false, verifiedLevel: 85 }]])).toMatchObject({ status: 'unavailable', unavailable: 'no_snapshot' });
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(database.withTransaction).toHaveBeenCalledTimes(1);
+    await scoring.stopReading();
+    expect(readContentsDecider()).not.toBeNull();
+    expect(readContentsRequestRecorder()).not.toBeNull();
+    await scoring.stop();
+    expect(readContentsDecider()).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
 });
 
 test('nothing is noted before the app has started or after it has stopped', async () => {

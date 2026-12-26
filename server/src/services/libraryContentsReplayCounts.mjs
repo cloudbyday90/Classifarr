@@ -1,9 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { CONTENTS_SCORE_LEVELS, assessLibraryPair, countAtLevels, findVerifiedLevel, findWeaknesses, libraryPairKey,
+import { CONTENTS_SCORE_LEVELS, WEAK_MATCH_REASON_IDS, assessLibraryPair, countAtLevels, findVerifiedLevel, findWeaknesses, libraryPairKey,
 } from './libraryContentsStrength.mjs';
 
 /** Where the score bands start. Each ends where the next one begins. */
 export const SCORE_BANDS = Object.freeze([0, 40, 60, 85, 95]);
+/** A report has a maximum size, and 64 libraries make 2,016 pairs. A pair that is left out has no level, so its titles are asked. */
+const MAXIMUM_PAIR_LEVELS = 256;
 
 const tally = (counts, key, right) => {
   const entry = counts[key] ??= { titles: 0, right: 0 };
@@ -15,13 +17,33 @@ const increase = (counts, names) => { for (const name of names) counts[name] = (
 /**
  * What a replay counts: sums only, so that a replay which was interrupted can add to what it had. It holds library
  * IDs and numbers, never a title. `leads` and `pairs` are kept per fold, because a title must not vouch for itself
- * when the strong matches are counted.
+ * when the strong matches are counted. `pairLeads` is not: no strong match depends on it. `shared` has the titles
+ * that both libraries of a pair hold.
  */
 export function createReplayCounts() {
-  return { tested: 0, common: { titles: 0, right: 0 }, libraries: {}, bands: {}, leads: {}, pairs: {},
+  return { tested: 0, common: { titles: 0, right: 0 }, libraries: {}, bands: {}, leads: {}, pairLeads: {}, pairs: {}, shared: {},
     baselines: {}, missing: {}, failed: {}, unusable: {},
     categories: { titles: 0, right: 0, rightWithout: 0, gained: 0, lost: 0 },
     current: { titles: 0, right: 0, withoutLibrary: 0, contentsRight: 0, libraries: {}, contentsLibraries: {} }, answers: {} };
+}
+
+/** The share of 100 that the first two candidates hold together. */
+export function sumPairShare({ candidates: [leader, runnerUp] }) {
+  return Math.round((leader.score + runnerUp.score) * 1e4) / 1e4;
+}
+
+/**
+ * What speaks against the title belonging to one of the first two candidates, whichever of them it is. These are the
+ * conditions of findWeaknesses with the two counted as one library: together they reach the floor, each has enough
+ * titles, and the evidence favours the leader over the third candidate. Empty when nothing does.
+ */
+export function findPairWeaknesses(result) {
+  const [leader, runnerUp, ...others] = result.candidates;
+  if (!runnerUp) return [WEAK_MATCH_REASON_IDS.ONE_CANDIDATE];
+  const pair = { ...leader, score: sumPairShare(result), itemCount: Math.min(leader.itemCount, runnerUp.itemCount) };
+  if (others.length > 0) return findWeaknesses({ ...result, candidates: [pair, ...others] });
+  // There is no other library that the evidence could favour.
+  return findWeaknesses({ ...result, candidates: [pair, { ...pair, score: 0 }] }).filter(id => id !== WEAK_MATCH_REASON_IDS.EVIDENCE_DISAGREES);
 }
 
 function countPairs(pairs, { libraryIds, fold }, ranking) {
@@ -45,6 +67,7 @@ export function countReplayedTitle(counts, title, result, baselines) {
   counts.tested++;
   for (const id of title.libraryIds) tally(counts.libraries, id, right);
   countPairs(counts.pairs, title, result.ranking);
+  increase(counts.shared, title.libraryIds.flatMap((id, index) => title.libraryIds.slice(index + 1).map(other => libraryPairKey(id, other))));
   const alternatives = Object.entries(baselines).filter(([, libraryId]) => libraryId !== null);
   for (const [name, libraryId] of alternatives) {
     const baseline = counts.baselines[name] ??= { common: { titles: 0, right: 0 }, libraries: {} };
@@ -59,6 +82,10 @@ export function countReplayedTitle(counts, title, result, baselines) {
   if (findWeaknesses(result).length === 0) {
     const level = CONTENTS_SCORE_LEVELS.findLast(value => leader.score >= value);
     tally(counts.leads, [title.fold, leader.libraryId, runnerUp.libraryId, level].join(':'), right);
+  }
+  if (findPairWeaknesses(result).length === 0) {
+    const level = CONTENTS_SCORE_LEVELS.findLast(value => sumPairShare(result) >= value);
+    tally(counts.pairLeads, `${libraryPairKey(leader.libraryId, runnerUp.libraryId)}:${level}`, right || isRight(runnerUp.libraryId));
   }
 }
 
@@ -112,10 +139,9 @@ const readLeads = leads => Object.entries(leads).map(([key, { titles, right }]) 
   return { fold, libraryId, runnerUpId, level, titles, right };
 });
 
-/** Per library, how many titles reached each level with it in the lead, and how many of those belong to it. */
-function countLevels(leads, libraryId) {
-  const own = leads.filter(lead => lead.libraryId === libraryId);
-  const sum = (level, field) => own.reduce((total, lead) => total + (lead.level >= level ? lead[field] : 0), 0);
+/** How many titles reached each level, and how many of those were right. */
+function countLevels(leads) {
+  const sum = (level, field) => leads.reduce((total, lead) => total + (lead.level >= level ? lead[field] : 0), 0);
   return countAtLevels([]).map(({ level }) => ({ level, titles: sum(level, 'titles'), agreed: sum(level, 'right') }));
 }
 
@@ -140,11 +166,30 @@ export function readReplayFindings(counts, libraryIds, includesFold = () => true
   const leads = readLeads(counts.leads).filter(({ fold }) => includesFold(fold));
   return {
     libraries: libraryIds.map((libraryId) => {
-      const levels = countLevels(leads, libraryId);
+      const levels = countLevels(leads.filter(lead => lead.libraryId === libraryId));
       return { libraryId, levels, verified: findVerifiedLevel(levels) };
     }),
     pairs: addPairs(counts.pairs, includesFold),
   };
+}
+
+/**
+ * For the pairs that cannot be told apart: how many titles reached each level with the two libraries first and their
+ * shares added up, and how many of those belong to either. `titles` counts a title once that both libraries hold.
+ * A pair is left out when no title reached the lowest level.
+ *
+ * @param {{ libraryIds: number[], separable: boolean }[]} pairs from readReplayFindings
+ */
+export function readPairLevels({ pairLeads, libraries, shared }, pairs) {
+  const countTitles = ([left, right]) => (libraries[left]?.titles ?? 0) + (libraries[right]?.titles ?? 0) - (shared[libraryPairKey(left, right)] ?? 0);
+  const leads = Map.groupBy(Object.entries(pairLeads).map(([key, { titles, right }]) => {
+    const [left, other, level] = key.split(':').map(Number);
+    return { pair: libraryPairKey(left, other), level, titles, right };
+  }), ({ pair }) => pair);
+  const found = pairs.filter(({ libraryIds, separable }) => !separable && leads.has(libraryPairKey(...libraryIds)))
+    .map(({ libraryIds }) => ({ libraryIds, titles: countTitles(libraryIds), levels: countLevels(leads.get(libraryPairKey(...libraryIds))) }));
+  const kept = new Set(found.toSorted((a, b) => b.levels[0].titles - a.levels[0].titles).slice(0, MAXIMUM_PAIR_LEVELS));
+  return found.filter(pair => kept.has(pair));
 }
 
 /** The findings in the form that assessStrongMatch takes. */

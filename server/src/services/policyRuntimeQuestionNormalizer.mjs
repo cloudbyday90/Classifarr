@@ -155,17 +155,32 @@ function determineUncertaintyType({ question, result, policyResult }) {
     : POLICY_RUNTIME_UNCERTAINTY_TYPES.MANUAL_SELECTION_NEEDED;
 }
 
+/** The library that was chosen for the title, and those that the reason of the question names. */
+function collectRequiredLibraryIds(result) {
+  return [result?.library?.id ?? result?.library?.library_id, ...asArray(result?.question_library_ids)]
+    .map(normalizePositiveInteger)
+    .filter(Boolean);
+}
+
 function collectCandidateLibraryIds({ question, result, policyResult }) {
   const ids = [
     ...asArray(policyResult?.ranked).map(candidate => candidate?.library_id ?? candidate?.id),
     ...asArray(question?.meta?.candidates).map(candidate => candidate?.library_id),
     ...asArray(question?.options).map(option => option?.library_id),
-    result?.library?.id ?? result?.library?.library_id,
   ]
     .map(normalizePositiveInteger)
     .filter(Boolean);
 
-  return Array.from(new Set(ids));
+  return Array.from(new Set([...ids, ...collectRequiredLibraryIds(result)]));
+}
+
+/** At most MAX_CANDIDATE_DESTINATIONS, in their order. A required one takes the place of the last one that is not. */
+function limitDestinations(destinations, requiredIds) {
+  let surplus = destinations.length - MAX_CANDIDATE_DESTINATIONS;
+  return destinations.toReversed()
+    .filter(({ id }) => requiredIds.includes(id) || surplus-- <= 0)
+    .toReversed()
+    .slice(0, MAX_CANDIDATE_DESTINATIONS);
 }
 
 function buildKnownLibraries(libraries, mediaType) {
@@ -194,7 +209,7 @@ function buildCandidateDestinations({ question, result, policyResult, libraries,
     .filter(Boolean);
 
   const ordered = candidateDestinations.length > 0 ? candidateDestinations : knownLibraries;
-  return ordered.slice(0, MAX_CANDIDATE_DESTINATIONS);
+  return limitDestinations(ordered, collectRequiredLibraryIds(result));
 }
 
 function getQuestionFrameId(uncertaintyType) {

@@ -34,7 +34,7 @@ function setup(input) {
 }
 
 const canRoute = (result, metadata) => [evaluateClassificationRouteSafety({ result }).automatic_route_allowed,
-  ClassificationService.prototype.buildAutoRouteDecision({ result, metadata, policyAutoThreshold: 85 }).shouldRoute];
+  ClassificationService.prototype.buildAutoRouteDecision({ result, metadata }).shouldRoute];
 
 test.each([
   ['a weak overlap', 'movie', weakOverlap], ['a weak overlap', 'tv', weakOverlap],

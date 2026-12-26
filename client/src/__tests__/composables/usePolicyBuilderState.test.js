@@ -24,7 +24,6 @@ describe('usePolicyBuilderState composable', () => {
       priority: 5,
       auto_classify_threshold: 85,
       prompt_threshold: 60,
-      require_ai_validation: true,
       combination_mode: 'best_match',
     })
     expect(
@@ -272,6 +271,23 @@ describe('usePolicyBuilderState composable', () => {
     expect(payload.policyIntentDraft.presets[0]).toMatchObject({
       preset_id: 8,
     })
+  })
+
+  it('saves nothing about the retired AI validation option, nor a threshold where none is stored', async () => {
+    const state = usePolicyBuilderState({
+      policy: ref({ library_id: 20, name: 'TV Shows Policy', auto_classify_threshold: null, require_ai_validation: false, presets: [] }),
+      libraryId: ref(20),
+      libraries: ref([{ id: 20, name: 'TV Shows' }]),
+    })
+    await nextTick()
+
+    expect(state.form.value.auto_classify_threshold).toBeNull()
+    expect(state.buildSavePayload()).toMatchObject({ library_id: 20, prompt_threshold: 60 })
+    expect(state.buildSavePayload()).not.toHaveProperty('require_ai_validation')
+    expect(state.buildSavePayload()).not.toHaveProperty('auto_classify_threshold')
+
+    state.form.value.auto_classify_threshold = 80
+    expect(state.buildSavePayload()).toMatchObject({ auto_classify_threshold: 80 })
   })
 
   it('treats a selected library as enough for local form readiness', async () => {

@@ -25,6 +25,9 @@ jest.unstable_mockModule('../services/policyNativeIntentChangeService.mjs', () =
     IDEMPOTENCY_KEY_REUSED: 'native_intent_change_idempotency_key_reused',
     RETRYABLE: 'native_intent_change_retryable',
   },
+  POLICY_NATIVE_INTENT_CHANGE_RESULT_RISK_IDS: {
+    AUTOMATIC_THRESHOLD_BELOW_CONFIRMATION: 'automatic_threshold_below_confirmation',
+  },
   applyPolicyNativeIntentChange,
 }));
 
@@ -106,6 +109,25 @@ describe('native intent change route', () => {
       .set('Idempotency-Key', '"6fe3d170-9390-4ec5-95f7-42ad6f8ec777"')
       .send({ ...body, authority_state: { currentRevision: 3 } })
       .expect(400);
+  });
+
+  test('says which value is the lowest when the new threshold is below the one for a confirmation', async () => {
+    applyPolicyNativeIntentChange.mockResolvedValue({ statusId: 'native_intent_change_retryable',
+      risks: [{ riskId: 'automatic_threshold_below_confirmation', message: 'It cannot be below 80.' }] });
+    const { body } = await request(createApp()).post('/api/policies/17/native-intent/changes')
+      .set('Idempotency-Key', '"6fe3d170-9390-4ec5-95f7-42ad6f8ec777"')
+      .send({ expected_revision: 3, change_commands: [{ command_id: 'update_automatic_threshold', values: [75] }] }).expect(400);
+    expect(body).toMatchObject({ code: 'POLICY_AUTOMATIC_THRESHOLD_BELOW_CONFIRMATION', error: 'It cannot be below 80.' });
+  });
+
+  test.each([[{ id: 8, role: 'user' }], [undefined]])('changes nothing for %j, who is not an administrator', async user => {
+    const app = express().use(express.json()).use((req, _res, next) => { req.user = user; next(); });
+    const router = express.Router();
+    registerPolicyNativeIntentChangeRoutes(router, { db: {}, logger: { info: jest.fn() } });
+    await request(app.use('/api/policies', router).use(errorHandler)).post('/api/policies/17/native-intent/changes')
+      .set('Idempotency-Key', '"6fe3d170-9390-4ec5-95f7-42ad6f8ec777"')
+      .send({ expected_revision: 3, change_commands: [{ command_id: 'update_automatic_threshold', values: [75] }] }).expect(403);
+    expect(applyPolicyNativeIntentChange).not.toHaveBeenCalled();
   });
 
   test('rejects a missing idempotency key before invoking the mutation service', async () => {

@@ -29,7 +29,9 @@ and the existing PostgreSQL session advisory lock. No new dependency or schema.
   configuration changes, missed signals, and failed/partial syncs.
 - Reuse projection/model/digest/dimension/content keys. Read only hashes during
   maintenance, not every stored vector. Never run the historical sampler.
-- Generate at most 64 new descriptions per pass in sequential batches of eight.
+- Generate new descriptions in sequential batches of eight. A pass starts new batches for 45 seconds, or for 10
+  when the database connection pool is small, and continues where it stopped on the next one. Up to 100,000
+  different descriptions are kept, for up to 50,000 titles of each media type.
   Persist each verified batch so interruption does not lose completed work.
 - Skip the latest sync per library when it is running, and pending/processing
   task-queue work that is ready to run (not future retries). Match the existing queue read model's latest-sync semantics:

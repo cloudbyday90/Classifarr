@@ -11,8 +11,11 @@ jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDat
 
 const { default: db } = await import('../../config/database.mjs');
 const { classificationService } = await import('../../services/classification.mjs');
+const { readContentsCandidates } = await import('../../services/libraryContentsCandidates.mjs');
+const { decideFromContents } = await import('../../services/libraryContentsDecision.mjs');
+const { createContentsModelSnapshots } = await import('../../services/libraryContentsModelSnapshot.mjs');
 const { createContentsScoreWorker } = await import('../../services/libraryContentsScoreWorker.mjs');
-const { startContentsRequestScoring } = await import('../../services/libraryContentsRequestRuntime.mjs');
+const { readContentsRequestRecorder, startContentsRequestScoring } = await import('../../services/libraryContentsRequestRuntime.mjs');
 const { policyEngine } = await import('../../services/policyEngine.mjs');
 
 const SCORES = 'classification_contents_scores';
@@ -179,4 +182,30 @@ test('the record names the decision and the candidates, and scoring it changes n
   expect(await noted(id)).toMatchObject({ status: expect.stringMatching(/^(scored|too_little_evidence)$/), attempts: 1 });
   expect(logger.warn).not.toHaveBeenCalled();
   await forget();
+});
+
+test('a request as it is really classified gets the same score at its decision as in the background', async () => {
+  scoring = startContentsRequestScoring({ database: db, logger });
+  const recording = jest.spyOn(readContentsRequestRecorder(), 'record');
+  const { id } = await classify(toRequestBody(requested));
+  const [[{ metadata, result }]] = recording.mock.calls;
+  await noted(id);
+  await createContentsScoreWorker({ database: db, logger, admission }).run();
+  const saved = await noted(id);
+
+  await db.query("UPDATE libraries SET contents_placement_enabled_at = now(), contents_placement_confirmed_version = 'invented'");
+  const { candidates, excluded } = readContentsCandidates(result, metadata);
+  const states = new Map(candidates.map(({ libraryId }) => [libraryId, { state: 'in_use', onlyOfItsKind: false, verifiedLevel: null }]));
+  const snapshots = createContentsModelSnapshots({ database: db, logger, admission, readStates: async () => states });
+  try {
+    for (let attempt = 0; attempt < 400 && !snapshots.take('movie'); attempt++) await wait(25);
+    const decided = await decideFromContents({ request: { mediaType: 'movie', metadata }, candidates, excluded, states, thresholds: new Map(),
+      snapshot: snapshots.take('movie') }, { database: db, logger });
+    expect(decided.unavailable).toBeNull();
+    expect(JSON.parse(JSON.stringify(decided.result))).toEqual(saved.result);
+    expect(decided.inventoryRevision).toBe(saved.inventory_revision);
+  } finally {
+    await snapshots.stop();
+    await db.query('UPDATE libraries SET contents_placement_enabled_at = NULL, contents_placement_confirmed_version = NULL');
+  }
 });

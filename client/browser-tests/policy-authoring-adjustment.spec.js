@@ -75,6 +75,7 @@ async function mockPolicyAuthoring(page, onAdmission) {
   await page.route(/\/api\/notifications(?:\?.*)?$/, route => fulfillJson(route, { data: [] }))
   await page.route('**/api/system/health', route => fulfillJson(route, HEALTHY_SYSTEM_RESPONSE))
   await page.route('**/api/libraries', route => fulfillJson(route, [library]))
+  await page.route('**/api/policies', route => fulfillJson(route, []))
   await page.route('**/api/policies/operator-workflow/libraries/7/authoring-lifecycle', route => fulfillJson(route, lifecycle))
   await page.route('**/api/policies/operator-workflow/libraries/7', route => fulfillJson(route, {}, 404))
   await page.route('**/api/policies/operator-workflow/libraries/7/proposals', route => fulfillJson(route, preparedProposal))

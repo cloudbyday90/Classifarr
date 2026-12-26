@@ -37,6 +37,12 @@ export function isPolicyDecisionReviewRequired(policyResult = null) {
   return action === 'prompt_confirm' || action === 'prompt_select';
 }
 
+/** The library that the policy evaluation itself leads with. */
+export function policyDecisionLeaderIdentifier(policyResult = null) {
+  return normalizeIdentifier(policyResult?.library?.library_id ?? policyResult?.library?.id)
+    ?? normalizeIdentifier(policyResult?.ranked?.[0]?.library_id ?? policyResult?.ranked?.[0]?.id);
+}
+
 export function getPolicyDecisionCandidate(policyResult = null, library = null) {
   const libraryIdentifier = policyDecisionLibraryIdentifier(library);
   if (!libraryIdentifier || !Array.isArray(policyResult?.ranked)) {

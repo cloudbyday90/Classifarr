@@ -22,6 +22,7 @@ import {
   getMediaTypeEmoji,
   safeParseJson,
 } from './discordNotificationBuilder.mjs';
+import { HELD_PLACEMENT_SOURCE, TIE_RULE_SUGGESTION } from './heldPlacementRecommendation.mjs';
 import { EXCLUDED_LIBRARY_REASON_IDS, readContentsCandidates } from './libraryContentsCandidates.mjs';
 import { buildPlacementQuestionReason, readLibraryNames } from './placementQuestionContents.mjs';
 import { QUESTION_HOLD_IDS } from './placementQuestionReason.mjs';
@@ -70,6 +71,15 @@ function buildPendingDecisionAnswerContract(metadata, result, classificationId) 
     },
     question,
   });
+}
+
+/**
+ * What the question suggests, as it was saved: the library that a held title was meant for, or the one that a rule for
+ * two libraries chooses. An answer is checked against it, so the message must not go by an older state.
+ */
+function withSavedSuggestion(metadata, { held_recommendation: held, contents_decision: decision } = {}) {
+  if (!held && !decision) return metadata;
+  return { ...metadata, classification_details: { ...metadata?.classification_details, ...(held && { held_recommendation: held }), ...(decision && { contents_decision: decision }) } };
 }
 
 /** These name the library that was chosen, which the question need not offer. */
@@ -129,6 +139,14 @@ function buildPendingDecisionComponents(answerContract) {
   return buttons.length > 0 ? [new ActionRowBuilder().addComponents(buttons)] : [];
 }
 
+function describeChoice({ leading_destination: leading, source, why_not_automatic: reason }) {
+  if (!leading) return 'Choose a destination for this item.';
+  if (reason?.reason_id === TIE_RULE_SUGGESTION) return `Your rule chooses ${leading.library_name}. Confirm it or choose a different destination.`;
+  return source === HELD_PLACEMENT_SOURCE
+    ? `Classifarr was going to place this in ${leading.library_name}. Confirm it or choose a different destination.`
+    : `Confirm ${leading.library_name} or choose a different destination.`;
+}
+
 function buildPendingDecisionEmbed(metadata = {}, result = {}, answerContract, questionReason = null) {
   const question = normalizePolicyQuestion(result.policy_question || result.clarification);
   const title = typeof metadata.title === 'string' && metadata.title.trim()
@@ -185,9 +203,7 @@ function buildPendingDecisionEmbed(metadata = {}, result = {}, answerContract, q
     fields.push({
       name: 'Question',
       value: truncateText(answerContract.recommendation
-        ? answerContract.recommendation.leading_destination
-          ? `Confirm ${answerContract.recommendation.leading_destination.library_name} or choose a different destination.`
-          : 'Choose a destination for this item.'
+        ? describeChoice(answerContract.recommendation)
         : answerContract.question.text, MAX_FIELD_VALUE_LENGTH),
       inline: false,
     });
@@ -285,7 +301,9 @@ export async function sendPendingDecisionNotification(
 
     const existing = await db.query(
       `SELECT discord_message_id, metadata #>> '{classification_details,routing}' AS routing,
-         metadata #> '{classification_details,destination_decision}' AS destination_decision
+         metadata #> '{classification_details,destination_decision}' AS destination_decision,
+         metadata #> '{classification_details,held_recommendation}' AS held_recommendation,
+         metadata #> '{classification_details,contents_decision}' AS contents_decision
        FROM classification_history WHERE id = $1 LIMIT 1`,
       [classificationId],
     );
@@ -304,8 +322,9 @@ export async function sendPendingDecisionNotification(
       return { sent: false, reason: 'channel_not_found' };
     }
 
-    const answerContract = buildPendingDecisionAnswerContract(metadata, result, classificationId);
-    const questionReason = await readPendingReason(metadata, result, answerContract, existing.rows[0]);
+    const savedMetadata = withSavedSuggestion(metadata, existing.rows[0]);
+    const answerContract = buildPendingDecisionAnswerContract(savedMetadata, result, classificationId);
+    const questionReason = await readPendingReason(savedMetadata, result, answerContract, existing.rows[0]);
     const embed = buildPendingDecisionEmbed(metadata, result, answerContract, questionReason);
     const components = buildPendingDecisionComponents(answerContract);
 

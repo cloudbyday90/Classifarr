@@ -231,6 +231,7 @@ describe('SchedulerService', () => {
             const stopSourcePairEvaluation = jest.spyOn(scheduler.automaticSourcePairWorker, 'stop');
             const stopReadinessBackfill = jest.spyOn(scheduler.ollamaReadinessBackfillWorker, 'stop');
             const stopDiscordDispatch = jest.spyOn(scheduler.discordDeliveryDispatchWorker, 'stop');
+            scheduler.libraryContentsScoring = { stopReading: jest.fn() };
             expect(scheduler.tasks.has('discord-deferred-delivery')).toBe(true);
             expect(scheduler.initialTaskTimers.has('discord-deferred-delivery')).toBe(false);
             expect(scheduler.tasks.has('waiting-question-reminder')).toBe(true);
@@ -258,6 +259,8 @@ describe('SchedulerService', () => {
             expect(stopSourcePairEvaluation).toHaveBeenCalledTimes(1);
             expect(stopReadinessBackfill).toHaveBeenCalledTimes(1);
             expect(stopDiscordDispatch).toHaveBeenCalledTimes(1);
+            expect(scheduler.libraryContentsScoring.stopReading).toHaveBeenCalledTimes(1);
+            delete scheduler.libraryContentsScoring;
             expect(scheduler.initialTaskTimers.size).toBe(0);
             expect(mockEventLoopDelayObservationScheduler.stopEventLoopDelayObservationSchedule)
                 .toHaveBeenCalledTimes(1);
@@ -518,101 +521,6 @@ describe('SchedulerService', () => {
                 'Error running library watchdog',
                 expect.objectContaining({ error: 'connection lost' })
             );
-        });
-    });
-
-    describe('runAutoLearnRules', () => {
-        it('inserts all rules in a single UNNEST query per library', async () => {
-            const dbModule = mockDb;
-            let callIndex = 0;
-
-            dbModule.query.mockImplementation((_sql) => {
-                callIndex++;
-                // First call: find libraries needing rule learning
-                if (callIndex === 1) {
-                    return Promise.resolve({
-                        rows: [{ id: 10, name: 'Movies', media_type: 'movie', item_count: 100 }]
-                    });
-                }
-                // Second call: analysis query (ratings, genres, languages)
-                if (callIndex === 2) {
-                    return Promise.resolve({
-                        rows: [{
-                            ratings: ['PG', 'PG-13'],
-                            genres: ['Action', 'Drama'],
-                            languages: null
-                        }]
-                    });
-                }
-                // Third call: keyword analysis
-                if (callIndex === 3) {
-                    return Promise.resolve({
-                        rows: [{ christmas_count: '0', holiday_count: '0', hallmark_count: '0', total: '100' }]
-                    });
-                }
-                // Fourth call: the bulk INSERT
-                return Promise.resolve({ rowCount: 2, rows: [] });
-            });
-
-            await scheduler.runAutoLearnRules();
-
-            // Should be exactly 4 queries: libraries scan + analysis + keyword analysis + 1 bulk INSERT
-            expect(callIndex).toBe(4);
-
-            const insertCall = dbModule.query.mock.calls[3];
-            const [insertSql, insertParams] = insertCall;
-            expect(insertSql).toMatch(/UNNEST/);
-            expect(insertSql).toMatch(/ON CONFLICT DO NOTHING/);
-            expect(insertSql).toMatch(/INSERT INTO library_rules/);
-
-            // library_id param
-            expect(insertParams[0]).toBe(10);
-            // rule_type array should contain 'rating' and 'genre'
-            const ruleTypes = insertParams[1];
-            expect(ruleTypes).toContain('rating');
-            expect(ruleTypes).toContain('genre');
-            // Each array should be the same length
-            expect(insertParams[1].length).toBe(insertParams[2].length);
-            expect(insertParams[1].length).toBe(insertParams[3].length);
-            expect(insertParams[1].length).toBe(insertParams[4].length);
-        });
-
-        it('skips INSERT when no rules match for a library', async () => {
-            const dbModule = mockDb;
-            let callIndex = 0;
-
-            dbModule.query.mockImplementation(() => {
-                callIndex++;
-                if (callIndex === 1) {
-                    return Promise.resolve({
-                        rows: [{ id: 20, name: 'Random', media_type: 'movie', item_count: 50 }]
-                    });
-                }
-                if (callIndex === 2) {
-                    // no ratings, no genres, no languages
-                    return Promise.resolve({ rows: [{ ratings: null, genres: null, languages: null }] });
-                }
-                if (callIndex === 3) {
-                    return Promise.resolve({
-                        rows: [{ christmas_count: '0', holiday_count: '0', hallmark_count: '0', total: '50' }]
-                    });
-                }
-                return Promise.resolve({ rowCount: 0, rows: [] });
-            });
-
-            await scheduler.runAutoLearnRules();
-
-            // Only 3 queries (libraries + analysis + keyword), no INSERT
-            expect(callIndex).toBe(3);
-        });
-
-        it('does nothing when no libraries need rule learning', async () => {
-            const dbModule = mockDb;
-            dbModule.query.mockResolvedValue({ rows: [] });
-
-            await scheduler.runAutoLearnRules();
-
-            expect(dbModule.query).toHaveBeenCalledTimes(1);
         });
     });
 

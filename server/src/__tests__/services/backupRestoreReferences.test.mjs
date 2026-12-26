@@ -16,6 +16,7 @@ function graph() {
     autoLearnedPreferences: [{ library_id: 3, policy_id: 4 }],
     labelPresets: [{ id: 6 }],
     libraryLabels: [{ library_id: 3, label_preset_id: 6 }],
+    libraryTieRules: [],
   };
 }
 
@@ -47,6 +48,19 @@ describe('restore reference preflight', () => {
     data[section][0][field] = value;
     const client = { query: jest.fn() };
     await expect(restoreAllTables(client, { data }, 'replace')).rejects.toThrow(`${section}[0].${field}`);
+    expect(client.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['first_library_id', 999], ['second_library_id', 999], ['second_library_id', 3], ['chosen_library_id', 999], ['chosen_library_id', 8],
+  ])('rejects a rule for two libraries whose %s is %s', async (field, value) => {
+    const data = graph();
+    data.libraries.push({ id: 7 }, { id: 8 });
+    data.libraryTieRules.push({ first_library_id: 3, second_library_id: 7, rule: 'always', chosen_library_id: 7 });
+    expect(() => validateBackupRestoreReferences(data)).not.toThrow();
+    data.libraryTieRules[0][field] = value;
+    const client = { query: jest.fn() };
+    await expect(restoreAllTables(client, { data }, 'replace')).rejects.toThrow(`libraryTieRules[0].${field}`);
     expect(client.query).not.toHaveBeenCalled();
   });
 

@@ -294,6 +294,9 @@
               <p class="text-xs text-gray-400 mb-2">
                 Paste this into the "JSON Payload" field in your Overseerr/Jellyseerr Webhook settings:
               </p>
+              <p class="text-xs text-gray-400 mb-2">
+                Keep the <code class="font-mono">event</code> line in the template: Classifarr reads from it whether a request is for 4K.
+              </p>
               <div class="relative group">
                 <pre class="bg-gray-950 p-3 rounded-sm text-gray-300 font-mono text-xs overflow-x-auto">{{ jsonPayload }}</pre>
                 <button 

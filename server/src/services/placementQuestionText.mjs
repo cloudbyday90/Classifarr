@@ -1,8 +1,12 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { canonicalGenreName } from '../utils/tmdbGenres.mjs';
 import { nameContentCategory } from './contentCategoryText.mjs';
+import { CONTENTS_DECISION_DETAIL_IDS } from './contentsPlacementIds.mjs';
 import { SMALL_LIBRARY_ITEMS } from './libraryContentsScore.mjs';
-import { AI_PROVIDER, AUTOMATIC_THRESHOLD, PLACEMENT_PAUSE, QUESTION_REASON_IDS, SHORTFALL_IDS, SIMILAR_TITLES_NOT_READY } from './placementQuestionReason.mjs';
+import { QUALITY_UNKNOWN_DETAIL } from './libraryTieRules.mjs';
+import {
+  AI_PROVIDER, AUTOMATIC_THRESHOLD, CONTENTS_CHECK, PLACEMENT_PAUSE, QUESTION_REASON_IDS, SHORTFALL_IDS, SIMILAR_TITLES_NOT_READY, TIE_RULES,
+} from './placementQuestionReason.mjs';
 
 /** Everything the operator reads about why a question is asked. The app and Discord both take it from here. */
 
@@ -53,7 +57,9 @@ function percent(share) {
 function describeValue({ field, value, insideShare, elsewhereShare }, write) {
   const named = FIELDS.get(field);
   if (!named || value === null || value === undefined || !Number.isFinite(insideShare) || !Number.isFinite(elsewhereShare)) return null;
-  return `${named.label} ${named.nameValue?.(value) ?? value}: ${write(percent(insideShare), percent(elsewhereShare))}`;
+  const here = percent(insideShare), elsewhere = percent(elsewhereShare);
+  // Two equal figures would not show the difference that the sentence states.
+  return here === elsewhere ? null : `${named.label} ${named.nameValue?.(value) ?? value}: ${write(here, elsewhere)}`;
 }
 
 const FACTS = new Map([
@@ -62,8 +68,8 @@ const FACTS = new Map([
     return count === 0 ? `None of the ${of} most similar titles you own are here.`
       : `${count} of the ${of} most similar titles you own ${count === 1 ? 'is' : 'are'} here.`;
   }],
-  ['value_typical', fact => describeValue(fact, (here, elsewhere) => `common here (${here}), less so elsewhere (${elsewhere}).`)],
-  ['value_atypical', fact => describeValue(fact, (here, elsewhere) => `rare here (${here}), common elsewhere (${elsewhere}).`)],
+  ['value_typical', fact => describeValue(fact, (here, elsewhere) => `more common here (${here}) than elsewhere (${elsewhere}).`)],
+  ['value_atypical', fact => describeValue(fact, (here, elsewhere) => `less common here (${here}) than elsewhere (${elsewhere}).`)],
   ['declared_rule_match', () => 'Your rule for this library matches.'],
   ['declared_rule_conflict', () => 'Your rule for this library does not match.'],
   ['library_size', ({ count, of }) => (Number.isInteger(count) && Number.isInteger(of)
@@ -85,6 +91,8 @@ function describeFailure(sources) {
   if (sources.includes(AUTOMATIC_THRESHOLD)) {
     return "It couldn't read the threshold for automatic placement. Check it in Settings → Classification → Confidence.";
   }
+  if (sources.includes(CONTENTS_CHECK)) return 'The library contents could not be checked in time.';
+  if (sources.includes(TIE_RULES)) return "It couldn't read your rules for libraries that hold the same kind of titles.";
   const silent = sources.map(source => SILENT_SOURCES.get(source)).filter(Boolean);
   if (silent.length > 0) return `${startSentence(list.format(silent))} didn't answer, so the comparison is incomplete.`;
   if (sources.includes(SIMILAR_TITLES_NOT_READY)) {
@@ -114,6 +122,30 @@ function describeNewLibrary({ count, tested }) {
   return `Classifarr's last test of itself included only ${titles(tested)} from it; it needs ${SMALL_LIBRARY_ITEMS}.`;
 }
 
+/** A rule of the operator avoids the title in the one other library, or in the library that current scoring chose. */
+function describeAvoidRule({ avoids, libraryId, otherLibraryId }, nameLibrary) {
+  return avoids === CONTENTS_DECISION_DETAIL_IDS.ONLY_OTHER_AVOIDS
+    ? `Your rule for ${nameLibrary(otherLibraryId)} says to avoid this title, and ${nameLibrary(libraryId)} is the only other library.`
+    : `Your rule for ${nameLibrary(libraryId)} says to avoid this title, but the current scoring points to it.`;
+}
+
+/** What the operator's rule for two libraries says, and why it did not settle the question. Without a rule, that nothing tells them apart. */
+function describeUndecidedPair({ libraryIds: [libraryId, otherLibraryId], undecided }, { item, nameLibrary }) {
+  if (undecided === CONTENTS_DECISION_DETAIL_IDS.QUALITY_UNKNOWN) return QUALITY_UNKNOWN_DETAIL;
+  if (undecided === CONTENTS_DECISION_DETAIL_IDS.RULED_LIBRARY_EXCLUDED) {
+    return `Your rule for them chooses ${nameLibrary(otherLibraryId)}, which can't take this title.`;
+  }
+  const unclear = `Classifarr can't tell from their contents which one ${item} belongs in.`;
+  return undecided === null ? `${unclear} Your rule for them chooses ${nameLibrary(libraryId)}.` : unclear;
+}
+
+/** Both figures, each named as what it is. One that was not saved is left out. */
+function describeBothScores({ policyLibraryId, policyScore, contentsLibraryId, share }, nameLibrary) {
+  const lines = [policyScore !== null && `${nameLibrary(policyLibraryId)}: score ${policyScore} of 100 by your rules.`,
+    share !== null && `${nameLibrary(contentsLibraryId)}: share ${share} of 100 by contents.`].filter(Boolean);
+  return lines.length > 0 ? startSentence(lines.join(' ')) : null;
+}
+
 /**
  * The sentence that says why Classifarr asks, and what to add to it.
  *
@@ -135,18 +167,21 @@ export function describeQuestionReason(found, { title, nameOf, missing = [] }) {
     case reasons.HARD_LIMIT_UNREADABLE:
       return say(...describeUnreadableLimit(found.libraryIds.map(nameOf).filter(name => name !== null), item));
     case reasons.DECLARED_VS_OBSERVED: {
+      if (found.avoids) return say(describeAvoidRule(found, nameLibrary));
       const leader = nameLibrary(found.libraryId);
       return say(`Your rule and your libraries disagree about ${item}.`, found.ruledLibraryId === null
         ? `Your rule for ${leader} does not match this title, but what ${leader} holds is close to it.`
         : `Your rule points to ${nameLibrary(found.ruledLibraryId)}. What ${leader} holds is closer to this title.`);
     }
+    case reasons.SOURCES_DISAGREE:
+      return say(`The current scoring points to ${nameLibrary(found.policyLibraryId)}; what is already in your libraries points to ${
+        nameLibrary(found.contentsLibraryId)}.`, describeBothScores(found, nameLibrary));
     case reasons.NEW_LIBRARY:
       return say(`${nameOf(found.libraryId) ?? startSentence(UNNAMED)} has too few titles to judge by.`, describeNewLibrary(found));
     case reasons.NOT_SEPARABLE: {
       const names = found.libraryIds.map(nameOf);
       return say(names.includes(null) ? 'Two of your libraries hold the same kind of titles.'
-        : `${names[0]} and ${names[1]} hold the same kind of titles.`,
-      `Classifarr can't tell from their contents which one ${item} belongs in.`);
+        : `${names[0]} and ${names[1]} hold the same kind of titles.`, describeUndecidedPair(found, { item, nameLibrary }));
     }
     case reasons.CLOSE_CANDIDATES:
       return say(`Two libraries fit ${item} about equally.`);
@@ -154,13 +189,15 @@ export function describeQuestionReason(found, { title, nameOf, missing = [] }) {
       return say(`Classifarr has a best guess for ${item}, but is not sure enough to place it alone.`, {
         [SHORTFALL_IDS.NOT_TESTED]: 'It has not finished testing itself on your libraries.',
         [SHORTFALL_IDS.NOT_RELIABLE]: 'It has not been reliable enough for this library in its own test.',
+        [SHORTFALL_IDS.NO_TVDB_ID]: 'This title has no TVDB ID, so it could not be moved afterwards.',
+        [SHORTFALL_IDS.RULE_NOT_CHECKED]: `A rule of ${nameLibrary(found.libraryId ?? null)} could not be checked for this title.`,
       }[found.shortfall]);
     case reasons.LIBRARY_PAUSED:
       return say(`Automatic placement into ${nameLibrary(found.libraryId)} is paused, so Classifarr is asking.`);
     case reasons.CONFIRMATION_REQUIRED:
       return say('You asked Classifarr to check with you before every placement.');
     case reasons.AUTOMATIC_PLACEMENT_OFF:
-      return say('Strong match from what your libraries hold.', 'Classifarr only suggests from this for now.');
+      return say('Strong match from what your libraries hold.', 'Placement from contents was not in use for this library, so Classifarr is asking.');
     default:
       return say(`Classifarr found too little to go on for ${item}.`, missing.length > 0 ? `Missing: ${missing.join(', ')}.` : null);
   }

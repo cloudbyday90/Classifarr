@@ -56,6 +56,7 @@ exposes the next admitted action bound to the 5R.10 change-command IDs:
     'update_helpful_matches',
     'update_routing_target',
     'update_review_triggers',
+    'update_automatic_threshold',
   ],
   requiresRevisionCheck: true,
   requiresAdministrator: true,

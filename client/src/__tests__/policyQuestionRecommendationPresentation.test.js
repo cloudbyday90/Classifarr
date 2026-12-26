@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { heldTitle } from './fixtures/heldPlacementQuestion'
 import { pendingReviewReference } from './fixtures/pendingReviewReference'
 
 import {
@@ -80,6 +81,33 @@ describe('policyQuestionRecommendationPresentation', () => {
     source.why_not_automatic = { reason_id: 'missing_identity_evidence', message: 'Review required.' }
     expect(leadingPolicyQuestionDestination(value)).toMatchObject({ library_id: 7, evidence_score: 37 })
     source.leading_destination.evidence_score = 38
+    expect(policyQuestionRecommendation(value)).toBeNull()
+  })
+  it('reads the library that a held title was meant for, which has no score', () => {
+    const { policy_question_answer: value } = heldTitle()
+    expect(policyQuestionRecommendation(value)).toMatchObject({ source: 'held_placement', policy_destination: null,
+      why_not_automatic: { reason_id: 'library_paused' } })
+    expect(leadingPolicyQuestionDestination(value)).toEqual({ library_id: 3, library_name: 'Invented Shelf 3' })
+    expect(policyQuestionRecommendation(heldTitle({ libraryId: 2, scored: true }).policy_question_answer)).toMatchObject({
+      leading_destination: { library_id: 2 }, policy_destination: { library_id: 1, evidence_score: 80 } })
+  })
+  it('reads that no library is recommended after a limit that could not be read', () => {
+    const { policy_question_answer: value } = heldTitle({ holdReason: 'hard_limit_unreadable', scored: true })
+    expect(policyQuestionRecommendation(value)).toMatchObject({ leading_destination: null, policy_destination: { library_id: 1 },
+      why_not_automatic: { reason_id: 'hard_limit_unreadable' } })
+    expect(leadingPolicyQuestionDestination(value)).toBeNull()
+  })
+  it.each([
+    ['another source', source => { source.source = 'another_source' }],
+    ['a library that is not offered', source => { source.leading_destination.library_id = 99 }],
+    ['no library', source => { source.leading_destination = null }],
+    ['another status', source => { source.status_id = 'manual_destination_selection_required' }],
+    ['the library that the policy leads with', source => { source.policy_destination = { ...source.leading_destination, evidence_score: 80 } }],
+    ['a wrong count', source => { source.alternative_candidate_count = 3 }],
+    ['an unknown field', source => { source.raw_model_text = 'Never render' }],
+  ])('rejects a held recommendation with %s', (_name, change) => {
+    const value = structuredClone(heldTitle().policy_question_answer)
+    change(value.recommendation)
     expect(policyQuestionRecommendation(value)).toBeNull()
   })
   it('uses the server candidate label and keeps a valid bounded leading destination', () => {

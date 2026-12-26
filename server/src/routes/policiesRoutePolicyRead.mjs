@@ -2,10 +2,23 @@ import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { sendData } from '../utils/responseHelpers.mjs';
 import { NotFoundError } from '../utils/appError.mjs';
 import { withPolicyIntentProjection } from '../services/policyIntentMapper.mjs';
+import { AutomaticThresholdUnknown, readAutomaticThresholdOverview } from '../services/automaticPlacementThreshold.mjs';
 import { attachActiveNativeIntentForPolicy } from '../services/policyNativePolicyReadService.mjs';
 import { annotatePresetAttachment } from './policiesRouteHelpers.mjs';
 
-export function registerPolicyReadRoutes(router, { db, normalizeSignalConfig, describePresetRuntimeSemantics }) {
+export function registerPolicyReadRoutes(router, { db, logger, normalizeSignalConfig, describePresetRuntimeSemantics }) {
+  /** Adds from which score each policy's library is placed without asking, or null when that could not be read. */
+  async function withAutomaticThresholds(policies) {
+    let overview = new Map();
+    try {
+      overview = await readAutomaticThresholdOverview(db, policies.map(policy => policy.library_id));
+    } catch (error) {
+      if (!(error instanceof AutomaticThresholdUnknown)) throw error;
+      logger.warn('The list of policies is shown without their thresholds for automatic placement', { error: error.message });
+    }
+    return policies.map(policy => ({ ...policy, automatic_threshold: overview.get(policy.library_id) ?? null }));
+  }
+
   function annotate(preset) {
     return annotatePresetAttachment(preset, normalizeSignalConfig, describePresetRuntimeSemantics);
   }
@@ -22,7 +35,7 @@ export function registerPolicyReadRoutes(router, { db, normalizeSignalConfig, de
       ORDER BY l.name, lp.priority DESC, lp.sort_order ASC
     `);
 
-    return sendData(res, result.rows);
+    return sendData(res, await withAutomaticThresholds(result.rows));
   }));
 
   router.get('/:id', asyncHandler(async (req, res) => {
@@ -61,6 +74,7 @@ export function registerPolicyReadRoutes(router, { db, normalizeSignalConfig, de
       policy,
     });
 
-    return sendData(res, withPolicyIntentProjection(policyWithNativeIntent));
+    const [described] = await withAutomaticThresholds([withPolicyIntentProjection(policyWithNativeIntent)]);
+    return sendData(res, described);
   }));
 }

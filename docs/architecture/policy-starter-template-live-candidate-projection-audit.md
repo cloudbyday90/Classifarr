@@ -1,6 +1,8 @@
 # Policy Starter-Template Live Candidate Projection Audit
 
-Status: implemented as Phase 3R.7.1.
+Status: implemented as Phase 3R.7.1. The template match described here was
+removed in December 2026, because it compared a library's name with template
+names; the audit of the response stays in place.
 
 ## Scope
 

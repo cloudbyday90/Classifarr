@@ -3,21 +3,19 @@ import { expect, test } from '@jest/globals';
 import { descriptionIsolationCode, descriptionIsolationDelay, markDescriptionInputFailure, planDescriptionBackfill } from '../../services/inventoryDescriptionIsolation.mjs';
 import { providerResponseError } from '../../services/providerResponseDiagnosis.mjs';
 
-test('fresh batches and oldest due retries share eight calls without starving either category', () => {
+test('fresh batches and oldest due retries take turns, so a run that stops early starves neither', () => {
   const pending = Array.from({ length: 100 }, (_, index) => String(index));
   const journal = new Map([['oldest', { due: true }], ['second', { due: true }], ['waiting', { due: false }]]);
   const plan = planDescriptionBackfill([...pending, ...journal.keys()], journal);
-  expect(plan).toHaveLength(8);
+  expect(plan.map(batch => batch.length)).toEqual([8, 1, 8, 8, 8, 1, 8, 8, 8, 8, 8, 8, 8, 8, 4]);
   expect(plan[1]).toEqual(['oldest']);
   expect(plan[5]).toEqual(['second']);
-  expect(plan.flat()).toHaveLength(50);
-  expect(plan.flat()).not.toContain('waiting');
-  expect(new Set(plan.flat()).size).toBe(50);
+  expect(plan.flat().filter(hash => !journal.has(hash))).toEqual(pending);
 });
 
 test('unused fresh slots serve due retries; no due work produces an empty plan', () => {
   const journal = new Map(Array.from({ length: 12 }, (_, index) => [String(index), { due: true }]));
-  expect(planDescriptionBackfill([...journal.keys()], journal)).toEqual([...journal.keys()].slice(0, 8).map(hash => [hash]));
+  expect(planDescriptionBackfill([...journal.keys()], journal)).toEqual([...journal.keys()].map(hash => [hash]));
   expect(planDescriptionBackfill(['waiting'], new Map([['waiting', { due: false }]]))).toEqual([]);
   expect(planDescriptionBackfill(['one'], new Map())).toEqual([['one']]);
 });
@@ -28,14 +26,14 @@ test('neighborhood priorities share fresh capacity without bypassing isolated re
   const journal = new Map([['oldest', { due: true }], ['second', { due: true }], ['waiting', { due: false }]]);
   const pending = [...ordinary, ...preferred, ...journal.keys()];
   const plan = planDescriptionBackfill(pending, journal, ['waiting', 'absent', ...preferred, preferred[0], 'second']);
-  expect(plan).toHaveLength(8);
-  expect(plan[0]).toEqual([...preferred.slice(0, 4), ...ordinary.slice(0, 4)]);
   expect(plan[1]).toEqual(['oldest']); expect(plan[5]).toEqual(['second']);
-  expect(plan.flat().filter(hash => hash.startsWith('ordinary-'))).toHaveLength(24);
-  expect(plan.flat().filter(hash => hash.startsWith('preferred-'))).toHaveLength(24);
-  expect(new Set(plan.flat()).size).toBe(50);
-  expect(plan.flat()).not.toContain('waiting'); expect(plan.flat()).not.toContain('absent');
-  expect(planDescriptionBackfill(preferred, new Map(), preferred).flat()).toEqual(preferred.slice(0, 64));
+  expect(plan[0]).toEqual([...preferred.slice(0, 4), ...ordinary.slice(0, 4)]);
+  for (const batch of plan.filter(entries => entries.length > 1)) {
+    expect(batch.filter(hash => hash.startsWith('ordinary-'))).toHaveLength(4);
+    expect(batch.filter(hash => hash.startsWith('preferred-'))).toHaveLength(4);
+  }
+  expect(plan.flat().toSorted()).toEqual([...ordinary, ...preferred, 'oldest', 'second'].toSorted());
+  expect(planDescriptionBackfill(preferred, new Map(), preferred).flat()).toEqual(preferred);
 });
 
 test.each(['transport', 'timeout', 'json', 'encoding', 'body_limit', 'http_auth', 'http_missing', 'http_busy', 'model'])('%s never identifies a bad individual description', code => {

@@ -97,7 +97,7 @@ describe('checked-in reference manifest', () => {
 
     test('records the program inventory and starts every entry in the legacy state', () => {
         expect(manifest.keys).toHaveLength(114);
-        expect(manifest.references.filter(reference => reference.constraint)).toHaveLength(166);
+        expect(manifest.references.filter(reference => reference.constraint)).toHaveLength(169);
         expect([...manifest.keys, ...manifest.references].every(entry => entry.state === 'legacy')).toBe(true);
         const pilot = manifest.keys.filter(key => key.phase === 1).map(key => key.table).sort();
         expect(pilot).toEqual(['app_log', 'error_log', 'rag_logs', 'task_queue_cleanup_history']);

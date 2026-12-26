@@ -172,6 +172,26 @@ test('real controls have names, native keyboard behavior and stable model types'
   expect(errors).toEqual([])
 })
 
+test('a switch keeps its shape at every width and is large enough to touch on a phone', async ({ page }) => {
+  // The first page of a run is slow while the development server prepares it.
+  test.setTimeout(90_000)
+  await page.goto('/browser-tests/fixtures/shared-form-controls.html')
+  const toggle = page.getByRole('switch', { name: 'Enabled', exact: true }), track = toggle.locator('> span')
+  await expect(toggle).toBeVisible()
+  for (const [viewport, height] of [[{ width: 1280, height: 900 }, 24], [{ width: 390, height: 844 }, 44]]) {
+    await page.setViewportSize(viewport)
+    expect(await toggle.boundingBox()).toMatchObject({ width: 44, height })
+    expect(await track.boundingBox()).toMatchObject({ width: 44, height: 24 })
+  }
+  // The edge of the button counts as well, not only the visible track.
+  await toggle.click({ position: { x: 22, y: 2 } })
+  await expect(toggle).toBeChecked()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  await expect(toggle).toBeFocused()
+  expect(await track.evaluate(element => globalThis.getComputedStyle(element).boxShadow)).toContain('rgb(59, 130, 246)')
+})
+
 test('native constraints and accessible error descriptions reach the input', async ({ page }) => {
   await page.goto('/browser-tests/fixtures/shared-form-controls.html')
   const priority = page.getByRole('spinbutton', { name: 'Priority', exact: true })

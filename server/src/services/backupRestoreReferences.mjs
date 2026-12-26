@@ -47,7 +47,7 @@ export function validateBackupRestoreReferences(data) {
   validateBackupEvidenceProvenance(data.classificationEvidence);
   const names = ['mediaServers', 'radarrConfigs', 'sonarrConfigs', 'libraries', 'libraryPolicies',
     'labelPresets', 'libraryLabels', 'autoLearnedPreferences', 'libraryArrMappings',
-    'policyIntents', 'policyIntentRoutingTargets'];
+    'policyIntents', 'policyIntentRoutingTargets', 'libraryTieRules'];
   const rows = new Map();
   const indexes = new Map();
   for (const name of names) {
@@ -110,6 +110,12 @@ export function validateBackupRestoreReferences(data) {
   each('libraryLabels', (row, field) => {
     reference('libraries', row.library_id, `${field}.library_id`);
     reference('labelPresets', row.label_preset_id, `${field}.label_preset_id`);
+  });
+  each('libraryTieRules', (row, field) => {
+    const [first, second, chosen] = ['first_library_id', 'second_library_id', 'chosen_library_id']
+      .map(column => reference('libraries', row[column], `${field}.${column}`));
+    if (first === second) throw invalidReference(`${field}.second_library_id`);
+    if (![first, second].includes(chosen)) throw invalidReference(`${field}.chosen_library_id`);
   });
   validateInitialEstablishmentArchive(data, {
     intentsById: indexes.get('policyIntents'),

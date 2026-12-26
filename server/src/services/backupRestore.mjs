@@ -36,7 +36,8 @@ import {
   restoreOmdbConfig,
   restoreWebhookConfig,
   restoreSettings,
-  restoreLibraryLabels
+  restoreLibraryLabels,
+  restoreLibraryTieRules
 } from './backupRestoreTables.mjs';
 
 const logger = createLogger('BackupRestore');
@@ -122,6 +123,7 @@ export async function clearExistingConfig(client) {
   await client.query('DELETE FROM path_mappings');
   await client.query('DELETE FROM label_presets');
   await client.query('DELETE FROM library_arr_mappings');
+  await client.query('DELETE FROM library_tie_rules');
   // Successful classification history is not part of a configuration backup.
   // Retain completed AND routed destinations: deleting a routed library otherwise
   // silently nulls its historical identity through the foreign key.
@@ -229,6 +231,7 @@ export async function restoreAllTables(client, backupData, mode, { createSystemA
   await restoreWebhookConfig(client, backupData.data.webhookConfig);
   await restoreSettings(client, backupData.data.settings);
   await restoreLibraryLabels(client, backupData.data.libraryLabels, libraryIdMap, labelIdMap);
+  await restoreLibraryTieRules(client, backupData.data.libraryTieRules, libraryIdMap);
 
   let newApiKey = null;
   if (createSystemApiKey) {

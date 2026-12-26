@@ -19,7 +19,7 @@ test.each(['native_intent', 'compatibility_bridge'])('%s automatic construction 
   jest.spyOn(policyEngine, 'evaluateItem').mockResolvedValue(value.result);
   const stage = await runPolicyRecheckStage(value.ctx), candidate = stage.pass2Candidate;
   expect(stage.policyGate.shouldAdopt).toBe(true);
-  expect(candidate).toMatchObject({ method: 'policy_auto', confidence: 98, ai_advisory: null, candidate_bound_verification: null });
+  expect(candidate).toMatchObject({ method: 'policy_auto', confidence: 90, ai_advisory: null, candidate_bound_verification: null });
   expect(candidate.signalContext).toEqual({ ranked: value.result.ranked, confidence: 90, suggestedLibrary: value.libraries[0] });
   expect(Object.isFrozen(candidate.signalContext)).toBe(true);
   expect(candidate.signalContext.ranked).toBe(value.result.ranked);

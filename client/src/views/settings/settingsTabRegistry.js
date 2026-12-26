@@ -23,6 +23,7 @@ import Backup from './Backup.vue'
 import Confidence from './Confidence.vue'
 import Discord from './Discord.vue'
 import General from './General.vue'
+import Libraries from './Libraries.vue'
 import Logs from './Logs.vue'
 import MediaServer from './MediaServer.vue'
 import OMDb from './OMDb.vue'
@@ -74,6 +75,7 @@ export const settingsGroups = [
     tabs: [
       { id: 'ai', label: 'AI', icon: '🤖', component: AI },
       { id: 'confidence', label: 'Confidence', icon: '📊', component: Confidence },
+      { id: 'libraries', label: 'Libraries', icon: '📚', component: Libraries },
       { id: 'rag', label: 'RAG & Embeddings', icon: '🧠', component: RAGSettings },
     ],
   },

@@ -12,6 +12,10 @@ const state = vi.hoisted(() => ({
   getPolicyOperatorWorkflow: vi.fn(),
   preparePolicyAuthoringProposal: vi.fn(),
   admitPolicyAuthoringProposal: vi.fn(),
+  getPolicies: vi.fn(),
+  updatePolicy: vi.fn(),
+  changePolicyAutomaticThreshold: vi.fn(),
+  getUserProfile: vi.fn(),
   route: null,
   router: null,
 }))
@@ -22,7 +26,11 @@ vi.mock('@/api/policiesApi', () => ({
   getPolicyOperatorWorkflow: state.getPolicyOperatorWorkflow,
   preparePolicyAuthoringProposal: state.preparePolicyAuthoringProposal,
   admitPolicyAuthoringProposal: state.admitPolicyAuthoringProposal,
+  getPolicies: state.getPolicies,
+  updatePolicy: state.updatePolicy,
+  changePolicyAutomaticThreshold: state.changePolicyAutomaticThreshold,
 }))
+vi.mock('@/api/userApi', () => ({ getUserProfile: state.getUserProfile }))
 vi.mock('vue-router', async () => {
   const { reactive } = await import('vue')
   const route = reactive({ query: {} })
@@ -142,6 +150,8 @@ describe('PolicyList.vue', () => {
           statusId: 'existing_native_policy',
         })
     ))
+    state.getPolicies.mockResolvedValue([])
+    state.getUserProfile.mockResolvedValue({ role: 'admin' })
     state.getPolicyOperatorWorkflow.mockRejectedValue(new Error('workflow display is optional'))
     state.preparePolicyAuthoringProposal.mockResolvedValue({ data: buildPreparedProposal() })
     state.admitPolicyAuthoringProposal.mockResolvedValue({
@@ -168,6 +178,64 @@ describe('PolicyList.vue', () => {
       'Review destination proposal',
     ])
     expect(wrapper.text()).not.toContain('Native intent status')
+  })
+
+  describe('from which score each library is placed without asking', () => {
+    const policy = (id, libraryId, threshold) => ({ id, library_id: libraryId,
+      automatic_threshold: { policy: 80, settings: 85, automatic: 85, confirmation: 60, revision: null, ...threshold } })
+    const card = libraryId => mountedView.get(`#policy-authoring-lifecycle-${libraryId}`)
+    const change = async (libraryId, value) => {
+      await card(libraryId).findAll('button').find(button => button.text() === 'Change').trigger('click')
+      await card(libraryId).get('input').setValue(value)
+      await card(libraryId).get('form').trigger('submit')
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      state.getPolicies.mockResolvedValue([policy(3, 7), policy(4, 8, { policy: 90, automatic: 90, revision: 6 })])
+      state.updatePolicy.mockResolvedValue({})
+      state.changePolicyAutomaticThreshold.mockResolvedValue({})
+    })
+
+    it('is shown and changed at the library, for each kind of policy in its own way', async () => {
+      mountedView = await mountView()
+      expect(card(7).text()).toContain('Places without asking from: 80%')
+      expect(card(7).text()).toContain('Settings asks for 85%, so 85% counts.')
+      expect(card(8).text()).toContain('Places without asking from: 90%')
+      expect(card(8).text()).not.toContain('Settings asks')
+
+      state.getPolicies.mockResolvedValue([policy(3, 7, { policy: 95, automatic: 95 }), policy(4, 8, { policy: 70, revision: 7 })])
+      await change(7, '95')
+      expect(state.updatePolicy.mock.calls).toEqual([[3, { auto_classify_threshold: 95 }]])
+      expect(card(7).text()).toContain('Places without asking from: 95%')
+      await change(8, '75')
+      expect(state.changePolicyAutomaticThreshold).toHaveBeenCalledWith(4, 7, 75, { idempotencyKey: expect.any(String) })
+      expect(state.getPolicies).toHaveBeenCalledTimes(3)
+    })
+
+    it('is only shown to an account that is not an administrator', async () => {
+      state.getUserProfile.mockResolvedValue({ role: 'user' })
+      mountedView = await mountView()
+      expect(card(7).text()).toContain('Places without asking from: 80%')
+      expect(mountedView.findAll('button').map(button => button.text())).not.toContain('Change')
+    })
+
+    it('is left to the server when the account cannot be read', async () => {
+      state.getUserProfile.mockRejectedValue(new Error('invented outage'))
+      mountedView = await mountView()
+      expect(card(7).text()).toContain('Change')
+    })
+
+    it('is missing, not invented, when it cannot be loaded, and can be loaded again', async () => {
+      state.getPolicies.mockRejectedValueOnce(new Error('invented outage'))
+      mountedView = await mountView()
+      expect(mountedView.text()).toContain('could not load from which score each library is placed')
+      expect(mountedView.text()).not.toContain('Places without asking from')
+      await mountedView.findAll('button').find(button => button.text() === 'Try again').trigger('click')
+      await flushPromises()
+      expect(card(7).text()).toContain('Places without asking from: 80%')
+      expect(mountedView.text()).not.toContain('could not load from which score')
+    })
   })
 
   it('uses a durable selected-library route for the eligible proposal hand-off and restores focus on return', async () => {

@@ -15,8 +15,3 @@ async function readHasProvider(database) {
 export async function isAiProviderAbsent(database = db) {
   try { return !(await readHasProvider(database)); } catch { return false; }
 }
-
-/** Whether a provider is certainly set up. A configuration that cannot be read never counts as a provider either. */
-export async function isAiProviderConfigured(database = db) {
-  try { return await readHasProvider(database); } catch { return false; }
-}

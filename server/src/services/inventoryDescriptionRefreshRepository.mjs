@@ -1,9 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { buildInventoryDescriptionCorpusSql, prepareInventoryDescriptionCorpus } from './inventoryDescriptionCorpus.mjs';
-import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS } from './sourceConflictAuthorityGuard.mjs';
+import { buildInventoryDescriptionCorpusSql, prepareWholeInventoryDescriptionCorpus,
+  readInventoryDescriptionCorpusRows } from './inventoryDescriptionCorpus.mjs';
 import { observeDescriptionDatabaseOperation } from './inventoryDescriptionRefreshObservation.mjs';
 
+/** The corpus in one statement, as the corpus profile study measures it. The refresh reads the same rows in pages. */
 export const INVENTORY_DESCRIPTION_REFRESH_CORPUS_SQL = buildInventoryDescriptionCorpusSql({ includeSourceItems: true });
+export const INVENTORY_DESCRIPTION_REFRESH_PAGE_SQL = buildInventoryDescriptionCorpusSql({ includeSourceItems: true, pageScoped: true });
 
 export const INVENTORY_DESCRIPTION_REFRESH_STATE_SQL = `
   SELECT rag_enabled, embedding_provider_mode, primary_provider, embedding_model,
@@ -20,23 +22,34 @@ export const INVENTORY_DESCRIPTION_REFRESH_STATE_SQL = `
   FROM ai_provider_config WHERE id=1
 `;
 
-export function createInventoryDescriptionRefreshRepository({ withTransaction }) {
+export function createInventoryDescriptionRefreshRepository({ withTransaction, pool }) {
   // SET LOCAL never changes settings for other pooled connections or request paths.
   const query = (sql, parameters = []) => observeDescriptionDatabaseOperation(() => withTransaction(async client => {
     await client.query("SET LOCAL statement_timeout = '15s'");
     await client.query("SET LOCAL lock_timeout = '2s'");
     return client.query(sql, parameters);
   }));
+  /** Several statements that must see the same state, as one statement would. */
+  const readTogether = callback => observeDescriptionDatabaseOperation(() => withTransaction(async client => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await client.query("SET LOCAL statement_timeout = '15s'");
+    await client.query("SET LOCAL lock_timeout = '2s'");
+    await client.query("SET LOCAL transaction_timeout = '60s'");
+    return callback((sql, parameters = []) => client.query(sql, parameters));
+  }));
   return {
+    connectionLimit: pool?.options?.max,
     query,
+    readTogether,
     async readState() {
       const { rows } = await query(INVENTORY_DESCRIPTION_REFRESH_STATE_SQL);
       return rows[0] ?? null;
     },
-    async readCorpus() {
-      // A single statement snapshot; no historic comparison sampler or inference.
-      const { rows } = await query(INVENTORY_DESCRIPTION_REFRESH_CORPUS_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS]);
-      return prepareInventoryDescriptionCorpus(rows, { includeSourceItems: true });
+    async readCorpus({ signal } = {}) {
+      // One snapshot; no historic comparison sampler or inference.
+      const rows = await readTogether(read => readInventoryDescriptionCorpusRows(read,
+        { sql: INVENTORY_DESCRIPTION_REFRESH_PAGE_SQL, signal }));
+      return prepareWholeInventoryDescriptionCorpus(rows, { includeSourceItems: true, signal });
     },
   };
 }

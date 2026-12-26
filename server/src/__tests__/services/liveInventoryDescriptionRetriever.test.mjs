@@ -208,6 +208,8 @@ test('provider projection caps and allowlists untrusted descriptions', () => {
   expect(projectLiveInventoryDescriptionEvidence({ statusId: 'bad', eligible: -1, indexed: Infinity,
     items: [{ description: 'text', similarity: NaN }, { description: null, similarity: 1 }] }, true))
     .toEqual({ statusId: 'unavailable', eligible: 0, indexed: 0, items: [] });
+  expect(projectLiveInventoryDescriptionEvidence({ statusId: 'partial', eligible: 50_000, indexed: 48_000 }))
+    .toEqual({ statusId: 'partial', eligible: 50_000, indexed: 48_000 });
   expect(projectLiveInventoryDescriptionEvidence(null)).toBeNull();
 });
 

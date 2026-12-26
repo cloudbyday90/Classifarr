@@ -42,6 +42,7 @@ describe('initializeServices', () => {
   let providerLock;
   let backfillOrchestrator;
   let startContentsRequestScoring;
+  const scoring = { stopReading() {} };
   beforeEach(() => {
     jest.resetAllMocks();
     startupService = {
@@ -118,7 +119,7 @@ describe('initializeServices', () => {
       init: jest.fn().mockResolvedValue(),
     };
 
-    startContentsRequestScoring = jest.fn();
+    startContentsRequestScoring = jest.fn(() => scoring);
 
   });
 
@@ -149,6 +150,7 @@ describe('initializeServices', () => {
     expect(schedulerService.init).toHaveBeenCalled();
     expect(schedulerService.startNativeIntentReconciliation).toHaveBeenCalledTimes(1);
     expect(startContentsRequestScoring).toHaveBeenCalledWith({ database });
+    expect(schedulerService.libraryContentsScoring).toBe(scoring);
     expect(startContentsRequestScoring.mock.invocationCallOrder[0]).toBeLessThan(queueService.startWorker.mock.invocationCallOrder[0]);
     expect(schedulerService.startPolicyProfileRefreshOutboxWorker).toHaveBeenCalledTimes(1);
     expect(libraryProfileService.generateAllProfiles).not.toHaveBeenCalled();

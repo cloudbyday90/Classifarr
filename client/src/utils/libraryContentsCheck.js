@@ -7,7 +7,7 @@ const RELIABLE_SHARE = 0.95
 const ENOUGH_CHANGES = 10
 const NAMES_SHOWN = 2
 
-const MEDIA_TYPES = Object.freeze({
+export const MEDIA_TYPES = Object.freeze({
   movie: { title: 'Movies', library: 'movie library', titles: 'movies' },
   tv: { title: 'TV shows', library: 'TV library', titles: 'TV shows' },
 })
@@ -74,13 +74,21 @@ export function readLibraryContentsCheck(value) {
   const mediaTypes = value.mediaTypes.filter(entry => known(MEDIA_TYPES, entry?.mediaType) &&
     isList(entry.libraries, library => Number.isInteger(library?.id) && typeof library.name === 'string'))
   if (mediaTypes.length === 0) return null
-  return { mediaTypes: mediaTypes.map(entry => ({ ...entry, report: isReport(entry.report) ? entry.report : null })) }
+  const { similarTitleData } = value
+  return { mediaTypes: mediaTypes.map(entry => ({ ...entry, report: isReport(entry.report) ? entry.report : null })),
+    similarTitleData: isPart(similarTitleData?.prepared, similarTitleData?.total) ? similarTitleData : null }
+}
+
+/** How far the data for finding similar titles is, or null when that was not counted yet or there is nothing to prepare. */
+export function describeSimilarTitleData(check) {
+  const { prepared, total } = check?.similarTitleData ?? {}
+  return total > 0 ? `Similar-title data: ${count(prepared)} of ${count(total)} descriptions prepared` : null
 }
 
 /** A test is running or about to, so the result can change soon. */
 export const isTestPending = check => Boolean(check?.mediaTypes.some(({ status }) => ['running', 'waiting'].includes(status)))
 
-const count = value => value.toLocaleString()
+export const count = value => value.toLocaleString()
 
 /** Never 100% when something was wrong, and never 0% when something was right. */
 function percent(share) {
@@ -101,14 +109,15 @@ function describeState({ status, reason, progress, report }) {
 
 const onlyLibrary = mediaType => `The only ${MEDIA_TYPES[mediaType].library}, so there is nothing to tell apart`
 
-function joinNames(names) {
+/** Not more than two names, because an installation can have many libraries. */
+export function joinNames(names) {
   const more = names.length - NAMES_SHOWN
   if (more > 0) return `${names.slice(0, NAMES_SHOWN).join(', ')} and ${count(more)} more`
   return names.join(' and ')
 }
 
 function describeReliability({ status, titles, agreed }) {
-  if (status === 'verified') return "Reliable enough for automatic placement, but that isn't available yet"
+  if (status === 'verified') return 'Reliable enough for automatic placement'
   if (status === 'too_few_titles') return `Not enough clear results yet (${count(titles)} of ${ENOUGH_TITLES})`
   if (status !== 'not_reliable' || titles === 0) return NO_RESULT
   const result = `${percent(agreed / titles)} of ${count(titles)} titles`
@@ -194,17 +203,24 @@ function describeAnswers({ status, kinds = {} } = {}) {
   })
 }
 
+/** The same as for one library, but a running test stands on its own here. */
+function describeTest(entry) {
+  const { status, progress } = entry
+  return status === 'running' && isPart(progress?.tested, progress?.total)
+    ? `Testing: ${count(progress.tested)} of ${count(progress.total)} titles` : describeState(entry)
+}
+
 /** Everything the summary shows about one media type. */
 export function describeMediaType(entry) {
   const { mediaType, libraries, report } = entry
   const { title } = MEDIA_TYPES[mediaType]
   const base = { mediaType, title, testedAt: null, confirmedAt: null, tables: [], facts: [] }
   if (libraries.length === 1) return { ...base, state: onlyLibrary(mediaType) }
-  if (!report || report.contents.titles === 0) return { ...base, state: describeState(entry) ?? NO_RESULT }
+  if (!report || report.contents.titles === 0) return { ...base, state: describeTest(entry) ?? NO_RESULT }
 
   const { currentScoring } = report, isCompared = currentScoring?.status === 'compared'
   return {
-    ...base, state: describeState(entry), testedAt: entry.testedAt,
+    ...base, state: describeTest(entry), testedAt: entry.testedAt,
     // Nothing was tested again when nothing had changed. Without this, an old date would look like a problem.
     confirmedAt: Date.parse(entry.confirmedAt) - Date.parse(entry.testedAt) > 60_000 ? entry.confirmedAt : null,
     tables: [describeAllTitles(report, new Map(libraries.map(({ id, name }) => [id, name]))),

@@ -36,7 +36,6 @@ const metadata = {
 function createRoutingService() {
   return new ClassificationService({
     createLogger: () => ({ debug: jest.fn() }),
-    normalizePolicyDecisionThresholds: () => ({ autoClassifyThreshold: 85 }),
   });
 }
 
@@ -86,10 +85,7 @@ function createPolicyPath({ aiClassify, policyResult = createPromptPolicyResult(
 }
 
 function routeDecision(result) {
-  return createRoutingService().buildAutoRouteDecision({
-    result,
-    policyAutoThreshold: 85,
-  });
+  return createRoutingService().buildAutoRouteDecision({ result });
 }
 
 describe('provider failure and recovery acceptance', () => {

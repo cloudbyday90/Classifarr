@@ -14,6 +14,7 @@ import {
   requiresLegacyPolicyPresetsForRuntime,
   withPolicyEngineRuntimeAuthority,
 } from '../../services/policyEngineRuntimeAuthority.mjs';
+import { evaluateNativePolicyIntent } from '../../services/policyNativeIntentRuntimeEvaluator.mjs';
 
 function nativePolicy(overrides = {}) {
   return {
@@ -75,6 +76,23 @@ describe('policyEngineRuntimeAuthority', () => {
       dependsOnCustomSignals: false,
       validationOk: true,
     }));
+  });
+
+  test('gives the same settings and the same evaluation whatever the stored AI validation option says', () => {
+    const outcome = option => {
+      const stored = nativePolicy({ require_ai_validation: option });
+      stored.native_intent.contract.review_behavior.require_ai_validation = option;
+      const policy = withPolicyEngineRuntimeAuthority(stored);
+      const { auto_classify_threshold, prompt_threshold, trust_patterns, trust_rag, trust_history, combination_mode } = policy;
+      return {
+        settings: { auto_classify_threshold, prompt_threshold, trust_patterns, trust_rag, trust_history, combination_mode },
+        evaluation: evaluateNativePolicyIntent(policy, { media_type: 'movie', tmdb_id: 42, genres: ['Animation'] }),
+      };
+    };
+
+    expect(outcome(true).evaluation.eligible).toBe(true);
+    expect(outcome(false)).toEqual(outcome(true));
+    expect(outcome(undefined)).toEqual(outcome(true));
   });
 
   test('keeps an authority conflict native and never resumes legacy preset scoring', () => {

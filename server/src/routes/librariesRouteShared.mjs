@@ -18,7 +18,6 @@
 
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 import { registerArrConfigRoutes } from './librariesRouteArrConfig.mjs';
-import { registerRuleSuggestionRoutes } from './librariesRouteRuleSuggestions.mjs';
 import { registerPatternRoutes } from './librariesRoutePatterns.mjs';
 import { registerCrudRoutes } from './librariesRouteCrud.mjs';
 import { registerOverlapRoutes } from './librariesRouteOverlap.mjs';
@@ -36,6 +35,8 @@ import { registerSafeguardRepairRoutes } from './librariesRouteSafeguardRepair.m
 import { registerMigrationDiagnosticRoutes } from './librariesRouteMigrationDiagnostics.mjs';
 import { registerLegacyRetryRoutes } from './librariesRouteLegacyRetries.mjs';
 import { registerPlacementPauseRoutes } from './librariesRoutePlacementPause.mjs';
+import { registerContentsPlacementRoutes } from './librariesRouteContentsPlacement.mjs';
+import { registerTieRuleRoutes } from './librariesRouteTieRules.mjs';
 import { NotFoundError, ValidationError } from '../utils/appError.mjs';
 
 function parseProfileLibraryId(value) {
@@ -60,15 +61,12 @@ export function createLibrariesRouter({
   db,
   radarrService,
   sonarrService,
-  ollamaService,
   mediaPatternAnalyzer,
   libraryProfileService,
   createLogger,
-  normalizeMetadataListLower,
   authenticateTokenOrApiKey,
   requireReadWrite,
   mediaSyncService,
-  metadataEnrichment,
 }) {
   const router = express.Router();
   const logger = createLogger('libraries');
@@ -88,6 +86,8 @@ export function createLibrariesRouter({
   registerMigrationDiagnosticRoutes(router, { db });
   registerLegacyRetryRoutes(router, { db });
   registerPlacementPauseRoutes(router, { db, logger });
+  registerContentsPlacementRoutes(router, { db, logger });
+  registerTieRuleRoutes(router, { db, logger });
 
   registerCrudRoutes(router, { db });
 
@@ -96,8 +96,6 @@ export function createLibrariesRouter({
   registerLabelRoutes(router, { db, requireReadWrite });
 
   registerRulesRoutes(router, { db, mediaSyncService, requireReadWrite, logger });
-
-  registerRuleSuggestionRoutes(router, { db, ollamaService, normalizeMetadataListLower, requireReadWrite, metadataEnrichment, logger });
 
   registerPatternRoutes(router, { db, mediaPatternAnalyzer, requireReadWrite, logger });
 

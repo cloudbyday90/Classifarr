@@ -23,6 +23,9 @@ export function placementQuestionReason(item) {
   return reason?.version === REASON_VERSION && reason.headline ? reason : null
 }
 
+/** Two libraries whose contents don't tell them apart. A rule can answer such a question from then on. */
+export const isAboutLibrariesAlike = item => placementQuestionReason(item)?.reason === 'not_separable'
+
 /** What speaks for and against each library, in the order of the server. Libraries never change places here. */
 export function placementComparison(reason, labels) {
   const candidates = Array.isArray(reason?.candidates) ? reason.candidates : []

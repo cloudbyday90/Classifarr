@@ -9,7 +9,6 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
-import { normalizeMetadataListLower } from '../utils/metadataNormalization.mjs';
 import { createMockModule, createNamedMockModule } from './helpers/mockFactory.mjs';
 import { errorHandler } from '../middleware/errorHandler.mjs';
 
@@ -44,10 +43,6 @@ const mockMediaSyncService = {
 
 const mockClassificationService = {};
 
-const mockOllamaService = {
-  generate: jest.fn()
-};
-
 const mockMediaPatternAnalyzer = {
   analyzeGroup: jest.fn(),
   analyzeLibrary: jest.fn()
@@ -81,8 +76,6 @@ jest.unstable_mockModule('../services/mediaSync.mjs', () => createNamedMockModul
 
 jest.unstable_mockModule('../services/classification.mjs', () => createNamedMockModule('classificationService', mockClassificationService));
 
-jest.unstable_mockModule('../services/ollama.mjs', () => createNamedMockModule('ollamaService', mockOllamaService));
-
 jest.unstable_mockModule('../services/mediaPatternAnalyzer.mjs', () => createNamedMockModule('mediaPatternAnalyzer', mockMediaPatternAnalyzer));
 
 jest.unstable_mockModule('../services/libraryProfileService.mjs', () => createNamedMockModule('libraryProfileService', mockLibraryProfileService));
@@ -93,14 +86,12 @@ const db = mockDb;
 const radarrService = mockRadarrService;
 const sonarrService = mockSonarrService;
 const mediaSyncService = mockMediaSyncService;
-const ollamaService = mockOllamaService;
 const mediaPatternAnalyzer = mockMediaPatternAnalyzer;
 const libraryProfileService = mockLibraryProfileService;
 const { createLogger } = mockLogger;
 const { authenticateTokenOrApiKey, requireReadWrite } = mockApiKeyAuth;
 const { LibraryNotFoundError } = await import('../utils/errors.mjs');
 const { createLibrariesRouter } = await import('../routes/librariesRouteShared.mjs');
-const metadataEnrichment = await import('../utils/metadataEnrichment.mjs');
 
 describe('Libraries routes coverage', () => {
   let app;
@@ -117,15 +108,12 @@ describe('Libraries routes coverage', () => {
       db,
       radarrService,
       sonarrService,
-      ollamaService,
       mediaPatternAnalyzer,
       libraryProfileService,
       createLogger,
-      normalizeMetadataListLower,
       authenticateTokenOrApiKey,
       requireReadWrite,
       mediaSyncService,
-      metadataEnrichment,
     }));
     app.use(errorHandler);
 
@@ -413,16 +401,6 @@ describe('Libraries routes coverage', () => {
       expect(res.body.id).toBe(31);
     });
 
-    test('GET /rules/debug-insert returns inserted row', async () => {
-      db.query.mockResolvedValueOnce({ rows: [{ id: 99, value: 'debug_test' }] });
-
-      const res = await request(app)
-        .get('/api/libraries/4/rules/debug-insert')
-        .expect(200);
-
-      expect(res.body.id).toBe(99);
-    });
-
     test('PUT /rules/:ruleId returns 404 for missing rule', async () => {
       db.query.mockResolvedValueOnce({ rows: [] });
 
@@ -462,138 +440,16 @@ describe('Libraries routes coverage', () => {
     });
   });
 
-  test('GET /api/libraries/:id/rules/suggest builds heuristic suggestions', async () => {
-    db.query
-      .mockResolvedValueOnce({
-        rows: [{
-          ratings: ['PG', 'G'],
-          genres: ['Animation', 'Family', 'Comedy'],
-          languages: ['ja'],
-          total_items: '10'
-        }]
-      })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ holiday_count: '4', hallmark_count: '0', total: '10' }]
-      })
-      .mockResolvedValueOnce({ rows: [{ name: 'Anime Kids' }] });
+  test.each([
+    ['get', '/api/libraries/4/rules/suggest'],
+    ['get', '/api/libraries/4/rules/smart-suggest'],
+    ['post', '/api/libraries/4/rules/auto-generate'],
+    ['post', '/api/libraries/auto-generate-all'],
+    ['get', '/api/libraries/4/rules/debug-insert'],
+  ])('%s %s is gone and touches no data', async (method, path) => {
+    await request(app)[method](path).expect(404);
 
-    const res = await request(app)
-      .get('/api/libraries/4/rules/suggest')
-      .expect(200);
-
-    expect(res.body.totalItems).toBe(10);
-    expect(res.body.suggestions).toContainEqual(expect.objectContaining({
-      rule_type: 'keyword', description: 'Holiday content (4 of 10 titles)',
-    }));
-    // The titles are not searched again: the count reads the stored categories.
-    const [countSql] = db.query.mock.calls[2];
-    expect(countSql).toContain("metadata->'content_categories'->'types' ? 'holiday'");
-    expect(countSql).not.toMatch(/christmas|xmas/i);
-  });
-
-  describe('GET /api/libraries/:id/rules/smart-suggest', () => {
-    test('returns 404 if library does not exist', async () => {
-      db.query.mockResolvedValueOnce({ rows: [] });
-
-      await request(app)
-        .get('/api/libraries/4/rules/smart-suggest')
-        .expect(404);
-    });
-
-    test('returns llm suggestions and filters content_type condition', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [{ id: 4, name: 'Anime Family', media_type: 'movie' }] })
-        .mockResolvedValueOnce({ rows: [{ content_type: 'anime', count: '9' }] })
-        .mockResolvedValueOnce({ rows: [{ genre: 'Animation', count: '10' }] })
-        .mockResolvedValueOnce({ rows: [{ content_rating: 'PG', count: '8' }] })
-        .mockResolvedValueOnce({ rows: [{ language: 'ja', count: '9' }] })
-        .mockResolvedValueOnce({ rows: [{ keyword: 'family', count: '8' }] })
-        .mockResolvedValueOnce({
-          rows: [{ total: '10', analyzed: '9', tavily_enriched: '5', last_item_added: '2026-02-18T00:00:00Z' }]
-        })
-        .mockResolvedValueOnce({ rows: [{ last_analyzed: '2026-02-17T00:00:00Z', pending_count: 1 }] })
-        .mockResolvedValueOnce({ rows: [{ advisory_insight: 'Good for families', imdb_insight: null, anime_insight: null }] })
-        .mockResolvedValueOnce({ rows: [{ name: 'Existing Rule', conditions: [{ field: 'genre', value: 'Drama' }] }] })
-        .mockResolvedValueOnce({ rows: [{ model: 'llama3', temperature: '0.2', is_active: true }] });
-
-      ollamaService.generate.mockResolvedValueOnce(
-        '{"suggestions":[{"name":"Anime focus","conditions":[{"field":"content_type","operator":"equals","value":"anime"},{"field":"genre","operator":"contains","value":"Animation"}],"confidence":92,"reasoning":"Dominant anime profile"}]}'
-      );
-
-      const res = await request(app)
-        .get('/api/libraries/4/rules/smart-suggest')
-        .expect(200);
-
-      expect(res.body.source).toBe('llm');
-      expect(res.body.suggestions).toHaveLength(1);
-      expect(res.body.suggestions[0].conditions.every((c) => c.field !== 'content_type')).toBe(true);
-      expect(res.body.hasNewData).toBe(true);
-    });
-
-    test('falls back to data-analysis when no active ollama config', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [{ id: 4, name: 'Kids Anime', media_type: 'movie' }] })
-        .mockResolvedValueOnce({ rows: [{ content_type: 'anime', count: '10' }] })
-        .mockResolvedValueOnce({ rows: [{ genre: 'Animation', count: '10' }] })
-        .mockResolvedValueOnce({ rows: [{ content_rating: 'G', count: '8' }] })
-        .mockResolvedValueOnce({ rows: [{ language: 'ja', count: '10' }] })
-        .mockResolvedValueOnce({ rows: [{ keyword: 'anime', count: '8' }] })
-        .mockResolvedValueOnce({
-          rows: [{ total: '10', analyzed: '10', tavily_enriched: '2', last_item_added: '2026-02-18T00:00:00Z' }]
-        })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] });
-
-      const res = await request(app)
-        .get('/api/libraries/4/rules/smart-suggest')
-        .expect(200);
-
-      expect(res.body.source).toBe('data-analysis');
-      expect(res.body.suggestions.length).toBeGreaterThan(0);
-    });
-  });
-
-  describe('auto-generate rule endpoints', () => {
-    test('POST /:id/rules/auto-generate returns 404 when library missing', async () => {
-      db.query.mockResolvedValueOnce({ rows: [] });
-
-      await request(app)
-        .post('/api/libraries/9/rules/auto-generate')
-        .expect(404);
-    });
-
-    test('POST /:id/rules/auto-generate inserts inferred rules', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [{ id: 9, name: 'Kids Anime Christmas' }] })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValue({ rows: [] });
-
-      const res = await request(app)
-        .post('/api/libraries/9/rules/auto-generate')
-        .expect(200);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.rulesCreated).toBeGreaterThan(0);
-      expect(res.body.rules.length).toBeGreaterThan(0);
-    });
-
-    test('POST /auto-generate-all processes active libraries', async () => {
-      db.query
-        .mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 2 }] })
-        .mockResolvedValueOnce({ rows: [{ count: '0' }] })
-        .mockResolvedValueOnce({ rows: [{ id: 1, name: 'Family Movies' }] })
-        .mockResolvedValue({ rows: [{ count: '1' }] });
-
-      const res = await request(app)
-        .post('/api/libraries/auto-generate-all')
-        .expect(200);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.totalRulesCreated).toBeGreaterThanOrEqual(0);
-    });
+    expect(db.query).not.toHaveBeenCalled();
   });
 
   describe('pattern and profile helper endpoints', () => {

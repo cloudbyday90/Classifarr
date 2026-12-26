@@ -20,6 +20,7 @@ const { aiRouterService } = await import('../../services/aiRouter.mjs');
 const { clarificationService } = await import('../../services/clarificationService.mjs');
 const { classificationService } = await import('../../services/classification.mjs');
 const { policyEngine } = await import('../../services/policyEngine.mjs');
+const { readAutomaticThresholdDetails } = await import('../../services/automaticPlacementThreshold.mjs');
 const { applyPolicyManualCorrectionLifecycle } = await import('../../services/policyManualCorrectionExecutionLifecycle.mjs');
 const { QueueService } = await import('../../services/queueService.mjs');
 
@@ -30,7 +31,7 @@ const FINISHED = { status: 'completed', attempts: 0, error_message: null };
 const BELOW = 'The confidence for this title is below the threshold for automatic placement.';
 const UNKNOWN = 'Classifarr could not read the threshold for automatic placement.';
 
-let shelf, client, worker, running, confidences, nextTitle, whileProcessing;
+let shelf, client, worker, running, confidences, nextTitle;
 
 beforeAll(async () => {
   await db.query("INSERT INTO users (id, username, password_hash, role) VALUES (1, 'operator', 'invented', 'admin') ON CONFLICT DO NOTHING");
@@ -49,13 +50,10 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await configure(NO_PROVIDER);
-  [confidences, nextTitle, whileProcessing] = [new Map(), 0, async () => {}];
+  [confidences, nextTitle] = [new Map(), 0];
   jest.spyOn(classificationService, 'routeToArr').mockResolvedValue({ attempted: true, routed: true });
   // Everything but how well the rules match is real: the policies, their thresholds, the settings, the router and the queue.
-  jest.spyOn(policyEngine, 'scorePresets').mockImplementation(async (_presets, item) => {
-    await whileProcessing();
-    return confidences.get(Number(item.tmdb_id));
-  });
+  jest.spyOn(policyEngine, 'scorePresets').mockImplementation(async (_presets, item) => confidences.get(Number(item.tmdb_id)));
 });
 afterEach(async () => {
   worker?.stopWorker();
@@ -225,48 +223,45 @@ describe('titles that waited in the queue of an installation without an AI provi
   });
 });
 
-describe('titles in the queue of an installation with an AI provider', () => {
-  test('are placed by their policy alone, as before', async () => {
-    await configure(PROVIDER);
+test('titles in the queue of an installation with an AI provider need the same', async () => {
+  await configure(PROVIDER);
+  await savePolicy(80);
+  await saveSetting('90');
+  expect(await run(88, 91)).toMatchObject([asked, 'sent']);
+  await saveSetting(null);
+  expect(await run(91)).toMatchObject([notRead]);
+});
+
+describe.each([['with', PROVIDER], ['without', NO_PROVIDER]])('requests outside the queue of an installation %s an AI provider', (_name, provider) => {
+  const classify = async (confidence) => {
+    const title = titles[nextTitle++];
+    confidences.set(title.tmdbId, confidence);
+    const { routingOutcome, classification_id: id } = await classificationService.classify({ ...toRequestBody(title), keywords: ['invented marker'] });
+    const { rows: [row] } = await db.query('SELECT status, library_id, pending_reason FROM classification_history WHERE id = $1', [id]);
+    return { reason: routingOutcome.reason, sent: classificationService.routeToArr.mock.calls.length, ...row };
+  };
+
+  test('need the same', async () => {
+    await configure(provider);
     await savePolicy(80);
-    await saveSetting('95');
-    expect(await run(90, 81)).toEqual(['sent', 'sent']);
+    await saveSetting('90');
+    expect(await classify(88)).toEqual({ reason: 'below_automatic_threshold', sent: 0, status: 'awaiting_decision', library_id: null, pending_reason: BELOW });
+    expect(await classify(91)).toEqual({ reason: 'policy_auto', sent: 1, status: 'routed', library_id: shelf.libraryId, pending_reason: null });
     await saveSetting(null);
-    expect(await run(90)).toEqual(['sent']);
-  });
-
-  test.each([['removed', PROVIDER, NO_PROVIDER], ['added', NO_PROVIDER, PROVIDER]])(
-    'must also reach the threshold in Settings when the provider is %s meanwhile', async (_name, before, after) => {
-      await configure(before);
-      await savePolicy(80);
-      await saveSetting('95');
-      whileProcessing = () => configure(after);
-      expect(await run(90)).toMatchObject([asked]);
-    });
-
-  test('must also reach it when the configuration can no longer be read', async () => {
-    await configure(PROVIDER);
-    await savePolicy(80);
-    await saveSetting('95');
-    let isUnreadable = false;
-    whileProcessing = async () => {
-      if (!isUnreadable) await db.query('ALTER TABLE ai_provider_config RENAME TO ai_provider_config_unreadable');
-      isUnreadable = true;
-    };
-    try { expect(await run(90)).toMatchObject([asked]); } finally {
-      worker.stopWorker();
-      await running;
-      if (isUnreadable) await db.query('ALTER TABLE ai_provider_config_unreadable RENAME TO ai_provider_config');
-    }
+    expect(await classify(91)).toEqual({ reason: 'automatic_threshold_unknown', sent: 1, status: 'awaiting_decision', library_id: null, pending_reason: UNKNOWN });
   });
 });
 
-test('the same request outside the queue is placed by its policy alone, as before', async () => {
+test('a policy with a saved purpose is held to the threshold that the policy engine takes from it', async () => {
   await savePolicy(80);
-  await saveSetting('95');
-  const [title] = titles;
-  confidences.set(title.tmdbId, 90);
-  const { routingOutcome } = await classificationService.classify({ ...toRequestBody(title), keywords: ['invented marker'] });
-  expect(routingOutcome).toMatchObject({ shouldRoute: true, reason: 'policy_auto' });
-  expect(classificationService.routeToArr).toHaveBeenCalledTimes(1);
+  const read = async source => (await readAutomaticThresholdDetails(source, [shelf.libraryId])).get(shelf.libraryId);
+  expect(await read(db)).toEqual({ settings: 85, policy: 80, automatic: 85 });
+  await expect(db.withTransaction(async (transaction) => {
+    await transaction.query(`INSERT INTO policy_intents (policy_id, library_id, schema_version, intent_version, active, source, inference_state, review_behavior, validation_status)
+      VALUES ($1, $2, 1, 1, true, 'native_intent', 'inferred', '{"auto_classify_threshold":92,"prompt_threshold":60}', 'valid')`, [shelf.policyId, shelf.libraryId]);
+    expect(await read(transaction)).toEqual({ settings: 85, policy: 92, automatic: 92 });
+    await transaction.query('UPDATE policy_intents SET active = false WHERE policy_id = $1', [shelf.policyId]);
+    expect(await read(transaction)).toEqual({ settings: 85, policy: 80, automatic: 85 });
+    throw new Error('undo');
+  })).rejects.toThrow('undo');
 });

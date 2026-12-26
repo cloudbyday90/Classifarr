@@ -209,6 +209,7 @@ describe('QueueMutationService', () => {
                     keywords: [{ name: 'dream' }],
                     certification: 'PG-13',
                     original_language: 'en',
+                    request: { quality: '4k' },
                 }),
             }],
         });
@@ -226,6 +227,7 @@ describe('QueueMutationService', () => {
                 genres: ['Sci-Fi'],
                 keywords: ['dream'],
                 content_rating: 'PG-13',
+                request_quality: '4k',
                 tmdb_id: 27205,
                 media: { media_type: 'movie' },
             }),

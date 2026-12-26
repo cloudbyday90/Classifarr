@@ -9,6 +9,7 @@
 
  */
 
+import { parseFiniteThreshold } from '../utils/policyThresholds.mjs';
 import { normalizeDatabaseBigintId } from './databaseIntegerValues.mjs';
 import {
   POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS,
@@ -116,6 +117,24 @@ function buildReplayedResult({ receipt, policyId, actorId, expectedRevision }) {
     replayed: true,
     receiptVersion: receipt.receiptVersion,
   });
+}
+
+function readCommandValue(commands, commandId) {
+  return commands.find(command => command.commandId === commandId)?.values?.[0];
+}
+
+/** What the new version stores: everything the version before it had, except for what a command replaces. */
+function buildReviewBehavior(current, commands) {
+  const automaticThreshold = readCommandValue(commands, POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS.UPDATE_AUTOMATIC_THRESHOLD);
+  return automaticThreshold === undefined ? current : { ...current, auto_classify_threshold: automaticThreshold };
+}
+
+/** The threshold from which the policy asks for a confirmation, when it is above the new threshold for placing without asking. */
+function findConfirmationThresholdAbove({ commands, policy, activeIntent }) {
+  const automaticThreshold = readCommandValue(commands, POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS.UPDATE_AUTOMATIC_THRESHOLD);
+  const confirmationThreshold = parseFiniteThreshold(activeIntent.review_behavior?.prompt_threshold) ??
+    parseFiniteThreshold(policy.prompt_threshold);
+  return automaticThreshold < confirmationThreshold ? confirmationThreshold : null;
 }
 
 async function applyPolicyNativeIntentChange({
@@ -276,6 +295,18 @@ async function applyPolicyNativeIntentChange({
         });
       }
 
+      const confirmationThreshold = findConfirmationThresholdAbove({ commands: admission.admittedCommands, policy, activeIntent });
+      if (confirmationThreshold !== null) {
+        return buildPolicyNativeIntentChangeResult({
+          statusId: POLICY_NATIVE_INTENT_CHANGE_RESULT_STATUS_IDS.RETRYABLE,
+          policyId: normalizedPolicyId, actorId, expectedRevision, currentRevision: lockedRevision,
+          risks: [{
+            riskId: POLICY_NATIVE_INTENT_CHANGE_RESULT_RISK_IDS.AUTOMATIC_THRESHOLD_BELOW_CONFIRMATION,
+            message: `The threshold for placing without asking cannot be below ${confirmationThreshold}, from which this policy asks for a confirmation.`,
+          }],
+        });
+      }
+
       const deactivated = await deactivateActiveNativeIntentForChange({
         client,
         intentId: activeIntent.id,
@@ -295,7 +326,7 @@ async function applyPolicyNativeIntentChange({
         source: activeIntent.source || 'native_intent',
         inferenceState: activeIntent.inference_state || 'inferred',
         validationStatus: activeIntent.validation_status || 'valid',
-        reviewBehavior: activeIntent.review_behavior,
+        reviewBehavior: buildReviewBehavior(activeIntent.review_behavior, admission.admittedCommands),
         createdAt: now,
       });
 

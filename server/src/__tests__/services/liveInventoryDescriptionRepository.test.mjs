@@ -4,13 +4,14 @@ import { expect, jest, test } from '@jest/globals';
 import { createLiveInventoryDescriptionRepository, LIVE_INVENTORY_DESCRIPTION_RANK_SQL,
   LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL as INVENTORY_DESCRIPTION_CORPUS_SQL } from '../../services/liveInventoryDescriptionRepository.mjs';
 import { INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from '../../services/inventoryDescriptionRefreshRepository.mjs';
+import { INVENTORY_DESCRIPTION_PAGE_END_SQL } from '../../services/inventoryDescriptionCorpus.mjs';
 const hash = text => createHash('sha256').update(text).digest('hex');
 const identity = { provider: 'ollama', model: 'test:latest', digest: 'a'.repeat(64), dimensions: 2 };
 const request = { key: 'movie:90', mediaType: 'movie', libraryIds: [1, 2], hash: hash('Query') };
 const row = (id, library, overview, media = 'movie') => ({ tmdb_id: id, library_id: library, overview, media_type: media });
 function setup(rows = [], ranked = [], retrieveContext) {
   const query = jest.fn(async (sql, parameters) => ({ rows: sql === INVENTORY_DESCRIPTION_CORPUS_SQL ? rows.filter(row => row.media_type === parameters[1])
-    : sql === LIVE_INVENTORY_DESCRIPTION_RANK_SQL ? ranked : [] }));
+    : sql === LIVE_INVENTORY_DESCRIPTION_RANK_SQL ? ranked : sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? [{ last: 100, items: 100 }] : [] }));
   const repository = createLiveInventoryDescriptionRepository({ withTransaction: async callback => callback({ query }), retrieveContext });
   return { query, repository, retrieve: (signal, input = request) => repository.retrieve({ request: input, identity, vector: [1, 0], signal }) };
 }
@@ -91,6 +92,22 @@ test('learned profile budget failure preserves usable descriptions and does not 
   expect(result.some(candidate => candidate.learnedProfile)).toBe(false);
 });
 
+test('above 10,000 descriptions the nearest ones are still compared, without the profiles and context made for fewer', async () => {
+  const rows = Array.from({ length: 10001 }, (_, i) => ({ ...row(i + 100, 1 + i % 2, `Example ${i}`), genres: [i % 2 ? 'comedy' : 'documentary'] }));
+  const ranked = [{ library_id: 1, hash: hash('Example 0'), similarity: 0.8, indexed: 5001 }];
+  const input = { ...request, queryMetadata: { genres: ['documentary'] }, contextConfigKey: 'config' };
+  const retrieveContext = jest.fn(async () => new Map());
+  const above = setup(rows, ranked, retrieveContext);
+  const [first] = await above.retrieve(undefined, input);
+  expect(first).toEqual({ libraryId: 1, eligible: 5001, indexed: 5001,
+    items: [{ description: 'Example 0', similarity: 0.8, sharedAcrossCandidates: false }] });
+  expect(retrieveContext).not.toHaveBeenCalled();
+  await expect(above.repository.readLearnedProfiles({ request: input })).rejects.toThrow('document_limit_exceeded');
+  const atLimit = setup(rows.slice(0, 10000), ranked, retrieveContext);
+  expect((await atLimit.retrieve(undefined, input))[0].learnedProfile).toMatchObject({ statusId: 'available' });
+  expect(retrieveContext).toHaveBeenCalledTimes(1);
+});
+
 test('changed incoming synopsis holds out old and conflicting stored copies from retrieval too', async () => {
   const { retrieve, query } = setup([row(90, 1, 'Old'), row(90, 2, 'Conflicting old'),
     row(91, 1, 'Old'), row(92, 2, 'Conflicting old'), row(93, 1, 'Query')]);
@@ -121,7 +138,7 @@ test('single SQL snapshot closes before learned profiles and optional context', 
   const query = jest.fn(async sql => {
     expect(open).toBe(true);
     if (sql === INVENTORY_DESCRIPTION_CORPUS_SQL) return { rows };
-    return { rows: [] };
+    return { rows: sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? [{ last: 200, items: 160 }] : [] };
   });
   const retrieveContext = jest.fn(async () => { expect(open).toBe(false); return null; });
   const repository = createLiveInventoryDescriptionRepository({
@@ -138,7 +155,7 @@ test('single SQL snapshot closes before learned profiles and optional context', 
 
 test('failed commit cannot start optional post-snapshot context', async () => {
   const retrieveContext = jest.fn(), repository = createLiveInventoryDescriptionRepository({
-    withTransaction: async callback => { await callback({ query: async () => ({ rows: [] }) }); throw new Error('commit failed'); }, retrieveContext,
+    withTransaction: async callback => { await callback({ query: async () => ({ rows: [{ last: null, items: 0 }] }) }); throw new Error('commit failed'); }, retrieveContext,
   });
   await expect(repository.retrieve({ request: { ...request, contextConfigKey: 'config' }, identity, vector: [1, 0] })).rejects.toThrow('commit failed');
   expect(retrieveContext).not.toHaveBeenCalled();

@@ -73,11 +73,12 @@ async function initializeDiscordBot(discordBot) {
 }
 
 /** Before the queue, so that the first request it classifies is noted too. */
-function startLibraryContentsScoring(startContentsRequestScoring, database, runtimeWiringStatus) {
+function startLibraryContentsScoring(startContentsRequestScoring, schedulerService, database, runtimeWiringStatus) {
   if (!runtimeWiringStatus.ok) return;
 
   try {
-    startContentsRequestScoring({ database });
+    // At a shutdown the scheduler ends its background reading together with its own work.
+    schedulerService.libraryContentsScoring = startContentsRequestScoring({ database });
     logger.info('Library contents scoring started successfully');
   } catch (error) {
     logger.warn('Library contents scoring failed to start:', { error: error.message });
@@ -278,7 +279,7 @@ export async function initializeServices({
 
   await revokeStartupSessions(authService);
   await initializeDiscordBot(discordBot);
-  startLibraryContentsScoring(startContentsRequestScoring, database, runtimeWiringStatus);
+  startLibraryContentsScoring(startContentsRequestScoring, schedulerService, database, runtimeWiringStatus);
   startQueueAndScheduler(queueService, schedulerService, runtimeWiringStatus);
   await initializeProviderLock(providerLock);
   startHealthHeartbeat(healthCheckService);

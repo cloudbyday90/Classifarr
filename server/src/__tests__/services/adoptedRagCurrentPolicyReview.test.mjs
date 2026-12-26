@@ -209,7 +209,8 @@ test.each([
     jest.spyOn(policyEngine, 'evaluateItem').mockResolvedValue(value.result);
     jest.spyOn(ragLoopResilienceManager, 'canRun').mockReturnValue({ allowed: true });
     const stage = await runPolicyRecheckStage(value.ctx);
-    expect(stage.pass2Candidate.confidence).toBe(80);
+    // The first look was 80 sure, which counts only when it named the same library.
+    expect(stage.pass2Candidate.confidence).toBe(sameDestination ? 80 : 75);
     const currentAdvisory = outcome === 'CONFIRM' ? null : {
       version: 'classification.ai_advisory.v1', message: 'Current advisory', status_id: outcome,
     };

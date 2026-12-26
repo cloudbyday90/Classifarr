@@ -7,6 +7,7 @@
 import { normalizeMetadataList } from './metadataNormalization.mjs';
 import { captureOrganizationMetadata } from './metadataOrganizations.mjs';
 import { captureCatalogueMetadata } from './catalogueMetadata.mjs';
+import { captureRequestQuality } from './requestQuality.mjs';
 function isFinitePositiveInt(value) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0;
@@ -56,6 +57,7 @@ export function buildRetryPayload(row = {}, metadata = {}, mediaItemId, options 
   const payload = {
     ...captureOrganizationMetadata(metadata),
     ...captureCatalogueMetadata(metadata),
+    ...captureRequestQuality(metadata),
     title: row.title || metadata.title || 'Unknown',
     year,
     tmdb_id: tmdbId,

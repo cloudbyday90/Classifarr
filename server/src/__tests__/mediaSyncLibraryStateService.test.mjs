@@ -30,7 +30,7 @@ describe('MediaSyncLibraryStateService', () => {
     service = new MediaSyncLibraryStateService({ db, logger });
   });
 
-  test('findExistingMedia returns the first matching media item', async () => {
+  test('findExistingMedia returns the first matching media item and every library that holds the title', async () => {
     const mediaItem = {
       id: 1,
       tmdb_id: 12345,
@@ -38,9 +38,10 @@ describe('MediaSyncLibraryStateService', () => {
       library_id: 1,
       library_name: 'Movies',
     };
-    db.query.mockResolvedValue({ rows: [mediaItem] });
+    db.query.mockResolvedValue({ rows: [mediaItem, { ...mediaItem, id: 2, library_id: 2, library_name: 'More Movies' }] });
 
-    await expect(service.findExistingMedia(12345, 'movie')).resolves.toEqual(mediaItem);
+    await expect(service.findExistingMedia(12345, 'movie')).resolves.toEqual({ ...mediaItem,
+      libraries: [{ library_id: 1, library_name: 'Movies' }, { library_id: 2, library_name: 'More Movies' }] });
     expect(db.query).toHaveBeenCalledWith(
       expect.stringContaining('FROM media_server_items msi'),
       [12345, 'movie', 30]

@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { URL } from 'node:url'
 import { pendingReviewReference } from '../src/__tests__/fixtures/pendingReviewReference.js'
-import { createUnresolvedClassifyFallback } from '../../server/src/services/genericClassifyUnresolved.mjs'
+import { createFallbackResult } from '../../server/src/services/aiResponseParserResults.mjs'
 import { normalizePolicyRuntimeQuestion } from '../../server/src/services/policyRuntimeQuestionNormalizer.mjs'
 import { buildPolicyRuntimeQuestionAnswerContract } from '../../server/src/services/policyRuntimeQuestionAnswerContract.mjs'
 import { buildUnresolvedRecoveryAdvice } from '../../server/src/services/recoveryUnresolvedAdvice.mjs'
@@ -252,7 +252,7 @@ async function verifyNeutralDestinationChoice(page, kind) {
   const metadata = { title: 'Owned unresolved browser item', media_type: 'movie' }
   const result = kind === 'recovery'
     ? { ...buildUnresolvedRecoveryAdvice(libraries), provider_recovery: buildProviderRecovery() }
-    : createUnresolvedClassifyFallback(libraries, metadata)
+    : createFallbackResult(libraries, metadata)
   const question = normalizePolicyRuntimeQuestion({ question: result.clarification, result, libraries, metadata })
   const item = { ...metadata, id: 45, status: 'awaiting_decision', method: kind === 'recovery' ? 'fallback' : 'ai_analysis', library_id: null,
     library_name: null, policy_question: question }

@@ -2,7 +2,9 @@
 
 Research: November 10, 2026 Eastern. Baseline main 071b38924. Status: agreed;
 the operator confirmed the complete scope before implementation. Work stays on
-main; no release or deployment.
+main; no release or deployment. The verification follow-up named below was done in
+December 2026: `getDefaultLibrary` is removed, and an unreadable verification answer
+names no library either.
 
 ## Demonstrated problem
 

@@ -278,6 +278,14 @@
       "category": "singleton",
       "reason": "One row by construction (a fixed-value primary key or check); a copy has no meaning."
     },
+    "library_tie_rules": {
+      "uniqueTransforms": [
+        {
+          "column": "id",
+          "kind": "uuid"
+        }
+      ]
+    },
     "media_identity_review_previews": {
       "uniqueTransforms": [
         {

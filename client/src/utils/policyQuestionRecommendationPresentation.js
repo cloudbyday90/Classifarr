@@ -13,6 +13,13 @@ export const POLICY_RUNTIME_QUESTION_RECOMMENDATION_STATUS_IDS = Object.freeze({
   MANUAL_DESTINATION_SELECTION_REQUIRED: 'manual_destination_selection_required',
 })
 
+const HELD_PLACEMENT_SOURCE = 'held_placement'
+
+/** The library that a held title was meant for, and not the one that a policy score leads with. */
+export function isHeldPlacementRecommendation(recommendation) {
+  return recommendation?.source === HELD_PLACEMENT_SOURCE
+}
+
 function boundedString(value, maximumLength = 280) {
   if (typeof value !== 'string') return null
 
@@ -95,7 +102,9 @@ export function policyQuestionRecommendation(answer = {}) {
 
 function currentRecommendation(answer) {
   const source = answer.recommendation
-  const keys = ['version', 'status_id', 'leading_destination', 'policy_destination', 'advisory_destination', 'why_not_automatic', 'alternative_candidate_count']
+  const isHeld = isHeldPlacementRecommendation(source)
+  const keys = ['version', 'status_id', 'leading_destination', 'policy_destination', 'advisory_destination', 'why_not_automatic', 'alternative_candidate_count',
+    ...(isHeld ? ['source'] : [])]
   if (Object.keys(source).length !== keys.length || keys.some(key => !Object.hasOwn(source, key))) return null
   const destinations = candidateDestinationById(answer)
   if (!Array.isArray(answer.candidate_destinations) || answer.candidate_destinations.length > 64 ||
@@ -108,14 +117,16 @@ function currentRecommendation(answer) {
   }
   const policy = bind(source.policy_destination, true)
   const advisory = bind(source.advisory_destination)
-  const leading = bind(source.leading_destination, true)
+  const leading = bind(source.leading_destination, !isHeld)
   const reasonId = boundedString(source.why_not_automatic?.reason_id, 80)
   const message = boundedString(source.why_not_automatic?.message)
   if (!reasonId || !message || [
     [source.policy_destination, policy], [source.advisory_destination, advisory], [source.leading_destination, leading],
   ].some(([raw, bound]) => raw !== null && !bound)) return null
   const hasPrimary = source.status_id === POLICY_RUNTIME_QUESTION_RECOMMENDATION_STATUS_IDS.LEADING_CANDIDATE_AVAILABLE
-  if (hasPrimary) {
+  if (isHeld) {
+    if (!hasPrimary || !leading || leading.library_id === policy?.library_id) return null
+  } else if (hasPrimary) {
     if (!leading || !policy || leading.library_id !== policy.library_id || leading.evidence_score !== policy.evidence_score ||
         advisory && advisory.library_id !== policy.library_id ||
         ['advisory_disagreement', 'invalid_advisory_proposal', 'policy_tie', 'policy_reference_unavailable', 'no_positive_evidence',
@@ -125,6 +136,7 @@ function currentRecommendation(answer) {
   if (source.alternative_candidate_count !== destinations.size - (hasPrimary ? 1 : 0)) return null
   return {
     version: source.version,
+    ...(isHeld ? { source: HELD_PLACEMENT_SOURCE } : {}),
     status_id: source.status_id,
     leading_destination: leading,
     policy_destination: policy,

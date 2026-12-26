@@ -26,15 +26,16 @@ import {
   isAiAuthorityRoutingBlocked,
   isCurrentDeterministicPolicyAuto,
 } from './classificationRoutingServiceShared.mjs';
+import { isAuthoritativePolicyMatch } from './classificationRouteSafetyGate.mjs';
 import {
   getPolicyDecisionCandidate,
   isPolicyDecisionReviewRequired,
 } from '../utils/policyDecisionAuthority.mjs';
-import { isAiProviderConfigured } from './aiProviderAbsence.mjs';
 import { isPlacementPaused } from './automaticPlacementPause.mjs';
-import { reachesAutomaticThresholds } from './automaticPlacementThreshold.mjs';
+import { reachesAutomaticThreshold, readAutomaticThreshold } from './automaticPlacementThreshold.mjs';
 import { isSavedAsWaiting } from './classificationPersistenceServiceShared.mjs';
-import { EXCLUDED_LIBRARY_REASON_IDS, readContentsCandidates } from './libraryContentsCandidates.mjs';
+import { CONTENTS_PLACEMENT_REASONS, isContentsPlacementMethod } from './contentsPlacementIds.mjs';
+import { listUnreadableLimits, readContentsPlacementReceipt } from './contentsPlacementReceipt.mjs';
 import { QUESTION_HOLD_IDS } from './placementQuestionReason.mjs';
 import { isProviderRecoveryRoutingBlocked } from './classificationProviderRecovery.mjs';
 import { hasRememberedPlacementReceipt, isAlreadyPlacedMethod, isRememberedPlacementMethod } from './rememberedPlacementReceipt.mjs';
@@ -63,23 +64,50 @@ function buildQueueTaskContext(task = {}) {
 }
 
 /** The operator has already decided on a remembered title. Every other automatic placement can still be held. */
-const HOLDABLE_PLACEMENTS = new Set(['policy_auto', 'policy_threshold_met']);
+const HOLDABLE_PLACEMENTS = new Set(['policy_auto', 'policy_threshold_met', ...Object.values(CONTENTS_PLACEMENT_REASONS)]);
 
-/** Saved as the routing value when the policy of the library accepts a title that was saved as waiting. */
+/**
+ * Placements that rest on a score of the policy engine, which must reach the automatic threshold of the library. The
+ * share of a placement from contents was compared with it already, together with what the library was tested at.
+ */
+const SCORED_PLACEMENTS = new Set(['policy_auto', 'policy_threshold_met']);
+
+/**
+ * The policy engine's own scores under another name than `policy_auto`. Only these can be placed because they reach a
+ * threshold. A result of any other method is asked, whatever its confidence and whether or not something marks it as
+ * advice: its confidence can come from a model, from similar titles or from another library.
+ */
+export const POLICY_THRESHOLD_METHODS = Object.freeze(['signal_calculation']);
+
+/** Saved as the routing value when no accepted reason to place a title was found. */
+const THRESHOLD_NOT_MET = 'threshold_not_met';
+
+/** Saved as the routing value when a title was saved as waiting, because its confidence is below the general limit. */
 const LOW_CONFIDENCE = 'low_confidence';
 
 /** Saved as the routing value when a title is less certain than its policy or Settings asks for. */
 const BELOW_AUTOMATIC_THRESHOLD = 'below_automatic_threshold';
+
+/** Saved as the routing value when a result says that it was placed by library contents, without a proof of it. */
+const CONTENTS_PLACEMENT_UNVERIFIED = 'contents_placement_unverified';
 
 /** What a held title waits for, in words. */
 const HOLD_PENDING_REASONS = Object.freeze({
   [QUESTION_HOLD_IDS.HARD_LIMIT_UNREADABLE]: 'A library was left out because one of its limits could not be checked for this title.',
   [QUESTION_HOLD_IDS.LIBRARY_PAUSED]: 'Automatic placement into the suggested library is paused.',
   [QUESTION_HOLD_IDS.PLACEMENT_PAUSE_UNKNOWN]: 'Classifarr could not check whether automatic placement into the suggested library is paused.',
+  [THRESHOLD_NOT_MET]: 'Classifarr has a suggestion for this title, but not a score that lets it place the title without asking.',
   [LOW_CONFIDENCE]: 'Classifarr is not sure enough about this title to place it without asking.',
   [BELOW_AUTOMATIC_THRESHOLD]: 'The confidence for this title is below the threshold for automatic placement.',
   [QUESTION_HOLD_IDS.AUTOMATIC_THRESHOLD_UNKNOWN]: 'Classifarr could not read the threshold for automatic placement.',
+  [CONTENTS_PLACEMENT_UNVERIFIED]: 'The comparison with the library contents could not be verified.',
 });
+
+/** Without the step that lets library contents take part, what current scoring decided stands. */
+const keepCurrentScoring = async ({ result }) => ({ result, contents: null, isPlaced: false });
+
+/** The active libraries that were read for a title, by its metadata, so that nothing reads them twice. */
+const activeLibraries = new WeakMap();
 
 export function normalizeClassificationServiceConfig(config = {}) {
   const {
@@ -122,7 +150,6 @@ export class ClassificationService {
     classificationRagLoopService,
     classificationAuthoritativeSignalService,
     createLogger,
-    normalizePolicyDecisionThresholds,
     idleDetector,
     classificationPolicyPathService,
     classificationLegacySignalPathService,
@@ -131,6 +158,7 @@ export class ClassificationService {
     classificationRoutingMetadataPersistenceService,
     queuedRoutingReplayGuard,
     readContentsRequestRecorder = () => null,
+    combinePlacement = keepCurrentScoring,
   }) {
     this.db = db;
     this.queuedRoutingReplayGuard = queuedRoutingReplayGuard || new QueuedRoutingReplayGuard({ db });
@@ -140,6 +168,7 @@ export class ClassificationService {
     this.clarificationService = clarificationService;
     this.classificationProgressStageService = classificationProgressStageService;
     this.readContentsRequestRecorder = readContentsRequestRecorder;
+    this.combinePlacement = combinePlacement;
     this.classificationRetryService = classificationRetryService;
     this.classificationEvidenceService = classificationEvidenceService;
     this.classificationMetadataService = classificationMetadataService;
@@ -152,7 +181,6 @@ export class ClassificationService {
     this.classificationPersistenceService = classificationPersistenceService;
     this.classificationRagLoopService = classificationRagLoopService;
     this.classificationAuthoritativeSignalService = classificationAuthoritativeSignalService;
-    this.normalizePolicyDecisionThresholds = normalizePolicyDecisionThresholds;
     this.logger = createLogger('classification');
 
     this.idleDetector = idleDetector;
@@ -177,16 +205,11 @@ export class ClassificationService {
     }
   }
 
-  resolvePolicyAutoThreshold(result = {}) {
-    const row = getPolicyDecisionCandidate(result?.policyResult, result.library);
-    if (!row) {
-      return null;
-    }
-
-    return this.normalizePolicyDecisionThresholds(row).autoClassifyThreshold;
-  }
-
-  buildAutoRouteDecision({ result = {}, metadata, requireAllConfirmations = false, policyAutoThreshold = null } = {}) {
+  /**
+   * What would place the title, if anything. `shouldRoute` means here that nothing in the result itself stops it:
+   * decideAutoRoute still looks for a hold, and that is where the score is compared with the threshold.
+   */
+  buildAutoRouteDecision({ result = {}, metadata, requireAllConfirmations = false } = {}) {
     if (isAlreadyPlacedMethod(result.method) && !result.needs_retry && !result.needs_clarification) {
       return { shouldRoute: false, reason: 'already_in_library' };
     }
@@ -211,6 +234,12 @@ export class ClassificationService {
       return { shouldRoute: false, reason: 'ai_authority_advisory' };
     }
 
+    // The policies may still ask about such a title. What its library holds answered that question.
+    if (isContentsPlacementMethod(result.method)) {
+      const receipt = metadata ? readContentsPlacementReceipt(result, { metadata }) : null;
+      return receipt ? { shouldRoute: true, reason: receipt.reason } : { shouldRoute: false, reason: CONTENTS_PLACEMENT_UNVERIFIED };
+    }
+
     if (isPolicyDecisionReviewRequired(result.policyResult)) {
       return { shouldRoute: false, reason: 'policy_review_required' };
     }
@@ -229,19 +258,16 @@ export class ClassificationService {
       return { shouldRoute: false, reason: 'invalid_policy_auto_provenance' };
     }
 
-    if (typeof policyAutoThreshold === 'number' && result.confidence >= policyAutoThreshold) {
+    if (POLICY_THRESHOLD_METHODS.includes(result.method) && getPolicyDecisionCandidate(result.policyResult, result.library)) {
       return { shouldRoute: true, reason: 'policy_threshold_met' };
     }
 
-    return { shouldRoute: false, reason: 'threshold_not_met' };
+    return { shouldRoute: false, reason: THRESHOLD_NOT_MET };
   }
 
   /** Why a title that could be sent now is put to the operator instead, or null. */
   async findPlacementHold(result, metadata) {
-    const { excluded = [] } = readContentsCandidates(result, metadata);
-    if (excluded.some(({ reason }) => reason === EXCLUDED_LIBRARY_REASON_IDS.HARD_LIMIT_UNKNOWN)) {
-      return QUESTION_HOLD_IDS.HARD_LIMIT_UNREADABLE;
-    }
+    if (listUnreadableLimits(result, metadata).length > 0) return QUESTION_HOLD_IDS.HARD_LIMIT_UNREADABLE;
     const libraryId = readSelectedClassificationLibraryId(result.library);
     try {
       return await isPlacementPaused(this.db, libraryId) ? QUESTION_HOLD_IDS.LIBRARY_PAUSED : null;
@@ -251,33 +277,36 @@ export class ClassificationService {
     }
   }
 
-  /** Why the queue asks about a title that would be sent outside it, or null. */
-  async findQueueHold({ result, policyAutoThreshold, hadAiProvider }) {
-    // The queue sends only what was saved as finished. It refuses anything else, and would try the title again and again.
+  /** Why the score of a title is not enough to place it, or null. The thresholds are read now, so a change counts at once. */
+  async findThresholdHold(result) {
+    // The operator assigned that media-server library to this one, so there is no score to compare.
+    if (isAuthoritativePolicyMatch(result)) return null;
+    // The queue refuses to send what was saved as waiting, and would try the title again and again.
     if (isSavedAsWaiting(result)) return LOW_CONFIDENCE;
-    // Without an AI provider it also runs titles that have waited for one, maybe for months, so those must meet what
-    // Settings asks for now. Only a provider that was there at the start and still is makes this unnecessary.
-    if (hadAiProvider && await isAiProviderConfigured(this.db)) return null;
+    if (result.is_below_automatic_threshold) return BELOW_AUTOMATIC_THRESHOLD;
+    const libraryId = readSelectedClassificationLibraryId(result.library);
     try {
-      return await reachesAutomaticThresholds(this.db, { result, policyThreshold: policyAutoThreshold }) ? null : BELOW_AUTOMATIC_THRESHOLD;
+      const threshold = await readAutomaticThreshold(this.db, libraryId);
+      if (reachesAutomaticThreshold({ result, threshold })) return null;
+      this.logger.debug('Automatic placement held: below the threshold', { libraryId, confidence: result.confidence, threshold });
+      return BELOW_AUTOMATIC_THRESHOLD;
     } catch (error) {
-      this.logger.warn('Automatic placement held: a threshold could not be read', { error: error.message });
+      this.logger.warn('Automatic placement held: a threshold could not be read', { libraryId, error: error.message });
       return QUESTION_HOLD_IDS.AUTOMATIC_THRESHOLD_UNKNOWN;
     }
   }
 
-  async decideAutoRoute({ metadata, result, requireAllConfirmations, policyAutoThreshold, isQueued, hadAiProvider }) {
-    const decision = this.buildAutoRouteDecision({ result, metadata, requireAllConfirmations, policyAutoThreshold });
+  /** Whether the title is placed without asking. The same for a title from the queue and for one classified directly. */
+  async decideAutoRoute({ metadata, result, requireAllConfirmations }) {
+    const decision = this.buildAutoRouteDecision({ result, metadata, requireAllConfirmations });
     if (!decision.shouldRoute || !HOLDABLE_PLACEMENTS.has(decision.reason)) return decision;
     const hold = await this.findPlacementHold(result, metadata) ??
-      (isQueued ? await this.findQueueHold({ result, policyAutoThreshold, hadAiProvider }) : null);
+      (SCORED_PLACEMENTS.has(decision.reason) ? await this.findThresholdHold(result) : null);
     return hold ? { shouldRoute: false, reason: hold } : decision;
   }
 
-  async routeClassificationResult(classificationId, metadata, result, requireAllConfirmations, beforeRoute, handoff = null, hadAiProvider = false) {
-    const policyAutoThreshold = this.resolvePolicyAutoThreshold(result);
-    const decision = await this.decideAutoRoute({ metadata, result, requireAllConfirmations, policyAutoThreshold,
-      isQueued: Boolean(beforeRoute), hadAiProvider });
+  async routeClassificationResult(classificationId, metadata, result, requireAllConfirmations, beforeRoute, handoff = null) {
+    const decision = await this.decideAutoRoute({ metadata, result, requireAllConfirmations });
 
     if (!decision.shouldRoute) {
       await restorePlacementReview({ classificationId, metadata, result, reason: decision.reason,
@@ -291,7 +320,6 @@ export class ClassificationService {
         libraryName: result?.library?.name || result?.library?.library_name || null,
         method: result?.method || null,
         confidence: result?.confidence ?? null,
-        policyAutoThreshold,
         reason: decision.reason,
       });
       if (classificationId) {
@@ -300,13 +328,13 @@ export class ClassificationService {
           routing: decision.reason,
         });
       }
-      return { ...decision, policyAutoThreshold };
+      return decision;
     }
 
     // Commit the queue's write barrier before provider work. Never expire it with a claim.
     await beforeRoute?.(classificationId);
     if (handoff && !hasCurrentNativeQuestionHandoffBinding(handoff, result)) {
-      return { shouldRoute: false, reason: 'no_library', policyAutoThreshold };
+      return { shouldRoute: false, reason: 'no_library' };
     }
     const library = result.library;
     const libraryId = library.id || library.library_id || null;
@@ -318,7 +346,6 @@ export class ClassificationService {
       libraryName,
       method: result.method || null,
       confidence: result.confidence ?? null,
-      policyAutoThreshold,
       reason: decision.reason,
       attempted: routeResult?.attempted ?? null,
       routed: routeResult?.routed ?? null,
@@ -345,9 +372,15 @@ export class ClassificationService {
 
     return {
       ...decision,
-      policyAutoThreshold,
       routeResult: routeResult || null,
     };
+  }
+
+  /** Lets what the libraries hold take part, before anything is saved. The result is the same without a library that is switched on. */
+  async combineWithContents(result, { metadata, mediaType, isQueued, signal }) {
+    const libraries = activeLibraries.get(metadata) ?? result?.libraries ?? [];
+    return this.combinePlacement({ result, metadata, mediaType, libraries, isQueued, signal, route: this.buildAutoRouteDecision({ result, metadata }),
+      ensureDecisionQuestion: options => this.ensureDecisionQuestion(options) });
   }
 
   async buildRuntimeQuestionHandoff(result, queueTask = null) {
@@ -426,7 +459,6 @@ export class ClassificationService {
 
   async classifyQueueTask(task, payload = {}, { checkMediaType = false } = {}) {
     const claim = Object.freeze({ id: task?.id, claim_token: task?.claim_token });
-    const hadAiProvider = await isAiProviderConfigured(this.db);
     const replay = await this.queuedRoutingReplayGuard.read(claim);
     if (replay?.recovered) {
       if (replay.routingOutcome.routeResult.reason === 'automatic_routing_unconfirmed') this.logger.warn('Queued routing outcome is unconfirmed; write replay withheld', {
@@ -443,7 +475,6 @@ export class ClassificationService {
     return this.classify(payload, {
       queueTask: buildQueueTaskContext(task),
       beforeAutomaticRoute: classificationId => this.queuedRoutingReplayGuard.admit(claim, classificationId),
-      hadAiProvider,
       ...(persistRetryLineage ? { persistRetryLineage } : {}),
     });
   }
@@ -453,7 +484,7 @@ export class ClassificationService {
     return this._withCatch('Classification error', async () => {
       this.idleDetector.recordActivity();
 
-      const { media_type, tmdbId, title, year, existingMetadata, taskId } = this.parseOverseerrPayload(overseerrPayload);
+      const { media_type, tmdbId, title, year, existingMetadata, taskId, requestQuality } = this.parseOverseerrPayload(overseerrPayload);
       if (media_type !== 'movie' && media_type !== 'tv') {
         throw new ValidationError('Only movies and TV shows are supported; an explicit media type is required');
       }
@@ -536,6 +567,7 @@ export class ClassificationService {
       if (metadata) {
         Object.assign(metadata, mergeOrganizationMetadata(existingMetadata, metadata));
         Object.assign(metadata, mergeCatalogueMetadata(existingMetadata, metadata));
+        metadata.request = { quality: requestQuality ?? 'unknown' };
         metadata.requested_seasons = existingMetadata.requested_seasons;
         metadata.include_specials = existingMetadata.include_specials;
         metadata.retry_count = existingMetadata.retry_count;
@@ -544,8 +576,14 @@ export class ClassificationService {
       }
 
       const decisionResult = await this.runDecisionTree(metadata, media_type, taskId);
-      let result = holdInvalidSelectedClassificationLibrary(decisionResult);
-      let runtimeQuestionHandoff = await this.buildRuntimeQuestionHandoff(result, queueTask);
+      let result = holdInvalidSelectedClassificationLibrary(decisionResult), contents = null, isPlacedFromContents = false;
+      // A chosen library that is not valid stays a question, whatever the libraries hold.
+      if (result === decisionResult) {
+        ({ result, contents, isPlaced: isPlacedFromContents } = await this.combineWithContents(result, { metadata, mediaType: media_type,
+          isQueued: queueTask !== null, signal: runtimeContext?.signal }));
+      }
+      // The handoff asks when the policies leave a title open, which the contents have answered for a title placed by them.
+      let runtimeQuestionHandoff = isPlacedFromContents ? null : await this.buildRuntimeQuestionHandoff(result, queueTask);
       const recheckNativeHandoff = () => {
         if (runtimeQuestionHandoff && !hasCurrentNativeQuestionHandoffBinding(runtimeQuestionHandoff, result)) {
           result = holdSelectedClassificationLibraryForReview(result, SELECTED_LIBRARY_PENDING_REASONS.NOT_VERIFIED);
@@ -559,8 +597,9 @@ export class ClassificationService {
         ...(queueTask ? { queueTask } : {}),
         ...(queueTask && runtimeContext.persistRetryLineage ? { persistRetryLineage: runtimeContext.persistRetryLineage } : {}),
         // Notes the saved decision for a comparison in the background. It returns at once and never throws.
-        ...(contentsRecorder ? { onPersisted: saved => contentsRecorder.record({ ...saved, metadata, result }) } : {}),
+        ...(contentsRecorder ? { onPersisted: saved => contentsRecorder.record({ ...saved, metadata, result, contents }) } : {}),
       };
+      runtimeContext?.signal?.throwIfAborted();
       const classificationId = Object.keys(persistenceContext).length > 0
         ? await this.logClassification(metadata, result, startTime, persistenceContext)
         : await this.logClassification(metadata, result, startTime);
@@ -576,7 +615,6 @@ export class ClassificationService {
         requireAllConfirmations,
         runtimeContext.beforeAutomaticRoute,
         runtimeQuestionHandoff,
-        runtimeContext.hadAiProvider,
       );
       recheckNativeHandoff();
 
@@ -791,7 +829,7 @@ export class ClassificationService {
 
   async runDecisionTree(metadata, mediaType, taskId = null) {
     const librariesResult = await this.db.query(
-      'SELECT * FROM libraries WHERE media_type = $1 AND is_active = true ORDER BY priority DESC',
+      'SELECT * FROM libraries WHERE media_type = $1 AND is_active = true ORDER BY priority DESC, id',
       [mediaType],
     );
 
@@ -800,6 +838,7 @@ export class ClassificationService {
     if (libraries.length === 0) {
       throw new NotFoundError(`No active libraries found for media type: ${mediaType}`);
     }
+    activeLibraries.set(metadata, libraries);
 
     const authoritativeSignalEvaluation = await this.classificationAuthoritativeSignalService.evaluate({
       metadata,

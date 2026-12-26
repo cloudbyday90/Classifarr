@@ -7,6 +7,7 @@ import { validateDescriptionRepresentation } from './inventoryDescriptionVectorC
 import { INVENTORY_OUTCOME_LABEL_SQL } from './inventoryOutcomeLabels.mjs';
 import { createCurrentScoringCollector } from './libraryContentsCurrentScoring.mjs';
 import { readLibraryContentsInventory, readLibraryContentsView } from './libraryContentsInventory.mjs';
+import { REPLAY_REPORT_VERSION } from './libraryContentsReplayReport.mjs';
 import { drawTitle } from './libraryContentsReplaySample.mjs';
 import { LIBRARY_CONTENTS_SCORE_VERSION, SIMILAR_TITLES_STATUS_IDS } from './libraryContentsScore.mjs';
 import { resolveLocalStudyEmbeddingConfig } from './localStudyEmbeddingClient.mjs';
@@ -21,7 +22,7 @@ const HOURS_UNTIL_NEXT_CHECK = 24;
 /** Live requests find no similar titles either while more than a tenth of the descriptions is not prepared. */
 const MINIMUM_PREPARED_SHARE = 0.9;
 
-/** What decides whether a test is due. It holds no report, so it is cheap enough for every minute. */
+/** What decides whether a test is due, without the report. One that an earlier version wrote in another form cannot be read any more. */
 export const READ_SELF_CHECK_STATE_SQL = `
   WITH current AS (
     SELECT $1::text AS media_type, COALESCE(array_agg(id ORDER BY id), '{}') AS library_ids
@@ -29,7 +30,8 @@ export const READ_SELF_CHECK_STATE_SQL = `
   )
   SELECT cardinality(current.library_ids) AS libraries, c.status, c.input_fingerprint, c.report IS NOT NULL AS has_report,
     c.next_check_at <= now() AS check_due,
-    c.library_ids IS DISTINCT FROM current.library_ids OR c.formula_version IS DISTINCT FROM $2 AS outdated,
+    c.library_ids IS DISTINCT FROM current.library_ids OR c.formula_version IS DISTINCT FROM $2
+      OR (c.report IS NOT NULL AND c.report->>'version' IS DISTINCT FROM $4) AS outdated,
     c.checked_at <= now() - $3::integer * INTERVAL '1 hour' AND EXISTS (
       SELECT 1 FROM media_server_sync_status s WHERE s.library_id = ANY(current.library_ids) AND s.status = 'completed'
         AND s.completed_at > c.checked_at AT TIME ZONE current_setting('TimeZone')) AS synced
@@ -153,7 +155,8 @@ export function createSelfCheckRepository(database, mediaType) {
 
   return {
     async readState(signal) {
-      const { rows: [state] } = await statement(READ_SELF_CHECK_STATE_SQL, [mediaType, LIBRARY_CONTENTS_SCORE_VERSION, HOURS_BETWEEN_CHECKS], signal);
+      const { rows: [state] } = await statement(READ_SELF_CHECK_STATE_SQL, [mediaType, LIBRARY_CONTENTS_SCORE_VERSION, HOURS_BETWEEN_CHECKS,
+        REPLAY_REPORT_VERSION], signal);
       return state;
     },
     async assertIdle(signal) {

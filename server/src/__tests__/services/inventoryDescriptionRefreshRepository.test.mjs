@@ -1,12 +1,14 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { expect, jest, test } from '@jest/globals';
-import { createInventoryDescriptionRefreshRepository, INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from '../../services/inventoryDescriptionRefreshRepository.mjs';
-import { INVENTORY_DESCRIPTION_REFRESH_CORPUS_SQL as INVENTORY_DESCRIPTION_CORPUS_SQL } from '../../services/inventoryDescriptionRefreshRepository.mjs';
+import { createInventoryDescriptionRefreshRepository, INVENTORY_DESCRIPTION_REFRESH_PAGE_SQL,
+  INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from '../../services/inventoryDescriptionRefreshRepository.mjs';
+import { INVENTORY_DESCRIPTION_PAGE_END_SQL } from '../../services/inventoryDescriptionCorpus.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS } from '../../services/sourceConflictAuthorityGuard.mjs';
 
 test('repository bounds SQL locally and reads only saved configuration and current corpus', async () => {
   const row = { media_type: 'movie', tmdb_id: 1, library_id: 2, overview: 'A documentary.' };
-  const client = { query: jest.fn(async sql => ({ rows: sql === INVENTORY_DESCRIPTION_CORPUS_SQL ? [row] : [] })) };
+  const client = { query: jest.fn(async sql => ({ rows: sql === INVENTORY_DESCRIPTION_REFRESH_PAGE_SQL ? [row]
+    : sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? [{ last: 7, items: 1 }] : [] })) };
   const withTransaction = jest.fn(async callback => callback(client));
   const repository = createInventoryDescriptionRefreshRepository({ withTransaction });
   expect(await repository.readState()).toBeNull();
@@ -14,8 +16,12 @@ test('repository bounds SQL locally and reads only saved configuration and curre
   expect(corpus.coverage.eligibleIdentities).toBe(1);
   expect(client.query.mock.calls).toEqual([
     ["SET LOCAL statement_timeout = '15s'"], ["SET LOCAL lock_timeout = '2s'"], [INVENTORY_DESCRIPTION_REFRESH_STATE_SQL, []],
-    ["SET LOCAL statement_timeout = '15s'"], ["SET LOCAL lock_timeout = '2s'"], [INVENTORY_DESCRIPTION_CORPUS_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS]],
+    ['SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'],
+    ["SET LOCAL statement_timeout = '15s'"], ["SET LOCAL lock_timeout = '2s'"], ["SET LOCAL transaction_timeout = '60s'"],
+    [INVENTORY_DESCRIPTION_PAGE_END_SQL, [['movie', 'tv'], 0, 5000]],
+    [INVENTORY_DESCRIPTION_REFRESH_PAGE_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, 0, 7]],
   ]);
+  expect(withTransaction).toHaveBeenCalledTimes(2);
   expect(INVENTORY_DESCRIPTION_REFRESH_STATE_SQL).not.toMatch(/api_key|password|token|SELECT \*/i);
 });
 

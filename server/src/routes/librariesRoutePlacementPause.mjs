@@ -1,21 +1,16 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { rateLimit } from 'express-rate-limit';
 import { libraryObservationHealthLimiterConfig } from '../config/rateLimits.mjs';
+import { requireAdministratorSession } from '../middleware/administratorSession.mjs';
 import { PLACEMENT_PAUSE_LIMIT, readPlacementPauses, resumeAutomaticPlacement } from '../services/automaticPlacementPause.mjs';
 import { parseCanonicalDatabaseInt32Id } from '../services/databaseIntegerValues.mjs';
-import { ForbiddenError, ValidationError } from '../utils/appError.mjs';
+import { ValidationError } from '../utils/appError.mjs';
 import { asyncHandler } from '../utils/asyncHandler.mjs';
 
 const limitTo = max => rateLimit({ ...libraryObservationHealthLimiterConfig, max,
   message: { error: 'Too many requests about paused libraries, please try again later' } });
 const toEntry = (library, { paused, corrected, placements, resumedAt }) => ({ library_id: library.id, library_name: library.name, media_type: library.media_type,
   paused, corrected, placements, resumed_at: resumedAt?.toISOString() ?? null });
-
-function requireAdministratorSession(req, _res, next) {
-  if (req.apiKey || req.headers['x-api-key'] !== undefined || req.user?.role !== 'admin' ||
-    req.user?.type !== 'access' || req.user?.token_use) throw new ForbiddenError('An administrator access session is required');
-  next();
-}
 
 /** Register before the routes for a single library: `/:id` would take `placement-pauses` for a library ID. */
 export function registerPlacementPauseRoutes(router, { db, logger = null }) {

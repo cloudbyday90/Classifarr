@@ -1,5 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { randomUUID } from 'node:crypto';
+import { REQUEST_QUALITY_IDS, readRequestQuality } from '../utils/requestQuality.mjs';
 import { buildNonClassifierHistoryMetadata } from './nonClassifierHistoryMetadata.mjs';
 import { MANUAL_ROUTING_PENDING, MANUAL_ROUTING_MESSAGE } from './queueManualRoutingOutcome.mjs';
 import { isRetryLineageSource } from './classificationRetryLineageContract.mjs';
@@ -52,7 +53,8 @@ export async function saveManualClassification(client, { taskId, libraryId, reso
   }
   const title = metadata.title || payload.title || 'Unknown';
   const graph = extract(metadata), attemptId = randomUUID();
-  const history = buildNonClassifierHistoryMetadata(metadata, 'manual_classification');
+  const history = buildNonClassifierHistoryMetadata(metadata, 'manual_classification'), quality = readRequestQuality(payload);
+  if (quality !== REQUEST_QUALITY_IDS.UNKNOWN) history.request = { quality };
   history.classification_details = { ...history.classification_details,
     routing: MANUAL_ROUTING_PENDING, routing_error: MANUAL_ROUTING_MESSAGE, manual_routing_attempt_id: attemptId };
   // A new manual observation must not inherit a previous operation's success.

@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { expect, jest, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { createInventoryDescriptionRefreshWorker } from '../../services/inventoryDescriptionRefreshWorker.mjs';
 import { prepareInventoryDescriptionCorpus } from '../../services/inventoryDescriptionCorpus.mjs';
 import { INVENTORY_DESCRIPTION_CACHE_LOCK } from '../../services/inventoryDescriptionBatchWriter.mjs';
@@ -13,6 +13,7 @@ import { observeDescriptionDatabaseOperation } from '../../services/inventoryDes
 import { withInventoryBackgroundReadiness } from '../../services/inventoryBackgroundReadiness.mjs';
 import { readInventoryRefreshReadiness } from '../../services/inventoryRefreshReadinessReader.mjs';
 import { createInventoryRefreshReadinessFailure } from '../../services/inventoryRefreshReadinessDiagnostics.mjs';
+import { createEvidenceBudgetError } from '../../services/evaluationEvidenceBudget.mjs';
 
 test('preflight failure preserves completed cache and the worker storage hold without creating recovery', async () => {
   const v = setup(2);
@@ -85,16 +86,25 @@ function setup(count = 10) {
     withSessionAdvisoryLock: jest.fn(async (key, callback) => { await callback(); return true; }),
     now: () => time, getRevision: () => revision,
     recovery: createInventoryDescriptionRecovery({ now: () => time, random: () => 0 }),
-    isolation: createMemoryDescriptionIsolation(() => time), random: () => 0 };
+    isolation: createMemoryDescriptionIsolation(() => time), random: () => 0, reportProgress: jest.fn() };
   return { state, rows, saved, identity, embedder, repository, cache, dependencies,
     worker: createInventoryDescriptionRefreshWorker(dependencies),
     advance: (ms = 300_000) => { time += ms; }, sync: () => { revision++; } };
 }
 
+/** Every batch takes this long to embed. */
+function embedSlowly({ embedder, advance }, milliseconds) {
+  const embed = embedder.embedBatch.getMockImplementation();
+  embedder.embedBatch.mockImplementation(async (...args) => { advance(milliseconds); return embed(...args); });
+}
+
 test('bounded passes resume; unchanged descriptions only need hash lookups', async () => {
-  const { worker, embedder, dependencies, advance } = setup(70);
+  const fixture = setup(70), { worker, embedder, dependencies, advance } = fixture;
+  embedSlowly(fixture, 5700);
   expect(await worker.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions: 64, remainingDescriptions: 6 });
   expect(embedder.embedBatch.mock.calls.map(([texts]) => texts.length)).toEqual(Array(8).fill(8));
+  expect(dependencies.reportProgress.mock.calls.map(([counts]) => counts)).toHaveLength(9);
+  expect(dependencies.reportProgress).toHaveBeenLastCalledWith(expect.objectContaining({ eligibleDescriptions: 70, remainingDescriptions: 6 }));
   expect(await worker.run()).toMatchObject({ status: 'up_to_date', cacheHits: 64, embeddedDescriptions: 6 });
   expect(await worker.run()).toMatchObject({ status: 'not_due' });
   advance();
@@ -102,6 +112,76 @@ test('bounded passes resume; unchanged descriptions only need hash lookups', asy
   expect(embedder.embedBatch).toHaveBeenCalledTimes(9);
   expect(dependencies.withSessionAdvisoryLock).toHaveBeenCalledWith(INVENTORY_DESCRIPTION_CACHE_LOCK, expect.any(Function));
   expect(dependencies.recordVerifiedRepresentation).toHaveBeenCalledTimes(3);
+});
+
+test('a run takes as many batches as fit in its time, and one when a single batch takes longer', async () => {
+  const quick = setup(1000);
+  embedSlowly(quick, 300);
+  expect(await quick.worker.run()).toMatchObject({ status: 'up_to_date', embeddedDescriptions: 1000 });
+  const slow = setup(20);
+  embedSlowly(slow, 50_000);
+  expect(await slow.worker.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions: 8, remainingDescriptions: 12 });
+  expect(await slow.worker.run()).toMatchObject({ status: 'warming_cache', cacheHits: 8, embeddedDescriptions: 8 });
+});
+
+test.each([[8, 16], [11, 16], [12, 64], [undefined, 64]])(
+  'with %s database connections a run leaves the other scheduled tasks their turn', async (connectionLimit, embeddedDescriptions) => {
+    const fixture = setup(100);
+    embedSlowly(fixture, 5700);
+    const worker = createInventoryDescriptionRefreshWorker({ ...fixture.dependencies, repository: { ...fixture.repository, connectionLimit } });
+    expect(await worker.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions });
+  });
+
+describe('a run that is cut off by its time limit', () => {
+  /** The time limit passes while the given batch is with the model. */
+  function cutDuringBatch(number) {
+    const fixture = setup(40), limit = new AbortController(), embed = fixture.embedder.embedBatch.getMockImplementation();
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+    let batches = 0;
+    fixture.embedder.embedBatch.mockImplementation(async (texts, { signal }) => {
+      if (++batches === number) { limit.abort(new DOMException('PRIVATE', 'TimeoutError')); signal.throwIfAborted(); }
+      return embed(texts);
+    });
+    return { ...fixture, timeout };
+  }
+  afterEach(() => jest.restoreAllMocks());
+
+  test('keeps what it wrote, and the next run continues there without a wait', async () => {
+    const { worker, saved, timeout, embedder } = cutDuringBatch(3);
+    const report = await worker.run();
+    expect(timeout).toHaveBeenCalledWith(120_000);
+    expect(report).toMatchObject({ status: 'warming_cache', eligibleDescriptions: 40, embeddedDescriptions: 16, remainingDescriptions: 24 });
+    expect(JSON.stringify(report)).not.toContain('PRIVATE');
+    expect(saved.size).toBe(16);
+    expect(await worker.run()).toMatchObject({ status: 'up_to_date', cacheHits: 16, embeddedDescriptions: 24 });
+    expect(embedder.embedBatch).toHaveBeenCalledTimes(6);
+  });
+
+  test('is a failure when it got nothing done in all that time', async () => {
+    const { worker, saved } = cutDuringBatch(1);
+    expect(await worker.run()).toMatchObject({ status: 'failed', retryAfterSeconds: 60 });
+    expect(saved.size).toBe(0);
+    expect(await worker.run()).toMatchObject({ status: 'cooldown' });
+  });
+});
+
+test('there is no progress to show above the supported number of descriptions, or without a local model', async () => {
+  const { worker, repository, dependencies, state, advance } = setup(2);
+  await worker.run();
+  expect(dependencies.reportProgress).toHaveBeenLastCalledWith(expect.objectContaining({ eligibleDescriptions: 2, remainingDescriptions: 0 }));
+  repository.readCorpus.mockRejectedValueOnce(createEvidenceBudgetError('inventory_description_document_limit_exceeded'));
+  advance();
+  expect(await worker.run()).toMatchObject({ status: 'failed' });
+  expect(dependencies.reportProgress).toHaveBeenLastCalledWith(null);
+  advance(); await worker.run();
+  repository.readCorpus.mockRejectedValueOnce(new Error('PRIVATE connection'));
+  advance();
+  expect(await worker.run()).toMatchObject({ status: 'failed' });
+  expect(dependencies.reportProgress).toHaveBeenLastCalledWith(expect.objectContaining({ eligibleDescriptions: 2 }));
+  state.primary_provider = 'openai';
+  advance();
+  expect(await worker.run()).toMatchObject({ status: 'unsupported_provider' });
+  expect(dependencies.reportProgress).toHaveBeenLastCalledWith(null);
 });
 
 test('records only an inspected, still-admitted local representation', async () => {
@@ -125,6 +205,7 @@ test('backfill repairs a lost group first while ordinary new-library work shares
   rows.push(...Array.from({ length: 100 }, (_, i) => ({ media_type: 'tv', tmdb_id: i + 100,
     library_id: 2, overview: `PRIVATE newly discovered TV description ${i}` })));
   const worker = createInventoryDescriptionRefreshWorker({ ...dependencies, neighborhoodRecovery });
+  embedSlowly(fixture, 5700);
   expect(await worker.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions: 64, remainingDescriptions: 39,
     neighborhoodRecovery: { referencedLibraries: 1, unknownLibraries: 1, underrepresentedGroups: 1, prioritizedDescriptions: 3 } });
   expect(new Set(cache.write.mock.calls[0][1].slice(0, 3).map(row => row.hash))).toEqual(new Set(hashes.slice(-3)));

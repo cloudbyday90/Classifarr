@@ -26,6 +26,9 @@ export function formatMethod(method) {
     learned_pattern: '\uD83E\uDDE0 Learned Pattern',
     rule_match: '\uD83D\uDCCB Rule Match',
     ai_fallback: '\uD83E\uDD16 AI Classification',
+    library_contents: 'Placed by library contents',
+    only_possible_library: 'Only possible library',
+    library_tie_rule: 'Rule for libraries with the same contents',
   };
   return methods[method] || method;
 }

@@ -14,20 +14,6 @@ function choiceOptions(libraries, matchedOptions = []) {
     library_id: library.id, library_name: library.name }));
 }
 
-export function createUnresolvedClassifyFallback(libraries, metadata, options = {}) {
-  return {
-    library: null, confidence: 50, reason: 'AI could not determine classification - manual review needed',
-    parse_failure_reason: options.parseFailureReason || 'unknown_parse_failure', needs_clarification: true,
-    clarification: {
-      problem_summary: 'Unable to auto-classify',
-      why_uncertain: 'The AI classification returned an unexpected format. Manual review is recommended.',
-      question: `Which library should "${metadata?.title || 'this item'}" be added to?`,
-      options: choiceOptions(libraries),
-    },
-    libraries, format: 'fallback',
-  };
-}
-
 export function createUnresolvedClassifyClarification(context, policyQuestion) {
   return {
     library: null, confidence: context.signalContext?.confidence || 55,

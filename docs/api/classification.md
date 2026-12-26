@@ -129,7 +129,7 @@ making a displayed question stale.
 | Field | Meaning |
 |-------|---------|
 | `version` | `placement_question_reason.v1` |
-| `reason` | The first of these that applies: `destination_unavailable`, `source_failed`, `hard_limit_unreadable`, `library_paused`, `confirmation_required`, `declared_vs_observed`, `new_library`, `not_separable`, `close_candidates`, `not_strong_enough`, `too_little_evidence`, `automatic_placement_off` |
+| `reason` | The first of these that applies: `destination_unavailable`, `source_failed`, `hard_limit_unreadable`, `library_paused`, `confirmation_required`, `declared_vs_observed`, `sources_disagree`, `new_library`, `not_separable`, `close_candidates`, `not_strong_enough`, `too_little_evidence`, `automatic_placement_off` |
 | `source` | `library_contents`, or `current_scoring` while there is no readable comparison with your libraries |
 | `score_state` | `scored`, `waiting` (the comparison is still expected) or `none` |
 | `headline`, `detail` | The sentence the app shows, and what it adds to it or `null` |
@@ -145,6 +145,12 @@ could not check whether automatic placement into the chosen library is paused
 placement is (`automatic_threshold_unknown`), whatever the scores say. `failed` is
 then empty and `detail` says what could not be checked. A source that failed as well, or a
 limit that could not be read, is given first.
+
+For a library whose operator turned on placement from its contents, the reason
+says why that did not place the title. `sources_disagree` means that the current scoring and what
+your libraries hold point to different libraries; `candidates[]` then includes
+both. `declared_vs_observed` is also given when your own rule avoids the title.
+`source_failed` is also given when the contents could not be compared in time.
 
 The list response also includes `automatic_rerun`. It reports the daily
 re-run of decisions that have waited longer than `threshold_days`:
@@ -360,6 +366,9 @@ automatic recovery skips it.
 - `manual_classification` - Manually classified by user
 - `source_library` - Already in library (authoritative)
 - `exact_match` - You already placed this title; the same library is used again
+- `library_contents` - Placed because the title clearly resembles what the library holds
+- `only_possible_library` - No other library could take the title
+- `library_tie_rule` - Placed by your rule for libraries with the same contents
 - `manual_correction` - User correction
 - `ai_analysis` - AI-based classification
 
@@ -377,13 +386,22 @@ Some of its values:
 | Value | Meaning |
 |-------|---------|
 | `already_in_library` | The title is already in a library (`existing_media` or `source_library`), so nothing was sent. Earlier versions recorded `threshold_not_met` |
+| `threshold_not_met` | Classifarr has a suggestion, but not a score of the policy that could place the title without asking. Nothing was sent and the title waits for an answer |
 | `remembered_placement_unverified` | The result names a remembered library, but the server could not verify that the result came from your saved decision. Nothing was sent and the title waits for review |
+| `contents_placement_unverified` | The result says that library contents placed the title, but the server could not verify that this decision made it. Nothing was sent and the title waits for an answer |
 | `library_paused` | Automatic placement into the chosen library is paused after corrections. Nothing was sent and the title waits for an answer |
 | `hard_limit_unreadable` | A library was skipped because one of its limits could not be checked for this title. Nothing was sent and the title waits for an answer |
 | `placement_pause_unknown` | Classifarr could not check whether the chosen library is paused. Nothing was sent and the title waits for an answer |
-| `low_confidence` | The policy of the library accepts the title, but its confidence is below 70 and the request came through the queue. Nothing was sent and the title waits for an answer |
-| `below_automatic_threshold` | The request came through the queue without an AI provider, and its confidence is below the policy's threshold or the Auto-Classify Threshold in Settings. Nothing was sent and the title waits for an answer |
-| `automatic_threshold_unknown` | The same, but a threshold is missing, is not a number from 1 to 100, or could not be read. Nothing was sent and the title waits for an answer |
+| `low_confidence` | The policy of the library accepts the title, but its confidence is below 70, below which nothing is placed without asking. Nothing was sent and the title waits for an answer |
+| `below_automatic_threshold` | The confidence is below the policy's own threshold or the Auto-Classify Threshold in Settings. This applies to every request, with and without an AI provider. Nothing was sent and the title waits for an answer |
+| `automatic_threshold_unknown` | One of these two thresholds is missing, is not a valid percentage, or could not be read. Nothing was sent and the title waits for an answer |
+
+`metadata.classification_details.contents_decision` is there when a library of
+the title's kind had placement from its contents turned on. It says what that
+changed: `action` (`keep_policy`, `place_from_contents` or `ask`), `basis` (what
+the decision rests on), `reason` and `detail` of a question, `share` and
+`neededShare` of the leading library, `unavailable` (why nothing was compared),
+and the IDs of the libraries. It holds no titles or library names.
 
 **Example:**
 ```bash
@@ -809,13 +827,13 @@ curl -X GET http://localhost:21324/api/queue/stats \
    - RAG semantic search (20% weight)
    - Historical accuracy (15% weight)
 
-3. **Action Determination** (by confidence):
-   - ≥85%: Auto-classify
+3. **Action Determination** (by confidence, with the default thresholds):
+   - ≥85%: Auto-classify, when that also reaches the Auto-Classify Threshold in Settings
    - 60-84%: Prompt for confirmation
    - 40-59%: Prompt to select from top 3
    - <40%: Manual classification required
 
-4. **AI Validation** (Optional for 60-90% scores):
+4. **AI Validation** (when AI is set up, for titles that are not placed by the formula):
    - AI confirms or adjusts suggestion
 
 5. **Feedback & Learning**:
@@ -827,13 +845,24 @@ curl -X GET http://localhost:21324/api/queue/stats \
 
 **Auto-Classify Threshold (default: 85%):**
 
-Media with confidence ≥85% is automatically classified without user intervention.
+There are two of these thresholds: each policy has its own, and there is one in
+Settings → Classification → Confidence for all libraries. A title is placed
+without asking only when its confidence reaches both, so the higher one counts.
+Below 70% Classifarr always asks. When either threshold is missing or cannot be
+read, it asks too.
 
 **Prompt Threshold (default: 60%):**
 
 Media with confidence between 60-84% prompts the user to confirm the suggestion.
 
 **Configure in Policies:**
+
+The Policies page shows for each library from which score it is placed without
+asking, and an administrator can change it there. Over the API it depends on the
+policy: one with a stored purpose takes the command
+[`update_automatic_threshold`](policies.md#change-the-automatic-threshold-of-a-policy-with-a-stored-purpose).
+An older one takes both thresholds in an update:
+
 ```bash
 curl -X PUT http://localhost:21324/api/policies/1 \
   -H "X-API-Key: clf_your_key" \

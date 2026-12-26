@@ -1,8 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import * as timers from 'node:timers/promises';
 import { jest } from '@jest/globals';
 import { resourceStudyEnvironment } from '../helpers/resourceStudyEnvironment.mjs';
 
-jest.unstable_mockModule('node:timers/promises', () => ({ setTimeout: () => new Promise(resolve => { setImmediate(resolve); }) }));
+jest.unstable_mockModule('node:timers/promises', () => ({ ...timers, setTimeout: () => new Promise(resolve => { setImmediate(resolve); }) }));
 let scanned, growing, stop, synced = true;
 const syncLibrary = jest.fn(async () => { scanned++; return { success: synced }; });
 jest.unstable_mockModule('../../services/mediaSync.mjs', () => ({ MediaSyncService: class { syncLibrary = syncLibrary; } }));

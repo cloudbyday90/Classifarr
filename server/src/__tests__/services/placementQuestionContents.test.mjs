@@ -17,9 +17,10 @@ const contractFor = (count, { leading = 1, reasonId = null, title = TITLE, ...ch
   return { fingerprint: 'invented', candidate_item: { title }, candidate_destinations: destinations, freshness: { status: 'current' },
     recommendation: { leading_destination: destinations.find(({ library_id: id }) => id === leading) ?? null, why_not_automatic: { reason_id: reasonId } }, ...change };
 };
-const heldBy = hold => ({ pending_reason: hold === 'destination_unavailable' ? SELECTED_LIBRARY_PENDING_REASONS.NOT_VERIFIED : 'Manual review required',
-  metadata: { classification_details: { routing: hold } } });
-const build = ({ hold = null, contents = null, learned = null, count = 2, names = namesOf(9), contract = {}, classification = heldBy(hold) } = {}) =>
+const heldBy = (hold, decision = null) => ({ pending_reason: hold === 'destination_unavailable' ? SELECTED_LIBRARY_PENDING_REASONS.NOT_VERIFIED : 'Manual review required',
+  metadata: { classification_details: { routing: hold, contents_decision: decision } } });
+const build = ({ hold = null, decision = null, contents = null, learned = null, count = 2, names = namesOf(9), contract = {},
+  classification = heldBy(hold, decision) } = {}) =>
   buildPlacementQuestionReason({ classification, answerContract: contractFor(count, contract), contents, learned, libraryNames: names });
 const example = (reason, change) => build({ ...REASON_EXAMPLES[reason], ...change });
 const readTexts = block => [block.headline, block.detail, block.separating, block.disagreement, ...block.missing, ...block.failed,
@@ -35,6 +36,8 @@ describe('the sentence for each reason', () => {
     confirmation_required: ['You asked Classifarr to check with you before every placement.', null],
     declared_vs_observed: ['Your rule and your libraries disagree about Invented title.',
       'Your rule points to Invented library 2. What Invented library 1 holds is closer to this title.'],
+    sources_disagree: ['The current scoring points to Invented library 2; what is already in your libraries points to Invented library 1.',
+      'Invented library 2: score 88 of 100 by your rules. Invented library 1: share 91 of 100 by contents.'],
     new_library: ['Invented library 1 has too few titles to judge by.', 'It has 12 so far; Classifarr needs 30.'],
     not_separable: ['Invented library 1 and Invented library 2 hold the same kind of titles.',
       "Classifarr can't tell from their contents which one Invented title belongs in."],
@@ -43,7 +46,8 @@ describe('the sentence for each reason', () => {
       'It has not finished testing itself on your libraries.'],
     too_little_evidence: ['Classifarr found too little to go on for Invented title.', 'Missing: keywords, similar titles.'],
 
-    automatic_placement_off: ['Strong match from what your libraries hold.', 'Classifarr only suggests from this for now.'],
+    automatic_placement_off: ['Strong match from what your libraries hold.',
+      'Placement from contents was not in use for this library, so Classifarr is asking.'],
   };
 
   test.each(Object.entries(EXPECTED))('%s', (reason, [headline, detail]) => {
@@ -55,7 +59,7 @@ describe('the sentence for each reason', () => {
 
   test('is a different one for each', () => {
     expect(Object.keys(EXPECTED)).toEqual(Object.values(QUESTION_REASON_IDS));
-    expect(new Set(Object.values(EXPECTED).map(([headline]) => headline)).size).toBe(12);
+    expect(new Set(Object.values(EXPECTED).map(([headline]) => headline)).size).toBe(13);
   });
 
   test('contains no internal name and no library that was not given', () => {
@@ -141,20 +145,20 @@ describe('the facts', () => {
     [{ code: 'similar_titles_share', count: 4, of: 5 }, '4 of the 5 most similar titles you own are here.'],
     [{ code: 'similar_titles_share', count: 1, of: 5 }, '1 of the 5 most similar titles you own is here.'],
     [{ code: 'similar_titles_share', count: 0, of: 5 }, 'None of the 5 most similar titles you own are here.'],
-    [{ ...typical, field: 'genres', value: 27 }, 'Genre Horror: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'genres', value: 987654 }, 'Genre 987654: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'studio', value: 'invented studio' }, 'Studio invented studio: common here (42 %), less so elsewhere (3 %).'],
+    [{ ...typical, field: 'genres', value: 27 }, 'Genre Horror: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'genres', value: 987654 }, 'Genre 987654: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'studio', value: 'invented studio' }, 'Studio invented studio: more common here (42 %) than elsewhere (3 %).'],
     [{ ...typical, code: 'value_atypical', field: 'rating', value: 'DE/16', insideShare: 0.001, elsewhereShare: 1 },
-      'Age rating DE/16: rare here (under 1 %), common elsewhere (100 %).'],
-    [{ ...typical, field: 'keywords', value: '$& topic' }, 'Keyword $& topic: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'language', value: 'ko' }, 'Language Korean: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'language', value: 'not a language' }, 'Language not a language: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'decade', value: '1990', elsewhereShare: 0 }, 'Decade 1990s: common here (42 %), less so elsewhere (0 %).'],
-    [{ ...typical, field: 'category', value: 'adultAnimation' }, 'Category adult animation: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'category', value: 'realityTV' }, 'Category reality TV: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'category', value: 'kdrama' }, 'Category Korean drama: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'category', value: 'standup' }, 'Category stand-up: common here (42 %), less so elsewhere (3 %).'],
-    [{ ...typical, field: 'category', value: 'constructor' }, 'Category constructor: common here (42 %), less so elsewhere (3 %).'],
+      'Age rating DE/16: less common here (under 1 %) than elsewhere (100 %).'],
+    [{ ...typical, field: 'keywords', value: '$& topic' }, 'Keyword $& topic: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'language', value: 'ko' }, 'Language Korean: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'language', value: 'not a language' }, 'Language not a language: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'decade', value: '1990', elsewhereShare: 0 }, 'Decade 1990s: more common here (42 %) than elsewhere (0 %).'],
+    [{ ...typical, field: 'category', value: 'adultAnimation' }, 'Category adult animation: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'category', value: 'realityTV' }, 'Category reality TV: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'category', value: 'kdrama' }, 'Category Korean drama: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'category', value: 'standup' }, 'Category stand-up: more common here (42 %) than elsewhere (3 %).'],
+    [{ ...typical, field: 'category', value: 'constructor' }, 'Category constructor: more common here (42 %) than elsewhere (3 %).'],
     [{ code: 'declared_rule_match' }, 'Your rule for this library matches.'],
     [{ code: 'declared_rule_conflict' }, 'Your rule for this library does not match.'],
     [{ code: 'library_size', count: 12, of: 30 }, 'Only 12 titles so far; Classifarr needs 30 to judge by.'],
@@ -163,7 +167,7 @@ describe('the facts', () => {
 
   test('leaves out what it cannot put into words', () => {
     for (const fact of [{ code: 'similar_title_closeness', similarity: 0.9 }, { code: 'constructor' }, {}, { code: 'value_typical' },
-      { ...typical, field: 'mood', value: 'grim' }, { ...typical, field: 'genres' }, { ...typical, field: 'genres', value: 27, insideShare: null },
+      { ...typical, field: 'mood', value: 'grim' }, { ...typical, field: 'genres' }, { ...typical, field: 'genres', value: 27, elsewhereShare: 0.423 }, { ...typical, field: 'genres', value: 27, insideShare: null },
       { code: 'similar_titles_share' }, { code: 'library_size', count: '3' }]) expect(describeFacts([fact], 9)).toEqual([]);
     expect(nameSources(['similar_titles', 'neighborMax', 'constructor', 'rating'])).toEqual(['similar titles', 'age rating']);
   });
@@ -174,7 +178,7 @@ describe('the facts', () => {
     expect(candidates[0].supports.map(({ text: line }) => line.split(':')[0])).toEqual(['Genre Horror', 'Genre Drama', 'Genre Comedy']);
     expect(candidates[0].against).toEqual([]);
     expect(candidates[1].against).toHaveLength(2);
-    expect(candidates[1].against[0]).toEqual({ code: 'value_typical', text: 'Genre Horror: common here (42 %), less so elsewhere (3 %).' });
+    expect(candidates[1].against[0]).toEqual({ code: 'value_typical', text: 'Genre Horror: more common here (42 %) than elsewhere (3 %).' });
   });
 });
 

@@ -34,6 +34,7 @@ export async function mockProposalPage(page, { getLifecycle, onAdmission }) {
       discordBot: 'healthy', tavily: 'healthy', queueWorker: 'healthy', details: {},
     })
     if (path === '/api/libraries') return fulfillJson(route, [library])
+    if (path === '/api/policies') return fulfillJson(route, [])
     if (path.endsWith('/authoring-lifecycle')) return fulfillJson(route, getLifecycle())
     if (path.endsWith('/proposals')) return fulfillJson(route, {
       version: proposalVersion, statusId: 'proposal_prepared', lifecycle,

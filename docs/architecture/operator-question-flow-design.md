@@ -128,7 +128,7 @@ Must stay [J]: confirm-everything (with a visible switch), AI-cannot-authorise, 
 | `autoLearningService` | 0 static importers; referenced from settings helpers — reachability not fully verified. |
 | `legacyMigration` | Reachable (client calls `/migration/*`). Not dead. |
 
-Installation-specific logic found [C]: `originalLanguage !== 'en'` and "non-English" default wording (`policyQuestionBuilderQuestions.mjs:99`, `policyQuestionBuilderUtils.mjs`); Ollama-only side routes; title matching for Christmas/Hallmark (`schedulerAutoLearnRules.mjs:52–119`); `'ja'` anime heuristic (`classificationRoutingServiceShared.mjs` 62–74); `webhook_type='overseerr'`.
+Installation-specific logic found [C]: `originalLanguage !== 'en'` and "non-English" default wording (`policyQuestionBuilderQuestions.mjs:99`, `policyQuestionBuilderUtils.mjs`); Ollama-only side routes; title matching for Christmas/Hallmark (`schedulerAutoLearnRules.mjs:52–119`, removed in December 2026); `'ja'` anime heuristic (`classificationRoutingServiceShared.mjs` 62–74); `webhook_type='overseerr'`.
 
 ---
 
@@ -290,7 +290,7 @@ Safeguards against self-reinforcement:
 | `client/src/views/History.vue` | Filters from server; text fix; move action without AI requirement. |
 | New: Command Center "Placed automatically" panel | Existing panel considered: Needs Attention — insufficient because it lists only waiting items and its actions assume an open question. |
 
-Retire (after the above ships): builder wording files' question text; `routes/clarificationRouteShared.mjs` CRUD/respond; `classificationEvidenceReinforcementService.mjs` and `reinforceGenrePatterns`; `policyMigrationService` (0 importers); settings `clarification_threshold`, `enable_clarification`; `confidence_thresholds` as a decision input; literal 70s; `learned_corrections` reader once exact-item memory covers it (1 local row — migrate first); Christmas/Hallmark title rules in `schedulerAutoLearnRules.mjs`; `'ja'`/`!== 'en'` special cases; Ollama-only consensus and learned-evidence routes as authorisers (only after scoring unit acceptance shows they add nothing).
+Retire (after the above ships): builder wording files' question text; `routes/clarificationRouteShared.mjs` CRUD/respond; `classificationEvidenceReinforcementService.mjs` and `reinforceGenrePatterns`; `policyMigrationService` (0 importers); settings `clarification_threshold`, `enable_clarification`; `confidence_thresholds` as a decision input; literal 70s; `learned_corrections` reader once exact-item memory covers it (1 local row — migrate first); Christmas/Hallmark title rules in `schedulerAutoLearnRules.mjs` (done); `'ja'`/`!== 'en'` special cases; Ollama-only consensus and learned-evidence routes as authorisers (only after scoring unit acceptance shows they add nothing).
 
 ### 2.8 Installation-agnostic rules
 

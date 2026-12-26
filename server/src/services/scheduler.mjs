@@ -65,7 +65,6 @@ import {
     processRetryQueue as _processRetryQueue,
     processEnrichmentRetryQueue as _processEnrichmentRetryQueue,
 } from './schedulerOperationalTasks.mjs';
-import { runAutoLearnRules as _runAutoLearnRules } from './schedulerAutoLearnRules.mjs';
 import { registerLibraryObservationHistorySchedule } from './libraryObservationHistorySchedule.mjs';
 import { registerDatabaseHealthTransitionObservationSchedule } from './databaseHealthTransitionObservationScheduler.mjs';
 import { registerQueueVacuumRecoverySchedule } from './queueVacuumRecoveryScheduler.mjs';
@@ -126,6 +125,7 @@ class SchedulerService {
         this.evidenceGapAuditWorker?.stop();
         this.purposeEvaluationWorker?.stop();
         this.libraryContentsSelfCheckWorker?.stop();
+        this.libraryContentsScoring?.stopReading();
         this.automaticSourcePairWorker?.stop();
         this.inventoryDescriptionRefreshWorker?.stop();
         this.inventoryRepresentativeProfileWorker?.stop();
@@ -186,13 +186,6 @@ class SchedulerService {
         this.schedule('gap-analysis', '*/5 * * * *', () => this.runGapAnalysis(), DB_ADVISORY_LOCKS.GAP_ANALYSIS);
 
         this.schedule('library-watchdog', '*/5 * * * *', () => this.runLibraryWatchdog());
-
-        // DISABLED: Auto-learn rules - feature removed as it creates duplicates
-        // and makes assumptions that don't work for diverse library naming conventions.
-        // Users should manage classification behavior via Policies, Presets, and Tuning.
-        // this.schedule('auto-learn-rules', '*/30 * * * *', () => this.runAutoLearnRules());
-        // setTimeout(() => this.runAutoLearnRules(), 120000);
-
 
         // Periodic library sync every 6 hours to keep Plex data fresh
         this.schedule('library-sync', '0 */6 * * *', () => this.runPeriodicLibrarySync(), DB_ADVISORY_LOCKS.LIBRARY_SYNC);
@@ -579,13 +572,6 @@ class SchedulerService {
      */
     async runLibraryWatchdog() {
         return _runLibraryWatchdog();
-    }
-
-    /**
-     * Auto-learn rules for libraries with enough analyzed content
-     */
-    async runAutoLearnRules() {
-        return _runAutoLearnRules();
     }
 
     /**

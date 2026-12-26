@@ -4,8 +4,14 @@ import { replayLibraryContents } from '../../services/libraryContentsReplay.mjs'
 import { readReplayReport } from '../../services/libraryContentsReplayReport.mjs';
 import { chooseTestedTitles, collectReplayTitles } from '../../services/libraryContentsReplaySample.mjs';
 import { countAtLevels, findWeaknesses } from '../../services/libraryContentsStrength.mjs';
+import { learnLibraryContents } from '../../services/libraryContentsProfiles.mjs';
+import { CONTENTS_FIELDS, projectRequestContents } from '../../services/libraryContentsProjection.mjs';
+import { findPairWeaknesses } from '../../services/libraryContentsReplayCounts.mjs';
+import { SMALL_LIBRARY_ITEMS } from '../../services/libraryContentsScore.mjs';
+import { findPairLevel } from '../../services/libraryTieRules.mjs';
 import { GENERATED_SETUPS } from '../fixtures/generatedInstallations.mjs';
 import { isRight, judgeReplay, learnFromReplay, replayInstallation, rescoreReplay, shareRight } from '../fixtures/libraryContentsReplay.mjs';
+import { MODEL } from '../fixtures/libraryContentsDatabase.mjs';
 import { finishReplay, toReplayInput } from '../fixtures/libraryContentsReplayInput.mjs';
 
 // Whole installations are scored twice here, which is all calculation: no test waits for anything.
@@ -21,6 +27,23 @@ const replay = async (installation, mediaType, options = {}) => {
 /** As jsonb gives it back: the keys of an object by length, then by letter. */
 const throughDatabase = value => JSON.parse(JSON.stringify(value), (_key, part) => (part === null || typeof part !== 'object' || Array.isArray(part) ? part
   : Object.fromEntries(Object.entries(part).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)))));
+
+/** Whether the fields and the similar titles speak for the first library rather than for the other one. */
+function favours(first, other) {
+  const lead = (...terms) => terms.reduce((sum, term) => sum + (first.contributions[term] ?? 0) - (other.contributions[term] ?? 0), 0);
+  return first.contributions.neighborShare === null ? CONTENTS_FIELDS.filter(field => lead(field) > 0).length >= 2
+    : lead(...CONTENTS_FIELDS) > 0 && lead('neighborMax', 'neighborShare') > 0;
+}
+
+/** The levels of a pair, counted title by title: those that belong to one of the two as far as the evidence goes. */
+function countPairLevels(outcomes, libraryIds) {
+  return countAtLevels(outcomes.filter(({ result: { status, failed, candidates } }) => {
+    const [first, second, ...others] = candidates;
+    return status === 'scored' && failed.length === 0 && [first, second].every(({ libraryId, itemCount }) => libraryIds.includes(libraryId) && itemCount >= SMALL_LIBRARY_ITEMS) &&
+      others.every(({ itemCount, score }) => itemCount >= SMALL_LIBRARY_ITEMS || score < 5) && (others.length === 0 || favours(first, others[0]));
+  }).map(({ title, result: { candidates: [first, second] } }) => ({ score: Math.round((first.score + second.score) * 1e4) / 1e4,
+    agreed: title.libraryIds.some(id => libraryIds.includes(id)) })));
+}
 
 describe('the self-check and the replay in memory', () => {
   test.each(Object.keys(GENERATED_SETUPS))('agree on %s', async (setup) => {
@@ -53,7 +76,52 @@ describe('the self-check and the replay in memory', () => {
           .filter(({ result }) => result.ranking[0].libraryId === libraryId && findWeaknesses(result).length === 0)
           .map(outcome => ({ score: outcome.result.ranking[0].score, agreed: isRight(outcome) }))));
       }
+
+      const alike = report.pairs.filter(({ separable }) => !separable)
+        .map(({ libraryIds }) => ({ libraryIds, titles: outcomes.filter(({ title }) => title.libraryIds.some(id => libraryIds.includes(id))).length,
+          levels: countPairLevels(outcomes, libraryIds) }));
+      expect(report.pairLevels).toEqual(alike.filter(({ levels }) => levels[0].titles > 0));
     }
+  });
+});
+
+describe('two libraries together', () => {
+  const [halves, pairs, different, small] = ['same_contents_halves', 'different_contents_each_halved', 'different_contents', 'new_5_per_library'].map(setup => GENERATED_SETUPS[setup](7));
+
+  test('are sure to hold a title that neither of them is sure to hold alone', async () => {
+    const { report } = await replay(halves);
+    expect(report.libraries.map(({ verified }) => verified.level)).toEqual([null, null]);
+    expect(findPairLevel(report, 1, 2)).toBe(85);
+    expect(report.pairLevels).toEqual([{ libraryIds: [1, 2], titles: 900, levels: [85, 90, 95, 98, 99].map(level => ({ level, titles: expect.any(Number), agreed: expect.any(Number) })) }]);
+    expect(report.pairLevels[0].levels[0]).toEqual({ level: 85, titles: 900, agreed: 900 });
+  });
+
+  test('are counted only when they cannot be told apart', async () => {
+    const { report } = await replay(pairs);
+    expect(report.pairLevels.length).toBeGreaterThan(0);
+    for (const { libraryIds } of report.pairLevels) expect(report.pairs.find(pair => pair.libraryIds.join() === libraryIds.join()).separable).toBe(false);
+    expect((await replay(different)).report.pairLevels).toEqual([]);
+  });
+
+  test('have no level while they have too few titles', async () => {
+    const { report } = await replay(small);
+    expect(report.pairs.some(({ separable }) => !separable)).toBe(true);
+    expect(report.pairLevels).toEqual([]);
+  });
+
+  test('are judged like one library, against the third', () => {
+    const neighbours = (share, count) => ({ ...Object.fromEntries(CONTENTS_FIELDS.map(field => [field, share])), neighborMax: share, neighborShare: count });
+    const candidate = (libraryId, score, share, itemCount = 200) => ({ libraryId, score, itemCount, contributions: neighbours(share, share) });
+    const result = (...candidates) => ({ status: 'scored', failed: [], candidates });
+    expect(findPairWeaknesses(result(candidate(1, 48, 1), candidate(2, 45, 1), candidate(3, 7, 0)))).toEqual([]);
+    expect(findPairWeaknesses(result(candidate(1, 50, 1), candidate(2, 50, 1)))).toEqual([]);
+    expect(findPairWeaknesses(result(candidate(1, 44, 1), candidate(2, 40, 1), candidate(3, 16, 0)))).toEqual(['below_floor']);
+    expect(findPairWeaknesses(result(candidate(1, 48, 1), candidate(2, 45, 1, 5), candidate(3, 7, 0)))).toEqual(['small_library']);
+    expect(findPairWeaknesses(result(candidate(1, 48, 1), candidate(2, 45, 1), candidate(3, 7, 0, 5)))).toEqual(['small_competitor']);
+    expect(findPairWeaknesses(result(candidate(1, 48, 1), candidate(2, 45, 1), candidate(3, 7, 2)))).toEqual(['evidence_disagrees']);
+    expect(findPairWeaknesses(result(candidate(1, 100, 1)))).toEqual(['one_candidate']);
+    expect(findPairWeaknesses({ ...result(candidate(1, 50, 1), candidate(2, 50, 1)), failed: ['similar_titles'] })).toEqual(['source_failed']);
+    expect(findPairWeaknesses({ ...result(candidate(1, 50, 1), candidate(2, 50, 1)), status: 'too_little' })).toEqual(['too_little_evidence']);
   });
 });
 
@@ -143,9 +211,27 @@ describe('a replay', () => {
     expect(report.strong).toEqual({ titles: 0, right: 0 });
   });
 
+  test('says which model the descriptions were prepared with, or that there was none', async () => {
+    const { report } = await outcome({});
+    expect(report.descriptions.representation).toEqual({ model: MODEL.model, digest: MODEL.digest, dimensions: 24 });
+    const none = { status: 'available', hashes: [], vectors: new Float32Array(0), dimensions: 0, representation: null };
+    const { report: without } = await outcome({ descriptions: none });
+    expect(without.descriptions).toMatchObject({ prepared: 0, representation: null });
+    expect(readReplayReport(without)).toEqual(without);
+  });
+
   test('reports more content than the learner accepts as a limit', async () => {
     const libraryIds = Array.from({ length: 65 }, (_, index) => index + 1);
     expect(await outcome({ libraryIds })).toEqual({ limit: expect.any(String) });
+  });
+
+  test('reports the limit also when the libraries are within it only without the titles of one fold', async () => {
+    const contents = projectRequestContents({ media_type: 'movie' });
+    const large = Array.from({ length: 260 }, (_, n) => ({ ...input.entries[0], key: `movie:${n + 1}`, libraryId: n % 2 + 1,
+      contents: { ...contents, keywords: Array.from({ length: 500 }, (_unused, k) => `word ${n} ${k}`) } }));
+    const libraryIds = [1, 2], isOverLimit = entries => learnLibraryContents({ entries, libraryIds, mediaType: 'movie' }).limit !== null;
+    expect([isOverLimit(large), isOverLimit(large.slice(52))]).toEqual([true, false]);
+    expect(await outcome({ entries: large, libraryIds, titles: dealtInTurn(large), answerRows: [] })).toEqual({ limit: expect.any(String) });
   });
 
   test('in a large installation adds up only titles of the equal share, and still tests a small library completely', async () => {
@@ -177,14 +263,26 @@ test('an empty library does not keep the others from strong matches', async () =
 
 describe('readReplayReport', () => {
   let report;
-  beforeAll(async () => { ({ report } = await finishReplay(replayLibraryContents(toReplayInput(GENERATED_SETUPS.new_50_per_library(2))))); });
+  beforeAll(async () => { ({ report } = await finishReplay(replayLibraryContents(toReplayInput(GENERATED_SETUPS.different_contents_each_halved(7))))); });
 
   test('holds numbers, library IDs and fixed words only', () => {
-    expect(JSON.stringify(report)).not.toMatch(/movie:\d|topic|Studio|category-/);
+    const { descriptions: { representation, ...descriptions }, ...others } = report;
+    expect(JSON.stringify({ ...others, descriptions })).not.toMatch(/movie:\d|topic|Studio|category-/);
+    expect(Object.keys(representation)).toEqual(['model', 'digest', 'dimensions']);
   });
 
   test.each([
     ['another version', value => { value.version = 'other'; }],
+    ['a report from before pairs had levels', value => { value.version = 'library_contents_self_check.v1'; delete value.pairLevels; delete value.descriptions.representation; }],
+    ['levels of a pair twice', value => { value.pairLevels.push(value.pairLevels[0]); }],
+    ['levels of a pair that is not listed', value => { value.pairLevels[0].libraryIds = [1, 99]; }],
+    ['levels of a pair with more agreeing titles than titles', value => { value.pairLevels[0].levels[0].agreed = value.pairLevels[0].levels[0].titles + 1; }],
+    ['a pair with more titles than were tested', value => { value.pairLevels[0].titles = value.titles.tested + 1; }],
+    ['a pair with fewer titles than were right', value => { value.pairLevels[0].titles = value.pairLevels[0].levels[0].agreed - 1; }],
+    ['levels of a pair with a level missing', value => { value.pairLevels[0].levels.pop(); }],
+    ['more titles for pairs than were compared', value => { value.pairLevels[0].levels[0].titles = value.titles.comparable + 1; }],
+    ['a description model without a digest', value => { value.descriptions.representation.digest = 'unknown'; }],
+    ['a description model without dimensions', value => { delete value.descriptions.representation.dimensions; }],
     ['an unknown field', value => { value.title = 'PRIVATE'; }],
     ['more right titles than titles', value => { value.contents.right = value.contents.titles + 1; }],
     ['bands that do not add up', value => { value.bands[4].titles++; }],
@@ -208,6 +306,14 @@ describe('readReplayReport', () => {
     value.libraries[0].verified = { level: 85, status: 'verified' };
     value.pairs[0].separable = !value.pairs[0].separable;
     expect(readReplayReport(value)).toEqual(report);
+  });
+
+  test('leaves out the levels of a pair that can be told apart now', () => {
+    const value = structuredClone(report);
+    const [{ libraryIds }, ...others] = value.pairLevels;
+    const pair = value.pairs.find(entry => entry.libraryIds.join() === libraryIds.join());
+    pair.correct = [...pair.titles];
+    expect(readReplayReport(value).pairLevels).toEqual(others);
   });
 
   test('refuses anything that is not a report', () => {

@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { readLiveInventoryDescriptionCorpus } from './liveInventoryDescriptionCorpus.mjs';
 import { prepareInventoryDescriptionCorpus } from './inventoryDescriptionCorpus.mjs';
+import { createEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
 import { buildLiveInventoryLearnedProfiles } from './liveInventoryLearnedProfile.mjs';
 import { inventoryDescriptionQueryExcludedHashes } from './inventoryDescriptionQueryExclusions.mjs';
 import { INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from './inventoryDescriptionRefreshRepository.mjs';
@@ -11,6 +12,9 @@ import { retrieveLiveMultiScaleExamples } from './liveMultiScaleRuntime.mjs';
 import { isWholeWorkInventoryDescription } from './inventoryCatalogScope.mjs';
 
 export { LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL } from './liveInventoryDescriptionCorpus.mjs';
+
+/** The learned profiles and the added context keep this limit: whoever reads them discards anything learned from more. */
+const MAXIMUM_PROFILE_DESCRIPTIONS = 10_000;
 
 export const LIVE_INVENTORY_DESCRIPTION_RANK_SQL = `
   WITH membership AS (
@@ -54,6 +58,9 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
     async readLearnedProfiles({ request, signal }) {
       const source = await snapshot(client => readLiveInventoryDescriptionCorpus(client, request, signal));
       signal?.throwIfAborted();
+      if (source.corpus.texts.size > MAXIMUM_PROFILE_DESCRIPTIONS) {
+        throw createEvidenceBudgetError('inventory_description_document_limit_exceeded');
+      }
       const profiles = buildLiveInventoryLearnedProfiles({ ...source, request, modelCache: profileCache });
       signal?.throwIfAborted();
       return profiles;
@@ -80,13 +87,14 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
       signal?.throwIfAborted();
       const { rows, corpus, memberships, ranked, held } = captured;
       let learnedProfiles = new Map();
+      const profilesFit = corpus.texts.size <= MAXIMUM_PROFILE_DESCRIPTIONS;
       try {
-        if (request.queryMetadata) learnedProfiles = buildLiveInventoryLearnedProfiles({ rows, corpus, request, modelCache: profileCache });
+        if (request.queryMetadata && profilesFit) learnedProfiles = buildLiveInventoryLearnedProfiles({ rows, corpus, request, modelCache: profileCache });
       } catch {
         // A bounded profile failure must not discard otherwise usable description evidence.
       }
       let context = null;
-      if (request.contextConfigKey && held.size === 1) {
+      if (request.contextConfigKey && held.size === 1 && profilesFit) {
         try {
           // The optional multi-scale model still fits the established TMDB population.
           const contextRows = rows.filter(isWholeWorkInventoryDescription);

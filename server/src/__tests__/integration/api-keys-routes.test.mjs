@@ -34,19 +34,15 @@ const { router: apiKeysRouter } = await import('../../routes/apiKeys.mjs');
 const { errorHandler } = await import('../../middleware/errorHandler.mjs');
 const { radarrService } = await import('../../services/radarr.mjs');
 const { sonarrService } = await import('../../services/sonarr.mjs');
-const { ollamaService } = await import('../../services/ollama.mjs');
 const { mediaPatternAnalyzer } = await import('../../services/mediaPatternAnalyzer.mjs');
 const { libraryProfileService } = await import('../../services/libraryProfileService.mjs');
 const { MediaSyncService } = await import('../../services/mediaSync.mjs');
 const mediaSyncService = new MediaSyncService({ resourceAdmission: resourceAdmissionFixture() });
 const loggerModule = await import('../../utils/logger.mjs');
-const metadataNormalization = await import('../../utils/metadataNormalization.mjs');
 const authService = await import('../../services/auth.mjs');
 const { authenticateTokenOrApiKey, requireReadWrite } = await import('../../middleware/apiKeyAuth.mjs');
-const { default: metadataEnrichment } = await import('../../utils/metadataEnrichment.mjs');
 
 const { createLogger } = loggerModule;
-const { normalizeMetadataListLower } = metadataNormalization;
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json());
@@ -65,15 +61,12 @@ protectedApp.use(
             db,
             radarrService,
             sonarrService,
-            ollamaService,
             mediaPatternAnalyzer,
             libraryProfileService,
             createLogger,
-            normalizeMetadataListLower,
             authenticateTokenOrApiKey,
             requireReadWrite,
             mediaSyncService,
-            metadataEnrichment,
         })
     )
 );

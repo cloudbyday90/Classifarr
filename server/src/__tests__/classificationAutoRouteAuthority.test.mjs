@@ -18,7 +18,6 @@ describe('ClassificationService auto-route authority boundary', () => {
           sideEffects: { canRoute: false },
         },
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({
@@ -34,7 +33,6 @@ describe('ClassificationService auto-route authority boundary', () => {
         confidence: 99,
         method: 'ai_verified',
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({
@@ -54,7 +52,6 @@ describe('ClassificationService auto-route authority boundary', () => {
           library: { library_id: 1 },
         },
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({
@@ -77,7 +74,6 @@ describe('ClassificationService auto-route authority boundary', () => {
           sideEffects: { canRoute: false },
         },
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({
@@ -93,7 +89,6 @@ describe('ClassificationService auto-route authority boundary', () => {
         confidence: 99,
         method: 'policy_auto',
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({
@@ -116,7 +111,6 @@ describe('ClassificationService auto-route authority boundary', () => {
           mode: 'review_required',
         },
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({
@@ -140,7 +134,6 @@ describe('ClassificationService auto-route authority boundary', () => {
           }],
         },
       },
-      policyAutoThreshold: 85,
     });
 
     expect(decision).toEqual({

@@ -9,10 +9,15 @@
     </h3>
     <p>
       Classifarr can choose a library by what your libraries already hold. It tests this in the background on titles you have,
-      and counts how often it picks a library that has the title. For information only: no title is placed because of it.
+      and counts how often it picks a library that has the title. Titles are placed because of it only in libraries where you turned
+      placement from contents on.
     </p>
     <p role="status">
       {{ status }}
+    </p>
+    <ContentsPlacementOverview :check="check" />
+    <p v-if="similarTitleData">
+      {{ similarTitleData }}.
     </p>
     <div
       v-if="mediaTypes.length"
@@ -101,7 +106,8 @@
 
 <script setup>
 import { computed } from 'vue'
-import { describeMediaType } from '@/utils/libraryContentsCheck'
+import ContentsPlacementOverview from './ContentsPlacementOverview.vue'
+import { describeMediaType, describeSimilarTitleData } from '@/utils/libraryContentsCheck'
 
 const props = defineProps({
   check: { type: Object, default: null },
@@ -109,6 +115,7 @@ const props = defineProps({
   failed: Boolean,
 })
 const mediaTypes = computed(() => props.check?.mediaTypes.map(describeMediaType) ?? [])
+const similarTitleData = computed(() => describeSimilarTitleData(props.check))
 const status = computed(() => {
   if (props.failed) return "The results can't be loaded right now. They will be loaded again automatically."
   return props.loading && !props.check ? 'Loading the results…' : ''

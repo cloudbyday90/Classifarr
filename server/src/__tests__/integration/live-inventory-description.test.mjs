@@ -155,7 +155,7 @@ test('SQL-scoped TV evidence equals global-corpus evidence and retains exclusion
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   const all = (await client.query(buildInventoryDescriptionCorpusSql({ includeCandidateMetadata: true, includeCompanyMetadata: true,
     includeSourceItems: true }), [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS])).rows;
-  const scoped = (await client.query(LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, 'tv'])).rows;
+  const scoped = (await client.query(LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL, [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, 'tv', 0, 2147483647])).rows;
   await client.query('COMMIT');
   expect(scoped).toEqual(all.filter(row => row.media_type === 'tv'));
   expect(all.some(row => row.media_type === 'movie')).toBe(true);

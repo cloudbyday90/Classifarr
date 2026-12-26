@@ -180,7 +180,7 @@ test('actual select stage owns fresh context, clears inherited advisory/status a
   const rerun = await runAiRerunStage({ ...value.ctx, policyAfter: stage.policyAfter, existingCandidate: stage.pass2Candidate,
     policyRecheckStage: stage, aiClassify });
   expect(rerun.pass2Candidate).toBe(stage.pass2Candidate);
-  expect(rerun.pass2Candidate).toMatchObject({ confidence: 80, candidate_bound_verification: null });
+  expect(rerun.pass2Candidate).toMatchObject({ confidence: value.result.confidence, candidate_bound_verification: null });
   expect(rerun.pass2Candidate.signalContext).toEqual({ ranked: value.result.ranked,
     confidence: value.result.confidence, suggestedLibrary: value.libraries[0] });
   expect(rerun.pass2Candidate.ai_advisory).toBeNull(); expect(rerun.pass2Candidate.ai_authority).toBe(authority);

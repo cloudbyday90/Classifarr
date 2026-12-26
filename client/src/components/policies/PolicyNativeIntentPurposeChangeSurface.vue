@@ -413,6 +413,7 @@ const {
   available,
   purposeProvenance,
   clearPreflight,
+  refresh,
   startEditing,
   cancelEditing,
   runPreflight,
@@ -432,6 +433,8 @@ const showPurposeBootstrap = computed(() => (
   hasPurposeBootstrap.value && !showAdvancedPurposeControls.value
 ))
 watchPurposeChange(normalizedPolicyId)
+
+defineExpose({ refresh: () => refresh(normalizedPolicyId.value) })
 
 watch(normalizedPolicyId, () => {
   showAdvancedPurposeControls.value = false

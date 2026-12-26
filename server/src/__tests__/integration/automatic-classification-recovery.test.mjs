@@ -158,6 +158,24 @@ test('a newer completed decision excludes the old failure before probing', async
   expect(readiness.probe).not.toHaveBeenCalled();
 });
 
+test('a request for 4K with a question of its own does not stand in the way of the one for the standard quality', async () => {
+  const due = async () => (await repository.findDue()).map(row => row.id).toSorted();
+  const standard = await seed(), uhd = await seed();
+  await pool.query("UPDATE classification_history SET pending_identity_key = pending_identity_key || ':4k' WHERE id = $1", [uhd]);
+  expect(await due()).toEqual([standard, uhd].toSorted());
+  // A record for the standard quality that was saved after them, or one that doesn't say which it is, does.
+  const newer = await seed();
+  await complete(newer);
+  expect(await due()).toEqual([uhd]);
+  await pool.query('UPDATE classification_history SET pending_identity_key = NULL WHERE id = $1', [newer]);
+  expect(await due()).toEqual([]);
+
+  await pool.query('DELETE FROM classification_history WHERE id = $1', [newer]);
+  // One title is classified once at a time, so the second one waits for the task of the first.
+  expect(await service.run()).toEqual({ state: 'ready', queued: 1 });
+  expect(await due()).toHaveLength(1);
+});
+
 test('rechecks a newer decision created while the provider probe was in flight', async () => {
   await seed();
   readiness.probe.mockImplementation(async (snapshot) => {

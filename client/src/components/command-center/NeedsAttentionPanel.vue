@@ -222,6 +222,16 @@
         </Button>
       </div>
 
+      <!-- Below the answers, so that these stay where they are when it appears. -->
+      <p
+        v-if="isAdministrator && isAboutLibrariesAlike(item)"
+        class="action-item-rule"
+      >
+        <RouterLink :to="PAIR_RULES_LINK">
+          Set a rule for these two libraries
+        </RouterLink>
+      </p>
+
       <!-- Last on the card: it grows when the comparison arrives, and nothing that can be pressed may move then. -->
       <PlacementQuestionComparison
         v-if="placementQuestionReason(item)"
@@ -343,7 +353,9 @@ import {
 } from '@/utils/needsAttention'
 import { contentCategoryLine } from '@/utils/contentCategories'
 import { libraryLabels } from '@/utils/libraryLabels'
-import { placementQuestionReason, waitingAge } from '@/utils/placementQuestion'
+import { PAIR_RULES_LINK } from '@/utils/contentsPlacement'
+import { isAboutLibrariesAlike, placementQuestionReason, waitingAge } from '@/utils/placementQuestion'
+import { useAdministrator } from '@/composables/useAdministrator'
 import { useSteadyControls } from '@/composables/useSteadyControls'
 import {
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS,
@@ -413,7 +425,10 @@ const isScoreExplanationComparisonVisible = ref(false)
 const scoreExplanationComparisonRef = ref(null)
 const queueRef = ref(null)
 
-useSteadyControls(queueRef, () => props.items, '.pending-question-actions')
+/** Only an administrator can open the rules for two libraries. */
+const isAdministrator = useAdministrator(() => props.items.some(isAboutLibrariesAlike))
+
+useSteadyControls(queueRef, () => [props.items, isAdministrator.value], '.pending-question-actions')
 
 function answerContract(item) {
   return policyQuestionAnswer(item)
@@ -803,6 +818,18 @@ const hasBulkConfirmableItems = computed(() => props.items.some(
   background: #111827;
   color: #e5e7eb;
   font-size: 0.75rem;
+}
+
+.action-item-rule {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.action-item-rule a {
+  display: inline-flex;
+  align-items: center;
+  color: #bfdbfe;
+  text-decoration: underline;
 }
 
 .action-item-options {

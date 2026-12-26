@@ -291,7 +291,6 @@ Higher historical accuracy → higher weight in scoring.
 {
   auto_classify_threshold: 85,    // Auto-process above 85%
   prompt_threshold: 60,            // Prompt between 60-84%
-  ai_validation_threshold: 90,    // Skip AI above 90%
   trust_patterns: true,            // Use pattern signals
   trust_rag: true,                 // Use RAG signals
   trust_history: true              // Use history signals
@@ -309,12 +308,8 @@ Higher historical accuracy → higher weight in scoring.
 
 ### AI Validation
 
-When score is 60-90%:
-
-1. Formula provides top suggestion
-2. AI validates decision
-3. AI can override if confident
-4. Both signals logged for learning
+A title that the formula places by itself never goes to the AI. For other titles, when AI is set up, the formula's
+suggestion goes to the AI, which confirms it or names another library. There is no separate threshold for this.
 
 ---
 

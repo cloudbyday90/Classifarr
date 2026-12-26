@@ -17,7 +17,7 @@ export function descriptionIsolationCode(error) {
   } catch { return null; }
 }
 
-/** Eight calls total; fresh work and oldest due singleton retries share that budget. */
+/** All work there is, in batches. One in four is the oldest due singleton retry, so a run that stops early serves both. */
 export function planDescriptionBackfill(pending, journal, priority = []) {
   const pendingSet = new Set(pending);
   const preferred = [...new Set(priority)].filter(hash => pendingSet.has(hash) && !journal.has(hash));
@@ -31,12 +31,12 @@ export function planDescriptionBackfill(pending, journal, priority = []) {
   const due = [...journal].filter(([, state]) => state.due).map(([hash]) => hash);
   const plan = [];
   let freshOffset = 0, dueOffset = 0;
-  for (let slot = 0; slot < 8; slot++) {
+  for (let slot = 0; dueOffset < due.length || freshOffset < fresh.length; slot++) {
     if (dueOffset < due.length && (slot % 4 === 1 || freshOffset >= fresh.length)) {
       plan.push([due[dueOffset++]]);
-    } else if (freshOffset < fresh.length) {
+    } else {
       plan.push(fresh.slice(freshOffset, freshOffset + 8)); freshOffset += 8;
-    } else break;
+    }
   }
   return plan;
 }

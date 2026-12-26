@@ -188,7 +188,7 @@ describe('MediaSyncService', () => {
 
             const result = await service.findExistingMedia(12345, 'movie');
 
-            expect(result).toEqual(mockItem);
+            expect(result).toEqual({ ...mockItem, libraries: [{ library_id: 1, library_name: 'Movies' }] });
             expect(mockDb.query).toHaveBeenCalledWith(
                 expect.stringContaining('FROM media_server_items msi'),
                 [12345, 'movie', 30]

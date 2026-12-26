@@ -36,7 +36,6 @@ describe('policyNativeCreatePayload', () => {
         priority: 9,
         auto_classify_threshold: 91,
         prompt_threshold: 72,
-        require_ai_validation: false,
         trust_patterns: false,
         trust_rag: false,
         trust_history: false,

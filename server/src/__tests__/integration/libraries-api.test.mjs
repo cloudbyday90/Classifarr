@@ -30,7 +30,6 @@ const { createLibrariesRouter } = await import('../../routes/librariesRouteShare
 const radarrService = {};
 const sonarrService = {};
 const mediaSyncService = {};
-const ollamaService = {};
 const mediaPatternAnalyzer = {};
 const libraryProfileService = {};
 const createLogger = () => ({
@@ -39,8 +38,6 @@ const createLogger = () => ({
     error: jest.fn(),
     debug: jest.fn(),
 });
-const normalizeMetadataListLower = (value) => value;
-const metadataEnrichment = {};
 const app = express();
 app.use(express.json());
 app.use('/api/libraries', createLibrariesRouter({
@@ -48,15 +45,12 @@ app.use('/api/libraries', createLibrariesRouter({
     db,
     radarrService,
     sonarrService,
-    ollamaService,
     mediaPatternAnalyzer,
     libraryProfileService,
     createLogger,
-    normalizeMetadataListLower,
     authenticateTokenOrApiKey,
     requireReadWrite,
     mediaSyncService,
-    metadataEnrichment,
 }));
 app.use(errorHandler);
 

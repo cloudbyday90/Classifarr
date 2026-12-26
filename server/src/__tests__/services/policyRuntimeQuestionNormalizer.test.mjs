@@ -99,6 +99,18 @@ describe('policyRuntimeQuestionNormalizer', () => {
     expect(question.options.map(option => option.library_id)).toEqual([7, 8]);
   });
 
+  test('always offers the chosen library and those that the reason names, in the order of the ranking', () => {
+    const shelves = [1, 2, 3, 4, 5, 6, 7].map(id => ({ id, name: `Invented Shelf ${id}`, media_type: 'movie', is_active: id !== 7 }));
+    const offered = result => normalizePolicyRuntimeQuestion({
+      metadata: { media_type: 'movie' }, libraries: shelves, result, policyResult: { ranked: [1, 2, 3, 4, 5].map(id => ({ library_id: id, score: 70 - id })) },
+    }).options.map(option => option.library_id);
+
+    expect(offered({})).toEqual([1, 2, 3, 4]);
+    expect(offered({ library: { id: 5 } })).toEqual([1, 2, 3, 5]);
+    expect(offered({ library: { id: 1 }, question_library_ids: [1, 5, 6] })).toEqual([1, 2, 5, 6]);
+    expect(offered({ library: { id: 2 }, question_library_ids: [7] })).toEqual([1, 2, 3, 4]);
+  });
+
   test('preserves the already server-owned native persistence envelope', () => {
     const nativeQuestion = {
       version: POLICY_RUNTIME_QUESTION_PERSISTENCE_VERSION,

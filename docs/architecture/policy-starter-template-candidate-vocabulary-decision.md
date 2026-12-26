@@ -52,10 +52,10 @@ table. It records the destination bucket, existing owner, command, confirmation
 requirement, and whether a source-aware candidate input contract exists. Its
 only projectable entries are the three `require_any` purpose mappings.
 
-`policyStarterTemplateSuggestions.mjs` now consumes that table when building
-internal template suggestions. New template fields are fail-closed by default:
-they are not added to the normal workflow merely because they resemble an
-existing policy category. The table remains server-internal; it does not expose
+The template suggestions that used this table were removed in December 2026,
+because they were chosen by the library's name. New template fields are
+fail-closed by default: they are not added to the normal workflow merely because
+they resemble an existing policy category. The table remains server-internal; it does not expose
 template values, raw template metadata, or deferred candidates to the browser.
 
 ## Security Boundary

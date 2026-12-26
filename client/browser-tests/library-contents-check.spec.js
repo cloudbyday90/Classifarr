@@ -106,7 +106,7 @@ test('Command Center shows how scoring from library contents did, and what the t
   const refresh = async (contents) => { answers.contents = contents; await page.clock.fastForward(301_000) }
   await refresh([libraryContentsEntry({ ...RESULT, status: 'running', progress: { tested: 250, total: 900 } }),
     withoutReport('running', null, { mediaType: 'tv' })])
-  await expect(summary).toContainText('Testing now (250 of 900 titles).')
+  await expect(summary).toContainText('Testing: 250 of 900 titles.')
   await expect(summary).toContainText('The results below are from')
   await takePictures(page, summary, testInfo, 'command-center-running')
 
@@ -129,7 +129,7 @@ test('Libraries has one line for each library that was tested', async ({ page },
   const answers = { contents: [RESULT, ONLY_SHOW_LIBRARY] }
   const seen = await answerRequests(page, answers)
   await page.goto('/libraries')
-  await expect(card(page, 'Fixture Attic')).toContainText("Library contents: Reliable enough for automatic placement, but that isn't available yet")
+  await expect(card(page, 'Fixture Attic')).toContainText('Library contents: Reliable enough for automatic placement')
   await expect(card(page, LONG_NAME)).toContainText("Library contents: Can't be told apart from Fixture Cellar")
   await expect(card(page, 'Fixture Cellar')).toContainText(`Library contents: Can't be told apart from ${LONG_NAME}`)
   // An empty library does not keep the others from having their own result.

@@ -34,6 +34,7 @@ const POLICY_NATIVE_INTENT_CHANGE_RESULT_RISK_IDS = Object.freeze({
   POLICY_NOT_FOUND: 'policy_not_found',
   IDEMPOTENCY_KEY_IN_PROGRESS: 'idempotency_key_in_progress',
   IDEMPOTENCY_KEY_REUSED: 'idempotency_key_reused',
+  AUTOMATIC_THRESHOLD_BELOW_CONFIRMATION: 'automatic_threshold_below_confirmation',
 });
 
 function buildPolicyNativeIntentChangeResult({

@@ -3,6 +3,7 @@ import { expect, jest, test } from '@jest/globals';
 const logger = Object.fromEntries(['debug', 'info', 'warn', 'error'].map(level => [level, jest.fn()]));
 jest.unstable_mockModule('../../utils/logger.mjs', () => ({ createLogger: () => logger }));
 const { AIResponseParser } = await import('../../services/aiResponseParser.mjs');
+const { normalizePolicyRuntimeQuestion } = await import('../../services/policyRuntimeQuestionNormalizer.mjs');
 const parser = new AIResponseParser({ logger });
 const metadata = { tmdb_id: 884411, media_type: 'movie', title: 'Owned unresolved item' };
 const libraries = [
@@ -86,10 +87,33 @@ test('successful generic proposals remain proposals with the existing confidence
   expect(result.library).toBe(libraries[1]); expect(result.confidence).toBe(95); expect(result.needs_clarification).toBe(false);
 });
 
-test('explicit verification early-invalid and untagged legacy factories retain their compatibility behavior', () => {
+test.each([null, ''])('an empty verification answer (%j) names no library, and the question starts with what the policy found', response => {
+  const context = { libraries, metadata, signalContext: { confidence: 91, suggestedLibrary: libraries[2] } };
+  const result = parser.parse(response, context, { mode: 'verify' });
+  expect(result).toMatchObject({ library: null, needs_clarification: true, format: 'fallback' });
+  expect(result.clarification.options.map(option => option.library_id)).toEqual([11, 22, 33, 44]);
+  const question = normalizePolicyRuntimeQuestion({ question: result.clarification, result, libraries, metadata,
+    policyResult: { action: 'prompt_confirm', ranked: [{ library_id: 33, score: 72 }] } });
+  expect(question.options.map(option => option.library_id)).toEqual([33, 11, 22, 44]);
+});
+
+test.each([
+  ['clarification', jsonClarify, 'clarify', [55, 11]],
+  ['clarification with one known choice', 'CLARIFY|One choice|Missing support|Choose?|5|999', 'contract_violation', [55, 11, 22, 33]],
+  ['answer with an unknown library', '{"decision":"CONFIRM","library_number":999,"reason":"x"}', 'contract_violation', [11, 22, 33, 44]],
+])('an unbound verification without a candidate names no library after a %s', (_name, response, format, choices) => {
+  const result = parser.parse(response, { libraries, metadata }, { mode: 'verify' });
+  expect(result).toMatchObject({ library: null, needs_clarification: true, format });
+  expect(result.policy_question.options.map(option => option.library_id)).toEqual(choices);
+  expect(result.policy_question.question).not.toMatch(/Should ".*" go to/);
+  if (format === 'contract_violation') {
+    expect(result.policy_question.why_uncertain).not.toContain('Deterministic scoring currently favors');
+    expect(result.policy_question.meta).toMatchObject({ suggested_library_id: null, suggested_library_name: null });
+  }
+});
+
+test('a verification answer that asks back keeps the candidate that scoring found', () => {
   const context = { libraries, metadata, signalContext: { confidence: 91, suggestedLibrary: libraries[0] } };
-  expect(parser.parse(null, context, { mode: 'verify' }).library).toBe(libraries[4]);
-  expect(parser.createFallbackResult(libraries, metadata).library).toBe(libraries[4]);
   const result = parser.parse(jsonClarify, context, { mode: 'verify' });
   expect(result.library).toBe(libraries[0]); expect(result.format).toBe('verify_advisory'); expect(result.needs_clarification).toBe(false);
 });

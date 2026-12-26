@@ -39,6 +39,8 @@
       Existing policy: <span class="font-medium text-gray-200">{{ entry.policy.name }}</span>
     </p>
 
+    <slot />
+
     <div
       v-if="entry.canSelect"
       class="mt-5"

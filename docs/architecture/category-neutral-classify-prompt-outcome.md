@@ -111,7 +111,8 @@ There is no new accessibility surface or model/framework dependency.
 | Preserve external authority | Prevents prompt wording or model confidence granting permission | Prompt text cannot guarantee the model uses evidence correctly |
 | Preserve existing packet and modes | Avoids a new disclosure/configuration boundary | Does not repair historical evidence or ranked policy disagreement |
 
-Next inspect `aiResponseParserResults.getDefaultLibrary`: malformed/fallback
+Done in December 2026: `aiResponseParserResults.getDefaultLibrary` is removed.
+Before that, the next step was to inspect it: malformed/fallback
 advice still prefers broad destination names or the last supplied library before
 manual review. Trace its references and replay/decision semantics before choosing
 a category-neutral replacement. Keep the existing review/route safeguards.

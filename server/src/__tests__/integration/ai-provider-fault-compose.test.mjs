@@ -202,7 +202,6 @@ suite('Docker Compose provider fault integration', () => {
     const routingService = new ClassificationService({
       createLogger: () => logger,
       db,
-      normalizePolicyDecisionThresholds: () => ({ autoClassifyThreshold: 85 }),
     });
     const routeToArr = jest.fn();
     routingService.routeToArr = routeToArr;

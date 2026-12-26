@@ -1,6 +1,10 @@
 # Policy Starter Template Intent Boundary
 
-Status: implemented.
+Status: implemented. Since December 2026 the server no longer suggests templates:
+the suggestions were chosen by comparing a library's name with template names,
+and a name does not say what a library holds. `policyStarterTemplateSuggestions.mjs`
+is removed. The sections below describe the earlier design; the rule that a
+template has no policy authority still applies.
 
 ## Goal
 

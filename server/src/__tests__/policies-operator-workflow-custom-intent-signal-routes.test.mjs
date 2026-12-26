@@ -26,14 +26,13 @@ function buildProfile(overrides = {}) {
   };
 }
 
-function createApp({ rows = [], mappingRows = [], profile = buildProfile(), presets = [] } = {}) {
+function createApp({ rows = [], mappingRows = [], profile = buildProfile() } = {}) {
   const loadProfileEvidence = jest.fn(({ libraryId }) => loadPolicyLibraryProfileEvidence({
     libraryId,
     getProfile: jest.fn().mockResolvedValue(profile),
     now: NOW,
   }));
   const operatorWorkflowReadService = createPolicyOperatorWorkflowReadService({ loadProfileEvidence });
-  const listPresets = jest.fn().mockResolvedValue(presets);
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const rateLimit = jest.fn(() => (_req, _res, next) => next());
   const db = {
@@ -47,7 +46,6 @@ function createApp({ rows = [], mappingRows = [], profile = buildProfile(), pres
   app.use(express.json());
   registerPolicyOperatorWorkflowCustomIntentSignalRoutes(router, {
     db,
-    listPresets,
     logger,
     rateLimit,
     operatorWorkflowReadService,
@@ -55,7 +53,7 @@ function createApp({ rows = [], mappingRows = [], profile = buildProfile(), pres
   app.use('/api/policies', router);
   app.use(errorHandler);
 
-  return { app, db, listPresets, loadProfileEvidence, logger, rateLimit };
+  return { app, db, loadProfileEvidence, logger, rateLimit };
 }
 
 describe('policy operator workflow custom intent-signal routes', () => {

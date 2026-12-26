@@ -5,7 +5,7 @@ import { normalizeRequestIdentity, requestExtraIdentityProvider } from './reques
 
 const ID_KEYS = ['tmdb_id', 'tmdbId', 'imdb_id', 'imdbId', 'tvdb_id', 'tvdbId', 'media_type', 'mediaType'];
 const REQUEST_KEYS = new Set([...ID_KEYS, 'media', 'extra', 'title', 'year',
-  'notification_type', 'event_name', 'request_id', 'poster_path', 'is_4k',
+  'notification_type', 'event_name', 'request_id', 'poster_path', 'is_4k', 'request_quality',
   'requested_by_username', 'requested_by_email', 'requested_by_avatar',
   'requested_seasons', 'requested_at', 'media_status', 'media_status_4k', 'include_specials']);
 const MEDIA_KEYS = new Set([...ID_KEYS, 'title', 'year', 'poster_path']);

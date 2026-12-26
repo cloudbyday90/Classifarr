@@ -1,6 +1,6 @@
 {
   "contract": "classifarr.reference-manifest.v1",
-  "snapshotMigration": "20261226_120000_add_library_automatic_placement_resume.sql",
+  "snapshotMigration": "20261227_140000_add_contents_placement_methods.sql",
   "keys": [
     {
       "table": "ai_provider_config",
@@ -2599,6 +2599,74 @@
       "survivesTargetDeletion": false,
       "role": "link",
       "writers": "unreviewed",
+      "phase": 7,
+      "state": "legacy"
+    },
+    {
+      "id": "library_tie_rules.chosen_library_id",
+      "table": "library_tie_rules",
+      "column": "chosen_library_id",
+      "type": "integer",
+      "kind": "loose",
+      "target": "libraries.id",
+      "onDelete": null,
+      "survivesTargetDeletion": false,
+      "role": "link",
+      "writers": [
+        "server/src/services/libraryTieRules.mjs"
+      ],
+      "phase": 7,
+      "state": "legacy",
+      "note": "A CHECK keeps it equal to first_library_id or second_library_id, whose foreign keys remove the row."
+    },
+    {
+      "id": "library_tie_rules.created_by",
+      "table": "library_tie_rules",
+      "column": "created_by",
+      "type": "integer",
+      "kind": "fk",
+      "target": "users.id",
+      "constraint": "library_tie_rules_created_by_fkey",
+      "onDelete": "SET NULL",
+      "survivesTargetDeletion": false,
+      "role": "actor",
+      "writers": [
+        "server/src/services/libraryTieRules.mjs"
+      ],
+      "phase": 7,
+      "state": "legacy"
+    },
+    {
+      "id": "library_tie_rules.first_library_id",
+      "table": "library_tie_rules",
+      "column": "first_library_id",
+      "type": "integer",
+      "kind": "fk",
+      "target": "libraries.id",
+      "constraint": "library_tie_rules_first_library_id_fkey",
+      "onDelete": "CASCADE",
+      "survivesTargetDeletion": false,
+      "role": "link",
+      "writers": [
+        "server/src/services/libraryTieRules.mjs"
+      ],
+      "phase": 7,
+      "state": "legacy"
+    },
+    {
+      "id": "library_tie_rules.second_library_id",
+      "table": "library_tie_rules",
+      "column": "second_library_id",
+      "type": "integer",
+      "kind": "fk",
+      "target": "libraries.id",
+      "constraint": "library_tie_rules_second_library_id_fkey",
+      "onDelete": "CASCADE",
+      "survivesTargetDeletion": false,
+      "role": "link",
+      "writers": [
+        "server/src/services/libraryTieRules.mjs"
+      ],
       "phase": 7,
       "state": "legacy"
     },
@@ -5971,6 +6039,12 @@
       "version": 4
     },
     {
+      "table": "library_tie_rules",
+      "column": "id",
+      "generator": "database",
+      "version": 7
+    },
+    {
       "table": "policy_runtime_historic_route_safety_refresh_receipts",
       "column": "receipt_id",
       "generator": "application",
@@ -8501,7 +8575,7 @@
             "server/src/services/aiResponseParserResults.mjs",
             "server/src/services/classificationPersistenceService.mjs"
           ],
-          "note": "persistence :90-93,107,123-126 positiveInteger; aiResponseParserResults.mjs:125-134"
+          "note": "persistence :90-93,107,123-126 positiveInteger; aiResponseParserResults.mjs:100-114"
         },
         {
           "path": "$.classification_details.ai_advisory.proposed_destination.library_id",
@@ -9959,6 +10033,85 @@
             "server/src/services/policyEngineEvaluation.mjs"
           ],
           "note": "The choice of the comparison run, or null when it abstained (inventoryRankingShadow.mjs); a copy is also stored under classification_details.inventory_ranking_shadow."
+        },
+        {
+          "path": "$.classification_details.held_recommendation.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "link",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationPersistenceService.mjs",
+            "server/src/services/classificationPlacementReviewRecovery.mjs"
+          ],
+          "readers": [
+            "server/src/services/heldPlacementRecommendation.mjs"
+          ],
+          "note": "heldPlacementRecommendation.mjs reads an int4 or null; the answer-contract fingerprint of a waiting question depends on it."
+        },
+        {
+          "path": "$.classification_details.contents_decision.libraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "link",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationPersistenceService.mjs",
+            "server/src/services/contentsDecisionRecord.mjs",
+            "server/src/services/placementCombination.mjs"
+          ],
+          "readers": [
+            "server/src/services/contentsDecisionRecord.mjs"
+          ],
+          "note": "contentsDecisionRecord.mjs reads an int4 or null and drops a record that has anything else."
+        },
+        {
+          "path": "$.classification_details.contents_decision.otherLibraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationPersistenceService.mjs",
+            "server/src/services/contentsDecisionRecord.mjs",
+            "server/src/services/placementCombination.mjs"
+          ],
+          "readers": [
+            "server/src/services/contentsDecisionRecord.mjs"
+          ],
+          "note": "contentsDecisionRecord.mjs reads an int4 or null and drops a record that has anything else."
+        },
+        {
+          "path": "$.classification_details.contents_decision.policyLibraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationPersistenceService.mjs",
+            "server/src/services/contentsDecisionRecord.mjs",
+            "server/src/services/placementCombination.mjs"
+          ],
+          "readers": [
+            "server/src/services/contentsDecisionRecord.mjs"
+          ],
+          "note": "contentsDecisionRecord.mjs reads an int4 or null and drops a record that has anything else."
+        },
+        {
+          "path": "$.classification_details.contents_decision.contentsLibraryId",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/classificationPersistenceService.mjs",
+            "server/src/services/contentsDecisionRecord.mjs",
+            "server/src/services/placementCombination.mjs"
+          ],
+          "readers": [
+            "server/src/services/contentsDecisionRecord.mjs"
+          ],
+          "note": "contentsDecisionRecord.mjs reads an int4 or null and drops a record that has anything else."
         }
       ],
       "nonReferenceKeys": [
@@ -10080,7 +10233,7 @@
           "readers": [
             "server/src/services/policyRuntimeQuestionNormalizer.mjs"
           ],
-          "note": "policyRuntimeQuestionNormalizer.mjs:266 writes, :357 requires value === library:${library_id}; legacy library_<id> at aiResponseParserResults.mjs:84,244 and genericClassifyUnresolved.mjs:13; native options use symbolic outcomeId"
+          "note": "policyRuntimeQuestionNormalizer.mjs:266 writes, :357 requires value === library:${library_id}; legacy library_<id> at aiResponseParserResults.mjs:59,220 and genericClassifyUnresolved.mjs:13; native options use symbolic outcomeId"
         },
         {
           "path": "$.meta.runtime_question_persistence.destinationLibraryId",
@@ -10268,7 +10421,7 @@
           "writers": [
             "server/src/services/aiResponseParserResults.mjs"
           ],
-          "note": "aiResponseParserResults.mjs:273"
+          "note": "aiResponseParserResults.mjs:248"
         }
       ],
       "nonReferenceKeys": [
@@ -11447,6 +11600,20 @@
           "readers": [
             "server/src/services/libraryContentsReplayReport.mjs",
             "server/src/services/libraryContentsSelfCheckStatus.mjs"
+          ]
+        },
+        {
+          "path": "$.pairLevels[*].libraryIds[*]",
+          "target": "libraries.id",
+          "encoding": "number",
+          "role": "diagnostic",
+          "immutable": false,
+          "writers": [
+            "server/src/services/libraryContentsReplayReport.mjs"
+          ],
+          "readers": [
+            "server/src/services/libraryContentsReplayReport.mjs",
+            "server/src/services/libraryTieRules.mjs"
           ]
         }
       ],

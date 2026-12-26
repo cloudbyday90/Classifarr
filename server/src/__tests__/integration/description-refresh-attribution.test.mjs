@@ -1,7 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { afterAll, expect, jest, test } from '@jest/globals';
 import { createIntegrationDatabaseModuleMock } from './setup.mjs';
-import { createInventoryDescriptionRefreshRepository, INVENTORY_DESCRIPTION_REFRESH_CORPUS_SQL } from '../../services/inventoryDescriptionRefreshRepository.mjs';
+import { INVENTORY_DESCRIPTION_PAGE_END_SQL } from '../../services/inventoryDescriptionCorpus.mjs';
+import { createInventoryDescriptionRefreshRepository } from '../../services/inventoryDescriptionRefreshRepository.mjs';
 import { createInventoryDescriptionRefreshWorker } from '../../services/inventoryDescriptionRefreshWorker.mjs';
 import { createInventoryDescriptionRecovery } from '../../services/inventoryDescriptionRecovery.mjs';
 import { registerInventoryDescriptionRefreshSchedule } from '../../services/inventoryDescriptionRefreshScheduler.mjs';
@@ -30,8 +31,8 @@ test.each([
   const repository = createInventoryDescriptionRefreshRepository({
     withTransaction: callback => database.withTransaction(client => callback({
       // Retain real deadlines. Faults are isolated SQL exceptions, never physical disk exhaustion.
-      query: (sql, params) => client.query(sql === INVENTORY_DESCRIPTION_REFRESH_CORPUS_SQL ? faultSql : sql,
-        sql === INVENTORY_DESCRIPTION_REFRESH_CORPUS_SQL ? [] : params),
+      query: (sql, params) => client.query(sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? faultSql : sql,
+        sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? [] : params),
     })),
   });
   const createEmbedder = jest.fn();

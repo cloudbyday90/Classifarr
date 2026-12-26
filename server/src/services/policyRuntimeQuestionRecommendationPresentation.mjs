@@ -8,10 +8,11 @@
  * (at your option) any later version.
  */
 
+import { HELD_PLACEMENT_SOURCE, readHeldRecommendation } from './heldPlacementRecommendation.mjs';
 import {
   POLICY_RUNTIME_QUESTION_NORMALIZATION_VERSION,
 } from './policyRuntimeQuestionNormalizer.mjs';
-import { buildPolicyRuntimeReviewReference } from './policyRuntimeReviewReference.mjs';
+import { buildPolicyRuntimeReviewReference, readReviewMetadata } from './policyRuntimeReviewReference.mjs';
 
 const POLICY_RUNTIME_QUESTION_RECOMMENDATION_PRESENTATION_VERSION =
   'policy.runtime_question_recommendation_presentation.v2';
@@ -95,6 +96,26 @@ function isNormalizedRuntimeQuestion(question) {
   return normalization.version === POLICY_RUNTIME_QUESTION_NORMALIZATION_VERSION;
 }
 
+/**
+ * The library that Classifarr had chosen before the title was held, when the policy evidence does not name it. It has no
+ * score of its own. A question that went stale names none: its library may have been switched off since.
+ */
+function buildHeldPlacementPresentation({ classification, held, destinations, policyLeader, advisoryDestination }) {
+  if (classification?.policy_question_stale === true) return null;
+  const destination = destinations.find(({ library_id: libraryId }) => libraryId === held?.libraryId);
+  if (!destination || destination.library_id === policyLeader?.library_id) return null;
+  return {
+    version: POLICY_RUNTIME_QUESTION_RECOMMENDATION_PRESENTATION_VERSION,
+    source: HELD_PLACEMENT_SOURCE,
+    status_id: POLICY_RUNTIME_QUESTION_RECOMMENDATION_STATUS_IDS.LEADING_CANDIDATE_AVAILABLE,
+    leading_destination: destination,
+    policy_destination: policyLeader,
+    advisory_destination: advisoryDestination,
+    why_not_automatic: { reason_id: held.holdReason, message: held.sentence },
+    alternative_candidate_count: destinations.length - 1,
+  };
+}
+
 function buildPolicyRuntimeQuestionRecommendationPresentation({
   question = null,
   classification = {},
@@ -109,7 +130,12 @@ function buildPolicyRuntimeQuestionRecommendationPresentation({
   const policyDestination = reference.policyReference ? {
     ...reference.policyReference.destination, evidence_score: Math.round(reference.policyReference.candidate.score),
   } : null;
-  const leadingDestination = reference.primaryDestination ? policyDestination : null;
+  const held = readHeldRecommendation(readReviewMetadata(classification?.metadata).classification_details);
+  const mustNotRecommend = held !== null && held.libraryId === null;
+  const leadingDestination = reference.primaryDestination && !mustNotRecommend ? policyDestination : null;
+  const heldPlacement = buildHeldPlacementPresentation({ classification, held, destinations, policyLeader: leadingDestination,
+    advisoryDestination: reference.advisoryDestination });
+  if (heldPlacement) return heldPlacement;
   const reasons = {
     advisory_disagreement: 'Policy and AI comparison point to different destinations. Choose the destination for this item.',
     invalid_advisory_proposal: 'The AI comparison could not be bound to this review. Choose a destination using the policy evidence.',
@@ -119,6 +145,9 @@ function buildPolicyRuntimeQuestionRecommendationPresentation({
     policy_destination_selection_required: 'The current policy evaluation requires an explicit destination choice. Choose the destination for this item.',
   };
 
+  let whyNotAutomatic = reference.reason ? { reason_id: reference.reason, message: reasons[reference.reason] } : getAutomationStopReason(uncertaintyType);
+  if (mustNotRecommend) whyNotAutomatic = { reason_id: held.holdReason, message: held.sentence };
+
   return {
     version: POLICY_RUNTIME_QUESTION_RECOMMENDATION_PRESENTATION_VERSION,
     status_id: leadingDestination
@@ -127,7 +156,7 @@ function buildPolicyRuntimeQuestionRecommendationPresentation({
     leading_destination: leadingDestination,
     policy_destination: policyDestination,
     advisory_destination: reference.advisoryDestination,
-    why_not_automatic: reference.reason ? { reason_id: reference.reason, message: reasons[reference.reason] } : getAutomationStopReason(uncertaintyType),
+    why_not_automatic: whyNotAutomatic,
     alternative_candidate_count: leadingDestination
       ? Math.max(0, destinations.length - 1)
       : destinations.length,

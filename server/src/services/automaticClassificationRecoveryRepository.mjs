@@ -11,6 +11,7 @@ import {
   AUTOMATIC_RECOVERY_FAILURE_CODES, AUTOMATIC_RECOVERY_PROOF_MAX_AGE_MS,
   PROVIDER_AWARE_PENDING_RETRY_CODES,
 } from './automaticClassificationRecoveryPolicy.mjs';
+import { savedDecisionKeySql, sharesQuestionSql } from './pendingDecisionIdentitySql.mjs';
 
 // Include effective endpoint and credential changes without retaining their values in a receipt/log.
 const CONFIGURATION_FIELDS = [
@@ -44,7 +45,8 @@ export class AutomaticClassificationRecoveryRepository {
          AND NOT EXISTS (SELECT 1 FROM classification_history AS newer
            WHERE (newer.recorded_at, newer.id) > (history.recorded_at, history.id)
              AND (newer.pending_identity_key = history.pending_identity_key OR
-               (newer.tmdb_id = history.tmdb_id AND newer.media_type = history.media_type)))
+               (newer.tmdb_id = history.tmdb_id AND newer.media_type = history.media_type
+                 AND ${sharesQuestionSql(savedDecisionKeySql('newer'), 'history.pending_identity_key')})))
        ORDER BY COALESCE(history.retry_exhausted_at, history.retry_after), history.id LIMIT $3`,
       [AUTOMATIC_RECOVERY_FAILURE_CODES, AUTOMATIC_RECOVERY_COOLDOWN_MS, AUTOMATIC_RECOVERY_BATCH_SIZE,
         PROVIDER_AWARE_PENDING_RETRY_CODES],
@@ -109,7 +111,8 @@ export class AutomaticClassificationRecoveryRepository {
        JOIN classification_history AS current ON current.id = $1
        WHERE (newer.recorded_at, newer.id) > (current.recorded_at, current.id)
          AND (newer.pending_identity_key = current.pending_identity_key OR
-           (newer.tmdb_id = current.tmdb_id AND newer.media_type = current.media_type)) LIMIT 1`,
+           (newer.tmdb_id = current.tmdb_id AND newer.media_type = current.media_type
+             AND ${sharesQuestionSql(savedDecisionKeySql('newer'), 'current.pending_identity_key')})) LIMIT 1`,
       [classification.id],
     );
     if (newer.rows.length > 0) return { eligible: false, reasonCode: 'recovery_superseded' };

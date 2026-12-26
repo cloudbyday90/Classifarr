@@ -25,7 +25,10 @@ const ALLOWED_COMMAND_IDS = new Set([
   'update_helpful_matches',
   'update_routing_target',
   'update_review_triggers',
+  'update_automatic_threshold',
 ]);
+/** The most that the receipt table accepts. No valid request has more different commands: two of them exclude each other. */
+const MAXIMUM_APPLIED_COMMANDS = 6;
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -42,7 +45,7 @@ function normalizeString(value, maxLength) {
 }
 
 function normalizeAppliedCommandIds(value) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > ALLOWED_COMMAND_IDS.size) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAXIMUM_APPLIED_COMMANDS) {
     return null;
   }
 

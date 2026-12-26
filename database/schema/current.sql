@@ -1,6 +1,6 @@
 -- Classifarr Database Schema Snapshot
--- Generated: 2026-12-25T23:19:44.935Z
--- Latest Migration: 20261226_120000_add_library_automatic_placement_resume.sql
+-- Generated: 2026-12-26T15:35:53.124Z
+-- Latest Migration: 20261227_140000_add_contents_placement_methods.sql
 -- 
 -- ⚠️  FOR FRESH INSTALLS ONLY
 -- ⚠️  Existing installations should use migrations/
@@ -2873,7 +2873,7 @@ CREATE TABLE public.classification_contents_scores (
 -- Name: TABLE classification_contents_scores; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.classification_contents_scores IS 'Scoring from library contents beside each decision, for comparison and to explain a waiting question; removed after 30 days unless its question still waits, with its History row or on configuration restore; no configuration backup, routing or learning authority.';
+COMMENT ON TABLE public.classification_contents_scores IS 'Scoring from library contents beside each decision; it decides automatic placement only for libraries whose operator turned it on, and explains a waiting question. Removed after 30 days unless its question still waits, with its History row or on configuration restore; no configuration backup or learning authority.';
 
 
 --
@@ -3091,7 +3091,7 @@ CREATE TABLE public.classification_history (
     CONSTRAINT chk_classification_completed_has_library CHECK ((((status)::text IS DISTINCT FROM 'completed'::text) OR (library_id IS NOT NULL))),
     CONSTRAINT chk_classification_confidence_range CHECK (((confidence IS NULL) OR ((confidence >= (0)::numeric) AND (confidence <= (100)::numeric)))),
     CONSTRAINT classification_history_media_type_check CHECK (((media_type)::text = ANY (ARRAY[('movie'::character varying)::text, ('tv'::character varying)::text]))),
-    CONSTRAINT classification_history_method_check CHECK (((method)::text = ANY (ARRAY[('existing_media'::character varying)::text, ('manual_correction'::character varying)::text, ('manual_classification'::character varying)::text, ('exact_match'::character varying)::text, ('learned_pattern'::character varying)::text, ('source_library'::character varying)::text, ('policy_auto'::character varying)::text, ('policy_prompt'::character varying)::text, ('policy_recheck'::character varying)::text, ('ai_verified'::character varying)::text, ('ai_analysis'::character varying)::text, ('ai_rerun'::character varying)::text, ('signal_calculation'::character varying)::text, ('fallback'::character varying)::text, ('queued_for_retry'::character varying)::text, ('custom_rule'::character varying)::text, ('rule_match'::character varying)::text, ('ai_fallback'::character varying)::text, ('holiday_detection'::character varying)::text, ('library_rule'::character varying)::text, ('rag_improved'::character varying)::text, ('authoritative_source_library'::character varying)::text, ('policy_engine'::character varying)::text, ('policy_candidate_adjudication'::character varying)::text]))),
+    CONSTRAINT classification_history_method_check CHECK (((method)::text = ANY (ARRAY[('existing_media'::character varying)::text, ('manual_correction'::character varying)::text, ('manual_classification'::character varying)::text, ('exact_match'::character varying)::text, ('learned_pattern'::character varying)::text, ('source_library'::character varying)::text, ('policy_auto'::character varying)::text, ('policy_prompt'::character varying)::text, ('policy_recheck'::character varying)::text, ('ai_verified'::character varying)::text, ('ai_analysis'::character varying)::text, ('ai_rerun'::character varying)::text, ('signal_calculation'::character varying)::text, ('fallback'::character varying)::text, ('queued_for_retry'::character varying)::text, ('custom_rule'::character varying)::text, ('rule_match'::character varying)::text, ('ai_fallback'::character varying)::text, ('holiday_detection'::character varying)::text, ('library_rule'::character varying)::text, ('rag_improved'::character varying)::text, ('authoritative_source_library'::character varying)::text, ('policy_engine'::character varying)::text, ('policy_candidate_adjudication'::character varying)::text, ('library_contents'::character varying)::text, ('only_possible_library'::character varying)::text, ('library_tie_rule'::character varying)::text]))),
     CONSTRAINT classification_history_recorded_at_finite CHECK (((recorded_at IS NULL) OR isfinite(recorded_at))),
     CONSTRAINT classification_history_retry_recovery_attempts_check CHECK (((retry_recovery_attempts >= 0) AND (retry_recovery_attempts <= 1))),
     CONSTRAINT classification_history_status_check CHECK (((status)::text = ANY (ARRAY[('completed'::character varying)::text, ('failed'::character varying)::text, ('corrected'::character varying)::text, ('awaiting_decision'::character varying)::text, ('pending_retry'::character varying)::text, ('verified'::character varying)::text, ('reclassified'::character varying)::text, ('routed'::character varying)::text])))
@@ -4837,8 +4837,13 @@ CREATE TABLE public.libraries (
     last_analyzed_at timestamp with time zone,
     archived_at timestamp with time zone,
     automatic_placement_resumed_at timestamp with time zone,
+    contents_placement_enabled_at timestamp with time zone,
+    contents_placement_confirmed_version text,
     CONSTRAINT libraries_arr_type_check CHECK (((arr_type)::text = ANY (ARRAY[('radarr'::character varying)::text, ('sonarr'::character varying)::text]))),
     CONSTRAINT libraries_automatic_placement_resumed_at_finite CHECK (isfinite(automatic_placement_resumed_at)),
+    CONSTRAINT libraries_contents_placement_check CHECK (((contents_placement_enabled_at IS NULL) = (contents_placement_confirmed_version IS NULL))),
+    CONSTRAINT libraries_contents_placement_confirmed_version_check CHECK (((char_length(contents_placement_confirmed_version) >= 1) AND (char_length(contents_placement_confirmed_version) <= 100))),
+    CONSTRAINT libraries_contents_placement_enabled_at_finite CHECK (isfinite(contents_placement_enabled_at)),
     CONSTRAINT libraries_media_type_check CHECK (((media_type)::text = ANY (ARRAY[('movie'::character varying)::text, ('tv'::character varying)::text]))),
     CONSTRAINT library_archive_disabled CHECK (((archived_at IS NULL) OR (is_active IS FALSE)))
 );
@@ -4849,6 +4854,20 @@ CREATE TABLE public.libraries (
 --
 
 COMMENT ON COLUMN public.libraries.automatic_placement_resumed_at IS 'When an administrator last ended the pause of automatic placements into this library; corrections of earlier placements no longer count. Not restored from a configuration backup.';
+
+
+--
+-- Name: COLUMN libraries.contents_placement_enabled_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.libraries.contents_placement_enabled_at IS 'When an administrator turned on placement from library contents for this library. NULL: off. Never set by a migration, an update or a restored backup; restoring a backup turns it off.';
+
+
+--
+-- Name: COLUMN libraries.contents_placement_confirmed_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.libraries.contents_placement_confirmed_version IS 'The contents score version the administrator confirmed. Placement is not in use while it differs from the running version.';
 
 
 --
@@ -4955,7 +4974,7 @@ CREATE TABLE public.library_contents_self_checks (
 -- Name: TABLE library_contents_self_checks; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.library_contents_self_checks IS 'Replaceable counts from testing the contents score on the titles the libraries hold; for comparison only. No titles, library names, routing or learning authority; no configuration backup; removed on configuration restore.';
+COMMENT ON TABLE public.library_contents_self_checks IS 'Replaceable counts from testing the contents score on the titles the libraries hold; the score decides automatic placement only for libraries whose operator turned it on, and only while this test shows that it is reliable there. No titles, library names or learning authority; no configuration backup; removed on configuration restore.';
 
 
 --
@@ -5536,6 +5555,41 @@ CREATE SEQUENCE public.library_rules_v2_id_seq
 --
 
 ALTER SEQUENCE public.library_rules_v2_id_seq OWNED BY public.library_rules_v2.id;
+
+
+--
+-- Name: library_tie_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_tie_rules (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    first_library_id integer NOT NULL,
+    second_library_id integer NOT NULL,
+    rule text NOT NULL,
+    chosen_library_id integer NOT NULL,
+    created_by integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT library_tie_rules_chosen_check CHECK (((chosen_library_id = first_library_id) OR (chosen_library_id = second_library_id))),
+    CONSTRAINT library_tie_rules_created_at_check CHECK (isfinite(created_at)),
+    CONSTRAINT library_tie_rules_order_check CHECK ((first_library_id < second_library_id)),
+    CONSTRAINT library_tie_rules_rule_check CHECK ((rule = ANY (ARRAY['always'::text, 'by_request_quality'::text]))),
+    CONSTRAINT library_tie_rules_updated_at_check CHECK (isfinite(updated_at))
+);
+
+
+--
+-- Name: TABLE library_tie_rules; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.library_tie_rules IS 'An administrator''s choice between two libraries with the same contents, one row for each pair; removed with either library. Part of the configuration backup.';
+
+
+--
+-- Name: COLUMN library_tie_rules.chosen_library_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.library_tie_rules.chosen_library_id IS 'always: the library that receives every title of the pair. by_request_quality: the library that receives 4K requests; the other one receives standard requests.';
 
 
 --
@@ -11864,6 +11918,22 @@ ALTER TABLE ONLY public.library_rules_v2
 
 
 --
+-- Name: library_tie_rules library_tie_rules_pair_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_tie_rules
+    ADD CONSTRAINT library_tie_rules_pair_key UNIQUE (first_library_id, second_library_id);
+
+
+--
+-- Name: library_tie_rules library_tie_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_tie_rules
+    ADD CONSTRAINT library_tie_rules_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: manual_routing_check_state manual_routing_check_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15967,7 +16037,7 @@ CREATE TRIGGER trg_embedding_provider_availability_updated_at BEFORE UPDATE ON p
 -- Name: libraries trg_libraries_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_libraries_updated_at BEFORE UPDATE ON public.libraries FOR EACH ROW WHEN ((NOT (old.automatic_placement_resumed_at IS DISTINCT FROM new.automatic_placement_resumed_at))) EXECUTE FUNCTION public.update_updated_at_column();
+CREATE TRIGGER trg_libraries_updated_at BEFORE UPDATE ON public.libraries FOR EACH ROW WHEN (((NOT (old.automatic_placement_resumed_at IS DISTINCT FROM new.automatic_placement_resumed_at)) AND (NOT (old.contents_placement_enabled_at IS DISTINCT FROM new.contents_placement_enabled_at)) AND (NOT (old.contents_placement_confirmed_version IS DISTINCT FROM new.contents_placement_confirmed_version)))) EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -16533,6 +16603,30 @@ ALTER TABLE ONLY public.library_rules
 
 ALTER TABLE ONLY public.library_rules_v2
     ADD CONSTRAINT library_rules_v2_library_id_fkey FOREIGN KEY (library_id) REFERENCES public.libraries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: library_tie_rules library_tie_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_tie_rules
+    ADD CONSTRAINT library_tie_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: library_tie_rules library_tie_rules_first_library_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_tie_rules
+    ADD CONSTRAINT library_tie_rules_first_library_id_fkey FOREIGN KEY (first_library_id) REFERENCES public.libraries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: library_tie_rules library_tie_rules_second_library_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_tie_rules
+    ADD CONSTRAINT library_tie_rules_second_library_id_fkey FOREIGN KEY (second_library_id) REFERENCES public.libraries(id) ON DELETE CASCADE;
 
 
 --
@@ -19573,6 +19667,9 @@ FROM unnest(ARRAY[
     '20261224_130100_remove_library_name_from_search_text.sql',
     '20261226_100000_add_library_contents_self_checks.sql',
     '20261226_110000_add_classification_contents_scores.sql',
-    '20261226_120000_add_library_automatic_placement_resume.sql'
+    '20261226_120000_add_library_automatic_placement_resume.sql',
+    '20261227_120000_add_library_contents_placement.sql',
+    '20261227_130000_add_library_tie_rules.sql',
+    '20261227_140000_add_contents_placement_methods.sql'
 ]) AS filename
 ON CONFLICT (filename) DO NOTHING;

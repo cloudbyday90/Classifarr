@@ -12,12 +12,10 @@ import { createLogger } from '../utils/logger.mjs';
 import { normalizeResponseForParsing } from './aiResponseNormalizer.mjs';
 import { parseCandidateAdjudicationResponse } from './candidateAdjudicationResponseContract.mjs';
 import {
-    createUnresolvedClassifyFallback,
     createUnresolvedClassifyClarification,
     createUnresolvedClassifyContractViolation,
 } from './genericClassifyUnresolved.mjs';
 import {
-    getDefaultLibrary as _getDefaultLibrary,
     createFallbackResult as _createFallbackResult,
     createVerifyDisagreementResult as _createVerifyDisagreementResult,
     createCandidateBoundVerificationResult as _createCandidateBoundVerificationResult,
@@ -344,8 +342,7 @@ export class AIResponseParser {
             return createUnresolvedClassifyClarification(context, policyQuestion);
         }
 
-        const suggestedLibrary = signalContext?.suggestedLibrary || 
-                                 this.getDefaultLibrary(libraries, metadata?.media_type);
+        const suggestedLibrary = signalContext?.suggestedLibrary || null;
 
         return {
             library: suggestedLibrary,
@@ -384,7 +381,7 @@ export class AIResponseParser {
     }
 
     parseJsonResponse(json, context, mode = 'classify') {
-        const { libraries, signalContext, metadata } = context;
+        const { libraries, signalContext } = context;
         if (!json || typeof json !== 'object') return null;
 
         const decision = String(json.decision || '').toUpperCase();
@@ -486,8 +483,7 @@ export class AIResponseParser {
                 return createUnresolvedClassifyClarification(context, policyQuestion);
             }
 
-            const suggestedLibrary = signalContext?.suggestedLibrary || 
-                                     this.getDefaultLibrary(libraries, metadata?.media_type);
+            const suggestedLibrary = signalContext?.suggestedLibrary || null;
 
             return {
                 library: suggestedLibrary,
@@ -513,12 +509,7 @@ export class AIResponseParser {
         return _resolveOptionsFromTokens(tokens, libraries, this.logger);
     }
 
-    getDefaultLibrary(libraries, mediaType) {
-        return _getDefaultLibrary(libraries, mediaType);
-    }
-
     createFallbackResult(libraries, metadata, options) {
-        if (options?.mode === 'classify') return createUnresolvedClassifyFallback(libraries, metadata, options);
         return _createFallbackResult(libraries, metadata, options);
     }
 

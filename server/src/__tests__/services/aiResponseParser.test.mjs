@@ -754,51 +754,6 @@ describe('AIResponseParser', () => {
         });
     });
 
-    describe('getDefaultLibrary', () => {
-        it('should find general movie library', () => {
-            const libraries = [
-                { id: 1, name: 'Action', media_type: 'movie' },
-                { id: 2, name: 'Movies', media_type: 'movie' },
-                { id: 3, name: 'Drama', media_type: 'movie' }
-            ];
-
-            const result = aiResponseParser.getDefaultLibrary(libraries, 'movie');
-
-            expect(result.id).toBe(2);
-            expect(result.name).toBe('Movies');
-        });
-
-        it('should find general TV library', () => {
-            const libraries = [
-                { id: 1, name: 'Drama', media_type: 'tv' },
-                { id: 2, name: 'TV Shows', media_type: 'tv' },
-                { id: 3, name: 'Comedy', media_type: 'tv' }
-            ];
-
-            const result = aiResponseParser.getDefaultLibrary(libraries, 'tv');
-
-            expect(result.id).toBe(2);
-            expect(result.name).toBe('TV Shows');
-        });
-
-        it('should fall back to last library when no general library found', () => {
-            const libraries = [
-                { id: 1, name: 'Action', media_type: 'movie' },
-                { id: 2, name: 'Drama', media_type: 'movie' },
-                { id: 3, name: 'Horror', media_type: 'movie' }
-            ];
-
-            const result = aiResponseParser.getDefaultLibrary(libraries, 'movie');
-
-            expect(result.id).toBe(3);
-        });
-
-        it('should return null for empty libraries array', () => {
-            const result = aiResponseParser.getDefaultLibrary([], 'movie');
-            expect(result).toBeNull();
-        });
-    });
-
     describe('createFallbackResult', () => {
         it('should create fallback with limited options', () => {
             const result = aiResponseParser.createFallbackResult(mockLibraries, mockMetadata);
@@ -810,27 +765,20 @@ describe('AIResponseParser', () => {
             expect(result.clarification.question).toContain('Test Movie');
         });
 
-        it('keeps the default suggested library inside the selectable fallback options', () => {
+        it.each(['movie', 'tv'])('names no %s library and offers them in the order they were given', mediaType => {
             const libraries = [
-                { id: 1, name: 'Action', media_type: 'movie' },
-                { id: 2, name: 'Drama', media_type: 'movie' },
-                { id: 3, name: 'Family', media_type: 'movie' },
-                { id: 4, name: 'Comedy', media_type: 'movie' },
-                { id: 5, name: 'Movies', media_type: 'movie' }
+                { id: 9, name: 'Action', media_type: mediaType },
+                { id: 2, name: 'Drama', media_type: mediaType },
+                { id: 7, name: 'Family', media_type: mediaType },
+                { id: 4, name: 'Comedy', media_type: mediaType },
+                { id: 5, name: mediaType === 'movie' ? 'Movies' : 'TV Shows', media_type: mediaType }
             ];
 
-            const result = aiResponseParser.createFallbackResult(libraries, {
-                title: 'Fallback Test',
-                media_type: 'movie'
-            });
+            const result = aiResponseParser.createFallbackResult(libraries, { title: 'Fallback Test', media_type: mediaType });
 
-            expect(result.library).toEqual(expect.objectContaining({ id: 5, name: 'Movies' }));
-            expect(result.clarification.options[0]).toEqual(expect.objectContaining({
-                library_id: 5,
-                library_name: 'Movies'
-            }));
-            expect(result.clarification.options.map(option => option.library_id)).toContain(5);
-            expect(result.clarification.options).toHaveLength(4);
+            expect(result.library).toBeNull();
+            expect(result.needs_clarification).toBe(true);
+            expect(result.clarification.options.map(option => option.library_id)).toEqual([9, 2, 7, 4]);
         });
 
         it('should handle missing metadata', () => {

@@ -36,7 +36,7 @@ for (const source of ['native_intent']) {
       ...(kind === 'cap' ? { aiCallsUsed: 2 } : {}), policyAfter: stage.policyAfter,
       existingCandidate: stage.pass2Candidate, policyRecheckStage: stage });
     expect(rerun.pass2Candidate).toBe(stage.pass2Candidate);
-    expect(rerun.pass2Candidate).toMatchObject({ confidence: 80, candidate_bound_verification: null });
+    expect(rerun.pass2Candidate).toMatchObject({ confidence: 75, candidate_bound_verification: null });
     expect(rerun.pass2Candidate.ai_authority).toBe(authority);
     expect(rerun.pass2Candidate.ai_advisory).toBeNull();
     expect(rerun.pass2Candidate.signalContext).toEqual({ ranked: value.result.ranked, confidence: 75, suggestedLibrary: value.libraries[0] });

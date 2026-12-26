@@ -143,6 +143,47 @@ describe('real PostgreSQL restore reference recovery', () => {
     }
   });
 
+  describe('the rules for two libraries that hold the same kind of titles', () => {
+    const addPair = async (names) => {
+      const ids = [];
+      for (const name of names) {
+        ids.push((await client.query(`INSERT INTO libraries (name, external_id, media_type, is_active)
+          VALUES ($1, $1, 'movie', true) RETURNING id`, [name])).rows[0].id);
+      }
+      return ids;
+    };
+    const readRules = async () => (await client.query(`SELECT r.rule, chosen.name AS chosen, r.created_by, r.first_library_id < r.second_library_id AS in_order
+      FROM library_tie_rules r JOIN libraries chosen ON chosen.id = r.chosen_library_id`)).rows;
+
+    it.each(['merge', 'replace'])('keep their meaning in %s when the two get other IDs in another order', async (mode) => {
+      const [first, second] = await addPair(['Synthetic A', 'Synthetic B']);
+      await client.query("INSERT INTO library_tie_rules (first_library_id, second_library_id, rule, chosen_library_id) VALUES ($1, $2, 'by_request_quality', $2)", [first, second]);
+      const backup = await readBackupConfiguration(client);
+      expect(backup.data.libraryTieRules).toEqual([{ first_library_id: first, second_library_id: second, rule: 'by_request_quality', chosen_library_id: second }]);
+      expect(backup.meta.libraryTieRulesCount).toBe(1);
+
+      await client.query('DELETE FROM libraries WHERE id = ANY($1::integer[])', [[first, second]]);
+      expect(await readRules()).toEqual([]);
+      // The file lists the second one first, so that it gets the lower ID.
+      backup.data.libraries.sort((a, b) => b.id - a.id);
+      for (let restore = 0; restore < 2; restore++) {
+        await restoreAllTables(client, backup, mode);
+        expect(await readRules()).toEqual([{ rule: 'by_request_quality', chosen: 'Synthetic B', created_by: null, in_order: true }]);
+      }
+    });
+
+    it('go with a backup that has none, also when History keeps the libraries', async () => {
+      const [first, second] = await addPair(['Synthetic A', 'Synthetic B']);
+      await client.query("INSERT INTO library_tie_rules (first_library_id, second_library_id, rule, chosen_library_id) VALUES ($1, $2, 'always', $1)", [first, second]);
+      for (const id of [first, second]) {
+        await client.query("INSERT INTO classification_history (title, media_type, library_id, status) VALUES ('Synthetic title', 'movie', $1, 'completed')", [id]);
+      }
+      await restoreAllTables(client, { data: {} }, 'replace');
+      expect((await client.query('SELECT count(*)::integer AS kept FROM libraries WHERE id = ANY($1::integer[])', [[first, second]])).rows).toEqual([{ kept: 2 }]);
+      expect(await readRules()).toEqual([]);
+    });
+  });
+
   it('clears stale merge destinations for old files that omit routing data', async () => {
     const backup = await seed(client);
     delete backup.data.libraryArrMappings;

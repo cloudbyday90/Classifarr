@@ -122,6 +122,47 @@ describe('usePolicyNativeIntentPurposeChange', () => {
     expect(loadRecentReceiptRequest).toHaveBeenCalledWith(17)
   })
 
+  describe('when the same policy was changed beside this one', () => {
+    const start = async (...reads) => {
+      const loadPurposeChangeRequest = vi.fn().mockResolvedValueOnce(purposeRead(3, 'Animation'))
+      for (const read of reads) loadPurposeChangeRequest.mockImplementationOnce(async () => read())
+      const applyPurposeChangeRequest = vi.fn().mockRejectedValue(new Error('invented outage'))
+      const purposeChange = usePolicyNativeIntentPurposeChange({
+        loadPurposeChangeRequest,
+        loadRecentReceiptRequest: vi.fn().mockResolvedValue(recentReceiptDiscovery()),
+        applyPurposeChangeRequest,
+        createIdempotencyKey: () => '6fe3d170-9390-4ec5-95f7-42ad6f8ec777',
+      })
+      await purposeChange.load(17)
+      return { purposeChange, applyPurposeChangeRequest }
+    }
+
+    it('keeps what is being edited and names the new revision with the next change', async () => {
+      const { purposeChange, applyPurposeChangeRequest } = await start(() => purposeRead(4, 'Animation'))
+      purposeChange.startEditing()
+      purposeChange.draftRules.value[0].values = { require_any: ['Comedy'] }
+      await purposeChange.refresh(17)
+      await purposeChange.apply(17)
+      expect(applyPurposeChangeRequest.mock.calls[0].slice(0, 3)).toMatchObject([17, 4, { values: [{ values: { require_any: ['Comedy'] } }] }])
+    })
+
+    it('shows another purpose at once when nothing is being edited', async () => {
+      const { purposeChange } = await start(() => purposeRead(5, 'Comedy'))
+      await purposeChange.refresh(17)
+      expect(purposeChange.currentRevision.value).toBe(5)
+      expect(purposeChange.draftRules.value[0].values).toEqual({ require_any: ['Comedy'] })
+    })
+
+    it.each([['another purpose', () => purposeRead(5, 'Comedy')], ['nothing', () => { throw new Error('invented outage') }]])(
+      'leaves it to the server to refuse the next change when it reads %s while editing', async (_name, read) => {
+        const { purposeChange, applyPurposeChangeRequest } = await start(read)
+        purposeChange.startEditing()
+        await purposeChange.refresh(17)
+        await purposeChange.apply(17)
+        expect(applyPurposeChangeRequest.mock.calls[0][1]).toBe(3)
+      })
+  })
+
   it('reloads the server-owned authority on a stale revision instead of retaining the stale draft', async () => {
     const loadPurposeChangeRequest = vi.fn()
       .mockResolvedValueOnce(purposeRead(3, 'Animation'))

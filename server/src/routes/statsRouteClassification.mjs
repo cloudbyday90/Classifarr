@@ -54,6 +54,9 @@ function createStatsHelpers(db) {
       reclassification: 'Reclassified',
       rule_match: 'Rule Match',
       custom_rule: 'Custom Rule',
+      library_contents: 'Placed by library contents',
+      only_possible_library: 'Only possible library',
+      library_tie_rule: 'Rule for libraries with the same contents',
     };
 
     return result.rows.map((row) => ({

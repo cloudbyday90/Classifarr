@@ -5,25 +5,11 @@ import { createInventoryDiscoveryAdmission } from './inventoryDiscoveryAdmission
 import { createReplayCounts } from './libraryContentsReplayCounts.mjs';
 import { REPLAY_REPORT_VERSION } from './libraryContentsReplayReport.mjs';
 import { LIBRARY_CONTENTS_SCORE_VERSION, SIMILAR_TITLES_STATUS_IDS } from './libraryContentsScore.mjs';
+import { SELF_CHECK_REASON_IDS } from './libraryContentsSelfCheckReasons.mjs';
 import { createSelfCheckRepository } from './libraryContentsSelfCheckRepository.mjs';
 import { replayInThread } from './libraryContentsSelfCheckThreadClient.mjs';
 
 export const SELF_CHECK_LOCKS = Object.freeze({ movie: 0x4c434d56, tv: 0x4c435456 });
-export const SELF_CHECK_REASON_IDS = Object.freeze({
-  // Waiting
-  BUSY: 'busy',
-  MEMORY_PRESSURE: 'memory_pressure',
-  MEMORY_UNKNOWN: 'memory_unknown',
-  /** It goes on in the next minute, so that other scheduled work gets its turn. */
-  PAUSED: 'paused',
-  // Not possible
-  NO_TITLES: 'no_titles',
-  TOO_MUCH_CONTENT: 'too_much_content',
-  TOO_MANY_DESCRIPTIONS: 'too_many_descriptions',
-  // Failed
-  DEADLINE: 'deadline',
-  TEST_FAILED: 'test_failed',
-});
 const { BUSY, MEMORY_PRESSURE, MEMORY_UNKNOWN, PAUSED } = SELF_CHECK_REASON_IDS;
 const WAITING_REASONS = [BUSY, MEMORY_PRESSURE, MEMORY_UNKNOWN, PAUSED];
 
@@ -64,7 +50,7 @@ export function isSelfCheckDue({ libraries, status, check_due: checkDue, outdate
 /**
  * Tests the contents score on the libraries of one media type, in the background and one run at a time. It starts only
  * while nothing else is being done with the libraries, makes room when that changes, and continues after a restart.
- * Nothing reads the result to place a title.
+ * The latest result decides which libraries can receive titles by this score without a question.
  */
 export function createSelfCheck(database, mediaType, { repository = createSelfCheckRepository(database, mediaType),
   withAdmission = createInventoryDiscoveryAdmission(database), runReplay = replayInThread, now = Date.now, runMs = RUN_MS,

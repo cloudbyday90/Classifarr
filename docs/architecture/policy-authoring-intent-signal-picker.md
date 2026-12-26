@@ -33,8 +33,7 @@ explicitly add a suggestion before it enters the local draft.
 ### Server-Owned Option Contract
 
 `policyIntentSignalOptionProjection.mjs` composes normalized observed evidence,
-observed-profile candidates, optional matching starter-template candidates,
-future common/custom candidates, and disabled states through
+observed-profile candidates, common/custom candidates, and disabled states through
 `policyAuthoringOptionSelection.mjs`. The workflow read therefore carries source
 labels, selection state, selectability, read-only status, typed command ID,
 explanation, and bounded evidence data instead of requiring the client to infer
@@ -111,7 +110,6 @@ Cons:
 
 - `server/src/__tests__/services/policyObservedSuggestionCandidates.test.mjs`
 - `server/src/__tests__/services/policyIntentSignalOptionProjection.test.mjs`
-- `server/src/__tests__/services/policyStarterTemplateSuggestions.test.mjs`
 - `server/src/__tests__/services/policyOperatorWorkflowReadService.test.mjs`
 - `client/src/__tests__/IntentSignalPicker.test.js`
 - `client/src/__tests__/utils/policyIntentSignalDraft.test.js`

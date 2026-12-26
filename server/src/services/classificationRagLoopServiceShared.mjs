@@ -1,4 +1,9 @@
 import packageJson from '../../package.json' with { type: 'json' };
+import {
+	getPolicyDecisionCandidateScore,
+	policyDecisionLeaderIdentifier,
+	policyDecisionLibraryIdentifier,
+} from '../utils/policyDecisionAuthority.mjs';
 
 export const APP_VERSION = packageJson.version || 'unknown';
 
@@ -55,6 +60,23 @@ export function buildFreshSecondPassBaseResult(baselineResult = {}) {
 	};
 }
 
+/**
+ * The confidence of a second look in the library it names. The first look counts only when it named the same library:
+ * how sure it was of one library says nothing about another.
+ */
+export function resolveSecondLookConfidence({ baselineResult = {}, library = null, confidence = 0 }) {
+	const identifier = policyDecisionLibraryIdentifier(library);
+	const isSameLibrary = identifier !== null && identifier === policyDecisionLibraryIdentifier(baselineResult?.library);
+	return Math.max(isSameLibrary ? Number(baselineResult?.confidence || 0) : 0, Number(confidence) || 0);
+}
+
+/** What the policy evaluation says about one library: its confidence is only about the library it leads with. */
+function readPolicyConfidence(policyResult, library) {
+	return policyDecisionLibraryIdentifier(library) === policyDecisionLeaderIdentifier(policyResult)
+		? policyResult?.confidence
+		: getPolicyDecisionCandidateScore(policyResult, library);
+}
+
 export function buildPolicyRecheckCandidate({
 	baselineResult = {},
 	libraries = [],
@@ -75,10 +97,9 @@ export function buildPolicyRecheckCandidate({
 	return {
 		...nextResult,
 		library: nextLibrary,
-		confidence: Math.max(
-			Number(baselineResult?.confidence || 0),
-			Number(policyResult?.confidence || 0),
-		),
+		confidence: resolveSecondLookConfidence({
+			baselineResult, library: nextLibrary, confidence: readPolicyConfidence(policyResult, nextLibrary),
+		}),
 		method: nextAction === 'auto_classify' ? 'policy_auto' : 'policy_recheck',
 		reason: adoptionReason || `Policy re-check: ${nextAction || 'updated'}`,
 		needs_clarification: shouldClarify,

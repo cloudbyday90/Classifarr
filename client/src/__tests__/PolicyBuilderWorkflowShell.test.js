@@ -319,6 +319,36 @@ describe('PolicyBuilderWorkflowShell.vue', () => {
     expect(wrapper.findAll('button')).toHaveLength(0)
   })
 
+  it('lets the operator add an own value when the server suggests none', () => {
+    const workflowRead = buildWorkflowRead()
+    workflowRead.observedProfile.suggestions = []
+    workflowRead.observedProfile.intentSignalProjection = {
+      observedEvidence: [],
+      options: [],
+      customEntryInput: {
+        enabled: true,
+        signalTypes: [{ id: 'studios', label: 'Studio' }],
+        valueMaximumLength: 160,
+        explanationMaximumLength: 320,
+        requiresExplanation: true,
+      },
+    }
+
+    const wrapper = mount(PolicyBuilderWorkflowShell, {
+      props: {
+        workflowRead,
+        workflowPresentation: buildWorkflowPresentation(),
+        selectionEnabled: true,
+      },
+    })
+
+    expect(wrapper.findAll('article')).toHaveLength(5)
+    expect(wrapper.find('#policy-builder-workflow-what_belongs_here-title').element.closest('article').querySelector('form'))
+      .not.toBeNull()
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
+    expect(wrapper.text()).not.toMatch(/template|undefined|null/i)
+  })
+
   it('keeps native policy creation focused on accepted library evidence', () => {
     const workflowRead = buildWorkflowRead()
     workflowRead.observedProfile.intentSignalProjection = {

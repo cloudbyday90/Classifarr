@@ -285,6 +285,8 @@ export function diffReferenceManifest(manifest, catalog) {
             findings.push({ code: 'uuid_key_stale', subject, detail: 'not a single-column uuid primary key in the catalog' });
         } else if (entry.generator === 'application' && column.defaultExpression !== null) {
             findings.push({ code: 'uuid_key_mismatch', subject, detail: `application-generated key has default ${column.defaultExpression}` });
+        } else if (entry.generator === 'database' && column.defaultExpression !== 'uuidv7()') {
+            findings.push({ code: 'uuid_key_mismatch', subject, detail: `database-generated key has default ${column.defaultExpression}, not uuidv7()` });
         }
     }
     // Text ID columns, JSON columns, cursors and external surfaces.

@@ -11,11 +11,11 @@
     <!-- Mapping Warning Banner -->
     <MappingWarningBanner />
 
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold">
         Libraries
       </h1>
-      <div class="relative flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <RouterLink
           to="/libraries/recovery"
           class="rounded border border-gray-500 px-3 py-2 text-sm"
@@ -77,6 +77,25 @@
       :resume-library="resume"
       @retry="refreshPauses"
     />
+    <div
+      v-if="placementFailed"
+      class="flex flex-wrap items-center gap-3 rounded-lg border border-gray-600 p-4 text-sm"
+    >
+      <p
+        role="alert"
+        class="text-red-400"
+      >
+        Classifarr couldn't load whether placement from contents is on.
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        :loading="placementLoading"
+        @click="refreshPlacement"
+      >
+        Try again
+      </Button>
+    </div>
     <!-- Progress bar during sync -->
     <div
       v-if="syncStore.isRunning"
@@ -94,6 +113,13 @@
       </span>
     </div>
 
+    <p
+      v-if="!loading && libraries.length && placement.size"
+      class="text-sm text-gray-400"
+    >
+      Placement from contents: where you turn it on, Classifarr places a requested title without asking when the title clearly belongs in that
+      library by what is already in your libraries.
+    </p>
     <div
       v-if="loading"
       class="text-center py-12 text-gray-400"
@@ -162,6 +188,16 @@
             </p>
           </div>
           <LibraryImportLink :library="library" />
+          <ContentsPlacementSwitch
+            v-if="placement.has(library.id)"
+            :ref="part => keepSwitch(library.id, part)"
+            :entry="placement.get(library.id)"
+            :saving="Boolean(placementSaving[library.id])"
+            :problem="placementProblems[library.id]"
+            :progress="placementProgress(placement.get(library.id))"
+            :turn-off="() => turnOffPlacement(library.id)"
+            @confirm="askPlacement(placement.get(library.id))"
+          />
         </div>
       </Card>
     </div>
@@ -170,11 +206,20 @@
     <LibrarySourceObservations />
     <LibraryObservationHistory :libraries="libraries" />
     <LibraryOverlapSummary />
+    <ContentsPlacementDialog
+      :entry="asked"
+      :saving="Boolean(asked && placementSaving[asked.libraryId])"
+      :problem="askedProblem"
+      :refused="askedRefused"
+      :fallback-focus-target="findAskedState"
+      @close="asked = null"
+      @confirm="turnOnPlacement"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useLibrariesStore } from '@/stores/libraries'
 import { useSyncStatusStore, SYNC_TYPE } from '@/stores/syncStatus'
@@ -182,8 +227,10 @@ import { useToast } from '@/stores/toast'
 import { useServiceRequirements } from '@/composables/useServiceRequirements'
 import { useServiceLockdownDialog } from '@/composables/useServiceLockdownToast'
 import { useLibraryContentsCheck } from '@/composables/useLibraryContentsCheck'
+import { useContentsPlacement } from '@/composables/useContentsPlacement'
 import { usePlacementPauses } from '@/composables/usePlacementPauses'
-import { describeLibrary } from '@/utils/libraryContentsCheck'
+import { saysWhatTheTestFound } from '@/utils/contentsPlacement'
+import { describeLibrary, describeSimilarTitleData } from '@/utils/libraryContentsCheck'
 import api from '@/api'
 import Card from '@/components/common/Card.vue'
 import Button from '@/components/common/Button.vue'
@@ -196,6 +243,8 @@ import LibrarySourceRepairWorklist from '@/components/library/LibrarySourceRepai
 import LibraryObservationHistory from '@/components/library/LibraryObservationHistory.vue'
 import LibraryImportLink from '@/components/library/LibraryImportLink.vue'
 import PlacementPauseNotice from '@/components/library/PlacementPauseNotice.vue'
+import ContentsPlacementDialog from '@/components/library/ContentsPlacementDialog.vue'
+import ContentsPlacementSwitch from '@/components/library/ContentsPlacementSwitch.vue'
 
 // HTTP status codes
 const HTTP_CONFLICT = 409
@@ -207,9 +256,52 @@ const syncStore = useSyncStatusStore()
 const toast = useToast()
 const discoveryResult = ref(null)
 const { check: contentsCheck, refresh: refreshContentsCheck } = useLibraryContentsCheck()
-const contentsLines = computed(() => new Map(libraries.value.map(library => [library.id, describeLibrary(contentsCheck.value, library)])))
+const { byId: placement, failed: placementFailed, loading: placementLoading, saving: placementSaving, refresh: refreshPlacement,
+  change: changePlacement } = useContentsPlacement()
+const contentsLines = computed(() => new Map(libraries.value.map(library => [library.id,
+  saysWhatTheTestFound(placement.value.get(library.id)) ? null : describeLibrary(contentsCheck.value, library)])))
 const { paused: pausedLibraries, pausedIds, failed: pausesFailed, mayResume, resuming, problem: resumeProblem, resumed,
   refresh: refreshPauses, resume } = usePlacementPauses({ known: libraries })
+
+// A new test result can change whether a library can be turned on.
+watch(contentsCheck, (now, before) => { if (now && before) void refreshPlacement() })
+
+const placementProblems = ref({})
+/** The library that is asked about, as it was when the question was opened: its figures don't change while they are read. */
+const asked = ref(null), askedProblem = ref(''), askedRefused = ref(false)
+/** A library that does not pass any more has no switch to return to, so the keyboard continues at its state. */
+const switches = new Map()
+let lastAskedId = null
+const keepSwitch = (id, part) => (part ? switches.set(id, part) : switches.delete(id))
+const findAskedState = () => switches.get(lastAskedId)?.stateElement ?? null
+
+const placementProgress = entry => ((entry.enabled ? entry.notInUse : entry.cannotEnable) === 'no_similar_titles'
+  ? describeSimilarTitleData(contentsCheck.value) : null)
+
+function askPlacement(entry) {
+  asked.value = entry
+  lastAskedId = entry.libraryId
+  askedProblem.value = ''
+  askedRefused.value = false
+}
+
+async function turnOnPlacement() {
+  const { libraryId, label } = asked.value
+  askedProblem.value = ''
+  const outcome = await changePlacement(libraryId, true)
+  if (!outcome) return
+  askedProblem.value = outcome.problem
+  askedRefused.value = outcome.refused === true
+  if (outcome.problem) return
+  asked.value = null
+  placementProblems.value = { ...placementProblems.value, [libraryId]: '' }
+  toast.success(`Placement from contents is on for ${label}`)
+}
+
+async function turnOffPlacement(libraryId) {
+  const outcome = await changePlacement(libraryId, false)
+  if (outcome) placementProblems.value = { ...placementProblems.value, [libraryId]: outcome.problem }
+}
 
 // Service lockdown for media server
 const { canUseFeature: canSyncLibraries, lockdownTooltip, firstUnavailableService } = useServiceRequirements(['mediaServer'])
@@ -241,6 +333,7 @@ const syncLibraries = async () => {
     discoveryResult.value = result?.data ?? null
     await librariesStore.fetchLibraries()
     void refreshContentsCheck()
+    void refreshPlacement()
   } catch (error) {
     if (error.response?.status === HTTP_CONFLICT) {
       // Sync already running - show message

@@ -7,9 +7,13 @@ import {
   getPolicyDecisionCandidate,
   getPolicyDecisionCandidateScore,
   policyDecisionAction,
+  policyDecisionLeaderIdentifier,
 } from '../utils/policyDecisionAuthority.mjs';
 import { normalizePolicyDecisionThresholds } from '../utils/policyThresholds.mjs';
+import { AUTOMATIC_PLACEMENT_FLOOR } from './automaticPlacementThreshold.mjs';
 import { requiresProviderRecoveryReview } from './classificationProviderRecovery.mjs';
+import { isContentsPlacementMethod } from './contentsPlacementIds.mjs';
+import { readContentsPlacementReceipt } from './contentsPlacementReceipt.mjs';
 import { hasRememberedPlacementReceipt, isAlreadyPlacedMethod, isRememberedPlacementMethod } from './rememberedPlacementReceipt.mjs';
 
 export const CLASSIFICATION_ROUTE_SAFETY_VERSION = 'classification.route_safety.v1';
@@ -28,6 +32,7 @@ export const CLASSIFICATION_ROUTE_SAFETY_GATE_IDS = Object.freeze({
   LOW_CONFIDENCE_REVIEW_REQUIRED: 'low_confidence_review_required',
   CLARIFICATION_REQUESTED: 'clarification_requested',
   REMEMBERED_PLACEMENT_PROVENANCE_REQUIRED: 'remembered_placement_provenance_required',
+  CONTENTS_PLACEMENT_PROVENANCE_REQUIRED: 'contents_placement_provenance_required',
   ALREADY_IN_LIBRARY: 'already_in_library',
 });
 
@@ -55,16 +60,6 @@ function getResultLibraryIdentifier(result = {}) {
   return normalizeIdentifier(result?.library?.id ?? result?.library?.library_id ?? result?.library_id);
 }
 
-function getPolicyLibraryIdentifier(policyResult = {}) {
-  const directLibraryIdentifier = normalizeIdentifier(
-    policyResult?.library?.library_id ?? policyResult?.library?.id,
-  );
-  if (directLibraryIdentifier) return directLibraryIdentifier;
-
-  return normalizeIdentifier(
-    policyResult?.ranked?.[0]?.library_id ?? policyResult?.ranked?.[0]?.id,
-  );
-}
 
 function finiteScore(value) {
   const score = Number(value);
@@ -112,13 +107,21 @@ export function isCurrentDeterministicPolicyAuto(result = {}) {
   }
 
   const resultLibraryIdentifier = getResultLibraryIdentifier(result);
-  const policyLibraryIdentifier = getPolicyLibraryIdentifier(result.policyResult);
+  const policyLibraryIdentifier = policyDecisionLeaderIdentifier(result.policyResult);
 
   return Boolean(
     resultLibraryIdentifier &&
     policyLibraryIdentifier &&
     resultLibraryIdentifier === policyLibraryIdentifier,
   );
+}
+
+/**
+ * The title comes from a media-server library that the operator assigned to this library in its policy. Nothing was
+ * scored, so no threshold applies.
+ */
+export function isAuthoritativePolicyMatch(result = {}) {
+  return isCurrentDeterministicPolicyAuto(result) && result.policyResult.method === 'authoritative_source_library';
 }
 
 /**
@@ -162,10 +165,14 @@ export function evaluateClassificationRouteSafety({
     ? normalizePolicyDecisionThresholds(policyCandidate).autoClassifyThreshold
     : null;
   const isRemembered = isRememberedPlacementMethod(normalizedResult.method);
+  // The policies' own score and prompts do not decide about these. Their share was compared with what the library needs.
+  const isFromContents = isContentsPlacementMethod(normalizedResult.method);
+  const isProvenFromContents = isFromContents && readContentsPlacementReceipt(normalizedResult) !== null;
   const needsThresholdReview = Boolean(
     normalizedResult.library &&
     normalizedResult.method !== 'policy_auto' &&
     !isRemembered &&
+    !isFromContents &&
     (typeof autoThreshold !== 'number' || routeScore === null || routeScore < autoThreshold),
   );
   const gates = [];
@@ -174,6 +181,13 @@ export function evaluateClassificationRouteSafety({
     gates.push(buildGate(CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.REMEMBERED_PLACEMENT_PROVENANCE_REQUIRED,
       'Earlier decision could not be verified', 'The earlier decision for this title could not be verified, so confirm the destination or choose another.',
       'Earlier decision could not be verified'));
+  }
+
+  // A saved row never carries the proof. So this is also read about a title that waits because its library is paused.
+  if (isFromContents && !isProvenFromContents) {
+    gates.push(buildGate(CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.CONTENTS_PLACEMENT_PROVENANCE_REQUIRED,
+      'Your confirmation is needed', 'This title was meant for automatic placement, but it was not sent. Confirm the destination or choose another.',
+      'Your confirmation is needed'));
   }
 
   if (requiresProviderRecoveryReview(normalizedResult)) {
@@ -185,11 +199,11 @@ export function evaluateClassificationRouteSafety({
     ));
   }
 
-  if (effectivePolicyResult?.decisionDiagnostics?.requires_manual_review === true) {
+  if (!isProvenFromContents && effectivePolicyResult?.decisionDiagnostics?.requires_manual_review === true) {
     gates.push(manualEvidenceGate(effectivePolicyResult));
   }
 
-  if (action === 'prompt_confirm') {
+  if (!isProvenFromContents && action === 'prompt_confirm') {
     gates.push(buildGate(
       CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.POLICY_CONFIRMATION_REQUIRED,
       'Policy confirmation required',
@@ -198,7 +212,7 @@ export function evaluateClassificationRouteSafety({
     ));
   }
 
-  if (action === 'prompt_select') {
+  if (!isProvenFromContents && action === 'prompt_select') {
     gates.push(buildGate(
       CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.POLICY_DESTINATION_SELECTION_REQUIRED,
       'Policy destination selection required',
@@ -269,7 +283,7 @@ export function evaluateClassificationRouteSafety({
   }
 
   const confidence = Number(normalizedResult.confidence);
-  if (Number.isFinite(confidence) && confidence > 0 && confidence < 70) {
+  if (Number.isFinite(confidence) && confidence > 0 && confidence < AUTOMATIC_PLACEMENT_FLOOR) {
     gates.push(buildGate(
       CLASSIFICATION_ROUTE_SAFETY_GATE_IDS.LOW_CONFIDENCE_REVIEW_REQUIRED,
       'Low-confidence review required',

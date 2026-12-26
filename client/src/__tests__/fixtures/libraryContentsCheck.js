@@ -12,9 +12,10 @@ export const categoryResult = values => ({ titles: 240, right: 228, rightWithout
 
 /** A saved report as the server sends it. `values` replaces whole parts of it. */
 export const libraryContentsReport = (values = {}) => ({
-  version: 'library_contents_self_check.v1', formulaVersion: 'library_contents_score_v1', mediaType: 'movie', libraryIds: [1, 2],
+  version: 'library_contents_self_check.v2', formulaVersion: 'library_contents_score_v1', mediaType: 'movie', libraryIds: [1, 2],
   titles: { total: 1000, tested: 1000, comparable: 1000 },
-  descriptions: { status: 'available', titles: 990, prepared: 988 },
+  descriptions: { status: 'available', titles: 990, prepared: 988,
+    representation: { model: 'invented-embedding-model', digest: 'a'.repeat(64), dimensions: 768 } },
   contents: { titles: 1000, right: 930, averagePerLibrary: 0.9 },
   strong: { titles: 700, right: 698 },
   categories: categoryResult(),
@@ -23,7 +24,7 @@ export const libraryContentsReport = (values = {}) => ({
     current: { right: 210, averagePerLibrary: 0.72, withoutLibrary: 4 }, contents: { right: 264, averagePerLibrary: 0.86 } },
   operatorAnswers: { status: 'none', kinds: {} },
   bands: [], sources: [],
-  libraries: [libraryResult(1), libraryResult(2)], pairs: [pairResult(1, 2)],
+  libraries: [libraryResult(1), libraryResult(2)], pairs: [pairResult(1, 2)], pairLevels: [],
   ...values,
 })
 
@@ -39,4 +40,7 @@ export const withoutReport = (status, reason = null, values = {}) =>
   libraryContentsEntry({ status, reason, report: null, testedAt: null, confirmedAt: null, ...values })
 
 export const libraryContentsResponse = (...mediaTypes) => ({ version: 'library_contents_self_check_status.v1', checkedAt: '2027-01-02T12:00:00.000Z',
-  mediaTypes: mediaTypes.length > 0 ? mediaTypes : [libraryContentsEntry()] })
+  mediaTypes: mediaTypes.length > 0 ? mediaTypes : [libraryContentsEntry()], similarTitleData: null })
+
+/** How many descriptions are prepared for finding similar titles, as the server counts them. */
+export const similarTitleData = (prepared, total) => ({ prepared, total, countedAt: '2027-01-02T11:58:00.000Z' })

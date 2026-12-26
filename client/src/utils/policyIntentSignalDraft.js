@@ -14,7 +14,6 @@ const SELECTABLE_SUGGESTION_STATE_ID = 'selectable_suggestion'
 const SUPPORTED_PURPOSE_SIGNAL_TYPES = new Set(['genres', 'keywords', 'studios'])
 const SUPPORTED_CANDIDATE_SOURCE_IDS = new Set([
   'suggested_from_observed_profile',
-  'suggested_from_starter_template',
   'common_static_option',
   'operator_added_custom',
 ])

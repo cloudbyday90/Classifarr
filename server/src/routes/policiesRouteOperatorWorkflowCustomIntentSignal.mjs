@@ -25,7 +25,6 @@ import {
 } from '../services/policyOperatorWorkflowReadService.mjs';
 import {
   loadPolicyOperatorWorkflowRouteContext,
-  loadPolicyOperatorWorkflowStarterTemplateSuggestions,
   normalizePolicyOperatorWorkflowLibraryId,
 } from './policyOperatorWorkflowRouteContext.mjs';
 import {
@@ -50,7 +49,6 @@ function projectionContainsCustomEntry(result = {}, customCandidate = {}) {
 
 export function registerPolicyOperatorWorkflowCustomIntentSignalRoutes(router, {
   db,
-  listPresets,
   logger,
   rateLimit,
   operatorWorkflowReadService = policyOperatorWorkflowReadService,
@@ -81,18 +79,10 @@ export function registerPolicyOperatorWorkflowCustomIntentSignalRoutes(router, {
       }
 
       const { library, routing } = await loadPolicyOperatorWorkflowRouteContext({ db, libraryId });
-      const starterTemplateSuggestions = await loadPolicyOperatorWorkflowStarterTemplateSuggestions({
-        library,
-        listPresets,
-        logger,
-      });
       const result = await operatorWorkflowReadService.getWorkflow({
         library,
         routing,
-        intentSignalSources: {
-          starterTemplateSuggestions,
-          customValueCandidates: [customCandidate],
-        },
+        intentSignalSources: { customValueCandidates: [customCandidate] },
       });
       const audit = assertPolicyOperatorWorkflowReadResponse({ result, libraryId, logger });
 

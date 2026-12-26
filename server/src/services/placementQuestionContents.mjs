@@ -2,7 +2,9 @@
 import { CLASSIFICATION_ROUTE_SAFETY_GATE_IDS, buildClassificationRouteSafetyProjection } from './classificationRouteSafetyGate.mjs';
 import { readClassificationDestinationDecision } from './classificationDestinationDecision.mjs';
 import { SELECTED_LIBRARY_PENDING_REASONS } from './classificationSelectedLibrary.mjs';
+import { readContentsDecisionRecord } from './contentsDecisionRecord.mjs';
 import { canonicalDatabaseBigintId } from './databaseIntegerValues.mjs';
+import { HELD_PLACEMENT_SOURCE, readHeldRecommendation } from './heldPlacementRecommendation.mjs';
 import { EXCLUDED_LIBRARY_REASON_IDS } from './libraryContentsCandidates.mjs';
 import { toStrongMatchKnowledge } from './libraryContentsReplayCounts.mjs';
 import { CONTENTS_RESULT_STATUS_IDS } from './libraryContentsScore.mjs';
@@ -25,6 +27,7 @@ const listOf = value => (Array.isArray(value) ? value : []);
 const cleanName = value => (typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim() : null);
 /** Rounded down like the score itself, so that shares never add up to more than 100. */
 const toShare = score => Math.floor(score * 10) / 10;
+const toShown = score => (score === null ? null : toShare(score));
 
 /**
  * What stopped the title. The routing value alone does not tell: a title that needs an answer anyway is saved as "not
@@ -44,15 +47,28 @@ function readHold({ metadata, method, pending_reason: pendingReason }) {
   return isOnlyConfirmation ? holds.CONFIRMATION_REQUIRED : null;
 }
 
-/** The library that was chosen before the title was held. A title saved as waiting from the start has none. */
+/** The library that was chosen before the title was held. A title saved as waiting from the start names it only in the marker. */
 function readHeldLibraryId({ metadata }) {
-  return readClassificationDestinationDecision(readReviewMetadata(metadata).classification_details?.destination_decision)?.libraryId ?? null;
+  const details = readReviewMetadata(metadata).classification_details;
+  return readClassificationDestinationDecision(details?.destination_decision)?.libraryId ?? readHeldRecommendation(details)?.libraryId ?? null;
 }
 
-/** A question without a recommendation offers the one library that was chosen for the title. */
+/** What the switch for placement from contents did while the title was decided, with its figures as they are shown. */
+function readDecision({ metadata }) {
+  const decision = readContentsDecisionRecord(readReviewMetadata(metadata).classification_details);
+  return decision && { ...decision, policyScore: toShown(decision.policyScore), share: toShown(decision.share) };
+}
+
+/**
+ * What the question suggests, and what the scores of the policies lead with. Both are the same library, unless the
+ * suggestion is the library that a held title was meant for. A question without a recommendation offers the one library
+ * that was chosen for the title.
+ */
 function readCurrentScoring({ recommendation, candidate_destinations: destinations }) {
   const leading = recommendation ? recommendation.leading_destination : destinations.length === 1 ? destinations[0] : null;
-  return { leadingLibraryId: leading?.library_id ?? null, reasonId: recommendation?.why_not_automatic?.reason_id ?? null };
+  const scored = recommendation?.source === HELD_PLACEMENT_SOURCE ? recommendation.policy_destination : leading;
+  return { leadingLibraryId: leading?.library_id ?? null, scoredLibraryId: scored?.library_id ?? null,
+    reasonId: recommendation?.why_not_automatic?.reason_id ?? null };
 }
 
 function describeCandidates(destinations, { result, contents, nameOf }) {
@@ -73,12 +89,12 @@ function describeCandidates(destinations, { result, contents, nameOf }) {
 
 function findDisagreement({ result, current, destinations, nameOf }) {
   const [leader] = result?.status === CONTENTS_RESULT_STATUS_IDS.SCORED ? result.ranking : [];
-  if (!leader || current.leadingLibraryId === null || leader.libraryId === current.leadingLibraryId) return null;
+  if (!leader || current.scoredLibraryId === null || leader.libraryId === current.scoredLibraryId) return null;
   const name = nameOf(leader.libraryId);
   if (name === null) return null;
-  const own = result.ranking.find(({ libraryId }) => libraryId === current.leadingLibraryId);
+  const own = result.ranking.find(({ libraryId }) => libraryId === current.scoredLibraryId);
   return describeDisagreement({
-    current: { name: nameOf(current.leadingLibraryId), share: own ? toShare(own.score) : null },
+    current: { name: nameOf(current.scoredLibraryId), share: own ? toShare(own.score) : null },
     contents: { name, share: toShare(leader.score) },
     listed: destinations.some(({ library_id: libraryId }) => libraryId === leader.libraryId),
   });
@@ -116,9 +132,10 @@ export function buildPlacementQuestionReason({ classification, answerContract, c
 
   const result = readContentsResult(contents);
   const current = readCurrentScoring(answerContract);
-  const found = selectQuestionReason({ hold: readHold(classification), heldLibraryId: readHeldLibraryId(classification), current, contents, learned });
+  const decision = readDecision(classification);
+  const found = selectQuestionReason({ hold: readHold(classification), heldLibraryId: readHeldLibraryId(classification), current, contents, learned, decision });
   const missing = listMissing(result);
-  const nameInSentence = tellApart(nameOf, [...offered.keys(),
+  const nameInSentence = tellApart(nameOf, [...offered.keys(), ...[decision?.contentsLibraryId, decision?.libraryId, decision?.otherLibraryId].filter(Number.isInteger),
     ...[...(result?.ranking ?? []), ...listOf(contents?.request?.excluded)].map(entry => entry?.libraryId)]);
   const comparison = contents?.status === CONTENTS_SCORE_STATUS_IDS.PENDING ? 'waiting' : 'none';
   return {
@@ -131,7 +148,8 @@ export function buildPlacementQuestionReason({ classification, answerContract, c
     separating: result?.status === CONTENTS_RESULT_STATUS_IDS.SCORED && found.reason !== QUESTION_REASON_IDS.NOT_SEPARABLE
       ? describeSeparatingTerms(result.separating.map(({ term }) => term)) : null,
     missing, failed: nameSources(found.sources ?? []),
-    disagreement: findDisagreement({ result, current, destinations, nameOf: nameInSentence }),
+    disagreement: found.reason === QUESTION_REASON_IDS.SOURCES_DISAGREE ? null
+      : findDisagreement({ result, current, destinations, nameOf: nameInSentence }),
     try_again_first: TRY_AGAIN_FIRST.has(found.reason),
   };
 }

@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { validateEmbedding } from '../utils/embeddingValidation.mjs';
 import { canonicalStudyModel } from './localStudyEmbeddingClient.mjs';
+import { MAXIMUM_INVENTORY_DESCRIPTIONS } from './inventoryDescriptionCorpus.mjs';
 import { INVENTORY_DESCRIPTION_PROJECTION_VERSION } from './inventoryDescriptionProjection.mjs';
 import { decodeInventoryDescriptionVectorRows } from './inventoryDescriptionVectorDecoding.mjs';
 import { observeInventoryVectorBatch } from './inventoryVectorReadDiagnostics.mjs';
@@ -17,6 +18,12 @@ export function validateDescriptionRepresentation(value) {
 export function validateInventoryDescriptionHashes(hashes, maximum) {
   if (!Array.isArray(hashes) || hashes.length > maximum || new Set(hashes).size !== hashes.length ||
       hashes.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) throw new Error('inventory_description_hashes_invalid');
+}
+
+const HASHES_PER_STATEMENT = 5000;
+
+export function* inventoryDescriptionHashChunks(hashes) {
+  for (let offset = 0; offset < hashes.length; offset += HASHES_PER_STATEMENT) yield hashes.slice(offset, offset + HASHES_PER_STATEMENT);
 }
 
 /** Capture scoped encoded rows; callers choose bounded in-snapshot or post-commit decoding. */
@@ -40,22 +47,33 @@ export async function readInventoryDescriptionVectorRows(query, representation, 
   return captured;
 }
 
-/** Immutable representation/content keys; no plaintext or inventory membership. */
-export function createInventoryDescriptionVectorCache({ query }) {
+/**
+ * Immutable representation/content keys; no plaintext or inventory membership.
+ *
+ * @param {object} database
+ * @param {Function} database.query
+ * @param {Function} [database.readTogether] gives all statements of one answer the same state. A caller whose `query`
+ *   already runs inside a snapshot does not need it.
+ */
+export function createInventoryDescriptionVectorCache({ query, readTogether = read => read(query) }) {
   return {
     async findPresent(representation, hashes) {
       const parameters = validateDescriptionRepresentation(representation);
-      validateInventoryDescriptionHashes(hashes, 10000);
-      if (!hashes.length) return new Set();
-      const { rows } = await query(`SELECT description_hash FROM inventory_description_vector_cache
-        WHERE projection_version=$1 AND model_name=$2 AND model_digest=$3 AND dimensions=$4
-          AND description_hash=ANY($5::text[]) AND created_at > now() - interval '30 days'`, [...parameters, hashes]);
-      const requested = new Set(hashes);
+      validateInventoryDescriptionHashes(hashes, MAXIMUM_INVENTORY_DESCRIPTIONS);
       const present = new Set();
-      for (const row of rows) {
-        if (!requested.has(row.description_hash) || present.has(row.description_hash)) throw new Error('inventory_description_cache_scope_invalid');
-        present.add(row.description_hash);
-      }
+      if (!hashes.length) return present;
+      await readTogether(async read => {
+        for (const chunk of inventoryDescriptionHashChunks(hashes)) {
+          const { rows } = await read(`SELECT description_hash FROM inventory_description_vector_cache
+            WHERE projection_version=$1 AND model_name=$2 AND model_digest=$3 AND dimensions=$4
+              AND description_hash=ANY($5::text[]) AND created_at > now() - interval '30 days'`, [...parameters, chunk]);
+          const requested = new Set(chunk);
+          for (const row of rows) {
+            if (!requested.has(row.description_hash) || present.has(row.description_hash)) throw new Error('inventory_description_cache_scope_invalid');
+            present.add(row.description_hash);
+          }
+        }
+      });
       return present;
     },
     async read(representation, hashes) {

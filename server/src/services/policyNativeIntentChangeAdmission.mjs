@@ -11,6 +11,8 @@
 import {
   normalizePolicyNativeIntentChangePurposeCommand,
 } from './policyNativeIntentChangePurposePreflightContract.mjs';
+import { AUTOMATIC_PLACEMENT_FLOOR } from './automaticPlacementThreshold.mjs';
+import { POLICY_MAX_DECISION_THRESHOLD } from '../utils/policyThresholds.mjs';
 
 const POLICY_NATIVE_INTENT_CHANGE_ADMISSION_VERSION =
   'policy.native_intent_change_admission.v1';
@@ -22,6 +24,7 @@ const POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS = Object.freeze({
   UPDATE_HELPFUL_MATCHES: 'update_helpful_matches',
   UPDATE_ROUTING_TARGET: 'update_routing_target',
   UPDATE_REVIEW_TRIGGERS: 'update_review_triggers',
+  UPDATE_AUTOMATIC_THRESHOLD: 'update_automatic_threshold',
 });
 
 const POLICY_NATIVE_INTENT_CHANGE_ADMISSION_STATUS_IDS = Object.freeze({
@@ -141,6 +144,32 @@ function detectLegacyFields(payload) {
   return detected;
 }
 
+function isAutomaticThresholdChange(values) {
+  return values.length === 1 && Number.isInteger(values[0]) &&
+    values[0] >= AUTOMATIC_PLACEMENT_FLOOR && values[0] <= POLICY_MAX_DECISION_THRESHOLD;
+}
+
+/** A threshold that is no percentage must not be stored: nothing could be compared with it. Leaving it out is allowed. */
+function hasUsableAutomaticThreshold(reviewBehavior) {
+  const review = asObject(reviewBehavior);
+  if (!Object.hasOwn(review, 'auto_classify_threshold')) return true;
+  const threshold = review.auto_classify_threshold;
+  return Number.isFinite(threshold) && threshold >= 0 && threshold <= 100;
+}
+
+/** Both commands write the threshold, so together, or twice in one request, they do not say which value is meant. */
+function changesAutomaticThresholdAmbiguously(commandIds) {
+  const { UPDATE_AUTOMATIC_THRESHOLD, UPDATE_REVIEW_TRIGGERS } = POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS;
+  return commandIds.includes(UPDATE_AUTOMATIC_THRESHOLD) &&
+    commandIds.filter(id => id === UPDATE_AUTOMATIC_THRESHOLD || id === UPDATE_REVIEW_TRIGGERS).length > 1;
+}
+
+function hasValidCommandValues(commandId, values) {
+  if (commandId === POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS.UPDATE_AUTOMATIC_THRESHOLD) return isAutomaticThresholdChange(values);
+  if (commandId === POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS.UPDATE_REVIEW_TRIGGERS) return hasUsableAutomaticThreshold(values[0]);
+  return true;
+}
+
 function validateChangeCommands(commands) {
   const normalized = asArray(commands).map(cmd => asObject(cmd));
   const validated = [];
@@ -163,14 +192,17 @@ function validateChangeCommands(commands) {
         invalid.push(commandId);
       }
     } else if (ALLOWED_CHANGE_COMMAND_IDS.includes(commandId)) {
-      validated.push({
-        commandId,
-        values: asArray(cmd.values ?? cmd.payload ?? cmd.data),
-      });
+      const values = asArray(cmd.values ?? cmd.payload ?? cmd.data);
+      if (hasValidCommandValues(commandId, values)) validated.push({ commandId, values });
+      else invalid.push(commandId);
     } else if (commandId) {
       unknown.push(commandId);
     }
   });
+
+  if (changesAutomaticThresholdAmbiguously(validated.map(({ commandId }) => commandId))) {
+    invalid.push(POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS.UPDATE_AUTOMATIC_THRESHOLD);
+  }
 
   return { validated, unknown, invalid };
 }

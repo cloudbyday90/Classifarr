@@ -17,7 +17,7 @@ function firstRow(result) {
 
 async function lockPolicyForNativeIntentChange(client, policyId) {
   const result = await client.query(
-    `SELECT id, library_id
+    `SELECT id, library_id, prompt_threshold
      FROM library_policies
      WHERE id = $1
      FOR UPDATE`,

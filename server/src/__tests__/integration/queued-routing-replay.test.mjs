@@ -14,12 +14,11 @@ let task, historyId, libraryId, adjacentId;
 const guard = () => new QueuedRoutingReplayGuard({ db });
 const readTask = async () => (await getPool().query('SELECT * FROM task_queue WHERE id=$1', [task.id])).rows[0];
 const readHistory = async id => (await db.query('SELECT status,metadata FROM classification_history WHERE id=$1', [id])).rows[0];
-// A title is sent as it always was when an AI provider is set up.
-beforeAll(() => db.query("INSERT INTO ai_provider_config (id, primary_provider) VALUES (1, 'openai') ON CONFLICT (id) DO UPDATE SET primary_provider = EXCLUDED.primary_provider"));
 beforeEach(async () => {
   adjacentId = null;
   libraryId = (await getPool().query(`INSERT INTO libraries(name,external_id,media_type)
     VALUES('Queued routing fixture','queued-routing','movie') RETURNING id`)).rows[0].id;
+  await getPool().query("INSERT INTO library_policies(library_id,name,auto_classify_threshold) VALUES($1,'Queued routing fixture',85)", [libraryId]);
   historyId = (await getPool().query(`INSERT INTO classification_history(tmdb_id,media_type,title,library_id,library_name,method,status,metadata)
     VALUES(42,'movie','Fixture',$1,'Queued routing fixture','policy_auto','completed',
       '{"classification_details":{"evidence":"preserved"}}') RETURNING id`, [libraryId])).rows[0].id;
@@ -38,14 +37,14 @@ async function useHistoryId(id) {
 }
 
 function automaticRoute({ routeToArr, beforeRoute, blocked = false, database = db }) {
-  const service = new ClassificationService({ db: database, createLogger: () => ({ debug: jest.fn() }),
+  const service = new ClassificationService({ db: database, createLogger: () => ({ debug: jest.fn(), warn: jest.fn() }),
     classificationRoutingService: { routeToArr, ensureDecisionQuestion: async ({ result }) =>
       Object.assign(result, { needs_clarification: true, policy_question: { question: 'Send it here?' } }) },
   });
   return service.routeClassificationResult(historyId, { tmdb_id: 42, media_type: 'movie' }, {
     library: { id: libraryId }, method: 'policy_auto', confidence: 95,
     policyResult: { action: 'auto_classify', library: { library_id: libraryId } },
-  }, blocked, beforeRoute, null, true);
+  }, blocked, beforeRoute);
 }
 
 test.each(['malformed', 'changed-during-read'])('a %s selection persists as pending without a route marker or a native question', async kind => {

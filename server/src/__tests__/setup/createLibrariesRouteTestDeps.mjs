@@ -13,15 +13,12 @@ export function createLibrariesRouteTestDeps(overrides = {}) {
     return {
         radarrService: {},
         sonarrService: {},
-        ollamaService: {},
         mediaPatternAnalyzer: {},
         libraryProfileService: {},
         mediaSyncService: {},
         createLogger: () => createTestLogger(),
-        normalizeMetadataListLower: (value) => value,
         authenticateTokenOrApiKey: (req, res, next) => next(),
         requireReadWrite: (req, res, next) => next(),
-        metadataEnrichment: {},
         ...overrides,
     };
 }

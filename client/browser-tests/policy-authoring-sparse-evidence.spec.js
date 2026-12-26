@@ -51,6 +51,7 @@ async function mockSparseLibrary(page) {
   await page.route(/\/api\/notifications(?:\?.*)?$/, route => fulfillJson(route, { data: [] }))
   await page.route('**/api/system/health', route => fulfillJson(route, HEALTHY_SYSTEM_RESPONSE))
   await page.route('**/api/libraries', route => fulfillJson(route, [library]))
+  await page.route('**/api/policies', route => fulfillJson(route, []))
   await page.route('**/api/policies/operator-workflow/libraries/8/authoring-lifecycle', route => fulfillJson(route, sparseLifecycle))
   await page.route('**/api/policies/operator-workflow/libraries/8', route => fulfillJson(route, sparseWorkflowRead))
 }

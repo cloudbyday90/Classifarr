@@ -3,7 +3,7 @@ import { describe, expect, test } from '@jest/globals';
 import { QUESTION_HOLD_IDS, QUESTION_REASON_IDS, isCloseShare, readContentsResult, selectQuestionReason } from '../../services/placementQuestionReason.mjs';
 import { GENERATED_SETUPS, createRandom } from '../fixtures/generatedInstallations.mjs';
 import { learnFromReplay, replayInstallation } from '../fixtures/libraryContentsReplay.mjs';
-import { NOT_SEPARABLE, REASON_EXAMPLES, contentsRecord, learnedAbout } from '../fixtures/placementQuestion.mjs';
+import { NOT_SEPARABLE, REASON_EXAMPLES, contentsRecord, learnedAbout, savedDecision } from '../fixtures/placementQuestion.mjs';
 
 const REASONS = Object.values(QUESTION_REASON_IDS);
 const reasonOf = input => selectQuestionReason(input).reason;
@@ -12,7 +12,7 @@ const strong = REASON_EXAMPLES.automatic_placement_off;
 describe('the reasons', () => {
   test('are a closed list with one example each', () => {
     expect(REASONS).toEqual(Object.keys(REASON_EXAMPLES));
-    expect(REASONS).toHaveLength(12);
+    expect(REASONS).toHaveLength(13);
     expect(Object.isFrozen(QUESTION_REASON_IDS)).toBe(true);
   });
 
@@ -30,6 +30,9 @@ describe('the reasons', () => {
     ['confirmation_required', 'declared_vs_observed', { ...REASON_EXAMPLES.declared_vs_observed, hold: 'confirmation_required' }],
     ['hard_limit_unreadable', 'a pause that could not be checked', { ...REASON_EXAMPLES.hard_limit_unreadable, hold: 'placement_pause_unknown' }],
     ['source_failed', 'declared_vs_observed when the pause could not be checked', { ...REASON_EXAMPLES.declared_vs_observed, hold: 'placement_pause_unknown' }],
+    ['library_paused', 'sources_disagree', { ...REASON_EXAMPLES.sources_disagree, hold: 'library_paused' }],
+    ['source_failed', 'sources_disagree', { ...REASON_EXAMPLES.sources_disagree, contents: contentsRecord({ failed: ['rating'] }) }],
+    ['sources_disagree', 'new_library', { ...REASON_EXAMPLES.sources_disagree, contents: contentsRecord({ items: [12] }) }],
     ['declared_vs_observed', 'new_library', { ...strong, contents: contentsRecord({ declared: [null, 'match'], items: [12] }) }],
     ['new_library', 'not_separable', { ...REASON_EXAMPLES.not_separable, contents: contentsRecord({ items: [12] }) }],
     ['not_separable', 'close_candidates', { ...REASON_EXAMPLES.not_separable, contents: contentsRecord({ shares: [60, 40] }) }],
@@ -196,11 +199,12 @@ test('any input gives exactly one reason from the list and never an error', () =
     if (random.chance(0.1)) record[random.pick(Object.keys(record))] = junk();
     const learned = random.pick([null, undefined, {}, learnedAbout(count), learnedAbout(count), learnedAbout(count, NOT_SEPARABLE),
       { verifiedLevels: new Map(), separablePairs: new Map() }]);
+    const decision = random.pick([null, undefined, REASON_EXAMPLES.sources_disagree.decision, savedDecision({ action: 'keep_policy', reason: null })]);
     const hold = random.chance(0.3) ? random.pick([...Object.values(QUESTION_HOLD_IDS), 'routed', junk()]) : null;
     const found = selectQuestionReason({
       hold,
       current: maybe({ leadingLibraryId: maybe(1), reasonId: maybe(null, 'policy_tie') }, junk()),
-      contents: maybe(record, junk()), learned,
+      contents: maybe(record, junk()), learned, decision,
     });
     expect(REASONS).toContain(found.reason);
     expect(found.source).toMatch(/^(library_contents|current_scoring)$/);

@@ -53,7 +53,7 @@
               <span class="text-2xl font-bold text-green-400">{{ policySettings.autoClassifyThreshold }}%</span>
             </div>
             <p class="text-sm text-gray-400">
-              Without an AI provider, a request from the queue is placed automatically only when its confidence reaches both this value and the threshold of the library's policy. With an AI provider, only the policy's threshold counts.
+              A title is placed without asking only when its score reaches this value <strong>and</strong> its library policy's own threshold (shown on each policy). Lowering this value below a policy's threshold changes nothing for that library. For placement from contents the score is the leading library's share of 100, and the level your own libraries were tested at also counts.
             </p>
             <Slider
               id="auto-classify-threshold"
@@ -103,7 +103,7 @@
               </div>
               <div class="flex-1">
                 <p class="text-sm text-gray-300">
-                  <span class="font-semibold text-blue-400">How it works:</span> Items scoring {{ policySettings.autoClassifyThreshold }}% or higher are auto-classified. Items between {{ policySettings.promptThreshold }}% - {{ policySettings.autoClassifyThreshold - 1 }}% prompt you for Yes/No confirmation. Items below {{ policySettings.promptThreshold }}% guide you through the Policy Builder to create rules.
+                  <span class="font-semibold text-blue-400">How it works:</span> Items scoring {{ policySettings.autoClassifyThreshold }}% or higher, and at least their policy's own threshold, are placed without asking. Items between {{ policySettings.promptThreshold }}% - {{ policySettings.autoClassifyThreshold - 1 }}% prompt you for Yes/No confirmation. Items below {{ policySettings.promptThreshold }}% guide you through the Policy Builder to create rules.
                 </p>
               </div>
             </div>
@@ -124,7 +124,7 @@
                   Auto-Classify ({{ policySettings.autoClassifyThreshold }}% - 100%)
                 </div>
                 <div class="text-sm text-gray-400">
-                  Immediate routing, no user input
+                  Placed without asking when the policy's own threshold is reached as well
                 </div>
               </div>
             </div>

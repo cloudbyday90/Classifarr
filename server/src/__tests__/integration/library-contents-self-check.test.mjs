@@ -124,6 +124,15 @@ test('another set of libraries or another formula clears the report until the ne
   expect(await setUp().run()).toMatchObject({ status: 'unchanged' });
 });
 
+test('a report that an earlier version wrote in another form is replaced at once, not after a day', async () => {
+  await setUp().run();
+  expect(await setUp().run()).toEqual({ status: 'cooldown' });
+  await change(`report=jsonb_set(report,'{version}','"library_contents_self_check.v1"'), input_fingerprint=repeat('0',64)`);
+  expect(await status()).toMatchObject({ report: null });
+  expect(await setUp().run()).toEqual({ status: 'evaluated' });
+  expect((await status()).report).not.toBeNull();
+});
+
 test('goes on where it stopped, after a pause and after a restart', async () => {
   const inSteps = done => (input, options) => replayInThread({ ...input, stepTitles: 100 },
     { ...options, async onProgress(step) { done.push(step.next); await options.onProgress(step); } });
@@ -256,6 +265,6 @@ test('only administrators get the results, with the names that the libraries hav
     middleware: [(req, _res, next) => { req.user = { role: req.get('x-test-role') }; next(); }] });
   await request(app).get('/api/stats/library-contents').set('x-test-role', 'viewer').expect(403);
   const { body } = await request(app).get('/api/stats/library-contents').set('x-test-role', 'admin').expect(200);
-  expect(body.mediaTypes[0]).toMatchObject({ mediaType: 'movie', status: 'complete', report: { version: 'library_contents_self_check.v1' } });
+  expect(body.mediaTypes[0]).toMatchObject({ mediaType: 'movie', status: 'complete', report: { version: 'library_contents_self_check.v2' } });
   expect(body.mediaTypes[0].libraries[0]).toEqual({ id: installation.libraryIds[0], name: 'Renamed' });
 });

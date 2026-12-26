@@ -9,8 +9,19 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 
 ## [Unreleased]
 
+**TL;DR** — Classifarr can place titles by what is already in your libraries, once an administrator turns this on
+for a library. The update itself does not turn it on. The Auto-Classify Threshold in Settings now counts for every
+request, so Classifarr may ask about more titles. Without an AI provider, waiting requests now run.
+
 ### Before you update
 
+- **Make a backup** — Stop Classifarr and copy its data folder, the one that is mounted at `/app/data`. If you
+  run your own PostgreSQL server for Classifarr, back up that database too. An older version refuses a database
+  that this version has updated, so to go back you have to restore this backup.
+- **Classifarr may ask about more titles** — The Auto-Classify Threshold in Settings → Classification →
+  Confidence now counts for every request, together with the threshold of the library's policy. The higher one
+  decides. If you want only the policies to decide, as before, set the value in Settings no higher than the lowest
+  threshold of your policies. New policies start at 85, and so does the value in Settings.
 - **Read this if you use Classifarr without an AI provider** — Until now, requests in the queue waited forever
   when no AI provider was set up. After this update they run, **however old they are**. Classifarr sends clear
   matches to Radarr or Sonarr without asking, and asks you about the rest. A match is clear when its confidence
@@ -22,19 +33,49 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
   - To let only the clearest matches through, set the Auto-Classify Threshold to 95 before you update.
   - The switch "Ask me before every placement" is new in this version. When you turn it on after updating,
     waiting requests may already have been sent.
-  - Nothing changes for waiting requests if an AI provider is set up.
+  - If an AI provider is set up, waiting requests run as before, except that both thresholds count.
 
 ### Added
 
+- **Placement from library contents** — Classifarr can place a requested title without asking when the title
+  clearly belongs in a library by what is already in your libraries. **It is off after the update, and nothing is
+  placed this way until an administrator turns it on.** You turn it on for each library under **Libraries**, or
+  in the Command Center for every library that passes.
+  - Classifarr first tests this on your own libraries, by itself. Only a library that passes can be turned on, and
+    before you confirm you see what the test found at your threshold. For the others you see what is missing.
+  - Where it is on, Classifarr also asks about a title that it would have placed before, if what your libraries
+    hold does not confirm the library.
+  - When only one of your libraries can take a title, the title is placed there without asking. Your only library
+    for movies, or for TV, needs no test.
+  - The hard limits of your policies, "Ask me before every placement" and the pause after corrections still apply.
+    A TV title without a TVDB ID is asked about, because it could not be moved afterwards.
+  - It pauses by itself when the last test is more than a week old, or when a library no longer passes. After an
+    update that changes the scoring, you confirm the new test result once for each library.
+  - It works with up to 64 libraries and 50,000 titles of one kind, movies or TV.
+  - Restoring a backup under Settings turns it off for every library.
+- **Rules for two libraries with the same contents** — From their contents, Classifarr cannot tell which of two
+  such libraries a title belongs to, for example a standard and a 4K library, so it asks. In Settings →
+  Classification → Libraries an administrator can now choose: 4K requests to one and standard requests to the
+  other, always the same one, or keep asking.
+  - A rule is used only while placement from library contents is on for the library that receives the title.
+  - With a rule for 4K, a 4K request for a title that only the standard library has goes to the 4K library. Before,
+    such a request ended as already in a library. If the policy of the 4K library keeps the title out, Classifarr asks.
+  - Classifarr reads whether a request is for 4K from the `event` line that Overseerr, Jellyseerr and Seerr send.
+    Keep that line in the JSON payload of your webhook. If a request does not say it, Classifarr asks.
+- **The threshold of each policy** — The policies page shows from which score each library's policy places titles
+  without asking. An administrator can set it from 70 to 95.
+- **Held titles name their library** — When Classifarr was going to place a title but asks you first, for example
+  because the library is paused or the score is below your threshold, the question names that library. You can
+  confirm it in one step.
 - **Ask me before every placement** — This existing setting now has a switch in Settings →
   Classification → Confidence. It shows how many placements it held back in the last 30 days.
 - **Content categories** — Settings → Classification → Confidence shows how many titles in each
   library were recognized as anime, holiday, stand-up and other categories, which data was
   available, and whether the last check failed. History, Needs Attention and the classify response
-  list the categories of a request. They never decide where a title goes.
-- **Scoring from library contents, as a test** — Classifarr can now score a request by what each library
-  already holds. For now it only tests this in the background, once a day and after library syncs, and no
-  title is placed because of it. The Command Center shows how often it picks the right library, beside the
+  list the categories of a request. They help to decide where a title goes only where placement from library
+  contents is on.
+- **A test of your libraries** — Once a day and after library syncs, Classifarr tests in the background how often
+  what your libraries hold points to the right library. The Command Center shows the result beside the
   current scoring. Libraries shows for each library whether it is reliable enough, or what is missing.
   Settings → Classification → Confidence says whether content categories help to tell your libraries apart.
   Requests also get this score, which is kept for 30 days, or for as long as its question waits, and
@@ -53,7 +94,8 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
   Corrections from before this version count too, so a library can be paused right after the update.
 - **Classifarr asks when a limit could not be checked** — If a library was skipped because a title has no
   value for one of its limits, such as an age rating, the title is no longer placed in another library
-  automatically. It comes to you as a question.
+  automatically. It comes to you as a question. Where placement from library contents is on, the title can still
+  be placed when what your libraries hold shows that the skipped library is far behind.
 - **Correct automatic placements from Discord** — The message about a title that Classifarr placed on its own
   has "Looks right" and "Wrong library". "Wrong library" moves the title and its files and records the
   correction. Anyone who can press the buttons in your Discord channel can do this.
@@ -68,6 +110,10 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 
 ### Changed
 
+- **Two thresholds count for every request** — Classifarr places a title by its score only when the score reaches
+  both the threshold of the library's policy and the Auto-Classify Threshold in Settings → Classification →
+  Confidence. In v0.50.0-beta the value in Settings had no effect on placements. A value in Settings that is lower
+  than a policy's threshold changes nothing for that library. Below 70, Classifarr always asks.
 - **Titles you already placed** — When a title you confirmed or corrected is requested again, it goes
   to the same library. If that library was deleted or is inactive, the title is classified normally.
 - **Moving a title also remembers it** — After an administrator moves a title to another library, Classifarr
@@ -75,8 +121,15 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
   but not remembered.
 - **Reclassify in History works without an AI provider** — Moving titles to another library never used one.
 - **Unreviewed placements count less** — For 14 days, a title that Classifarr placed on its own counts less
-  when similar titles are compared, until you mark it right. This can only lead to more questions, never to
-  more automatic placements.
+  when similar titles are compared, until you mark it right. There it can only lead to more questions, never to
+  more automatic placements. Placement from library contents does not use such a title as an example.
+- **When the AI's answer cannot be read** — Classifarr asks you and no longer suggests a library because of its
+  name. It lists the libraries by their priority.
+- **A second look shows its own confidence** — When Classifarr checks a title a second time and finds another
+  library, it shows how sure it is of that library, and no longer how sure it was of the first one.
+- **Similar titles in larger collections** — With a local embedding model, the AI now also gets similar titles
+  from your libraries when they hold more than 10,000 different descriptions of movies or of TV titles. The new
+  limit is 100,000.
 - **Discord says "Automatically routed" only for titles that were placed** — High confidence alone now asks
   you to confirm. "Looks right" also works for titles that were already sent to Radarr or Sonarr, and does
   not send them again.
@@ -85,7 +138,7 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
   asks you instead of placing the title automatically when a library was only considered because of it.
 - **Category detection uses clear evidence** — A TMDB genre or keyword counts, a matching part of a word
   does not. Japanese language alone no longer marks a title as possible anime, so fewer web searches
-  are made. Holiday rule suggestions count recognized holiday titles.
+  are made.
 - **The AI is told about content categories only when an administrator turns this on** — Earlier
   versions always included them.
 - **Similar titles ignore library names** — Library names no longer influence which titles are found as
@@ -95,12 +148,17 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 
 ### Removed
 
+- **Suggestions based on library names** — The policy workflow no longer suggests rules from a starter template
+  whose name resembles the name of the library. Five API endpoints that no screen used are gone:
+  `GET /api/libraries/:id/rules/suggest`, `GET /api/libraries/:id/rules/smart-suggest`,
+  `GET /api/libraries/:id/rules/debug-insert`, `POST /api/libraries/:id/rules/auto-generate` and
+  `POST /api/libraries/auto-generate-all`. The automatic rule learning, which was already switched off, is gone too.
 - **Two automatic routes that needed a local Ollama model** — They were unfinished and could never save
   a result. Close calls come to you as a question. The Library learning card shows only the background
   comparison.
 - **Unused code and one server dependency** — Screens, maintenance scripts and internal policy records that
-  nothing in the app used are gone, along with the Socket.IO package. Nothing you can open or call
-  changes, and no stored data is removed.
+  nothing in the app used are gone, along with the Socket.IO package. This changes nothing that you can open
+  or call, and no stored data is removed.
 
 ### Fixed
 
@@ -111,12 +169,16 @@ Archived changelogs: [December 2026 v0.50.0 Development](docs/changelog/CHANGELO
 - A request whose confidence is below 70, although the policy of a library accepts it, no longer fails and
   starts again in the queue. It comes to you once, as a question. If you still see such a title without a
   question, choose **Retry Classification**.
-- When such a title is sent to Radarr or Sonarr without the queue, it is saved with its library and no longer
-  shown as waiting for an answer.
+- Classifarr also asks about such a title when it does not come through the queue. Before, the title was sent to
+  Radarr or Sonarr and still shown as waiting for an answer.
+- A title that Classifarr neither placed nor asked about, shown in History as **Threshold Not Met**, now comes to
+  you as a question.
 - A title that Radarr or Sonarr has not downloaded yet can be moved to another library.
 - Correcting a sent title in Discord moves it instead of sending it to the new library a second time.
 - A correction is refused while a move of the same title is unfinished. A title whose move stopped because
   the title changed can be corrected again.
+- Changes to a policy that Classifarr created for a new library are saved again. They were refused with
+  "Weights must sum to 1.0", although no weight was changed.
 - Pressing **Resolve** twice no longer sends the answer twice.
 - Without an AI provider, a title that needs a decision comes to you as a question right away instead of
   waiting for retries.

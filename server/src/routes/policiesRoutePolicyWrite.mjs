@@ -412,7 +412,9 @@ export function registerPolicyWriteRoutes(router, { db, normalizeSignalConfig, d
         throw new ValidationError(mergedThresholdError);
       }
 
-      const weightSumError = validateWeightSum(mergedWeights);
+      // The policies that Classifarr creates for new libraries store no weights and are scored with the default ones.
+      const changesWeights = [preset_weight, profile_weight, pattern_weight, rag_weight, history_weight].some(weight => weight !== undefined && weight !== null);
+      const weightSumError = changesWeights ? validateWeightSum(mergedWeights) : null;
       if (weightSumError) {
         throw new ValidationError(weightSumError);
       }

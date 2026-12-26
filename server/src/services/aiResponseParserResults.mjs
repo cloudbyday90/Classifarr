@@ -14,22 +14,6 @@ import {
     buildCandidateBoundVerificationProjection,
 } from './classificationCandidateBoundVerificationContract.mjs';
 
-export function getDefaultLibrary(libraries, mediaType) {
-    if (!libraries || libraries.length === 0) {
-        return null;
-    }
-
-    const generalNames = mediaType === 'movie'
-        ? ['movies', 'films', 'general movies']
-        : ['tv shows', 'tv series', 'series', 'television'];
-
-    const generalLib = libraries.find(l =>
-        generalNames.some(name => l.name.toLowerCase().includes(name))
-    );
-
-    return generalLib || libraries[libraries.length - 1];
-}
-
 export function buildContractViolationWhyUncertain({ violationReason, targetLibrary }) {
     const generic = targetLibrary
         ? `The AI returned an invalid classification response that did not match the required response contract. Deterministic scoring currently favors "${targetLibrary.name}", but the malformed AI output cannot be trusted as-is.`
@@ -54,39 +38,30 @@ export function buildContractViolationWhyUncertain({ violationReason, targetLibr
     }
 }
 
+/** The question for an answer that could not be read. It names no library, and offers them in the order they were given. */
 export function createFallbackResult(libraries, metadata, options = {}) {
-    const parseFailureReason = options.parseFailureReason || 'unknown_parse_failure';
-    const defaultLibrary = getDefaultLibrary(libraries, metadata?.media_type);
-    const orderedLibraries = [];
-
-    if (defaultLibrary) {
-        orderedLibraries.push(defaultLibrary);
-    }
-
-    for (const library of libraries || []) {
-        if (!orderedLibraries.some(candidate => candidate.id === library.id)) {
-            orderedLibraries.push(library);
-        }
-    }
+    const choices = (libraries || [])
+        .filter((library, index, all) => all.findIndex(other => other.id === library.id) === index)
+        .slice(0, 4);
 
     return {
-        library: defaultLibrary,
+        library: null,
         confidence: 50,
         reason: 'AI could not determine classification - manual review needed',
-        parse_failure_reason: parseFailureReason,
+        parse_failure_reason: options.parseFailureReason || 'unknown_parse_failure',
         needs_clarification: true,
         clarification: {
             problem_summary: 'Unable to auto-classify',
             why_uncertain: 'The AI classification returned an unexpected format. Manual review is recommended.',
             question: `Which library should "${metadata?.title || 'this item'}" be added to?`,
-            options: orderedLibraries.slice(0, 4).map(lib => ({
+            options: choices.map(lib => ({
                 label: lib.name,
                 value: `library_${lib.id}`,
                 library_id: lib.id,
                 library_name: lib.name,
             })),
         },
-        libraries: libraries,
+        libraries,
         format: 'fallback'
     };
 }
@@ -218,7 +193,8 @@ export function createContractViolationResult(context, details = {}) {
         return null;
     }
 
-    const suggestedLibrary = signalContext?.suggestedLibrary || getDefaultLibrary(libraries, metadata?.media_type);
+    // Only scoring can favor a library. Without it the question names none.
+    const suggestedLibrary = signalContext?.suggestedLibrary || null;
     const orderedLibraries = [];
     const matchedOptions = Array.isArray(details.matchedOptions) ? details.matchedOptions : [];
 
@@ -247,7 +223,6 @@ export function createContractViolationResult(context, details = {}) {
     }));
 
     const title = metadata?.title || 'this item';
-    const targetLibrary = suggestedLibrary || orderedLibraries[0] || null;
 
     const confidence = Number.isFinite(Number(signalContext?.confidence))
         ? Math.min(95, Math.max(50, Number(signalContext.confidence)))
@@ -255,10 +230,10 @@ export function createContractViolationResult(context, details = {}) {
     const violationReason = details.violationReason || 'no_format_matched';
     const whyUncertain = buildContractViolationWhyUncertain({
         violationReason,
-        targetLibrary,
+        targetLibrary: suggestedLibrary,
     });
-    const question = targetLibrary
-        ? `The AI returned an invalid classification response. Should "${title}" go to "${targetLibrary.name}", or to a different library?`
+    const question = suggestedLibrary
+        ? `The AI returned an invalid classification response. Should "${title}" go to "${suggestedLibrary.name}", or to a different library?`
         : `The AI returned an invalid classification response. Which library should "${title}" be added to?`;
 
     const policyQuestion = {
@@ -270,8 +245,8 @@ export function createContractViolationResult(context, details = {}) {
         signal_breakdown: signalContext?.breakdown || [],
         calculated_confidence: signalContext?.confidence || null,
         meta: {
-            suggested_library_id: targetLibrary?.id || null,
-            suggested_library_name: targetLibrary?.name || null,
+            suggested_library_id: suggestedLibrary?.id || null,
+            suggested_library_name: suggestedLibrary?.name || null,
             parser_mode: 'classify',
             violation_reason: violationReason,
             validation_errors: details.validationErrors || null,
@@ -281,7 +256,7 @@ export function createContractViolationResult(context, details = {}) {
     };
 
     return {
-        library: targetLibrary,
+        library: suggestedLibrary,
         confidence,
         reason: 'Needs clarification: AI response contract violation',
         needs_clarification: true,

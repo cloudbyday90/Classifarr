@@ -4,6 +4,7 @@
 // the row, or record that its result cannot be matched. Reviving the task restores the hand-off.
 // Fixed module-owned SQL: callers compose these constants at module scope, never with input.
 import { RETRY_TASK_RESOLUTION_VERSION } from './classificationRetryEligibility.mjs';
+import { savedDecisionKeySql, sharesQuestionSql } from './pendingDecisionIdentitySql.mjs';
 
 export const RETRY_TASK_OUTCOME_VERSION = 'classification.retry_task_outcome.v1';
 export const RETRY_TASK_REOPEN_REASONS = Object.freeze({
@@ -97,6 +98,7 @@ const PLANS_CTE = `retry_end_plans AS MATERIALIZED (
         WHEN ev.resolution_mode IN ('end', 'settle') AND ev.reopen_state IS NOT NULL
           AND NOT (ev.tmdb_id > 0 AND EXISTS (SELECT 1 FROM classification_history newer
             WHERE newer.tmdb_id = ev.tmdb_id AND newer.media_type = ev.media_type
+              AND ${sharesQuestionSql(savedDecisionKeySql('newer'), 'ev.pending_identity_key')}
               AND newer.id <> ev.source_id AND newer.created_at >= ev.handoff_at))
           AND NOT (COALESCE(ev.tmdb_id, 0) <= 0 AND ev.pending_identity_key IS NOT NULL
             AND EXISTS (SELECT 1 FROM classification_history newer

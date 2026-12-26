@@ -1,4 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { CONTENTS_DECISION_ACTION_IDS, CONTENTS_DECISION_BASIS_IDS, CONTENTS_DECISION_DETAIL_IDS } from './contentsPlacementIds.mjs';
 import { EXCLUDED_LIBRARY_REASON_IDS } from './libraryContentsCandidates.mjs';
 import { CONTENTS_RESULT_STATUS_IDS, LIBRARY_CONTENTS_SCORE_VERSION, SMALL_LIBRARY_ITEMS } from './libraryContentsScore.mjs';
 import { WEAK_MATCH_REASON_IDS, assessStrongMatch, findWeaknesses, libraryPairKey } from './libraryContentsStrength.mjs';
@@ -11,6 +12,7 @@ export const QUESTION_REASON_IDS = Object.freeze({
   LIBRARY_PAUSED: 'library_paused',
   CONFIRMATION_REQUIRED: 'confirmation_required',
   DECLARED_VS_OBSERVED: 'declared_vs_observed',
+  SOURCES_DISAGREE: 'sources_disagree',
   NEW_LIBRARY: 'new_library',
   NOT_SEPARABLE: 'not_separable',
   CLOSE_CANDIDATES: 'close_candidates',
@@ -36,9 +38,18 @@ export const AI_PROVIDER = 'ai_provider';
 export const SIMILAR_TITLES_NOT_READY = 'similar_titles_not_ready';
 export const PLACEMENT_PAUSE = 'placement_pause';
 export const AUTOMATIC_THRESHOLD = 'automatic_threshold';
+/** The comparison with the libraries' contents while the title was decided. */
+export const CONTENTS_CHECK = 'contents_check';
+/** The operator's rules for two libraries with the same contents. */
+export const TIE_RULES = 'tie_rules';
 
-/** Why a leader is not a strong match, where the operator can be told more than that. */
-export const SHORTFALL_IDS = Object.freeze({ NOT_TESTED: 'not_tested', NOT_RELIABLE: 'not_reliable' });
+/** Why a leader is not placed, where the operator can be told more than that Classifarr is not sure enough. */
+export const SHORTFALL_IDS = Object.freeze({ NOT_TESTED: 'not_tested', NOT_RELIABLE: 'not_reliable',
+  NO_TVDB_ID: CONTENTS_DECISION_DETAIL_IDS.NO_TVDB_ID, RULE_NOT_CHECKED: CONTENTS_DECISION_DETAIL_IDS.RULE_NOT_CHECKED });
+
+/** What did not answer while the title was decided, by the detail that was saved. Everything else is the comparison. */
+const FAILED_SOURCES = new Map([[CONTENTS_DECISION_DETAIL_IDS.THRESHOLD_UNKNOWN, AUTOMATIC_THRESHOLD],
+  [CONTENTS_DECISION_DETAIL_IDS.TIE_RULES_NOT_READ, TIE_RULES]]);
 
 const POLICY_TIE = 'policy_tie';
 
@@ -76,7 +87,7 @@ function listSkippedLibraries(contents, result) {
     .map(({ libraryId }) => libraryId) };
 }
 
-function explainStop({ hold, contents, result }) {
+function explainStop({ hold, contents, result, decision }) {
   const reasons = QUESTION_REASON_IDS, holds = QUESTION_HOLD_IDS;
   if (hold === holds.DESTINATION_UNAVAILABLE) return { reason: reasons.DESTINATION_UNAVAILABLE };
   const notReady = result?.similarTitles?.reason === 'index_incomplete';
@@ -84,7 +95,8 @@ function explainStop({ hold, contents, result }) {
     ...(result?.failed ?? []).map(source => (source === 'similar_titles' && notReady ? SIMILAR_TITLES_NOT_READY : source))];
   if (sources.length > 0) return { reason: reasons.SOURCE_FAILED, sources };
   const { contending, all } = listSkippedLibraries(contents, result);
-  if (hold !== holds.HARD_LIMIT_UNREADABLE && contending.length === 0) return null;
+  const isUnreadable = hold === holds.HARD_LIMIT_UNREADABLE || decision?.reason === reasons.HARD_LIMIT_UNREADABLE;
+  if (!isUnreadable && contending.length === 0) return null;
   return { reason: reasons.HARD_LIMIT_UNREADABLE, libraryIds: contending.length > 0 ? contending : all };
 }
 
@@ -154,6 +166,46 @@ function explainHold(hold, libraryId) {
   return hold === holds.CONFIRMATION_REQUIRED ? { reason: reasons.CONFIRMATION_REQUIRED } : null;
 }
 
+/** A reason that was settled when the title was decided. A later look at the scores can't tell it and does not change it. */
+function explainDecision(decision) {
+  if (decision?.action !== CONTENTS_DECISION_ACTION_IDS.ASK) return null;
+  const reasons = QUESTION_REASON_IDS;
+  const { basis, reason, detail, libraryId, otherLibraryId, policyLibraryId, policyScore, contentsLibraryId, share } = decision;
+  switch (reason) {
+    case reasons.SOURCES_DISAGREE: return { reason, policyLibraryId, policyScore, contentsLibraryId, share };
+    case reasons.DECLARED_VS_OBSERVED:
+      return detail ? { reason, avoids: detail, libraryId, otherLibraryId } : { reason, libraryId: contentsLibraryId, ruledLibraryId: otherLibraryId };
+    case reasons.NOT_STRONG_ENOUGH: return detail && { reason, shortfall: detail, libraryId };
+    // Without a rule for the two, the saved score explains it.
+    case reasons.NOT_SEPARABLE:
+      return basis === CONTENTS_DECISION_BASIS_IDS.TIE_RULE && libraryId !== null && otherLibraryId !== null
+        ? { reason, libraryIds: [libraryId, otherLibraryId], undecided: detail } : null;
+    case reasons.SOURCE_FAILED:
+      return detail && { reason, sources: [FAILED_SOURCES.get(detail) ?? CONTENTS_CHECK] };
+    default: return null;
+  }
+}
+
+/**
+ * What was found when the title was decided, for a question that the saved score does not explain: it was not saved, or
+ * it is a strong match by now. Only what can be said without the score.
+ */
+function recallDecision(decision, result) {
+  const reasons = QUESTION_REASON_IDS, basis = CONTENTS_DECISION_BASIS_IDS;
+  if (decision?.action === CONTENTS_DECISION_ACTION_IDS.ASK) {
+    const { reason, contentsLibraryId, otherLibraryId } = decision;
+    if (reason === reasons.NOT_SEPARABLE && otherLibraryId !== null) return { reason, libraryIds: [contentsLibraryId, otherLibraryId] };
+    if (reason === reasons.SOURCE_FAILED) return { reason, sources: [] };
+    const isEnough = [reasons.CLOSE_CANDIDATES, reasons.TOO_LITTLE_EVIDENCE].includes(reason);
+    return isEnough ? { reason } : { reason: reasons.NOT_STRONG_ENOUGH, shortfall: null };
+  }
+  if (!result) return null;
+  if (decision?.basis === basis.CONTENTS_UNAVAILABLE || decision?.action === CONTENTS_DECISION_ACTION_IDS.PLACE) {
+    return { reason: reasons.SOURCE_FAILED, sources: [CONTENTS_CHECK] };
+  }
+  return decision?.basis === basis.CONTENTS_WEAK ? { reason: reasons.NOT_STRONG_ENOUGH, shortfall: null } : null;
+}
+
 function explainCurrentScoring(current) {
   if (current?.reasonId === POLICY_TIE) return { reason: QUESTION_REASON_IDS.CLOSE_CANDIDATES };
   return { reason: (current?.leadingLibraryId ?? null) === null ? QUESTION_REASON_IDS.TOO_LITTLE_EVIDENCE
@@ -169,18 +221,23 @@ function explainCurrentScoring(current) {
  * @param {number | null} [input.heldLibraryId] the library chosen before the hold; without one it is what current scoring leads with
  * @param {{ leadingLibraryId: number | null, reasonId: string | null } | null} [input.current] what current scoring found
  * @param {object | null} [input.contents] the record from readContentsScoresFor
+ * @param {object | null} [input.decision] from readContentsDecisionRecord: what the switch for placement from contents
+ *   changed when the title was decided
  * @param {{ verifiedLevels: Map<number, number>, separablePairs: Map<string, boolean>, tested?: Map<number, number>,
  *   unreliable?: Set<number> } | null} [input.learned] what the installation's own test showed: as for assessStrongMatch,
  *   and per library how many of its titles were tested and whether no level was reliable
  * @returns {{ reason: string, source: string } & object} beside them what the sentence for this reason needs:
  *   library IDs, counts or the names of what failed
  */
-export function selectQuestionReason({ hold = null, heldLibraryId = null, current = null, contents = null, learned = null } = {}) {
+export function selectQuestionReason({ hold = null, heldLibraryId = null, current = null, contents = null, learned = null, decision = null } = {}) {
   const result = readContentsResult(contents);
   const known = { verifiedLevels: new Map(), separablePairs: new Map(), tested: new Map(), unreliable: new Set(), ...learned };
-  const found = explainStop({ hold, contents, result }) ??
+  const found = explainStop({ hold, contents, result, decision }) ??
     explainHold(hold, heldLibraryId ?? current?.leadingLibraryId ?? null) ??
-    (result ? explainComparison(result, known) : explainCurrentScoring(current)) ??
-    { reason: QUESTION_REASON_IDS.AUTOMATIC_PLACEMENT_OFF };
-  return { ...found, source: result ? QUESTION_REASON_SOURCE_IDS.LIBRARY_CONTENTS : QUESTION_REASON_SOURCE_IDS.CURRENT_SCORING };
+    explainDecision(decision) ??
+    (result ? explainComparison(result, known) : null) ??
+    recallDecision(decision, result) ??
+    (result ? { reason: QUESTION_REASON_IDS.AUTOMATIC_PLACEMENT_OFF } : explainCurrentScoring(current));
+  const isFromContents = result !== null || found.reason === QUESTION_REASON_IDS.SOURCES_DISAGREE;
+  return { ...found, source: isFromContents ? QUESTION_REASON_SOURCE_IDS.LIBRARY_CONTENTS : QUESTION_REASON_SOURCE_IDS.CURRENT_SCORING };
 }

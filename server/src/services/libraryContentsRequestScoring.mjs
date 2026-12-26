@@ -1,4 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { hasFailedRatingLookup } from '../utils/ratingLookupFailures.mjs';
 import { inventoryDescriptionQueryAliases, inventorySourceDescriptionKey } from './inventorySourceDescriptionIdentity.mjs';
 import { EXCLUDED_LIBRARY_REASON_IDS } from './libraryContentsCandidates.mjs';
 import { readLibraryContentsInventory, readLibraryContentsView } from './libraryContentsInventory.mjs';
@@ -17,6 +18,9 @@ export const UNSCORABLE_REASON_IDS = Object.freeze({
   LIBRARIES_CHANGED: 'libraries_changed',
 });
 
+/** The fields of a request that a source could not be asked for. The metadata itself does not say so. */
+export const readFailedLookups = metadata => (hasFailedRatingLookup(metadata) ? ['rating'] : []);
+
 function nameTitle({ classificationId, mediaType, tmdbId, metadata }) {
   return { identity: inventoryDescriptionQueryAliases(metadata),
     // Without a TMDB ID the title can still be recognised by its other IDs.
@@ -28,6 +32,13 @@ function projectContents({ metadata, failed }, ratingCountry) {
   const contents = projectRequestContents(metadata, { ratingCountry });
   return { ...contents, failed: [...contents.failed, ...failed.filter(field => (contents[field] ?? null) === null)] };
 }
+
+/**
+ * A request in the form in which it is compared. Throws when its data cannot be read.
+ *
+ * @param {{ classificationId?: string, mediaType: string, tmdbId: number | null, metadata: object, failed: string[] }} request
+ */
+export const projectRequest = (request, ratingCountry) => ({ ...request, title: nameTitle(request), contents: projectContents(request, ratingCountry) });
 
 /**
  * Where the libraries would stand that were left out because the title gives no value for one of their limits. They are
@@ -47,6 +58,24 @@ function placeUnreadableLibraries(input, { ranking: [leader] }, unreadableIds) {
     if (status !== CONTENTS_RESULT_STATUS_IDS.SCORED || !isCloseShare(leading, share)) return { libraryId, share, standing: 'behind' };
     return { libraryId, share, standing: share > leading ? 'leads' : 'close' };
   });
+}
+
+/**
+ * Compares one request with what the libraries hold. A decision and the scoring in the background both use this, so
+ * the same request and the same contents get the same result, in the form in which it is saved.
+ *
+ * @param {object} request from projectRequest, with `candidates` and `excluded` from readContentsCandidates
+ * @param {{ libraryIds: number[], profiles: object, sameTitleKeys: string[], findSimilarTitles: Function }} learned
+ *   `profiles` from learnLibraryContents without the title itself, whose entries are `sameTitleKeys`
+ */
+export async function scoreProjectedRequest({ metadata, contents, candidates, excluded = [] }, { libraryIds, profiles, sameTitleKeys, findSimilarTitles }) {
+  const { items, ...similarTitles } = await findSimilarTitles({ overview: metadata.overview, sameTitleKeys });
+  const input = { contents, profiles, similarTitles: { status: similarTitles.status, items }, candidates };
+  const result = scoreLibraryContents(input);
+  // One that was removed or switched off since could not receive the title any more, and is left out here.
+  const unreadableIds = excluded.filter(({ libraryId, reason }) => reason === EXCLUDED_LIBRARY_REASON_IDS.HARD_LIMIT_UNKNOWN &&
+    libraryIds.includes(libraryId)).map(({ libraryId }) => libraryId);
+  return { ...result, weaknesses: findWeaknesses(result), similarTitles, unreadable: placeUnreadableLibraries(input, result, unreadableIds) };
 }
 
 /**
@@ -76,7 +105,7 @@ export function createContentsRequestScorer(database, { readInventory = readLibr
         yield { classificationId, reasonCode: UNSCORABLE_REASON_IDS.LIBRARIES_CHANGED };
         continue;
       }
-      try { readable.push({ ...request, title: nameTitle(request), contents: projectContents(request, ratingCountry) }); } catch {
+      try { readable.push(projectRequest(request, ratingCountry)); } catch {
         // The same data would fail again, and must not keep the other requests from being scored.
         yield { classificationId, reasonCode: UNSCORABLE_REASON_IDS.REQUEST_UNREADABLE };
       }
@@ -88,19 +117,14 @@ export function createContentsRequestScorer(database, { readInventory = readLibr
     if (learned.shared?.model) modelCache.set(revision, learned.shared, estimateInventoryProfileWeight(learned.shared.model));
     const findSimilarTitles = createFinder({ inventory, embeddingConfig, readDatabase, signal });
 
-    for (const [index, { classificationId, metadata, contents, candidates, excluded = [] }] of readable.entries()) {
+    for (const [index, request] of readable.entries()) {
       signal.throwIfAborted();
+      const { classificationId } = request;
       const { sameTitleKeys, own } = learned.titles[index];
       let scored;
       try {
-        const { items, ...similarTitles } = await findSimilarTitles({ overview: metadata.overview, sameTitleKeys });
-        const input = { contents, profiles: own ?? cached ?? learned.shared, similarTitles: { status: similarTitles.status, items }, candidates };
-        const result = scoreLibraryContents(input);
-        // One that was removed or switched off since could not receive the title any more, and is left out here.
-        const unreadableIds = excluded.filter(({ libraryId, reason }) => reason === EXCLUDED_LIBRARY_REASON_IDS.HARD_LIMIT_UNKNOWN &&
-          libraryIds.includes(libraryId)).map(({ libraryId }) => libraryId);
-        scored = { classificationId, inventoryRevision: revision, result: { ...result, weaknesses: findWeaknesses(result), similarTitles,
-          unreadable: placeUnreadableLibraries(input, result, unreadableIds) } };
+        const result = await scoreProjectedRequest(request, { libraryIds, profiles: own ?? cached ?? learned.shared, sameTitleKeys, findSimilarTitles });
+        scored = { classificationId, inventoryRevision: revision, result };
       } catch (error) {
         signal.throwIfAborted();
         scored = { classificationId, error };

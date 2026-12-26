@@ -8,6 +8,8 @@ import { describe, expect, jest, test } from '@jest/globals';
 import {
   buildPendingDecisionIdentity,
   ClassificationPendingDecisionLifecycleService,
+  readSavedDecisionIdentity,
+  resolvePendingDecisionIdentity,
 } from '../../services/classificationPendingDecisionLifecycleService.mjs';
 
 describe('buildPendingDecisionIdentity', () => {
@@ -49,6 +51,36 @@ describe('buildPendingDecisionIdentity', () => {
       metadata: { media_item_id: 'shared-item-id' },
       mediaType: 'movie',
     })).toBeNull();
+  });
+});
+
+describe('the question of a request for 4K', () => {
+  const request = (quality, change = {}) => ({ metadata: { tmdb_id: 15030, media_type: 'movie', request: { quality }, ...change } });
+  const databaseWith = answer => ({ withTransaction: jest.fn(async read => read({ query: jest.fn(async () => { if (answer instanceof Error) throw answer; return { rows: [answer] }; }) })) });
+  const keyOf = async (answer, input) => (await resolvePendingDecisionIdentity(databaseWith(answer), input))?.key;
+
+  test('is its own only where a rule goes by the quality', async () => {
+    expect(await keyOf({ found: true }, request('4k'))).toBe('tmdb:movie:15030:4k');
+    expect(await keyOf({ found: false }, request('4k'))).toBe('tmdb:movie:15030');
+  });
+
+  test('is its own when nobody can read the rules, so that none is replaced by mistake', async () => {
+    expect(await keyOf(new Error('connection lost'), request('4k'))).toBe('tmdb:movie:15030:4k');
+  });
+
+  test('nothing is read for any other request, or for one without a TMDB ID', async () => {
+    const database = databaseWith({ found: true });
+    for (const input of [request('standard'), request('unknown'), { metadata: { tmdb_id: 15030, media_type: 'movie' } }, request('4k', { tmdb_id: null, title: 'Invented title' })]) {
+      expect(await resolvePendingDecisionIdentity(database, input)).toEqual(buildPendingDecisionIdentity(input));
+      expect(await readSavedDecisionIdentity(database, { classificationId: 41, ...input })).toEqual(buildPendingDecisionIdentity(input));
+    }
+    expect(database.withTransaction).not.toHaveBeenCalled();
+  });
+
+  test('keeps the key that it was saved with, whatever the rules are now', async () => {
+    const saved = key => readSavedDecisionIdentity(databaseWith({ pending_identity_key: key }), { classificationId: 41, ...request('4k') });
+    expect((await saved('tmdb:movie:15030:4k')).key).toBe('tmdb:movie:15030:4k');
+    expect((await saved('tmdb:movie:15030')).key).toBe('tmdb:movie:15030');
   });
 });
 

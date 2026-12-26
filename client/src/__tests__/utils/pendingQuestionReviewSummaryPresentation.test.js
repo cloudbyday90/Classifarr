@@ -26,6 +26,37 @@ describe('pendingQuestionReviewSummaryPresentation', () => {
     })
   })
 
+  it('says what held a title that Classifarr was going to place, once', () => {
+    const recommendation = { source: 'held_placement', why_not_automatic: { reason_id: 'library_paused', message: 'Automatic placement into this library is paused.' } }
+    const held = { destination: { library_name: 'Fixture Attic' }, recommendation, canConfirmDestination: true }
+    expect(getPendingQuestionReviewSummaryPresentation(held)).toEqual({
+      heading: 'Recommendation',
+      destination_label: 'Recommended destination',
+      destination: 'Fixture Attic',
+      review_label: 'Why this needs your review',
+      review_message: 'Classifarr was going to place this in Fixture Attic. Automatic placement into this library is paused.',
+      action_label: 'What to do',
+      action_message: 'Confirm Fixture Attic to route this item, or choose a different destination.',
+    })
+    expect(getPendingQuestionReviewSummaryPresentation({ ...held, reasonShown: true })).toMatchObject({
+      review_label: 'Why this library', review_message: 'Classifarr was going to place this in Fixture Attic.' })
+  })
+
+  it('says that the rule for two libraries chose the library', () => {
+    const recommendation = { source: 'held_placement', why_not_automatic: { reason_id: 'library_tie_rule', message: 'Your rule for two libraries that hold the same kind of titles chooses this one.' } }
+    const ruled = { destination: { library_name: 'Movies 4K' }, recommendation, canConfirmDestination: true }
+    expect(getPendingQuestionReviewSummaryPresentation({ ...ruled, reasonShown: true })).toMatchObject({
+      review_label: 'Why this library', review_message: 'Your rule chooses Movies 4K.' })
+    expect(getPendingQuestionReviewSummaryPresentation(ruled).review_message).toBe(
+      'Your rule chooses Movies 4K. Your rule for two libraries that hold the same kind of titles chooses this one.')
+  })
+
+  it('gives no second reason beside the one that the card shows', () => {
+    for (const destination of [{ library_name: 'Fixture Attic' }, null]) {
+      expect(getPendingQuestionReviewSummaryPresentation({ destination, reasonShown: true }).review_message).toBeNull()
+    }
+  })
+
   it('falls back to a bounded manual-selection instruction without trusting a malformed name', () => {
     const presentation = getPendingQuestionReviewSummaryPresentation({
       destination: { library_name: '   ' },

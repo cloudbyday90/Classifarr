@@ -49,7 +49,6 @@ function createOllamaTransport() {
 function createClassificationService() {
   return new ClassificationService({
     createLogger: () => ({ debug: jest.fn() }),
-    normalizePolicyDecisionThresholds: () => ({ autoClassifyThreshold: 85 }),
   });
 }
 
@@ -160,10 +159,7 @@ describe('AI authority pipeline acceptance', () => {
       },
       authority: provider.authority,
     });
-    const decision = createClassificationService().buildAutoRouteDecision({
-      result,
-      policyAutoThreshold: 85,
-    });
+    const decision = createClassificationService().buildAutoRouteDecision({ result });
 
     expect(cloudTransport.chat).toHaveBeenCalledTimes(1);
     expect(normalized.thinkingTraceDetected).toBe(true);

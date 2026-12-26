@@ -17,14 +17,19 @@
       role="switch"
       :aria-checked="modelValue"
       :disabled="disabled"
-      class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed"
-      :class="modelValue ? 'bg-primary' : 'bg-gray-600'"
+      class="group/switch inline-flex shrink-0 items-center justify-center focus:outline-hidden! disabled:opacity-50 disabled:cursor-not-allowed"
       :onClick="handleClick"
     >
+      <!-- On a phone every button is at least 44 px high, so the track that is seen is a part of its own. -->
       <span
-        class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"
-        :class="modelValue ? 'translate-x-6' : 'translate-x-1'"
-      />
+        class="inline-flex h-6 w-11 items-center rounded-full transition-colors group-focus/switch:ring-2 group-focus/switch:ring-primary group-focus/switch:ring-offset-2 group-focus/switch:ring-offset-background"
+        :class="modelValue ? 'bg-primary' : 'bg-gray-600'"
+      >
+        <span
+          class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"
+          :class="modelValue ? 'translate-x-6' : 'translate-x-1'"
+        />
+      </span>
     </button>
     <label
       v-if="label"

@@ -123,6 +123,16 @@ describe('Confidence Settings', () => {
     wrapper.unmount()
   })
 
+  it('says that the threshold of the policy counts as well, for the value of the slider', async () => {
+    mockGetRoutes({ confidence: { ...baseConfidenceSettings, policy_auto_classify_threshold: { value: '90', default: '85' } } })
+    const wrapper = mount(Confidence)
+    await flushPromises()
+    const text = wrapper.text().replace(/\s+/g, ' ')
+    expect(text).toContain("A title is placed without asking only when its score reaches this value and its library policy's own threshold (shown on each policy).")
+    expect(text).toContain("Items scoring 90% or higher, and at least their policy's own threshold, are placed without asking.")
+    wrapper.unmount()
+  })
+
   it('associates visible threshold labels with the native sliders', async () => {
     mockGetRoutes()
     const wrapper = mount(Confidence)

@@ -16,6 +16,7 @@ import * as ragGraphExtractor from './ragGraphExtractor.mjs';
 import { libraryProfileService } from './libraryProfileService.mjs';
 import { createLogger } from '../utils/logger.mjs';
 import * as policyQuestionContext from '../utils/policyQuestionContext.mjs';
+import { getPolicyDecisionCandidate } from '../utils/policyDecisionAuthority.mjs';
 import * as ragErrorHandler from '../utils/ragErrorHandler.mjs';
 import { buildRagLoopSummary, isSavedAsWaiting } from './classificationPersistenceServiceShared.mjs';
 import {
@@ -29,10 +30,12 @@ import {
   requiresRuntimeQuestionCleanup,
 } from './policyRuntimeQuestionNormalizer.mjs';
 import {
-  buildPendingDecisionIdentity,
   classificationPendingDecisionLifecycleService,
+  resolvePendingDecisionIdentity,
 } from './classificationPendingDecisionLifecycleService.mjs';
 import { buildClassificationRouteSafetyProjection } from './classificationRouteSafetyGate.mjs';
+import { isContentsPlacementMethod } from './contentsPlacementIds.mjs';
+import { recommendUnconfirmedLibrary } from './heldPlacementRecommendation.mjs';
 import { buildDeterministicOutcomeAiModeProjection } from './classificationDeterministicAiMode.mjs';
 import { buildCandidateBoundVerificationProjection } from './classificationCandidateBoundVerificationContract.mjs';
 import { buildPolicyCandidateAdjudicationProjection } from './policyCandidateAdjudicationContract.mjs';
@@ -376,7 +379,9 @@ export class ClassificationPersistenceService {
       inventory_ranking_shadow: inventoryRankingShadow,
       inventory_ranking_shadow_status_id: intakeComparison.statusId,
       inventory_ranking_shadow_reason_id: intakeComparison.reasonId,
-      policy_name: result.policyResult?.library?.policy_name || null,
+      // A placement by library contents can be into another library than the one that the policies lead with.
+      policy_name: (isContentsPlacementMethod(result.method) ? getPolicyDecisionCandidate(result.policyResult, result.library)
+        : result.policyResult?.library)?.policy_name || null,
       scores: result.policyResult?.scores || { preset: 0, profile: 0, pattern: 0, rag: 0, history: 0 },
       weights: result.policyResult?.weights || { preset: 0.35, profile: 0.25, pattern: 0.15, rag: 0.15, history: 0.10 },
       candidate_diagnostics: result.policyResult?.candidateDiagnostics
@@ -414,6 +419,9 @@ export class ClassificationPersistenceService {
           },
         }),
       route_safety: buildClassificationRouteSafetyProjection(result.route_safety),
+      held_recommendation: recommendUnconfirmedLibrary(result, metadata),
+      // Not there when no library is switched on for placement from contents.
+      contents_decision: result.contents_decision,
       processing_time_ms: processingTimeMs,
     };
     classificationDetails.decision_trace = buildDecisionTraceMetadata({
@@ -435,7 +443,7 @@ export class ClassificationPersistenceService {
     };
 
     const graphRel = ragGraphExtractor.extract(enrichedMetadata);
-    const pendingDecisionIdentity = buildPendingDecisionIdentity({
+    const pendingDecisionIdentity = await resolvePendingDecisionIdentity(db, {
       metadata: enrichedMetadata,
       tmdbId: enrichedMetadata.tmdb_id,
       mediaType: enrichedMetadata.media_type,

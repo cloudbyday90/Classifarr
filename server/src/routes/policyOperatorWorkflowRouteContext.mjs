@@ -9,10 +9,6 @@
  */
 
 import { NotFoundError } from '../utils/appError.mjs';
-import {
-  buildPolicyStarterTemplateIntentSignalSuggestions,
-  buildPolicyStarterTemplateSuggestions,
-} from '../services/policyStarterTemplateSuggestions.mjs';
 
 function normalizePolicyOperatorWorkflowLibraryId(value) {
   const libraryId = Number(value);
@@ -63,31 +59,9 @@ async function loadPolicyOperatorWorkflowRouteContext({ db, libraryId } = {}) {
   };
 }
 
-async function loadPolicyOperatorWorkflowStarterTemplateSuggestions({
-  library,
-  listPresets,
-  logger,
-} = {}) {
-  if (typeof listPresets !== 'function') return [];
-
-  try {
-    const presets = await listPresets({ includeCustom: true, orderBy: 'policy' });
-    return buildPolicyStarterTemplateIntentSignalSuggestions({
-      suggestions: buildPolicyStarterTemplateSuggestions({ library, presets }),
-    });
-  } catch (error) {
-    logger?.warn('Policy starter-template suggestions were unavailable for workflow read', {
-      libraryId: library?.id ?? null,
-      error: error.message,
-    });
-    return [];
-  }
-}
-
 export {
   loadPolicyOperatorWorkflowLibrary,
   loadPolicyOperatorWorkflowRouteContext,
-  loadPolicyOperatorWorkflowStarterTemplateSuggestions,
   normalizePolicyOperatorWorkflowLibraryId,
   toPolicyOperatorWorkflowRouting,
 };

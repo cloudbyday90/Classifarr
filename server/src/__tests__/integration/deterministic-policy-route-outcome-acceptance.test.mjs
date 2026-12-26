@@ -36,9 +36,6 @@ function createClassificationService() {
   return new ClassificationService({
     db,
     createLogger: () => ({ debug: jest.fn() }),
-    normalizePolicyDecisionThresholds: (row) => ({
-      autoClassifyThreshold: Number(row.auto_classify_threshold || 85),
-    }),
   });
 }
 

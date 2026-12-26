@@ -9,7 +9,7 @@
  */
 
 import { asyncHandler } from '../utils/asyncHandler.mjs';
-import { ValidationError, ForbiddenError, NotFoundError } from '../utils/appError.mjs';
+import { ValidationError, NotFoundError } from '../utils/appError.mjs';
 
 export function registerRulesRoutes(router, { db, mediaSyncService, requireReadWrite, logger }) {
     router.post('/:id/sync', requireReadWrite, asyncHandler(async (req, res) => {
@@ -67,21 +67,6 @@ export function registerRulesRoutes(router, { db, mediaSyncService, requireReadW
 
         logger.info('Library rule created', { libraryId: id, name: ruleName });
         res.status(201).json(result.rows[0]);
-    }));
-
-    router.get('/:id/rules/debug-insert', requireReadWrite, asyncHandler(async (req, res) => {
-        if (process.env.NODE_ENV === 'production') {
-            throw new ForbiddenError('Debug endpoint not available in production');
-        }
-
-        const { id } = req.params;
-        const result = await db.query(
-            `INSERT INTO library_rules (library_id, rule_type, operator, value, is_exception, priority, description)
-           VALUES ($1, 'keyword', 'contains', 'debug_test', false, 0, 'Debug Rule')
-           RETURNING *`,
-            [id]
-        );
-        res.json(result.rows[0]);
     }));
 
     router.put('/:id/rules/:ruleId', requireReadWrite, asyncHandler(async (req, res) => {

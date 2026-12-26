@@ -44,7 +44,7 @@ async function decide(firstScoring) {
     } },
   });
   const { result } = await service.execute({ metadata, libraries, taskId: null, relatedEvidence: [] });
-  const route = value => ClassificationService.prototype.buildAutoRouteDecision({ result: value, metadata, policyAutoThreshold: 80 });
+  const route = value => ClassificationService.prototype.buildAutoRouteDecision({ result: value, metadata });
   return { result, modes, route, scoredAgain: again.mock.calls.length };
 }
 

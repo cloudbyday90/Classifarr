@@ -86,6 +86,11 @@ export async function* replayLibraryContents({ mediaType, libraryIds, entries, d
   const inTest = new Set(tested.map(({ key }) => key));
   const work = [...tested, ...titles.filter(({ key }) => answers?.has(key) && !inTest.has(key))].sort((a, b) => a.fold - b.fold);
   const scorer = createTitleScorer({ entries, titles, libraryIds, mediaType, descriptions });
+  if (!resume) {
+    // A requested title is scored with all of them, but a fold leaves a fifth out and could stay within the limit.
+    const { limit } = learnLibraryContents({ entries, libraryIds, mediaType });
+    if (limit) return { limit };
+  }
   let findCurrentLeader = null;
   const counts = resume?.counts ?? createReplayCounts();
 

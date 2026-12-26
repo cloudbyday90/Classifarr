@@ -5,6 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import request from 'supertest';
 import { requireAdmin } from '../middleware/apiKeyAuth.mjs';
 import { registerLibraryContentsRoutes } from '../routes/statsRouteLibraryContents.mjs';
+import { reportInventoryDescriptionProgress } from '../services/inventoryDescriptionRefreshProgress.mjs';
 
 const PATH = '/api/stats/library-contents';
 
@@ -32,6 +33,16 @@ test('gives administrators what was saved, and reads nothing for anybody else', 
   expect(db.withTransaction.mock.calls[0][1]).toMatchObject({ readOnly: true, timeoutMs: 5000 });
   expect(client.query.mock.calls.every(([sql]) => !/\b(INSERT|UPDATE|DELETE)\b/.test(sql))).toBe(true);
   await request(app).post(PATH).set('x-test-role', 'admin').expect(404);
+});
+
+test('says how many descriptions are prepared for finding similar titles, and nothing before the first count', async () => {
+  const { app } = setUp();
+  const read = async () => (await request(app).get(PATH).set('x-test-role', 'admin').expect(200)).body.similarTitleData;
+  expect(await read()).toBeNull();
+  reportInventoryDescriptionProgress({ eligibleDescriptions: 97300, remainingDescriptions: 56100 });
+  expect(await read()).toEqual({ prepared: 41200, total: 97300, countedAt: expect.stringMatching(/^\d{4}-.*Z$/) });
+  reportInventoryDescriptionProgress(null);
+  expect(await read()).toBeNull();
 });
 
 test('hides why the results cannot be read, and refuses to be registered unprotected', async () => {

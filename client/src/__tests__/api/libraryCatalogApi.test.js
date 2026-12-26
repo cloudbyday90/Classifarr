@@ -21,12 +21,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mockGetDataRequest = vi.fn()
 const mockPost = vi.fn()
 const mockPut = vi.fn()
+const mockDelete = vi.fn()
 
 vi.mock('../../api/core', () => ({
   getDataRequest: (...args) => mockGetDataRequest(...args),
   apiClient: {
     post: (...args) => mockPost(...args),
     put: (...args) => mockPut(...args),
+    delete: (...args) => mockDelete(...args),
   },
 }))
 
@@ -47,6 +49,12 @@ import {
   getSyncStatus,
   getPlacementPauses,
   resumeAutomaticPlacement,
+  getContentsPlacement,
+  setContentsPlacement,
+  enablePassingContentsPlacement,
+  getTieRules,
+  setTieRule,
+  removeTieRule,
 } from '../../api/libraryCatalogApi'
 
 describe('libraryCatalogApi', () => {
@@ -188,6 +196,26 @@ describe('libraryCatalogApi', () => {
     expect(mockGetDataRequest).toHaveBeenCalledWith('/libraries/placement-pauses')
     await resumeAutomaticPlacement(7)
     expect(mockPost).toHaveBeenCalledWith('/libraries/7/placement-pause/resume')
+  })
+
+  it('reads placement from contents, and turns it on or off for one library or for the listed ones', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ libraries: [] })
+    expect(await getContentsPlacement()).toEqual({ libraries: [] })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/libraries/contents-placement')
+    await setContentsPlacement(7, false)
+    expect(mockPut).toHaveBeenCalledWith('/libraries/7/contents-placement', { enabled: false })
+    await enablePassingContentsPlacement([7, 9])
+    expect(mockPost).toHaveBeenCalledWith('/libraries/contents-placement/enable-passing', { libraryIds: [7, 9] })
+  })
+
+  it('reads, sets and removes the rules for two libraries with the same contents', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ pairs: [] })
+    expect(await getTieRules()).toEqual({ pairs: [] })
+    expect(mockGetDataRequest).toHaveBeenCalledWith('/libraries/tie-rules')
+    await setTieRule({ libraryIds: [7, 9], rule: 'always', chosenLibraryId: 9 })
+    expect(mockPut).toHaveBeenCalledWith('/libraries/tie-rules', { libraryIds: [7, 9], rule: 'always', chosenLibraryId: 9 })
+    await removeTieRule('a/b')
+    expect(mockDelete).toHaveBeenCalledWith('/libraries/tie-rules/a%2Fb')
   })
 
   it('getSyncStatus calls getDataRequest with /sync/status', async () => {

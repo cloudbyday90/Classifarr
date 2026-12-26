@@ -447,6 +447,19 @@ describe('logClassification', () => {
     expect(onPersisted).toHaveBeenCalledTimes(1);
   });
 
+  test('saves what the library contents decided, and names the policy of the library that the title goes to', async () => {
+    const ranked = [{ library_id: 2, policy_name: 'Leading policy', score: 60 }, { library_id: 1, policy_name: 'Own policy', score: 40 }];
+    const decided = { library: { id: 1, name: 'Movies' }, confidence: 96, reason: 'Invented', policyResult: { action: 'prompt_select', library: ranked[0], ranked } };
+    const contentsDecision = { version: 1, action: 'place_from_contents', basis: 'contents_strong', libraryId: 1 };
+    await classificationPersistenceService.logClassification(baseMetadata, { ...decided, method: 'library_contents', contents_decision: contentsDecision });
+    await classificationPersistenceService.logClassification(baseMetadata, { ...decided, method: 'signal_calculation' });
+    const [placed, asToday] = db.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO classification_history'))
+      .map(([, values]) => JSON.parse(values[9]).classification_details);
+    expect(placed).toMatchObject({ contents_decision: contentsDecision, policy_name: 'Own policy' });
+    expect(asToday.policy_name).toBe('Leading policy');
+    expect(asToday).not.toHaveProperty('contents_decision');
+  });
+
   test('retains the bound purpose diagnostic in the classifier-owned final candidate projection', async () => {
     const fixture = purposeMatchFixture();
     await classificationPersistenceService.logClassification({ ...baseMetadata, ...fixture.item }, {

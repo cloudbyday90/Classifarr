@@ -18,6 +18,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
+import PolicyAutomaticThresholdField from '../components/policies/PolicyAutomaticThresholdField.vue';
+import PolicyAutomaticThresholdSetting from '../components/policies/PolicyAutomaticThresholdSetting.vue';
 import PolicyBuilderModal from '../components/policies/PolicyBuilderModal.vue';
 import api from '../api';
 import { apiClient, getDataRequest } from '../api/core';
@@ -697,6 +699,110 @@ describe('PolicyBuilderModal.vue', () => {
 
       expect(checkPolicyGenres).toHaveBeenCalledWith('tv', ['Horror']);
       expect(document.body.textContent).toContain('cannot be checked for TV titles');
+    });
+  });
+
+  describe('the threshold for placing without asking', () => {
+    const open = async (policy) => {
+      api.get.mockImplementation((url) => {
+        if (url === '/libraries') return Promise.resolve({ data: mockLibraries });
+        if (url === '/policies/presets/all') return Promise.resolve({ data: [] });
+        if (url === '/policies/1/native-intent/readiness-summary') return Promise.resolve({ data: buildNativeReadinessSummary() });
+        return Promise.resolve({ data: { suggestions: [] } });
+      });
+      const wrapper = mount(PolicyBuilderModal, {
+        props: { modelValue: true, libraryId: 1, policy: { id: 1, library_id: 1, name: 'Sci-Fi Movies Policy', presets: [], ...policy } },
+        attachTo: document.body,
+      });
+      await flushPromises();
+      const field = wrapper.findComponent(PolicyAutomaticThresholdField);
+      const save = async () => { await wrapper.vm.save(); return wrapper.emitted('save')?.at(-1)[0]; };
+      return { wrapper, field, save };
+    };
+    const blockedReason = () => document.getElementById('policy-builder-save-blocked-reason')?.textContent.trim() ?? '';
+
+    beforeEach(() => { document.body.innerHTML = ''; });
+
+    it('is shown with its policy and saved when the operator changes it', async () => {
+      const { field, save } = await open({ auto_classify_threshold: 85, prompt_threshold: 60 });
+      const input = field.get('input');
+      expect(input.element.value).toBe('85');
+      expect(field.get(`label[for="${input.attributes('id')}"]`).text()).toBe('Place without asking from (%)');
+      expect(input.attributes()).toMatchObject({ min: '70', max: '95', step: '5' });
+
+      await input.setValue('90');
+      expect(blockedReason()).toBe('');
+      expect((await save()).auto_classify_threshold).toBe(90);
+    });
+
+    it.each(['69', '96', '82.5', ''])('refuses %j and saves nothing until it is corrected', async (value) => {
+      const { field, save } = await open({ auto_classify_threshold: 85, prompt_threshold: 60 });
+      const input = field.get('input');
+      await input.setValue(value);
+      expect(input.attributes('aria-invalid')).toBe('true');
+      expect(field.text()).toContain('Choose a whole number from 70 to 95.');
+      expect(blockedReason()).toBe('Place without asking from: Choose a whole number from 70 to 95.');
+      expect(await save()).toBeUndefined();
+
+      await input.setValue('70');
+      expect(blockedReason()).toBe('');
+      expect((await save()).auto_classify_threshold).toBe(70);
+    });
+
+    it('cannot be lower than the threshold from which the same policy asks for a confirmation', async () => {
+      const { field, save } = await open({ auto_classify_threshold: 90, prompt_threshold: 80 });
+      await field.get('input').setValue('75');
+      expect(field.text()).toContain('Choose 80 or higher.');
+      expect(await save()).toBeUndefined();
+    });
+
+    it.each([[60, 'The saved value is 60.'], [0, 'The saved value is 0.'], [99, 'The saved value is 99.']])(
+      'keeps a saved %i when something else is saved, and refuses a new value outside the range', async (stored, note) => {
+        const { field, save } = await open({ auto_classify_threshold: stored, prompt_threshold: 0 });
+        expect(field.get('input').element.value).toBe(String(stored));
+        expect(field.text()).toContain(note);
+        expect((await save()).auto_classify_threshold).toBe(stored);
+
+        await field.get('input').setValue(stored > 95 ? '98' : '65');
+        expect(field.text()).toContain('Choose a whole number from 70 to 95.');
+      });
+
+    it('says so when none is saved, and leaves it that way', async () => {
+      const { field, save } = await open({ auto_classify_threshold: null });
+      expect(field.get('input').element.value).toBe('');
+      expect(field.text()).toContain('No value is saved.');
+      expect(await save()).not.toHaveProperty('auto_classify_threshold');
+    });
+
+    it('is shown and changed as part of the stored purpose, whose next change then names the new revision', async () => {
+      const threshold = { policy: 90, settings: 85, automatic: 90, confirmation: 60, revision: 3 };
+      const answers = { '/user/me': { role: 'admin' },
+        '/policies/1': { automatic_threshold: { ...threshold, policy: 75, automatic: 85, revision: 4 } } };
+      const read = vi.fn(async url => answers[url] ?? {});
+      getDataRequest.mockImplementation(read);
+      apiClient.post.mockResolvedValue({ data: { statusId: 'applied' } });
+      const { wrapper } = await open({
+        auto_classify_threshold: 85,
+        automatic_threshold: threshold,
+        policy_intent_contract: { source: 'native_intent', validation: { valid: true }, purpose: [], review_behavior: { auto_classify_threshold: 90 } },
+        policy_intent_read_trace: { source: 'native_intent', status: 'native_intent_active' },
+      });
+      const setting = wrapper.getComponent(PolicyAutomaticThresholdSetting);
+      expect(setting.text()).toContain('Places without asking from: 90%');
+
+      await setting.findAll('button').find(button => button.text() === 'Change').trigger('click');
+      await setting.get('input').setValue('75');
+      read.mockClear();
+      await setting.get('form').trigger('submit');
+      await flushPromises();
+
+      expect(apiClient.post).toHaveBeenLastCalledWith('/policies/1/native-intent/changes',
+        { expected_revision: 3, change_commands: [{ command_id: 'update_automatic_threshold', values: [75] }] },
+        { headers: { 'Idempotency-Key': expect.any(String) } });
+      expect(setting.text()).toContain('Places without asking from: 75%');
+      expect(setting.text()).toContain('Settings asks for 85%, so 85% counts.');
+      expect(read.mock.calls.map(([url]) => url)).toContain('/policies/1/native-intent/purpose-change');
+      wrapper.unmount();
     });
   });
 

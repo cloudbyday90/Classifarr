@@ -46,11 +46,13 @@ Classifarr is a full operations platform for classification, routing, review, an
 - Titles you already placed or corrected go to the same library when they are requested again.
 - An **Ask me before every placement** switch in **Settings → Classification → Confidence**, with the number of placements it held back in the last 30 days.
 - Genres and age ratings are compared by meaning, so policies work with titles, genre names and ratings from other countries and languages. A rating Classifarr cannot read never passes a hard rating limit unnoticed.
+- **Placement from contents**, a switch for each library under **Libraries**: Classifarr places a requested title without asking when it clearly belongs in that library by what is already in your libraries, and asks otherwise. The switch shows what the last test on your own libraries found, and is off until an administrator turns it on.
+- Rules for two libraries that hold the same titles, such as a library and its 4K copy: always use one of them, or send requests for 4K to one and standard requests to the other.
 - Every question says why Classifarr is asking, and what speaks for and against each library.
 - When a library was skipped because one of its limits could not be checked for a title, Classifarr asks instead of placing the title in another library.
 - Automatic placement into a library pauses when more than 2 of its last 20 automatic placements were corrected. Titles for it then come to you as questions until an administrator resumes it.
 - **Placed automatically** in the Command Center lists what Classifarr placed on its own in the last 90 days. Mark a placement as right, or move the title to another library.
-- Content categories, such as anime, concerts and documentaries, shown with each request in History, in Needs Attention and in Discord messages. They are information only and never decide where a title goes. **Settings → Classification → Confidence** shows what was found in each library, which data was available, whether the last check failed, and whether categories help to tell your libraries apart. A switch there, off by default, tells the AI about them.
+- Content categories, such as anime, concerts and documentaries, shown with each request in History, in Needs Attention and in Discord messages. They help to decide where a title goes only when **Placement from contents** is on for a library. **Settings → Classification → Confidence** shows what was found in each library, which data was available, whether the last check failed, and whether categories help to tell your libraries apart. A switch there, off by default, tells the AI about them.
 - An **Age ratings from** country in **Settings → Metadata → TMDB**. It is the United States until you change it.
 - Classification history with profile snapshots and correction workflows.
 - Manual request submission plus direct classify/reclassify endpoints.

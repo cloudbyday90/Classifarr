@@ -25,17 +25,19 @@ const { createDiscordDeliveryService } = await import('../../services/discordDel
 const { QueueService } = await import('../../services/queueService.mjs');
 const { automaticPlacementSql, firstLibraryOfPlacementSql, placementStateSql } = await import('../../services/automaticPlacements.mjs');
 
-// An operator may let a library take titles with a lower confidence than the one that History calls finished.
+// The policy of this library accepts less than the confidence that every placement without asking needs.
 const [title, other] = GENERATED_SETUPS.different_contents(3).titles;
 const body = { ...toRequestBody(title), keywords: ['invented marker'] };
+const policyValues = { auto_classify_threshold: 50, prompt_threshold: 40, trust_patterns: false, trust_rag: false, trust_history: false,
+  preset_weight: 1, pattern_weight: 0, rag_weight: 0, history_weight: 0 };
 let shelf;
 
 beforeAll(async () => {
+  await db.query("UPDATE confidence_settings SET setting_value = '70' WHERE setting_key = 'policy_auto_classify_threshold'");
   shelf = await createPolicyEngineIntegrationFixture(db, {
     libraryName: 'Invented Shelf', libraryExternalIdPrefix: 'low-confidence', presetKeyPrefix: 'low_confidence',
     presetSignals: { keywords: { require_any: ['invented marker'], weight: 1 }, vote_average: { min: 5, weight: 1 } },
-    policyValues: { auto_classify_threshold: 50, prompt_threshold: 40, trust_patterns: false, trust_rag: false, trust_history: false,
-      preset_weight: 1, pattern_weight: 0, rag_weight: 0, history_weight: 0 },
+    policyValues,
   });
 });
 beforeEach(() => jest.spyOn(classificationService, 'routeToArr').mockResolvedValue({ attempted: true, routed: true }));
@@ -49,47 +51,31 @@ const readRow = async id => (await db.query(`SELECT h.*, metadata #>> '{classifi
   ${firstLibraryOfPlacementSql('h')} AS first, ${placementStateSql('h')} AS state FROM classification_history h WHERE id = $1`, [id])).rows[0];
 const readNotices = async () => (await db.query("SELECT is_read, read_at, data->>'classificationId' AS id FROM app_notifications ORDER BY id")).rows;
 
-test('a title that was sent below the general confidence keeps the library it was sent to, and waits for nobody', async () => {
+test('a title that is classified outside the queue waits with one question as well', async () => {
   const { classification_id: id } = await classificationService.classify(body);
-  expect(classificationService.routeToArr).toHaveBeenCalledTimes(1);
-  const row = await readRow(id);
-  expect(Number(row.confidence)).toBeLessThan(70);
-  expect(row).toMatchObject({ method: 'policy_auto', status: 'routed', routing: 'routed',
-    library_id: shelf.libraryId, library_name: 'Invented Shelf', pending_reason: null, policy_question: null, pending_identity_key: null });
-  expect(row).toMatchObject({ automatic: true, first: shelf.libraryId, state: 'unreviewed' });
-  expect(await readNotices()).toEqual([{ id: String(id), is_read: true, read_at: expect.any(Date) }]);
-});
-
-test('a title that could not be sent keeps waiting', async () => {
-  classificationService.routeToArr.mockResolvedValue({ attempted: true, routed: false, reason: 'arr_add_failed', error: 'Invented refusal' });
-  const { classification_id: id } = await classificationService.classify(body);
-  expect(await readRow(id)).toMatchObject({ status: 'awaiting_decision', routing: 'arr_add_failed', library_id: null, pending_reason: expect.any(String), pending_identity_key: expect.any(String) });
+  expect(classificationService.routeToArr).not.toHaveBeenCalled();
+  expect(await readRow(id)).toMatchObject({ confidence: '65.00', method: 'policy_auto', status: 'awaiting_decision', routing: 'low_confidence', library_id: null,
+    pending_reason: 'Classifarr is not sure enough about this title to place it without asking.', policy_question: { question: expect.any(String) }, automatic: false });
   expect(await readNotices()).toEqual([{ id: String(id), is_read: false, read_at: null }]);
 });
 
 test('a library that an operator chose while the title was being sent is kept', async () => {
+  // This library asks only for what is known about the title, so its policy is sure.
+  const sure = await createPolicyEngineIntegrationFixture(db, { libraryName: 'Invented Sure', libraryExternalIdPrefix: 'low-chosen', presetKeyPrefix: 'low_chosen',
+    presetSignals: { keywords: { require_any: ['other marker'], weight: 1 } }, policyValues });
   const { rows: [{ id: chosen }] } = await db.query("INSERT INTO libraries (name, external_id, media_type, is_active) VALUES ('Invented Choice', 'choice', 'movie', true) RETURNING id");
   classificationService.routeToArr.mockImplementation(async () => {
     await db.query("UPDATE classification_history SET status = 'completed', library_id = $1, library_name = 'Invented Choice', method = 'manual_classification'", [chosen]);
     return { attempted: true, routed: true };
   });
-  const { classification_id: id } = await classificationService.classify(body);
+  const { classification_id: id } = await classificationService.classify({ ...toRequestBody(other), keywords: ['other marker'] });
   expect(await readRow(id)).toMatchObject({ status: 'routed', library_id: chosen, library_name: 'Invented Choice', automatic: false });
   await db.query('DELETE FROM classification_history');
   await db.query('DELETE FROM libraries WHERE id = $1', [chosen]);
+  await sure.cleanup();
 });
 
-test('a title whose library was deleted while it was being sent is still saved as sent', async () => {
-  const gone = await createPolicyEngineIntegrationFixture(db, { libraryName: 'Invented Gone', libraryExternalIdPrefix: 'low-gone', presetKeyPrefix: 'low_gone',
-    presetSignals: { keywords: { require_any: ['other marker'], weight: 1 }, vote_average: { min: 5, weight: 1 } },
-    policyValues: { auto_classify_threshold: 50, prompt_threshold: 40, trust_patterns: false, trust_rag: false, trust_history: false,
-      preset_weight: 1, pattern_weight: 0, rag_weight: 0, history_weight: 0 } });
-  classificationService.routeToArr.mockImplementation(async () => { await gone.cleanup(); return { attempted: true, routed: true }; });
-  const { classification_id: id } = await classificationService.classify({ ...toRequestBody(other), keywords: ['other marker'] });
-  expect(await readRow(id)).toMatchObject({ status: 'routed', routing: 'routed', library_id: null, library_name: 'Invented Gone', pending_reason: null, automatic: true, first: null });
-});
-
-describe('a title from the queue, which sends only what was saved as finished', () => {
+describe('a title from the queue', () => {
   const discordId = '222222222222222222';
   let worker, running, client, discordMessages;
 
@@ -161,9 +147,8 @@ describe('a title from the queue, which sends only what was saved as finished', 
   });
 
   test('gets its question as well when an operator tries it again after an earlier version left it without one', async () => {
-    classificationService.routeToArr.mockResolvedValueOnce({ attempted: true, routed: false, reason: 'arr_add_failed' });
     const { classification_id: old } = await classificationService.classify(body);
-    classificationService.routeToArr.mockClear();
+    await db.query('UPDATE classification_history SET policy_question = NULL WHERE id = $1', [old]);
     expect(await listWaiting()).toMatchObject([{ id: old, policy_question: null, policy_question_answer: null }]);
 
     const { taskId } = await classificationRetryService.retrySingle({ classificationId: old, actor: 'operator' });

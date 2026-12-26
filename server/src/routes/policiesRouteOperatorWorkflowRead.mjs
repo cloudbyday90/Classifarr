@@ -16,7 +16,6 @@ import {
 } from '../services/policyOperatorWorkflowReadService.mjs';
 import {
   loadPolicyOperatorWorkflowRouteContext,
-  loadPolicyOperatorWorkflowStarterTemplateSuggestions,
   normalizePolicyOperatorWorkflowLibraryId,
 } from './policyOperatorWorkflowRouteContext.mjs';
 import {
@@ -25,7 +24,6 @@ import {
 
 export function registerPolicyOperatorWorkflowReadRoutes(router, {
   db,
-  listPresets,
   logger,
   operatorWorkflowReadService = policyOperatorWorkflowReadService,
 } = {}) {
@@ -36,17 +34,8 @@ export function registerPolicyOperatorWorkflowReadRoutes(router, {
     }
 
     const { library, routing } = await loadPolicyOperatorWorkflowRouteContext({ db, libraryId });
-    const starterTemplateSuggestions = await loadPolicyOperatorWorkflowStarterTemplateSuggestions({
-      library,
-      listPresets,
-      logger,
-    });
 
-    const result = await operatorWorkflowReadService.getWorkflow({
-      library,
-      routing,
-      intentSignalSources: { starterTemplateSuggestions },
-    });
+    const result = await operatorWorkflowReadService.getWorkflow({ library, routing });
     assertPolicyOperatorWorkflowReadResponse({ result, libraryId, logger });
 
     return sendData(res, result);

@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { LIBRARY_CONTENTS_SCORE_VERSION } from '../../services/libraryContentsScore.mjs';
-import { libraryPairKey } from '../../services/libraryContentsStrength.mjs';
+import { CONTENTS_SCORE_LEVELS, libraryPairKey } from '../../services/libraryContentsStrength.mjs';
 
 /** Made-up results in the shape that scoreLibraryContents gives them. Libraries are numbered from 1, best first. */
 export function contentsRecord({ shares = [96, 3], declared = [], items = [], supports = [], against = [], status = 'scored',
@@ -28,10 +28,24 @@ export function learnedAbout(count, change = {}) {
   return {
     verifiedLevels: new Map(ids.map(id => [id, 90])),
     separablePairs: new Map(ids.flatMap(left => ids.filter(right => right > left).map(right => [libraryPairKey(left, right), true]))),
-    tested: new Map(ids.map(id => [id, 200])), unreliable: new Set(), ...change,
+    tested: new Map(ids.map(id => [id, 200])), unreliable: new Set(), pairLevels: [], ...change,
   };
 }
 export const NOT_SEPARABLE = { separablePairs: new Map([['1:2', false]]) };
+
+/** What a test showed when only the libraries 1 and 2 hold the same: from level on, a title that both lead with belongs to one of them. */
+export function learnedAboutPair(count, level = 85) {
+  const known = learnedAbout(count);
+  known.separablePairs.set('1:2', false);
+  const counts = CONTENTS_SCORE_LEVELS.map(value => ({ level: value, titles: 200, agreed: value >= (level ?? Infinity) ? 200 : 100 }));
+  return { ...known, pairLevels: [{ libraryIds: [1, 2], levels: counts }] };
+}
+
+/** What was saved about a title for which the switch for placement from contents changed the decision into a question. */
+export function savedDecision(change = {}) {
+  return { version: 1, action: 'ask', basis: 'contents_weak', reason: 'not_strong_enough', detail: null, libraryId: 1, otherLibraryId: null,
+    policyLibraryId: 1, policyScore: 88, contents: 'weak', unavailable: null, contentsLibraryId: 1, share: 91, neededShare: 90, ...change };
+}
 
 const current = { leadingLibraryId: 1, reasonId: null };
 const strong = { current, contents: contentsRecord(), learned: learnedAbout(4) };
@@ -45,6 +59,8 @@ export const REASON_EXAMPLES = Object.freeze({
   library_paused: { ...strong, hold: 'library_paused' },
   confirmation_required: { ...strong, hold: 'confirmation_required' },
   declared_vs_observed: { ...strong, contents: contentsRecord({ declared: [null, 'match'] }) },
+  sources_disagree: { ...strong, decision: savedDecision({ basis: 'sources_disagree', reason: 'sources_disagree', contents: 'strong',
+    libraryId: 2, policyLibraryId: 2, otherLibraryId: 1 }) },
   new_library: { ...strong, contents: contentsRecord({ items: [12] }) },
   not_separable: { ...strong, learned: learnedAbout(4, NOT_SEPARABLE) },
   close_candidates: { ...strong, contents: contentsRecord({ shares: [60, 40] }) },

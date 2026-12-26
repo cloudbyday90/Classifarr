@@ -202,6 +202,19 @@ describe('Policies API Integration Tests', () => {
         });
     });
 
+    describe('PUT /api/policies/:id of a policy without stored weights', () => {
+        test('saves a threshold and still checks weights that are sent', async () => {
+            const { rows: [before] } = await db.query('SELECT * FROM library_policies WHERE id = $1', [testPolicyId]);
+            await db.query('UPDATE library_policies SET preset_weight = NULL, pattern_weight = NULL, rag_weight = NULL, history_weight = NULL WHERE id = $1', [testPolicyId]);
+            const saved = await request(app).put(`/api/policies/${testPolicyId}`).send({ auto_classify_threshold: 95 }).expect(200);
+            expect(saved.body.auto_classify_threshold).toBe(95);
+            expect(saved.body.preset_weight).toBeNull();
+            await request(app).put(`/api/policies/${testPolicyId}`).send({ preset_weight: 0.9 }).expect(400);
+            await db.query('UPDATE library_policies SET auto_classify_threshold = $2, preset_weight = $3, pattern_weight = $4, rag_weight = $5, history_weight = $6 WHERE id = $1',
+                [testPolicyId, before.auto_classify_threshold, before.preset_weight, before.pattern_weight, before.rag_weight, before.history_weight]);
+        });
+    });
+
     describe('GET /api/policies/:id/presets', () => {
         test('should return policy presets', async () => {
             const response = await request(app)

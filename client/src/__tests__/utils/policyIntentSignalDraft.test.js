@@ -61,18 +61,18 @@ describe('policyIntentSignalDraft', () => {
     }))
   })
 
-  it('accepts server-projected starter-template and common candidates without inferring source behavior', () => {
+  it('accepts server-projected custom and common candidates without inferring source behavior', () => {
     const plan = buildIntentSignalCommandPlan({
       commandId: 'add_signal_value',
       candidates: [
         candidate({
-          candidateId: 'template:holiday:keyword:christmas',
+          candidateId: 'custom:keyword:christmas',
           value: 'Christmas',
           label: 'Christmas',
-          sourceId: 'suggested_from_starter_template',
-          sourceLabel: 'Suggested by starter template',
+          sourceId: 'operator_added_custom',
+          sourceLabel: 'Added by you',
           signalType: 'keywords',
-          explanation: 'Suggested by the optional Holiday starter template.',
+          explanation: 'This library is for seasonal films.',
           evidence: { count: 0, confidence: null },
           templateId: 'holiday',
           templateName: 'Holiday',
@@ -96,7 +96,10 @@ describe('policyIntentSignalDraft', () => {
   it('rejects unapproved candidate sources before they can become draft commands', () => {
     const plan = buildIntentSignalCommandPlan({
       commandId: 'add_signal_value',
-      candidates: [candidate({ sourceId: 'raw_template_attachment' })],
+      candidates: [
+        candidate({ sourceId: 'raw_template_attachment' }),
+        candidate({ candidateId: 'template:Animation', sourceId: 'suggested_from_starter_template' }),
+      ],
     })
 
     expect(plan.commands).toEqual([])

@@ -1,6 +1,8 @@
+import { AUTOMATIC_PLACEMENT_FLOOR } from './automaticPlacementThreshold.mjs';
+
 /** Whether a finished result is saved as waiting for an answer, and so without its library. */
 export function isSavedAsWaiting(result) {
-	return Boolean(result.needs_clarification || result.method === 'fallback' || (result.confidence && result.confidence < 70));
+	return Boolean(result.needs_clarification || result.method === 'fallback' || (result.confidence && result.confidence < AUTOMATIC_PLACEMENT_FLOOR));
 }
 
 export function buildRagLoopSummary(result = {}) {

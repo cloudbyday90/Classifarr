@@ -1,27 +1,42 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { validateDescriptionRepresentation } from './inventoryDescriptionVectorCache.mjs';
+import { inventoryDescriptionHashChunks, validateDescriptionRepresentation } from './inventoryDescriptionVectorCache.mjs';
+import { MAXIMUM_INVENTORY_DESCRIPTIONS } from './inventoryDescriptionCorpus.mjs';
 import { DESCRIPTION_ISOLATION_CODES } from './inventoryDescriptionIsolation.mjs';
 
-function parameters(identity, hashes, maximum = 10000) {
+function parameters(identity, hashes, maximum = MAXIMUM_INVENTORY_DESCRIPTIONS) {
   const values = validateDescriptionRepresentation(identity);
   if (!Array.isArray(hashes) || hashes.length > maximum || new Set(hashes).size !== hashes.length ||
       Array.from(hashes).some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) throw new Error('description_isolation_hashes_invalid');
   return [...values, hashes];
 }
 
-/** Mutations run under the existing shared description-cache advisory lock. */
-export function createInventoryDescriptionIsolationRepository({ query }) {
+const oldestRetryFirst = (a, b) => a.retry_at_us - b.retry_at_us ||
+  (a.description_hash < b.description_hash ? -1 : Number(a.description_hash > b.description_hash));
+
+/**
+ * Mutations run under the existing shared description-cache advisory lock. `readTogether` is the one of
+ * createInventoryDescriptionVectorCache.
+ */
+export function createInventoryDescriptionIsolationRepository({ query, readTogether = read => read(query) }) {
   return {
     async read(identity, hashes) {
-      const values = parameters(identity, hashes);
+      const [version, model, digest, dimensions] = parameters(identity, hashes);
       if (!hashes.length) return new Map();
-      const { rows } = await query(`SELECT description_hash, attempts, next_retry_at <= now() AS due
-        FROM inventory_description_retry_journal WHERE projection_version=$1 AND model_name=$2
-          AND model_digest=$3 AND dimensions=$4 AND description_hash=ANY($5::text[]) AND expires_at > now()
-        ORDER BY next_retry_at, description_hash`, values);
+      const found = [];
+      await readTogether(async read => {
+        for (const chunk of inventoryDescriptionHashChunks(hashes)) {
+          // Whole microseconds are exact numbers, so the order over all chunks is the database's own.
+          const { rows } = await read(`SELECT description_hash, attempts, next_retry_at <= now() AS due,
+              (extract(epoch FROM next_retry_at)*1000000)::float8 AS retry_at_us
+            FROM inventory_description_retry_journal WHERE projection_version=$1 AND model_name=$2
+              AND model_digest=$3 AND dimensions=$4 AND description_hash=ANY($5::text[]) AND expires_at > now()`,
+          [version, model, digest, dimensions, chunk]);
+          for (const row of rows) found.push(row);
+        }
+      });
       const requested = new Set(hashes), result = new Map();
-      for (const row of rows) {
-        if (!requested.has(row.description_hash) || result.has(row.description_hash) ||
+      for (const row of found.sort(oldestRetryFirst)) {
+        if (!requested.has(row.description_hash) || result.has(row.description_hash) || !Number.isFinite(row.retry_at_us) ||
             !Number.isInteger(row.attempts) || row.attempts < 0 || row.attempts > 7 || typeof row.due !== 'boolean') {
           throw new Error('description_isolation_state_invalid');
         }
@@ -50,10 +65,12 @@ export function createInventoryDescriptionIsolationRepository({ query }) {
       if (rows.length !== hashes.length) throw new Error('description_isolation_capacity_exceeded');
     },
     async clear(identity, hashes) {
-      const values = parameters(identity, hashes);
-      if (!hashes.length) return;
-      await query(`DELETE FROM inventory_description_retry_journal WHERE projection_version=$1 AND model_name=$2
-        AND model_digest=$3 AND dimensions=$4 AND description_hash=ANY($5::text[])`, values);
+      const [version, model, digest, dimensions] = parameters(identity, hashes);
+      // An interruption leaves entries of prepared descriptions behind. Nothing reads those, and the next run clears them.
+      for (const chunk of inventoryDescriptionHashChunks(hashes)) {
+        await query(`DELETE FROM inventory_description_retry_journal WHERE projection_version=$1 AND model_name=$2
+          AND model_digest=$3 AND dimensions=$4 AND description_hash=ANY($5::text[])`, [version, model, digest, dimensions, chunk]);
+      }
     },
     async pruneExpired() {
       await query(`DELETE FROM inventory_description_retry_journal WHERE ctid IN (

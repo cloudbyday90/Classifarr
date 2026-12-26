@@ -54,6 +54,7 @@ import {
   buildPolicyRecheckCandidate as buildPolicyRecheckCandidateHelper,
   getCurrentAppVersion as resolveCurrentAppVersion,
   getCurrentImageTag as resolveCurrentImageTag,
+  resolveSecondLookConfidence,
 } from './classificationRagLoopServiceShared.mjs';
 import {
   runEnrichmentStage,
@@ -440,7 +441,7 @@ class ClassificationRagLoopService {
       if (ragLibrary) {
         const ragCandidateEventStart = events.length;
         spanCollector.startStage('rag_candidate', { source: 'pass2_retrieval' });
-        const ragConfidence = Math.max(Number(baselineResult?.confidence || 0), Math.min(75, Number(pass2Diagnostics.topSimilarity || 0) * 100));
+        const ragConfidence = resolveSecondLookConfidence({ baselineResult, library: ragLibrary, confidence: Math.min(75, Number(pass2Diagnostics.topSimilarity || 0) * 100) });
         pass2Candidate = { ...baselineResult, library: ragLibrary, confidence: ragConfidence, method: 'rag_improved', reason: 'Pass2 RAG retrieval found stronger matches', ragContext: pass2Result.pass2RagContext, policyResult: policyResult2.policyAfter || policyResult };
         addEvent({ stage: 'rag_candidate', outcome: 'applied', reason: 'rag_candidate_built', reasonCode: 'rag_candidate_built' });
         finishStageFromEvents('rag_candidate', ragCandidateEventStart, {

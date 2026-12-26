@@ -27,7 +27,9 @@ const { titles } = GENERATED_SETUPS.different_contents(5);
 let nextTitle = 0;
 let shelf, other, user, client;
 
+// The rules here make the policy 80 sure, and the operator lets that be enough.
 beforeAll(async () => {
+  await db.query("UPDATE confidence_settings SET setting_value = '70' WHERE setting_key = 'policy_auto_classify_threshold'");
   await db.query('DELETE FROM ai_provider_config');
   await db.query("INSERT INTO users (id, username, password_hash, role) VALUES (1, 'operator', 'invented', 'admin') ON CONFLICT DO NOTHING");
   const addShelf = (libraryName, marker) => createPolicyEngineIntegrationFixture(db, {

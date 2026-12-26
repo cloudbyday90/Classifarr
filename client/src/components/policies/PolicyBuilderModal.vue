@@ -48,8 +48,25 @@
           :error="nativeReadinessError"
         />
 
+        <PolicyAutomaticThresholdSetting
+          v-if="experienceMode.isNativeView"
+          class="rounded-lg border border-gray-700 p-4"
+          :policy-id="Number(policy?.id)"
+          :library-name="currentLibrary?.name || 'this library'"
+          :threshold="nativeThreshold"
+          :may-change="isAdministrator"
+          :reload="reloadAfterThresholdChange"
+        />
+        <PolicyAutomaticThresholdField
+          v-else-if="experienceMode.isLegacyEdit"
+          v-model="form.auto_classify_threshold"
+          :saved="savedAutomaticThreshold"
+          :problem="automaticThresholdProblem"
+        />
+
         <PolicyNativeIntentPurposeChangeSurface
           v-if="experienceMode.isNativeView"
+          ref="purposeChangeSurface"
           :policy-id="Number(policy?.id)"
           :library-name="currentLibrary?.name || ''"
           @authority-refreshed="refreshNativePurposeAuthority"
@@ -134,6 +151,9 @@
 import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue'
 import { isNavigationFailure, useRouter } from 'vue-router'
 import Modal from '@/components/common/Modal.vue'
+import { getPolicy } from '@/api/policiesApi'
+import PolicyAutomaticThresholdField from '@/components/policies/PolicyAutomaticThresholdField.vue'
+import PolicyAutomaticThresholdSetting from '@/components/policies/PolicyAutomaticThresholdSetting.vue'
 import PolicyCompatibilityMaintenanceSurface from '@/components/policies/PolicyCompatibilityMaintenanceSurface.vue'
 import PolicyBuilderFooterActions from '@/components/policies/PolicyBuilderFooterActions.vue'
 import PolicyBuilderWorkflowShell from '@/components/policies/PolicyBuilderWorkflowShell.vue'
@@ -143,6 +163,7 @@ import PolicyNativePolicyRecoveryNotice from '@/components/policies/PolicyNative
 import PolicyNativeIntentPurposeChangeSurface from '@/components/policies/PolicyNativeIntentPurposeChangeSurface.vue'
 import PolicyNativePolicySummary from '@/components/policies/PolicyNativePolicySummary.vue'
 import PolicyBuilderLibraryContext from '@/components/policies/PolicyBuilderLibraryContext.vue'
+import { useAdministrator } from '@/composables/useAdministrator'
 import { usePolicyBuilderReferenceData } from '@/composables/usePolicyBuilderReferenceData'
 import { usePolicyBuilderState } from '@/composables/usePolicyBuilderState'
 import { usePolicyOperatorWorkflow } from '@/composables/usePolicyOperatorWorkflow'
@@ -250,6 +271,8 @@ const {
   selectedPresets,
   intentDraft,
   currentLibrary,
+  savedAutomaticThreshold,
+  automaticThresholdProblem,
   addIntentSignal,
   removeIntentSignalValue,
   setIntentSignalConfig,
@@ -263,6 +286,9 @@ const {
 })
 
 const experienceMode = computed(() => buildPolicyBuilderExperienceMode(props.policy))
+const isAdministrator = useAdministrator(() => experienceMode.value.isNativeView)
+const purposeChangeSurface = ref(null)
+const nativeThreshold = ref(null)
 
 const {
   workflowRead: operatorWorkflowRead,
@@ -370,11 +396,16 @@ const saveFeedback = computed(() => (
     : compatibilitySaveFeedback.value
 ))
 
-const saveBoundary = computed(() => buildPolicyBuilderSaveBoundary({
-  form: form.value,
-  hasExistingPolicy: experienceMode.value.isLegacyEdit,
-  nativeIntentEstablishment: nativeIntentEstablishment.value,
-}))
+const saveBoundary = computed(() => {
+  const boundary = buildPolicyBuilderSaveBoundary({
+    form: form.value,
+    hasExistingPolicy: experienceMode.value.isLegacyEdit,
+    nativeIntentEstablishment: nativeIntentEstablishment.value,
+  })
+  return boundary.canSave && automaticThresholdProblem.value
+    ? { ...boundary, canSave: false, disabledReason: `Place without asking from: ${automaticThresholdProblem.value}` }
+    : boundary
+})
 
 const purposeCoveragePreflightAvailable = computed(() => (
   experienceMode.value.isLegacyEdit
@@ -406,6 +437,10 @@ watch(() => props.policy?.id, () => {
   nativePurposeChangeCommand.value = null
   compatibilityPurposeSuggestionFeedback.value = ''
 })
+
+watch(() => props.policy, policy => {
+  nativeThreshold.value = policy?.automatic_threshold ?? null
+}, { immediate: true })
 
 watch(() => props.compatibilityPurposeSuggestion, () => {
   compatibilityPurposeSuggestionFeedback.value = ''
@@ -542,10 +577,21 @@ const previewDestinationCompetition = async () => {
   })
 }
 
+/** Every change of a stored purpose gives it a new revision, which the next change must name, whatever it changes. */
+const loadNativeThreshold = async () => {
+  try {
+    nativeThreshold.value = (await getPolicy(props.policy?.id)).automatic_threshold ?? null
+  } catch { nativeThreshold.value = null }
+}
+
+const reloadAfterThresholdChange = async () => {
+  await Promise.all([loadNativeThreshold(), purposeChangeSurface.value?.refresh()])
+}
+
 const refreshNativePurposeAuthority = async (purposeChangeRead = null) => {
   if (!experienceMode.value.isNativeView) return
   nativePurposeChangeCommand.value = purposeChangeRead?.changeCommand || null
-  await loadNativeReadinessSummary(props.policy?.id)
+  await Promise.all([loadNativeReadinessSummary(props.policy?.id), loadNativeThreshold()])
 }
 
 const defer = () => {

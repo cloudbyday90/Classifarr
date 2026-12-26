@@ -430,6 +430,14 @@ describe('catalog diff: other primary-key shapes', () => {
         expect(codes(diffReferenceManifest(manifest, catalog))).toEqual([
             'reference_kind_mismatch ext.parent_id', 'shared_key_stale ext.parent_id', 'uuid_key_mismatch token.id',
         ]);
+        const token = manifest.existingUuidKeys.at(-1), mismatches = () => codes(diffReferenceManifest(manifest, catalog)).filter(code => code.startsWith('uuid_key'));
+        Object.assign(token, { generator: 'database', version: 7 });
+        expect(validateReferenceManifest(manifest)).toEqual([]);
+        expect(mismatches()).toEqual(['uuid_key_mismatch token.id']);
+        catalog.columns.find(entry => entry.table === 'token').defaultExpression = 'uuidv7()';
+        expect(mismatches()).toEqual([]);
+        token.version = 4;
+        expect(validateReferenceManifest(manifest)).not.toEqual([]);
     });
 
     test('a sequence that backs no listed key is reported', () => {

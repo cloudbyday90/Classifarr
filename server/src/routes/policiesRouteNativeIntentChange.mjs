@@ -19,6 +19,7 @@ import {
 } from '../utils/appError.mjs';
 import { sendData } from '../utils/responseHelpers.mjs';
 import {
+  POLICY_NATIVE_INTENT_CHANGE_RESULT_RISK_IDS,
   POLICY_NATIVE_INTENT_CHANGE_RESULT_STATUS_IDS,
   applyPolicyNativeIntentChange,
 } from '../services/policyNativeIntentChangeService.mjs';
@@ -98,6 +99,11 @@ function getChangeHttpError(result) {
   if (result?.statusId === POLICY_NATIVE_INTENT_CHANGE_RESULT_STATUS_IDS.RETRYABLE) {
     if (result.risks?.some(risk => risk.riskId === UNSUPPORTED_PURPOSE_DECLARATION)) {
       return new ValidationError(PURPOSE_DECLARATION_ERROR_MESSAGE, { code: PURPOSE_DECLARATION_ERROR_CODE });
+    }
+    const tooLow = result.risks?.find(risk =>
+      risk.riskId === POLICY_NATIVE_INTENT_CHANGE_RESULT_RISK_IDS.AUTOMATIC_THRESHOLD_BELOW_CONFIRMATION);
+    if (tooLow) {
+      return new ValidationError(tooLow.message, { code: 'POLICY_AUTOMATIC_THRESHOLD_BELOW_CONFIRMATION' });
     }
     return new ValidationError('The native intent change request is invalid or incomplete.', {
       code: 'POLICY_NATIVE_INTENT_CHANGE_RETRYABLE',

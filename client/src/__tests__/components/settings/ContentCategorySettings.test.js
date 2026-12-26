@@ -68,7 +68,8 @@ describe('Content categories settings', () => {
     }
     expect(wrapper.get('[role="status"]').text()).toBe('The AI is not told about categories.')
     expect(wrapper.text()).toContain('Earlier versions always sent it.')
-    expect(wrapper.text()).toContain('They do not decide which library a title goes to or whether it is sent.')
+    expect(wrapper.text()).toContain('They count in placing a title only when placement from contents is on for a library that could take it.')
+    expect(wrapper.text()).not.toContain('do not decide')
     expect(wrapper.text()).not.toContain('%')
   })
 

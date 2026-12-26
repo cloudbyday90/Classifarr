@@ -259,22 +259,59 @@ describe('policyNativeIntentChangeAdmission', () => {
     ]));
   });
 
-  test('admits all six allow-listed change commands', () => {
-    const allCommands = Object.values(POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS).map(commandId => ({
-      commandId,
-      values: commandId === POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS.UPDATE_PURPOSE
-        ? VALID_PURPOSE_CHANGE_VALUES
-        : [],
-    }));
+  const { UPDATE_PURPOSE, UPDATE_REVIEW_TRIGGERS, UPDATE_AUTOMATIC_THRESHOLD } = POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS;
+  const admit = changeCommands => buildPolicyNativeIntentChangeAdmission({ ...VALID_INPUT, changeCommands });
 
-    const admission = buildPolicyNativeIntentChangeAdmission({
-      ...VALID_INPUT,
-      changeCommands: allCommands,
+  test.each([UPDATE_REVIEW_TRIGGERS, UPDATE_AUTOMATIC_THRESHOLD])(
+    'admits every allow-listed command in one change, with %s for the threshold', thresholdCommandId => {
+      const values = { [UPDATE_PURPOSE]: VALID_PURPOSE_CHANGE_VALUES, [UPDATE_AUTOMATIC_THRESHOLD]: [80] };
+      const commandIds = Object.values(POLICY_NATIVE_INTENT_CHANGE_COMMAND_IDS)
+        .filter(id => id === thresholdCommandId || ![UPDATE_REVIEW_TRIGGERS, UPDATE_AUTOMATIC_THRESHOLD].includes(id));
+
+      const admission = admit(commandIds.map(commandId => ({ commandId, values: values[commandId] ?? [] })));
+
+      expect(admission.admitted).toBe(true);
+      expect(admission.admittedCommands.map(({ commandId }) => commandId)).toEqual(commandIds);
+      expect(commandIds).toHaveLength(6);
     });
 
-    expect(admission.admitted).toBe(true);
-    expect(admission.admittedCommands).toHaveLength(6);
+  test.each([70, 72, 95])('admits %d as the threshold for placing without asking', value => {
+    expect(admit([{ command_id: 'update_automatic_threshold', values: [value] }])).toMatchObject({
+      admitted: true, admittedCommands: [{ commandId: 'update_automatic_threshold', values: [value] }],
+    });
   });
+
+  test.each([
+    ['too low', [69]], ['too high', [96]], ['a fraction', [80.5]], ['text', ['80']], ['not a number', [Number.NaN]], ['missing', []],
+    ['null', [null]], ['several values', [80, 85]], ['an object', [{ auto_classify_threshold: 80 }]], ['no list', 80], ['absent', undefined],
+  ])('refuses a threshold for placing without asking that is %s', (_name, values) => {
+    expect(admit([{ command_id: 'update_automatic_threshold', values }])).toMatchObject({
+      admitted: false, admittedCommands: [], statusId: 'retryable',
+      risks: [{ riskId: 'invalid_change_command' }],
+    });
+  });
+
+  test.each([
+    ['twice', { command_id: 'update_automatic_threshold', values: [85] }],
+    ['next to replaced review triggers', { command_id: 'update_review_triggers', values: [{ prompt_threshold: 60 }] }],
+  ])('refuses the threshold %s in one change, because it would not say which value counts', (_name, second) => {
+    const first = { command_id: 'update_automatic_threshold', values: [80] };
+    for (const commands of [[first, second], [second, first]]) {
+      expect(admit(commands)).toMatchObject({ admitted: false, admittedCommands: [], statusId: 'retryable' });
+    }
+  });
+
+  test.each([[null], ['85'], [Number.NaN], [-1], [101], [{}]])(
+    'refuses review triggers with %j as the threshold for placing without asking', auto_classify_threshold => {
+      expect(admit([{ command_id: 'update_review_triggers', values: [{ auto_classify_threshold, trust_rag: true }] }]))
+        .toMatchObject({ admitted: false, statusId: 'retryable', risks: [{ riskId: 'invalid_change_command' }] });
+    });
+
+  test.each([[{}], [{ prompt_threshold: 70 }], [{ auto_classify_threshold: 0 }], [{ auto_classify_threshold: 100 }]])(
+    'still admits the review triggers %j', review => {
+      expect(admit([{ command_id: 'update_review_triggers', values: [review] }]).admittedCommands)
+        .toEqual([{ commandId: 'update_review_triggers', values: [review] }]);
+    });
 
   test('rejects an admission that claims admitted but carries risks', () => {
     const admission = buildPolicyNativeIntentChangeAdmission({

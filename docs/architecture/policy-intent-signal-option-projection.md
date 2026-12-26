@@ -11,7 +11,8 @@ one explicit projection that can represent:
 
 - read-only library evidence;
 - suggestions derived from the observed profile;
-- optional, matching starter-template suggestions;
+- starter-template suggestions (the server supplies none since December 2026,
+  because they were chosen by the library's name);
 - common options when a server-owned provider supplies them;
 - validated operator-provided custom values after a bounded server command
   supplies them;
@@ -111,9 +112,6 @@ Cons:
 - `server/src/services/policyIntentSignalOptionProjection.mjs` composes
   source-labelled, bounded evidence and options, deduplicates by signal meaning,
   applies disabled states, and exposes an audit helper.
-- `server/src/services/policyStarterTemplateSuggestions.mjs` owns reusable
-  library/template matching and safely projects only supported `require_any`
-  scalar values for optional provenance.
 - `server/src/services/policyIntentSignalCustomEntry.mjs` owns the allowlisted
   custom-entry request contract, Unicode canonicalization, field bounds, and
   candidate construction. See [Policy Intent-Signal Custom
@@ -134,7 +132,6 @@ Cons:
 ## Verification
 
 - `server/src/__tests__/services/policyIntentSignalOptionProjection.test.mjs`
-- `server/src/__tests__/services/policyStarterTemplateSuggestions.test.mjs`
 - `server/src/__tests__/services/policyOperatorWorkflowReadService.test.mjs`
 - `server/src/__tests__/policies-operator-workflow-read-routes.test.mjs`
 - `client/src/__tests__/utils/policyIntentSignalDraft.test.js`

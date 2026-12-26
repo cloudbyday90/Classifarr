@@ -68,51 +68,22 @@ describe('policy operator workflow read routes', () => {
         routeReady: true,
         targetName: 'radarr library mapping',
       },
-      intentSignalSources: { starterTemplateSuggestions: [] },
     });
   });
 
-  test('projects matching starter-template values as bounded workflow input without attaching a template', async () => {
-    const { app, getWorkflow, listPresets } = createApp({
-      rows: [{ id: 6, name: 'Holiday Movies', media_type: 'movie' }],
-      presets: [{
-        id: 44,
-        key: 'holiday',
-        name: 'Holiday',
-        signals: { keywords: { require_any: ['Christmas'] } },
-      }],
-    });
+  test('suggests the same values whatever the library is called', async () => {
+    const presets = [{ id: 44, key: 'holiday', name: 'Holiday', signals: { keywords: { require_any: ['Christmas'] } } }];
+    const projections = [];
+    for (const name of ['Holiday Movies', 'Holiday', 'Archive 7']) {
+      const { app, listPresets } = createApp({ rows: [{ id: 6, name, media_type: 'movie' }], presets });
+      const response = await request(app).get('/api/policies/operator-workflow/libraries/6').expect(200);
+      projections.push(response.body.observedProfile.intentSignalProjection);
+      expect(listPresets).not.toHaveBeenCalled();
+    }
 
-    const response = await request(app)
-      .get('/api/policies/operator-workflow/libraries/6')
-      .expect(200);
-
-    expect(listPresets).toHaveBeenCalledWith({ includeCustom: true, orderBy: 'policy' });
-    expect(getWorkflow).toHaveBeenCalledWith(expect.objectContaining({
-      intentSignalSources: {
-        starterTemplateSuggestions: [{
-          templateId: '44',
-          templateName: 'Holiday',
-          signalType: 'keywords',
-          value: 'Christmas',
-          label: 'Christmas',
-          explanation: 'Suggested by the optional Holiday starter template.',
-        }],
-      },
-    }));
-    const candidate = response.body.observedProfile.intentSignalProjection.options.find(option => (
-      option.sourceId === 'suggested_from_starter_template'
-    ));
-    expect(candidate).toEqual(expect.objectContaining({
-      value: 'Christmas',
-      sourceLabel: 'Suggested by starter template',
-      selectable: true,
-      requiresExplicitAcceptance: true,
-      canAutoDeclare: false,
-    }));
-    expect(candidate).not.toHaveProperty('templateId');
-    expect(candidate).not.toHaveProperty('templateName');
-    expect(candidate).not.toHaveProperty('signals');
+    expect(projections[0].options).toEqual([]);
+    expect(projections[1]).toEqual(projections[0]);
+    expect(projections[2]).toEqual(projections[0]);
   });
 
   test('keeps unmapped libraries read-only and reports invalid or missing libraries safely', async () => {
@@ -130,7 +101,6 @@ describe('policy operator workflow read routes', () => {
         routeReady: false,
         targetName: null,
       },
-      intentSignalSources: { starterTemplateSuggestions: [] },
     }));
 
     const invalid = createApp();

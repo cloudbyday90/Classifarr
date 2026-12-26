@@ -1,4 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { CONTENTS_PLACEMENT_METHOD_IDS, isContentsPlacementMethod } from './contentsPlacementIds.mjs';
 import { positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 
 export const NON_CLASSIFIER_CAPTURE_METHODS = Object.freeze(['source_library', 'authoritative_source_library', 'existing_media',
@@ -6,7 +7,7 @@ export const NON_CLASSIFIER_CAPTURE_METHODS = Object.freeze(['source_library', '
 export const CLASSIFIER_CAPTURE_METHODS = Object.freeze(['exact_match', 'learned_pattern', 'policy_auto', 'policy_prompt', 'policy_recheck',
     'ai_verified', 'ai_analysis', 'ai_rerun', 'signal_calculation', 'fallback', 'queued_for_retry', 'custom_rule',
     'rule_match', 'ai_fallback', 'holiday_detection', 'library_rule', 'rag_improved', 'policy_engine',
-    'policy_candidate_adjudication']);
+    'policy_candidate_adjudication', ...Object.values(CONTENTS_PLACEMENT_METHOD_IDS)]);
 const nonClassifierMethods = new Set(NON_CLASSIFIER_CAPTURE_METHODS);
 const classifierMethods = new Set(CLASSIFIER_CAPTURE_METHODS);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -32,8 +33,8 @@ function captureResult(result) {
         if (!Array.isArray(ranked)) return snapshot('invalid_candidate', source);
         if (ranked.length > 0) return candidate(ranked[0], source, true);
     }
-    // A default fallback destination and a retry envelope are not classifier proposals.
-    if (!['fallback', 'queued_for_retry'].includes(result.method) && result.library != null) {
+    // A default fallback destination, a retry envelope and a library chosen by what the libraries hold are not classifier proposals.
+    if (!['fallback', 'queued_for_retry'].includes(result.method) && !isContentsPlacementMethod(result.method) && result.library != null) {
         return candidate(result.library, 'decision_proposal');
     }
     if (result.signalContext?.suggestedLibrary != null) {

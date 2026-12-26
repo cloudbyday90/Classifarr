@@ -2,6 +2,7 @@ import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata, mergeOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
 import { captureCatalogueMetadata, mergeGenreIds } from '../utils/catalogueMetadata.mjs';
 import { matchText, normalizeText } from '../utils/evidenceTextMatch.mjs';
+import { readRequestQuality } from '../utils/requestQuality.mjs';
 import { detectContentCategories } from './contentCategoryDetector.mjs';
 import { requireRequestIdentity } from './requestIdentityNormalization.mjs';
 
@@ -39,7 +40,7 @@ export function parseOverseerrPayload(payload) {
 
 	const taskId = payload.taskId;
 
-	return { media_type, tmdbId, title, year, existingMetadata, taskId };
+	return { media_type, tmdbId, title, year, existingMetadata, taskId, requestQuality: readRequestQuality(payload) };
 }
 
 export function mightBeAnime(metadata) {

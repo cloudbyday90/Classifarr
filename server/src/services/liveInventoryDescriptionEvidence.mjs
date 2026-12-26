@@ -1,11 +1,12 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { MAXIMUM_INVENTORY_DESCRIPTIONS } from './inventoryDescriptionCorpus.mjs';
 import { projectInventoryDescription } from './inventoryDescriptionProjection.mjs';
 import { projectLiveInventoryLearnedProfile, formatLiveInventoryLearnedProfile } from './liveInventoryLearnedProfileEvidence.mjs';
 
 /** Re-project at the provider boundary; never pass through arbitrary fields. */
 export function projectLiveInventoryDescriptionEvidence(evidence, includeText = false) {
   if (!evidence) return null;
-  const count = value => Number.isInteger(value) && value >= 0 && value <= 10000 ? value : 0;
+  const count = value => Number.isInteger(value) && value >= 0 && value <= MAXIMUM_INVENTORY_DESCRIPTIONS ? value : 0;
   const statusId = ['available', 'partial', 'unavailable', 'not_applicable'].includes(evidence.statusId)
     ? evidence.statusId : 'unavailable';
   const learnedProfile = projectLiveInventoryLearnedProfile(evidence.learnedProfile);

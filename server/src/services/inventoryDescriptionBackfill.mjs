@@ -2,9 +2,10 @@
 import { writeInventoryDescriptionBatch, verifyDescriptionRepresentation } from './inventoryDescriptionBatchWriter.mjs';
 import { descriptionIsolationCode, descriptionIsolationDelay, planDescriptionBackfill } from './inventoryDescriptionIsolation.mjs';
 
+/** Works through what is missing for as long as `hasTime` says so. A run always takes one batch, so every run gets further. */
 export async function backfillInventoryDescriptions({
   embedder, identity, cache, isolation, signal, admit, hashes, texts, counts, recovery, random = Math.random,
-  neighborhoodRecovery = null, corpus, configKey,
+  neighborhoodRecovery = null, corpus, configKey, hasTime, reportProgress,
 }) {
   const present = await cache.findPresent(identity, hashes);
   await isolation.clear(identity, [...present]);
@@ -18,8 +19,10 @@ export async function backfillInventoryDescriptions({
   const plan = planDescriptionBackfill(pending, journal, priority);
   counts.cacheHits = present.size; counts.remainingDescriptions = pending.length;
   counts.deferredDescriptions = journal.size; counts.isolatedDescriptions = 0;
+  reportProgress(counts);
   let consecutiveFailures = 0;
-  for (const batch of plan) {
+  for (const [index, batch] of plan.entries()) {
+    if (index > 0 && !hasTime()) break;
     let entries;
     try {
       entries = await writeInventoryDescriptionBatch({ embedder, identity, cache, signal, admit, hashes: batch, texts });
@@ -46,6 +49,7 @@ export async function backfillInventoryDescriptions({
     await isolation.clear(identity, batch);
     counts.deferredDescriptions -= batch.filter(hash => journal.has(hash)).length;
     counts.embeddedDescriptions += entries.length; counts.remainingDescriptions -= entries.length;
+    reportProgress(counts);
   }
   if (!await admit()) return 'yielded';
   if (!counts.remainingDescriptions) return 'up_to_date';

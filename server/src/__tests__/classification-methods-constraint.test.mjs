@@ -35,7 +35,10 @@ const VALID_METHODS = [
   'rag_improved',
   'authoritative_source_library',
   'policy_engine',
-  'policy_candidate_adjudication'
+  'policy_candidate_adjudication',
+  'library_contents',
+  'only_possible_library',
+  'library_tie_rule'
 ];
 
 // These services describe index methods or identity-resolution receipts, not

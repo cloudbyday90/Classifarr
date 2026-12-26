@@ -500,6 +500,15 @@ describe('manual classification of a queued re-run', () => {
       resolvedBy: 'manual_classification' });
   });
 
+  test('keeps whether the request was for 4K, and says nothing when the request did not', async () => {
+    for (const [requested, saved] of [[{ request_quality: '4k' }, { quality: '4k' }], [{ request_quality: 'standard' }, { quality: 'standard' }], [{}, undefined]]) {
+      const { rows: [{ id: taskId }] } = await query(`INSERT INTO task_queue (task_type, payload, status, source)
+        VALUES ('classification', $1, 'pending', 'webhook') RETURNING id`, [JSON.stringify({ media_type: 'movie', tmdb_id: 73001, title: 'Sorted by hand', ...requested })]);
+      const { classificationId } = await db.withTransaction(client => save(client, taskId));
+      expect((await history(classificationId)).metadata.request).toEqual(saved);
+    }
+  });
+
   test('succeeds while the source row is locked; the daily check links it from the saved result', async () => {
     const id = await seedSource();
     const taskId = await handoff(id);

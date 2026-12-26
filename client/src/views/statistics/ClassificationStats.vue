@@ -489,6 +489,9 @@ const getMethodDisplayName = (method) => {
     'rule_match': 'Rule Match',
     'library_rule': 'Library Rule',
     'learned_correction': 'Corrected',
+    'library_contents': 'Placed by library contents',
+    'only_possible_library': 'Only possible library',
+    'library_tie_rule': 'Rule for libraries with the same contents',
   }
   return names[method] || method?.replace(/_/g, ' ')?.replace(/\b\w/g, l => l.toUpperCase()) || 'Unknown'
 }
@@ -517,6 +520,9 @@ const getMethodColor = (method) => {
     'manual_correction': 'bg-pink-500',
     'existing_media': 'bg-teal-500',
     'reclassification': 'bg-orange-500',
+    'library_contents': 'bg-emerald-500',
+    'only_possible_library': 'bg-lime-500',
+    'library_tie_rule': 'bg-violet-500',
     // Legacy names (backwards compatibility)
     'rule_match': 'bg-purple-500',
     'library_rule': 'bg-purple-500',

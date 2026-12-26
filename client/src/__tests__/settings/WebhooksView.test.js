@@ -163,6 +163,13 @@ describe('Webhooks view', () => {
     expect(wrapper.text()).toContain('JSON Payload')
   })
 
+  it('says that the payload must keep the line that tells whether a request is for 4K', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Keep the event line in the template: Classifarr reads from it whether a request is for 4K.')
+    expect(JSON.parse(wrapper.find('pre').text()).event).toBe('{{event}}')
+  })
+
   it('shows Inactive badge when webhook is disabled', async () => {
     api.getWebhookConfig.mockResolvedValue({
       enabled: false,

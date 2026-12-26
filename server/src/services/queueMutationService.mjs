@@ -12,6 +12,7 @@ import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
 import { captureCatalogueMetadata } from '../utils/catalogueMetadata.mjs';
 import { parsePayload } from '../utils/queueHelpers.mjs';
+import { captureRequestQuality } from '../utils/requestQuality.mjs';
 import { requireQueueTaskId } from './queueTaskId.mjs';
 import {
     FAILED_TASK_ENDED_CODE_SQL,
@@ -356,6 +357,7 @@ export class QueueMutationService {
                 await this.enqueueTask('classification', {
                     ...captureOrganizationMetadata(metadata),
                     ...captureCatalogueMetadata(metadata),
+                    ...captureRequestQuality(metadata),
                     title: item.title,
                     overview: metadata.overview || '',
                     genres: normalizeMetadataList(metadata.genres),

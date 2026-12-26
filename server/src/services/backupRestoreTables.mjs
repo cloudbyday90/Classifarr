@@ -850,3 +850,20 @@ export async function restoreLibraryLabels(client, labels, libraryIdMap, labelId
     );
   }
 }
+
+/** A library can have another ID after a restore, so the order of the two can change as well. */
+export async function restoreLibraryTieRules(client, rules, libraryIdMap) {
+  if (!rules) return;
+  for (const rule of rules) {
+    const restored = column => restoredReference(libraryIdMap, rule[column], `libraryTieRules.${column}`);
+    const pair = [restored('first_library_id'), restored('second_library_id')].sort((a, b) => a - b);
+
+    await client.query(
+      `INSERT INTO library_tie_rules (first_library_id, second_library_id, rule, chosen_library_id)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (first_library_id, second_library_id) DO UPDATE SET
+         rule = EXCLUDED.rule, chosen_library_id = EXCLUDED.chosen_library_id, updated_at = now()`,
+      [...pair, rule.rule, restored('chosen_library_id')]
+    );
+  }
+}

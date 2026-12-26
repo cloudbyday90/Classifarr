@@ -276,6 +276,27 @@ export function usePolicyNativeIntentPurposeChange({
     }
   }
 
+  /**
+   * For a change of the same policy that was made beside this one, such as another threshold: takes over its revision,
+   * which the next change here must name, and keeps what is being edited. When the purpose is another one too, or this
+   * cannot be read, nothing is taken over, and the server refuses the next change from here.
+   */
+  const refresh = async (policyIdValue) => {
+    const policyId = normalizePositiveInteger(policyIdValue)
+    if (!editing.value) return load(policyId, { discoverRecentReceipt: false })
+    const requestId = activeRequestId
+    try {
+      const result = await loadPurposeChangeRequest(policyId)
+      const isSamePurpose = isPurposeChangeRead(result, policyId) &&
+        JSON.stringify(result.changeCommand) === JSON.stringify(read.value?.changeCommand)
+      if (requestId !== activeRequestId || !isSamePurpose) return false
+
+      read.value = result
+      clearPreflight()
+      return true
+    } catch { return false }
+  }
+
   const startEditing = () => {
     if (!available.value || applying.value) return false
     resetDraft()
@@ -454,6 +475,7 @@ export function usePolicyNativeIntentPurposeChange({
     clear,
     loadRecentReceipt,
     load,
+    refresh,
     startEditing,
     cancelEditing,
     runPreflight,

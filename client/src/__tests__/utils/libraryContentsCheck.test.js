@@ -1,8 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { describe, expect, it } from 'vitest'
-import { describeCategories, describeLibrary, describeMediaType, isTestPending, readLibraryContentsCheck } from '@/utils/libraryContentsCheck'
+import { describeCategories, describeLibrary, describeMediaType, describeSimilarTitleData, isTestPending, readLibraryContentsCheck,
+} from '@/utils/libraryContentsCheck'
 import { categoryResult, libraryContentsEntry as entryOf, libraryContentsReport as reportOf, libraryContentsResponse as responseOf, libraryResult,
-  pairResult, TESTED_AT, withoutReport } from '../fixtures/libraryContentsCheck'
+  pairResult, similarTitleData, TESTED_AT, withoutReport } from '../fixtures/libraryContentsCheck'
 
 const read = (...entries) => readLibraryContentsCheck(JSON.parse(JSON.stringify(responseOf(...entries))))
 const attic = { id: 1, name: 'Fixture Attic', media_type: 'movie', is_active: true }
@@ -67,6 +68,13 @@ describe('reading the response', () => {
     expect(describeMediaType(check.mediaTypes[0])).toMatchObject({ state: 'No result is available', tables: [], facts: [] })
   })
 
+  it('says how far the similar-title data is, when that is known', () => {
+    const progressOf = value => describeSimilarTitleData(readLibraryContentsCheck({ ...responseOf(), similarTitleData: value }))
+    expect(progressOf(similarTitleData(41200, 97300))).toBe('Similar-title data: 41,200 of 97,300 descriptions prepared')
+    expect([null, undefined, similarTitleData(0, 0), similarTitleData(5, 4), similarTitleData('5', 9), similarTitleData(NaN, 9)].map(progressOf)).toEqual(Array(6).fill(null))
+    expect(describeSimilarTitleData(null)).toBeNull()
+  })
+
   it('does not mind what a newer server adds', () => {
     expect(read(entryOf({ report: { ...reportOf(), added: { later: true } } })).mediaTypes[0].report).not.toBeNull()
   })
@@ -122,7 +130,7 @@ describe('one library', () => {
 
   it('shows its own result beside an empty library, and the empty one has too few titles', () => {
     const check = read(entryOf({ report: reportOf({ libraries: [libraryResult(1), libraryResult(2, 0)] }) }))
-    expect(describeLibrary(check, attic)).toBe("Reliable enough for automatic placement, but that isn't available yet")
+    expect(describeLibrary(check, attic)).toBe('Reliable enough for automatic placement')
     expect(describeLibrary(check, { ...attic, id: 2 })).toBe('Not enough titles yet (0 of 30)')
   })
 
@@ -137,7 +145,7 @@ describe('one library', () => {
   })
 
   it.each([
-    [{ status: 'verified' }, "Reliable enough for automatic placement, but that isn't available yet"],
+    [{ status: 'verified' }, 'Reliable enough for automatic placement'],
     [{ status: 'too_few_titles', titles: 18, agreed: 18 }, 'Not enough clear results yet (18 of 30)'],
     [{ status: 'not_reliable', titles: 120, agreed: 109 }, 'Not reliable enough yet (right for 91% of 120 titles)'],
     [{ status: 'not_reliable', titles: 1200, agreed: 1139 }, 'Not reliable enough yet (right for 95% of 1,200 titles)'],
@@ -186,7 +194,7 @@ describe('one media type', () => {
 
   it('keeps the earlier result while a new test runs, and says since when nothing has changed', () => {
     expect(view(entryOf({ status: 'running', progress: { tested: 250, total: 900 } })))
-      .toMatchObject({ state: 'Testing now (250 of 900 titles)', testedAt: TESTED_AT, tables: [{}, {}] })
+      .toMatchObject({ state: 'Testing: 250 of 900 titles', testedAt: TESTED_AT, tables: [{}, {}] })
     expect(view(entryOf({ confirmedAt: '2027-01-05T06:10:00.000Z' }))).toMatchObject({ state: null, confirmedAt: '2027-01-05T06:10:00.000Z' })
   })
 

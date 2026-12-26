@@ -80,10 +80,11 @@ test.each([
   expect(reason).toMatchObject(expected);
 });
 
-test('also when the question recommends none of them', async () => {
+test('also when the question recommends none of them, like one from an earlier release', async () => {
   await acceptEverywhere(false);
   const id = await requestHeld(titles[nextTitle++], paused);
   const { rows: [{ metadata, policy_question: question }] } = await db.query('SELECT metadata, policy_question FROM classification_history WHERE id = $1', [id]);
+  delete metadata.classification_details.held_recommendation;
   const level = value => (Array.isArray(value) ? value.map(level) : value && typeof value === 'object'
     ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, key === 'score' && typeof inner === 'number' ? 80 : level(inner)])) : value);
   await db.query('UPDATE classification_history SET metadata = $2, policy_question = $3 WHERE id = $1', [id, level(metadata), level(question)]);

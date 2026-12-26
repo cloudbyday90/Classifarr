@@ -16,7 +16,8 @@
 
     <p class="text-gray-400 mb-4">
       Classifarr recognizes some kinds of title, such as anime, concerts and documentaries.
-      Categories are information for you. They do not decide which library a title goes to or whether it is sent.
+      They are one of the things it compares with what is already in your libraries. They count in placing a title
+      only when placement from contents is on for a library that could take it.
       Changes are saved right away.
     </p>
 
@@ -207,7 +208,7 @@ import { describeCategories } from '@/utils/libraryContentsCheck'
 
 const OPTIONS = Object.freeze([
   { field: 'enabled', label: 'Detect categories for new requests',
-    description: 'Shows the categories with the request, in History and in Discord messages. Titles in your libraries are checked either way.' },
+    description: 'Shows the categories with the request, in History and in Discord messages. For libraries that use placement from library contents, the categories also help to decide where a title goes. Titles in your libraries are checked either way.' },
   { field: 'include_supporting', label: 'Include categories with weaker evidence',
     description: 'When this is off, a category needs strong evidence, such as a TMDB genre or keyword. When it is on, a mention in the description is enough. Titles in your libraries follow the next time they are checked.' },
   { field: 'in_ai_prompts', label: 'Tell the AI about detected categories',

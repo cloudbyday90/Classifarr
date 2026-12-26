@@ -212,6 +212,21 @@
         </button>
       </div>
 
+      <div
+        v-if="thresholdsFailed"
+        class="mt-4 rounded-lg border border-amber-500/40 bg-amber-900/20 p-4 text-sm text-amber-100"
+        role="alert"
+      >
+        Classifarr could not load from which score each library is placed without asking.
+        <button
+          type="button"
+          class="ml-2 font-semibold underline underline-offset-2 hover:text-white focus:outline-none focus:ring-2 focus:ring-amber-200"
+          @click="loadThresholds"
+        >
+          Try again
+        </button>
+      </div>
+
       <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <PolicyAuthoringLifecycleEntry
           v-for="entry in lifecycleEntries"
@@ -219,7 +234,17 @@
           :entry="entry"
           @select="selectLibrary"
           @review-maintenance="reviewPolicyMaintenance"
-        />
+        >
+          <PolicyAutomaticThresholdSetting
+            v-if="thresholds.has(entry.library.id)"
+            class="mt-3"
+            :policy-id="thresholds.get(entry.library.id).policyId"
+            :library-name="entry.library.name"
+            :threshold="thresholds.get(entry.library.id).threshold"
+            :may-change="isAdministrator"
+            :reload="loadThresholds"
+          />
+        </PolicyAuthoringLifecycleEntry>
       </div>
     </section>
   </div>
@@ -231,11 +256,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { getLibraries } from '@/api/libraryCatalogApi'
 import PolicyDestinationProposalCard from '@/components/policies/PolicyDestinationProposalCard.vue'
 import PolicyAuthoringLifecycleEntry from '@/components/policies/PolicyAuthoringLifecycleEntry.vue'
+import PolicyAutomaticThresholdSetting from '@/components/policies/PolicyAutomaticThresholdSetting.vue'
+import { useAdministrator } from '@/composables/useAdministrator'
 import { usePolicyAuthoringDestinationProposal } from '@/composables/usePolicyAuthoringDestinationProposal'
 import { usePolicyAuthoringLifecycleList } from '@/composables/usePolicyAuthoringLifecycleList'
 import { usePolicyAuthoringProposalAdmission } from '@/composables/usePolicyAuthoringProposalAdmission'
 import { usePolicyAuthoringProposalAdjustmentState } from '@/composables/usePolicyAuthoringProposalAdjustmentState'
 import { usePolicyAuthoringProposalOutcomeRecovery } from '@/composables/usePolicyAuthoringProposalOutcomeRecovery'
+import { usePolicyAutomaticThresholds } from '@/composables/usePolicyAutomaticThresholds'
 
 const route = useRoute()
 const router = useRouter()
@@ -247,6 +275,8 @@ let activeLibraryRequestId = 0
 let focusSelection = false
 let restoreFocusLibraryId = null
 const successfulAdmission = ref(null)
+const isAdministrator = useAdministrator()
+const { thresholds, failed: thresholdsFailed, load: loadThresholds } = usePolicyAutomaticThresholds()
 
 const {
   commands: proposalAdjustmentCommands,
@@ -329,7 +359,7 @@ const loadAuthoringEntries = async () => {
     if (requestId !== activeLibraryRequestId) return
 
     libraries.value = Array.isArray(result) ? result : []
-    await loadLifecycleEntries(libraries.value)
+    await reloadLifecycleEntries()
   } catch {
     if (requestId === activeLibraryRequestId) {
       libraries.value = []
@@ -343,6 +373,7 @@ const loadAuthoringEntries = async () => {
 }
 
 const reloadLifecycleEntries = async () => {
+  loadThresholds()
   await loadLifecycleEntries(libraries.value)
 }
 

@@ -67,7 +67,7 @@ export function libraryPairKey(left, right) {
 }
 
 /**
- * Whether the leader is a strong match. Reported only; nothing is placed because of it.
+ * Whether the leader is a strong match. Only that can place a title because of what the libraries hold.
  *
  * @param {object} result from scoreLibraryContents
  * @param {object} learned what this installation's replay showed for the same formula version and libraries

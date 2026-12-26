@@ -211,6 +211,24 @@ describe('guards', () => {
     expect((await history(olderCase)).status).toBe('failed');
   });
 
+  test('a request for 4K with a question of its own and one for the standard quality never count as newer than each other', async () => {
+    for (const [tmdb, own, other] of [[62011, '', ':4k'], [62012, ':4k', '']]) {
+      const key = `tmdb:movie:${tmdb}`, id = await seedSource({ tmdb, key: `${key}${own}` }), taskId = await handoff(id);
+      // Waiting, and sent already: then only the metadata still names the key.
+      await query(`INSERT INTO classification_history (title, media_type, tmdb_id, method, status, pending_identity_key, metadata, created_at)
+        VALUES ('Other quality', 'movie', $1, 'ai_analysis', 'awaiting_decision', $2, '{}', NOW() + INTERVAL '1 second'),
+               ('Other quality', 'movie', $1, 'ai_analysis', 'routed', NULL, jsonb_build_object('pending_decision_identity', jsonb_build_object('key', $2::text)), NOW() + INTERVAL '1 second')`,
+      [tmdb, `${key}${other}`]);
+      expect(await ack.fail(taskId, 'task_metadata_not_found', await claim(taskId))).toBe(true);
+      expect((await history(id)).status).toBe('failed');
+    }
+    const id = await seedSource({ tmdb: 62013, key: 'tmdb:movie:62013:4k' }), taskId = await handoff(id), before = await history(id);
+    await query(`INSERT INTO classification_history (title, media_type, tmdb_id, method, status, pending_identity_key, created_at)
+      VALUES ('Same quality', 'movie', 62013, 'ai_analysis', 'awaiting_decision', 'tmdb:movie:62013:4k', NOW() + INTERVAL '1 second')`);
+    expect(await ack.fail(taskId, 'task_metadata_not_found', await claim(taskId))).toBe(true);
+    expect(await history(id)).toEqual(before);
+  });
+
   test('without a TMDb ID the newer-row check uses the pending identity key', async () => {
     const key = 'media_server_item:movie:source_library:4:item-9';
     const id = await seedSource({ tmdb: null, key, metadata: { media_server_id: 'srv', item_id: 'item-9' } });

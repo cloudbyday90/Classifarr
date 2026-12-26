@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
 import { createIntegrationDatabaseModuleMock, getPool } from './setup.mjs';
-import * as metadataEnrichment from '../../utils/metadataEnrichment.mjs';
 
 const db = createIntegrationDatabaseModuleMock();
 const { createHandoffFixture } = await import('../helpers/sourceRecoveryHandoffFixture.mjs');
@@ -219,10 +218,9 @@ test('library rule readers return detected categories, never a media type', asyn
 
   const pass = (_req, _res, next) => next();
   const app = express().use(express.json()).use('/libraries', createLibrariesRouter({ express, db,
-    radarrService: {}, sonarrService: {}, ollamaService: {}, mediaPatternAnalyzer: {}, libraryProfileService: {},
+    radarrService: {}, sonarrService: {}, mediaPatternAnalyzer: {}, libraryProfileService: {},
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
-    normalizeMetadataListLower: value => value, authenticateTokenOrApiKey: pass, requireReadWrite: pass,
-    mediaSyncService: {}, metadataEnrichment }));
+    authenticateTokenOrApiKey: pass, requireReadWrite: pass, mediaSyncService: {} }));
   const preview = async criteria => {
     const { body } = await request(app).post(`/libraries/${fixture.libraryId}/rules/preview`).send({ criteria }).expect(200);
     return body.map(row => row.external_id).sort();
@@ -231,8 +229,4 @@ test('library rule readers return detected categories, never a media type', asyn
   expect(await preview({ field: 'content_type', operator: 'equals', value: 'documentary' })).toEqual(['both', 'one']);
   expect(await preview({ field: 'content_type', operator: 'is_one_of', value: ['standup', 'concert'] })).toEqual(['both']);
   expect(await preview({ field: 'content_type', operator: 'equals', value: 'movie' })).toEqual([]);
-
-  const { body } = await request(app).get(`/libraries/${fixture.libraryId}/rules/smart-suggest`).expect(200);
-  expect(body.stats.contentTypes).toEqual([{ type: 'documentary', count: 2 }, { type: 'standup', count: 1 }]);
-  expect(body.stats).toMatchObject({ totalItems: 5, analyzedItems: 4 });
 });

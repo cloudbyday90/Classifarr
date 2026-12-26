@@ -30,6 +30,8 @@ beforeAll(async () => {
     shelves[mediaType] = (await db.query(`INSERT INTO libraries (name, external_id, media_type, is_active, priority)
       SELECT 'Invented ' || $1::text || ' shelf ' || n, 'no-ai-' || $1::text || '-' || n, $1::text, true, n
       FROM generate_series(1, 4) n RETURNING *`, [mediaType])).rows.sort((a, b) => a.priority - b.priority);
+    await db.query("INSERT INTO library_policies (library_id, name, auto_classify_threshold) SELECT unnest($1::integer[]), 'Invented rules', 85",
+      [shelves[mediaType].map(({ id }) => id)]);
   }
 });
 beforeEach(() => {

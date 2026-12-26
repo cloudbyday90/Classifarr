@@ -43,12 +43,12 @@ describe('Toggle.vue', () => {
 
     it('applies primary background when enabled (true)', () => {
       const wrapper = mount(Toggle, { props: { modelValue: true } })
-      expect(wrapper.find('button').classes()).toContain('bg-primary')
+      expect(wrapper.find('button > span').classes()).toContain('bg-primary')
     })
 
     it('applies gray background when disabled (false)', () => {
       const wrapper = mount(Toggle, { props: { modelValue: false } })
-      expect(wrapper.find('button').classes()).toContain('bg-gray-600')
+      expect(wrapper.find('button > span').classes()).toContain('bg-gray-600')
     })
 
     it('translates knob right when enabled', () => {

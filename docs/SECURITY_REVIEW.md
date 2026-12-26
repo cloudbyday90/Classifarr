@@ -24,7 +24,7 @@ Manual code review covering auth/session management, sensitive routes, command e
 - **High #7:** JWT stored in httpOnly cookies with refresh tokens
 - **Medium #8-9:** Dev dependencies updated, `npm audit` shows 0 vulnerabilities
 - **Container runtime:** Privileges dropped before app runs (design decision accepted)
-- **Debug controls:** Debug endpoint gated with `NODE_ENV !== 'production'`
+- **Debug controls:** Debug endpoint removed (December 2026)
 - **API key handling:** API key no longer logged, view only in UI
 - **Post-review hardening (2026-02-25):** Fixed webhook auth bypass in route handler (`await validateAuth`) and hardened constant-time compare for unequal-length inputs
 - **Post-review hardening (2026-02-25):** Added CSRF protection for cookie-authenticated mutating requests (`classifarr_csrf_token` + `X-CSRF-Token`), compatible with local HTTP when `FORCE_SECURE_COOKIES=false`
@@ -335,7 +335,7 @@ Routes were classified into two tiers based on sensitivity:
 ### 12) Debug endpoint in production code ✅ FIXED
 
 - **Status:** Fixed (2026-02-24)
-- **Fix:** Gate with `NODE_ENV !== 'production'` check
+- **Fix:** Gate with `NODE_ENV !== 'production'` check. The endpoint itself was removed in December 2026; the code below is the earlier fix.
 
 - **Location:** `server/src/routes/libraries.js:620-640`
 

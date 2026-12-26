@@ -33,10 +33,10 @@
         {{ leadingDestination ? 'Leading candidate' : 'Current destination' }}
       </p>
       <p class="recommendation-score">
-        <template v-if="leadingDestination || recommendation?.policy_destination">
+        <template v-if="hasPolicyScore">
           {{ deterministicScoreLabel }}
         </template>
-        <template v-else-if="primaryDestination && !reasonShown">
+        <template v-else-if="primaryDestination && !leadingDestination && !reasonShown">
           {{ answer?.question?.why_uncertain || 'The runtime decision requires a bounded operator outcome.' }}
         </template>
       </p>
@@ -57,7 +57,7 @@
         v-if="decisionPresentation"
         class="review-evidence-and-safeguards"
       >
-        <summary>{{ primaryDestination ? 'Why Classifarr recommends this' : 'Review policy and AI evidence' }}</summary>
+        <summary>{{ primaryDestination && !isHeldPlacement ? 'Why Classifarr recommends this' : 'Review policy and AI evidence' }}</summary>
         <div class="review-evidence-and-safeguards-content">
           <CandidateReviewEvidenceSummary
             :candidate-evidence="candidateEvidenceCard"
@@ -278,6 +278,7 @@ import {
   availablePolicyQuestionAnswerAction,
 } from '@/utils/policyQuestionAnswerContract'
 import {
+  isHeldPlacementRecommendation,
   policyQuestionRecommendation,
   policyQuestionCandidateDestinations,
 } from '@/utils/policyQuestionRecommendationPresentation'
@@ -362,6 +363,10 @@ const libraryEvidenceProfile = computed(() => (
   decisionPresentation.value?.deterministic?.library_evidence_profile || null
 ))
 const leadingDestination = computed(() => recommendation.value?.leading_destination || null)
+/** The library that a held title was meant for has no score here. A policy score on the card then belongs to another one. */
+const isHeldPlacement = computed(() => isHeldPlacementRecommendation(recommendation.value))
+const hasPolicyScore = computed(() => Boolean(recommendation.value?.policy_destination ||
+  leadingDestination.value && !isHeldPlacement.value))
 const candidateDestinations = computed(() => policyQuestionCandidateDestinations(props.answer))
 const isNativeQuestion = computed(() => props.answer?.question?.type === 'native_runtime_question')
 const primaryDestination = computed(() => {
@@ -382,15 +387,13 @@ const canChangeDestination = computed(() => Boolean(availablePolicyQuestionAnswe
   props.answer,
   POLICY_RUNTIME_QUESTION_ANSWER_ACTION_IDS.CHANGE_DESTINATION,
 )))
-const reviewSummaryPresentation = computed(() => {
-  const presentation = getPendingQuestionReviewSummaryPresentation({
-    destination: primaryDestination.value,
-    recommendation: recommendation.value,
-    canConfirmDestination: canConfirmDestination.value,
-    canChangeDestination: canChangeDestination.value,
-  })
-  return props.reasonShown ? { ...presentation, review_message: null } : presentation
-})
+const reviewSummaryPresentation = computed(() => getPendingQuestionReviewSummaryPresentation({
+  destination: primaryDestination.value,
+  recommendation: recommendation.value,
+  canConfirmDestination: canConfirmDestination.value,
+  canChangeDestination: canChangeDestination.value,
+  reasonShown: props.reasonShown,
+}))
 const isResolving = computed(() => props.isActionBusy(`resolve-${props.itemId}`))
 const isRetrying = computed(() => props.isActionBusy(`retry-classification-${props.itemId}`))
 const alternativeDestinations = computed(() => {
@@ -407,7 +410,7 @@ const alternativeReviewLabel = computed(() => {
 const deterministicScoreLabel = computed(() => {
   const deterministic = decisionPresentation.value?.deterministic
   const reference = recommendation.value?.policy_destination
-  const prefix = !primaryDestination.value && reference ? `Policy candidate ${reference.library_name} — ` : ''
+  const prefix = reference && (isHeldPlacement.value || !primaryDestination.value) ? `Policy candidate ${reference.library_name} — ` : ''
   if (deterministic?.score === null || deterministic?.score === undefined) {
     return `${prefix}Evidence score: ${reference?.evidence_score ?? leadingDestination.value?.evidence_score}/100`
   }

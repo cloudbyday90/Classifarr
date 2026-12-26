@@ -34,10 +34,10 @@ export function answerFor({ names = NAMES.slice(0, 2), leading = 1, title = TITL
 
 /** The reason that the server builds for that contract. `input` is one of REASON_EXAMPLES, or null for no result yet. */
 export function reasonFor(input, { answer = answerFor(), names = NAMES } = {}) {
-  const { hold = null, contents = null, learned = null } = input ?? {}
+  const { hold = null, contents = null, learned = null, decision = null } = input ?? {}
   const pending = hold === 'destination_unavailable' ? SELECTED_LIBRARY_PENDING_REASONS.NOT_VERIFIED : 'Manual review required'
   return buildPlacementQuestionReason({ answerContract: answer, contents, learned,
-    classification: { pending_reason: pending, metadata: { classification_details: { routing: hold } } },
+    classification: { pending_reason: pending, metadata: { classification_details: { routing: hold, contents_decision: decision } } },
     libraryNames: new Map([...names.map((name, index) => [index + 1, name]), [9, 'Fixture Vault']]) })
 }
 

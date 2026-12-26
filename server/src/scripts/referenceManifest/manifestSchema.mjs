@@ -200,9 +200,10 @@ const sharedKeySchema = z.object({ table: identifier, column: identifier, refere
 const compositeKeySchema = z.object({
     table: identifier, constraint: identifier, columns: z.array(identifier).min(2).max(8),
 }).strict();
-const existingUuidKeySchema = z.object({
-    table: identifier, column: identifier, generator: z.literal('application'), version: z.literal(4),
-}).strict();
+const existingUuidKeySchema = z.discriminatedUnion('generator', [
+    z.object({ table: identifier, column: identifier, generator: z.literal('application'), version: z.literal(4) }).strict(),
+    z.object({ table: identifier, column: identifier, generator: z.literal('database'), version: z.literal(7) }).strict(),
+]);
 
 const gatewayReferenceSchema = z.object({
     id: z.string().regex(/^[a-z_]+\.[a-z_]+\.[a-z_]+$/),

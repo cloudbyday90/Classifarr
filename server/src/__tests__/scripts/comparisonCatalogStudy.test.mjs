@@ -29,6 +29,7 @@ function databaseFixture() {
     if (sql.includes('INSERT INTO inventory_description_vector_cache')) {
       for (const entry of JSON.parse(args[4])) present.add(entry.hash);
     }
+    if (sql.includes('max(id) AS last')) return { rows: [{ last: 17, items: 17 }] };
     if (sql.includes('FROM media_server_items msi')) return { rows: Array.from({ length: 17 }, (_, i) => ({
       media_type: 'movie', tmdb_id: i + 1, library_id: 1, overview: `Synthetic ${i}` })) };
     return { rows: [], rowCount: 1 };
