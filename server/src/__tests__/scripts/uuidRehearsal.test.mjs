@@ -10,7 +10,8 @@ import { computeGroupSteps, offsetOverflowIssues, resolveAmplifierPlan, shiftedK
 import { buildCloneStatement, transformExpression } from '../../scripts/uuidRehearsal/amplifier.mjs';
 import { parseIndexDefinition, parseSnapshotCatalog } from '../../scripts/uuidRehearsal/catalogShape.mjs';
 import { RehearsalRefusal, assertCustomFormatDump, parseRehearsalArguments } from '../../scripts/uuidRehearsal/arguments.mjs';
-import { decideDiskAdmission, measureRehearsalFreeBytes, parseDfAvailableBytes } from '../../scripts/uuidRehearsal/diskAdmission.mjs';
+import { decideDiskAdmission, dockerDesktopDiskImageCandidates, measureRehearsalFreeBytes, parseDfAvailableBytes }
+  from '../../scripts/uuidRehearsal/diskAdmission.mjs';
 import { compareEvidenceHashes, hashEvidenceColumn, immutableEvidenceColumns } from '../../scripts/uuidRehearsal/evidenceHashes.mjs';
 import { SOURCE_LIMITATION, createReceipt, createRunId, toReceiptJson, validateReceipt, writeReceipt }
   from '../../scripts/uuidRehearsal/receipt.mjs';
@@ -329,6 +330,25 @@ describe('disk admission', () => {
       fileSystem: { existsSync: () => false }, candidates: ['C:/missing.vhdx'] })).resolves.toMatchObject({ freeBytes: null });
     await expect(measureRehearsalFreeBytes({ execInContainer: async () => ({ exitCode: 1, output: '' }), paths: ['/data'],
       operatingSystem: 'Ubuntu' })).resolves.toMatchObject({ freeBytes: null, note: expect.stringContaining('df could not measure') });
+  });
+
+  describe('the Docker Desktop disk image on Windows', () => {
+    const env = { APPDATA: 'roaming', LOCALAPPDATA: 'local' }, moved = path.join('drive', 'DockerData');
+    const find = (settings, asked = []) => dockerDesktopDiskImageCandidates({ platform: 'win32', env, home: 'home', fileSystem: {
+      readFileSync: (...args) => { asked.push(args[0]); if (settings === null) throw new Error('missing'); return settings; } } });
+    const usual = [path.join('local', 'Docker', 'wsl', 'disk', 'docker_data.vhdx'), path.join('local', 'Docker', 'wsl', 'data', 'ext4.vhdx')];
+
+    test('is looked for only in the folder that Docker Desktop was told to use', () => {
+      const asked = [];
+      expect(find(JSON.stringify({ CustomWslDistroDir: moved }), asked))
+        .toEqual([path.join(moved, 'disk', 'docker_data.vhdx'), path.join(moved, 'data', 'ext4.vhdx')]);
+      expect(asked).toEqual([path.join('roaming', 'Docker', 'settings-store.json')]);
+    });
+
+    test.each([['no settings file', null], ['a file that is not JSON', '{'], ['no moved folder', '{}'], ['an empty folder', '{"CustomWslDistroDir":" "}'],
+      ['a folder that is not text', '{"CustomWslDistroDir":7}'], ['no settings in it', 'null']])('is looked for in the usual folder with %s', (_name, settings) => {
+      expect(find(settings)).toEqual(usual);
+    });
   });
 });
 

@@ -56,10 +56,23 @@ export function parseDfAvailableBytes(output) {
   return BigInt(fields[3]) * 1024n;
 }
 
-/** Fixed Docker Desktop disk-image locations; the first that exists is used. */
-export function dockerDesktopDiskImageCandidates({ platform = process.platform, env = process.env, home = os.homedir() } = {}) {
+/** The folder that Docker Desktop for Windows was told to keep its data in, or null when it uses its own. */
+function readMovedDataFolder(env, home, fileSystem) {
+  try {
+    const settings = JSON.parse(fileSystem.readFileSync(join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'Docker', 'settings-store.json'), 'utf8'));
+    const folder = settings?.CustomWslDistroDir;
+    return typeof folder === 'string' && folder.trim() ? folder.trim() : null;
+  } catch { return null; }
+}
+
+/**
+ * Docker Desktop disk-image locations; the first that exists is used. A moved folder has the layout of the usual one and
+ * replaces it, because an image left behind there would measure the wrong volume.
+ */
+export function dockerDesktopDiskImageCandidates({ platform = process.platform, env = process.env, home = os.homedir(), fileSystem = fs } = {}) {
   if (platform === 'win32') {
-    const base = join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Docker', 'wsl');
+    const base = readMovedDataFolder(env, home, fileSystem)
+      ?? join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Docker', 'wsl');
     return [join(base, 'disk', 'docker_data.vhdx'), join(base, 'data', 'ext4.vhdx')];
   }
   if (platform === 'darwin') return [join(home, 'Library', 'Containers', 'com.docker.docker', 'Data', 'vms', '0', 'data', 'Docker.raw')];
@@ -88,7 +101,7 @@ export async function measureRehearsalFreeBytes({ execInContainer, paths, operat
   if (/docker desktop/i.test(String(operatingSystem ?? ''))) {
     const image = candidates.find(candidate => fileSystem.existsSync(candidate));
     if (!image) {
-      return { freeBytes: null, measurements, note: 'Docker Desktop disk image not found at its usual locations, so the host side cannot be measured' };
+      return { freeBytes: null, measurements, note: 'Docker Desktop disk image not found where Docker Desktop keeps it, so the host side cannot be measured' };
     }
     try {
       measurements.push({ where: 'host:docker-desktop-disk-image-volume', freeBytes: hostFreeBytes(image, fileSystem) });

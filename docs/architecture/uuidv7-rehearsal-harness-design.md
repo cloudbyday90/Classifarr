@@ -297,8 +297,10 @@ the dump directory, which sit on the Docker data root's filesystem. On Docker De
 (engine reports `Docker Desktop`) that filesystem lives in a growable disk image on the host,
 so the host volume holding the image (`statfs` of its folder, at the fixed locations under
 `%LOCALAPPDATA%\Docker\wsl`, `~/Library/Containers/com.docker.docker` or
-`~/.docker/desktop`) bounds it too; the smaller value counts. If either cannot be measured,
-the run is refused with a receipt that says why, rather than guessing.
+`~/.docker/desktop`) bounds it too; the smaller value counts. On Windows, a data folder that was
+moved in Docker Desktop's settings (`CustomWslDistroDir` in `%APPDATA%\Docker\settings-store.json`)
+replaces the fixed one. If either cannot be measured, the run is refused with a receipt that says
+why, rather than guessing.
 
 ## Cleanup
 
