@@ -22,14 +22,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import Docker from 'dockerode';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import {
     getDockerConnection,
     getRuntimeRunId,
     writeRuntime,
 } from './runtime.mjs';
 
-const { Pool } = pg;
 const TEMPLATE_DATABASE = 'classifarr_template';
 const databaseDir = path.resolve(import.meta.dirname, '../../../../database');
 
@@ -66,7 +65,7 @@ async function applyTemplateSchema(runtime, container) {
     );
     fs.writeFileSync(tempSqlFile, initSql, 'utf8');
 
-    const adminPool = new Pool({
+    const adminPool = new ReconnectingPool({
         host: runtime.host,
         port: runtime.port,
         database: runtime.adminDatabase,
@@ -88,14 +87,14 @@ async function applyTemplateSchema(runtime, container) {
         ]);
 
         const { output, exitCode } = await container.exec([
-            'psql', '-U', runtime.user, '-d', TEMPLATE_DATABASE, '-f', '/tmp/schema.sql'
+            'psql', '-v', 'ON_ERROR_STOP=1', '-U', runtime.user, '-d', TEMPLATE_DATABASE, '-f', '/tmp/schema.sql'
         ]);
 
         if (exitCode !== 0) {
             throw new Error(`psql failed with exit code ${exitCode}: ${output}`);
         }
 
-        templatePool = new Pool({
+        templatePool = new ReconnectingPool({
             host: runtime.host,
             port: runtime.port,
             database: TEMPLATE_DATABASE,
@@ -108,13 +107,6 @@ async function applyTemplateSchema(runtime, container) {
             .filter(f => f.endsWith('.sql') && !f.includes('README') && !f.includes('GUIDE'))
             .sort();
 
-        const failedMigrations = [];
-        const knownOptionalFailures = [
-            'extension "vector" is not available',
-            'pg_stat_statements must be loaded via shared_preload_libraries',
-            'could not open extension control file',
-            'already exists',
-        ];
 
         await templatePool.query(`
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -135,22 +127,9 @@ async function applyTemplateSchema(runtime, container) {
                     [migrationFile]
                 );
             } catch (error) {
-                const isKnownOptional = knownOptionalFailures.some(msg => error.message.includes(msg));
-
-                if (!isKnownOptional) {
-                    failedMigrations.push({
-                        file: migrationFile,
-                        message: error.message
-                    });
-                }
+                // No failure is expected. Later migrations would only fail because of this one.
+                throw new Error(`Migration ${migrationFile} failed: ${error.message}`, { cause: error });
             }
-        }
-
-        if (failedMigrations.length > 0) {
-            const details = failedMigrations
-                .map(m => `${m.file}: ${m.message}`)
-                .join('; ');
-            throw new Error(`Failed to apply database migrations: ${details}`);
         }
     } finally {
         if (templatePool) {

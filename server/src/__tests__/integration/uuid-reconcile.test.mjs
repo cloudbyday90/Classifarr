@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { getPool } from './setup.mjs';
 import { readRuntime } from './runtime.mjs';
 import { createReconcileRegistry } from '../../services/uuidReconcile/registry.mjs';
@@ -376,7 +376,7 @@ describe('the restricted runtime role', () => {
     owner = runtime.user;
     await getPool().query(`CREATE DATABASE ${database()} TEMPLATE template0`);
     await getPool().query(`CREATE ROLE ${roleName()} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`);
-    pool = new pg.Pool({ host: runtime.host, port: runtime.port, database: name, user: runtime.user, password: runtime.password, max: 4 });
+    pool = new ReconnectingPool({ host: runtime.host, port: runtime.port, database: name, user: runtime.user, password: runtime.password, max: 4 });
     // The grants the embedded identity setup gives cf_runtime: schema usage, no CREATE, and
     // DML on every table the maintenance owner creates later, by default privileges.
     await pool.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC;

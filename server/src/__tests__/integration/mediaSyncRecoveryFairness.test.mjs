@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { jest } from '@jest/globals';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { getPool } from './setup.mjs';
 import { createOwnedCaptureFixture as observationStore } from '../helpers/ownedCaptureFixture.mjs';
 import { createMediaSyncRecoveryWorkflow } from '../../services/mediaSyncRecoveryWorkflow.mjs';
@@ -132,7 +132,7 @@ test('claim-before-provider crash survives an actual isolated PostgreSQL restart
   // Own this container exclusively; never restart the shared integration server or app container.
   const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18')
     .withPassword(randomUUID()).withCommand(['postgres', '-c', 'shared_preload_libraries=pg_stat_statements']).start();
-  const connect = () => new pg.Pool({ host: container.getHost(), port: container.getPort(),
+  const connect = () => new ReconnectingPool({ host: container.getHost(), port: container.getPort(),
     database: container.getDatabase(), user: container.getUsername(), password: container.getPassword() });
   let pool;
   try {

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { expect, test } from '@jest/globals';
 import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { readRuntime } from './runtime.mjs';
 import { getPool } from './setup.mjs';
 
@@ -53,7 +54,7 @@ test('a configuration restore preserves source History provenance without adopti
   const databaseName = pg.escapeIdentifier(name);
   const templateName = pg.escapeIdentifier(runtime.templateDatabase);
   await source.query(`CREATE DATABASE ${databaseName} TEMPLATE ${templateName}`);
-  const destination = new pg.Pool({
+  const destination = new ReconnectingPool({
     host: runtime.host, port: runtime.port, user: runtime.user, password: runtime.password, database: name,
   });
   try {

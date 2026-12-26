@@ -3,8 +3,8 @@ import { jest, test, expect, beforeEach, afterEach } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import pg from 'pg';
 import { createLibraryDiscoveryStatusRepository } from '../../services/libraryDiscoveryStatusRepository.mjs';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { createIntegrationDatabaseModuleMock } from './setup.mjs';
 jest.unstable_mockModule('../../config/database.mjs', () => createIntegrationDatabaseModuleMock());
 const { createLibraryArchiveService } = await import('../../services/libraryArchiveService.mjs');
@@ -166,7 +166,7 @@ test('fresh snapshot installs the same archive constraints and receipt index as 
     await container.copyFilesToContainer([{ source: fileURLToPath(new URL('../../../../database/schema/current.sql', import.meta.url)), target: '/tmp/archive-schema.sql' }]);
     const loaded = await container.exec(['psql', '-v', 'ON_ERROR_STOP=1', '-U', container.getUsername(), '-d', container.getDatabase(), '-f', '/tmp/archive-schema.sql']);
     expect(loaded.exitCode).toBe(0);
-    pool = new pg.Pool({ host: container.getHost(), port: container.getPort(), database: container.getDatabase(),
+    pool = new ReconnectingPool({ host: container.getHost(), port: container.getPort(), database: container.getDatabase(),
       user: container.getUsername(), password: container.getPassword() });
     const { rows: [fresh] } = await pool.query("INSERT INTO libraries(external_id,name,media_type,is_active,archived_at) VALUES ('synthetic','Synthetic','movie',false,NOW()) RETURNING id");
     await expect(pool.query('UPDATE libraries SET is_active=true WHERE id=$1', [fresh.id])).rejects.toMatchObject({ code: '23514' });

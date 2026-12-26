@@ -46,6 +46,15 @@ Integration log interpretation:
   some of them are the evidence that negative-path integration coverage is
   executing as intended.
 
+### Dropped Database Connections In Integration Tests
+
+On a busy machine, the published port of the test database container sometimes drops a connection while it opens.
+The shared pools (`integration/helpers/reconnectingPool.mjs`) open it again, up to five times in about nine
+seconds, and write a line starting with `[integration-test]` each time. A statement is never repeated, so a query
+that fails still fails its test. A test file that does not give back its connections fails, and says how many.
+
+The template database is built from `init.sql` and every migration. Any error in them stops the run.
+
 ### ESM Mock Ordering In Integration Tests
 
 Some database-backed integration suites import live services only after the

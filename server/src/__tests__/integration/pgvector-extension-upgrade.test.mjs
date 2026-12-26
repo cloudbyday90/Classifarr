@@ -13,10 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Docker from 'dockerode';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { getDockerConnection } from './runtime.mjs';
 
-const { Pool } = pg;
 const PGVECTOR_TARGET_VERSION = '0.8.7';
 const TARGET_PGVECTOR_IMAGE = `pgvector/pgvector:${PGVECTOR_TARGET_VERSION}-pg18`;
 const MIGRATION_FILENAME = '20261002_120000_upgrade_pgvector_to_0_8_7.sql';
@@ -49,7 +48,7 @@ describe.each(['0.8.2', '0.8.6'])('pgvector extension upgrade from %s', previous
       .withBindMounts([{ source: volumeName, target: '/var/lib/postgresql' }])
       .start();
 
-    const previousPool = new Pool({
+    const previousPool = new ReconnectingPool({
       host: previousContainer.getHost(),
       port: previousContainer.getPort(),
       database: previousContainer.getDatabase(),
@@ -82,7 +81,7 @@ describe.each(['0.8.2', '0.8.6'])('pgvector extension upgrade from %s', previous
       .withBindMounts([{ source: volumeName, target: '/var/lib/postgresql' }])
       .start();
 
-    upgradePool = new Pool({
+    upgradePool = new ReconnectingPool({
       host: targetContainer.getHost(),
       port: targetContainer.getPort(),
       database: targetContainer.getDatabase(),
@@ -155,7 +154,7 @@ describe.each(['0.8.2', '0.8.6'])('pgvector extension upgrade from %s', previous
 
   test('absent optional extension stays absent', async () => {
     await upgradePool.query('CREATE DATABASE without_vector');
-    const pool = new Pool({ host: targetContainer.getHost(), port: targetContainer.getPort(),
+    const pool = new ReconnectingPool({ host: targetContainer.getHost(), port: targetContainer.getPort(),
       database: 'without_vector', user: targetContainer.getUsername(), password: targetContainer.getPassword() });
     try {
       await pool.query(migrationSql);

@@ -3,13 +3,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
 import { createPreContractDumpDriver } from '../../services/preContractDump/driver.mjs';
 import { createPreContractStorage } from '../../services/preContractDump/storage.mjs';
 import { computeLedgerDigest, isDumpValidForContract, readPreContractEvidence } from '../../services/preContractDump/manifest.mjs';
 import { checkPreContractDumpReadiness } from '../../services/preContractDump/readiness.mjs';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 
 /**
  * Real pg_dump and pg_restore against the full current schema, inside a throwaway PostgreSQL 18
@@ -19,7 +19,6 @@ import { checkPreContractDumpReadiness } from '../../services/preContractDump/re
  */
 const linux = process.platform === 'linux';
 const describeLinux = linux ? describe : describe.skip;
-const { Pool } = pg;
 const SNAPSHOT = fileURLToPath(new URL('../../../../database/schema/current.sql', import.meta.url));
 const HELD = '20990101_000000_fixture_contract.sql';
 const ROLE = 'cf_backup_fixture';
@@ -52,7 +51,7 @@ function containerRun() {
 
 function databaseAs(user, password) {
   const options = { host: container.getHost(), port: container.getPort(), database: 'classifarr', user, password };
-  const pool = new Pool(options);
+  const pool = new ReconnectingPool(options);
   pools.push(pool);
   return {
     query: (text, params) => pool.query(text, params),

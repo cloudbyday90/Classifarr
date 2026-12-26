@@ -98,7 +98,8 @@ const enqueue = async (confidence, title = titles[nextTitle++]) => {
 
 /** What the worker made of a title, once it is over. It may try at most three times. */
 async function outcomeOf({ id, title }) {
-  const deadline = Date.now() + 15_000;
+  // Long enough for a busy machine. It ends as soon as the title is decided.
+  const deadline = Date.now() + 60_000;
   let task;
   do {
     await waitFor(20);

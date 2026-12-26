@@ -1,11 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { runDatabaseProfilingMaintenance } from '../../services/databaseProfilingMaintenance.mjs';
 import { readDatabaseProfilingStatus } from '../../services/databaseProfilingStatus.mjs';
 import { RUNTIME_MAINTENANCE_LOCK_KEY } from '../../utils/backupRestoreSessionContract.mjs';
 import { verifyDiagnosticContainerResources, assertDiagnosticContainerRemoved } from '../../scripts/diagnosticContainerResources.mjs';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 
 describe('real optional profiling maintenance, isolated preloaded PostgreSQL', () => {
   let container, pool, restricted, resources;
@@ -16,11 +16,11 @@ describe('real optional profiling maintenance, isolated preloaded PostgreSQL', (
       .withPassword(randomUUID()).withResourcesQuota({ memory: 0.5, cpu: 1 })
       .withCommand(['postgres', '-c', 'shared_preload_libraries=pg_stat_statements']).start();
     resources = await verifyDiagnosticContainerResources(container.getId(), { memoryGiB: 0.5, cpuCount: 1 });
-    pool = new pg.Pool({ connectionString: container.getConnectionUri(), max: 3, statement_timeout: 5000 });
+    pool = new ReconnectingPool({ connectionString: container.getConnectionUri(), max: 3, statement_timeout: 5000 });
     const password = randomUUID();
     await pool.query(`CREATE ROLE profiling_reader LOGIN PASSWORD '${password}'`);
     await pool.query('GRANT pg_read_all_settings TO profiling_reader');
-    restricted = new pg.Pool({ host: container.getHost(), port: container.getPort(), database: container.getDatabase(),
+    restricted = new ReconnectingPool({ host: container.getHost(), port: container.getPort(), database: container.getDatabase(),
       user: 'profiling_reader', password, max: 1, connectionTimeoutMillis: 5000 });
   });
   beforeEach(async () => {

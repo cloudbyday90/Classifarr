@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from '@jest/gl
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { getPool } from './setup.mjs';
 import { readRuntime } from './runtime.mjs';
 import { createMigrationRunner } from '../../config/migrations.mjs';
@@ -434,7 +434,7 @@ describe('the migration file under the program rules', () => {
     const runtime = readRuntime();
     name = `cf_schema_${randomUUID().replaceAll('-', '')}`;
     await getPool().query(`CREATE DATABASE ${identifier(name)} TEMPLATE template0`);
-    pool = new pg.Pool({ host: runtime.host, port: runtime.port, database: name,
+    pool = new ReconnectingPool({ host: runtime.host, port: runtime.port, database: name,
       user: runtime.user, password: runtime.password, max: 2 });
     await pool.query(`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY,
       filename VARCHAR(255) UNIQUE NOT NULL, applied_at TIMESTAMP DEFAULT NOW())`);

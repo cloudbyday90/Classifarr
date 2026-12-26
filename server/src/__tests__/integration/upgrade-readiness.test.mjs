@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import pg from 'pg';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { getPool } from './setup.mjs';
 import { readRuntime } from './runtime.mjs';
 import { runDatabaseTransaction } from '../../utils/databaseTransaction.mjs';
@@ -79,7 +79,7 @@ describe('upgrade readiness on a real database and backup directory', () => {
     const runtime = readRuntime();
     name = `cf_schema_${randomUUID().replaceAll('-', '')}`;
     await getPool().query(`CREATE DATABASE ${identifier(name)} TEMPLATE template0`);
-    pool = new pg.Pool({ host: runtime.host, port: runtime.port, database: name, user: runtime.user, password: runtime.password, max: 4 });
+    pool = new ReconnectingPool({ host: runtime.host, port: runtime.port, database: name, user: runtime.user, password: runtime.password, max: 4 });
     pool.on('error', () => {});
   });
   afterAll(async () => {

@@ -3,9 +3,9 @@ import { describe, beforeAll, afterAll, beforeEach, afterEach, test, expect, jes
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import express from 'express';
-import pg from 'pg';
 import { getPool } from './setup.mjs';
 import { readRuntime } from './runtime.mjs';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { trackDatabaseSessions } from './helpers/databaseSessionExit.mjs';
 import { createMigrationRunner } from '../../config/migrations.mjs';
 import { runDatabaseSchemaMaintenance } from '../../services/databaseSchemaMaintenance.mjs';
@@ -64,7 +64,7 @@ describe('upgrade maintenance plumbing on a disposable template0 database', () =
     const runtime = readRuntime();
     name = `cf_schema_${randomUUID().replaceAll('-', '')}`;
     await getPool().query(`CREATE DATABASE ${identifier(name)} TEMPLATE template0`);
-    pool = new pg.Pool({ host: runtime.host, port: runtime.port, database: name,
+    pool = new ReconnectingPool({ host: runtime.host, port: runtime.port, database: name,
       user: runtime.user, password: runtime.password, max: 6 });
     pool.on('error', () => {});
   });

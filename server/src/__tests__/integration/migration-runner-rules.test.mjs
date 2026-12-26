@@ -2,9 +2,9 @@
 import { describe, beforeAll, afterAll, beforeEach, test, expect } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import pg from 'pg';
 import { getPool } from './setup.mjs';
 import { readRuntime } from './runtime.mjs';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { trackDatabaseSessions } from './helpers/databaseSessionExit.mjs';
 import { createMigrationRunner } from '../../config/migrations.mjs';
 import { runDatabaseTransaction } from '../../utils/databaseTransaction.mjs';
@@ -49,7 +49,7 @@ describe('migration runner rules on a disposable template0 database', () => {
   // (statement_timeout 30 s), as bare `node src/index.mjs` uses them. The
   // integration setup replaces config/database.mjs itself with a facade.
   async function withInProcessDatabase(work) {
-    const inProcessPool = new pg.Pool({ host: runtime.host, port: runtime.port, database: name,
+    const inProcessPool = new ReconnectingPool({ host: runtime.host, port: runtime.port, database: name,
       user: runtime.user, password: runtime.password, max: 2, statement_timeout: 30_000 });
     inProcessPool.on('error', () => {});
     const database = {
@@ -73,7 +73,7 @@ describe('migration runner rules on a disposable template0 database', () => {
     runtime = readRuntime();
     name = `cf_schema_${randomUUID().replaceAll('-', '')}`;
     await getPool().query(`CREATE DATABASE ${identifier(name)} TEMPLATE template0`);
-    pool = new pg.Pool({ host: runtime.host, port: runtime.port, database: name,
+    pool = new ReconnectingPool({ host: runtime.host, port: runtime.port, database: name,
       user: runtime.user, password: runtime.password, max: 3 });
   });
   afterAll(async () => {

@@ -3,7 +3,6 @@ import { describe, beforeAll, afterAll, test, expect, jest } from '@jest/globals
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import pg from 'pg';
 import { getPool } from './setup.mjs';
 import { readRuntime } from './runtime.mjs';
 import { createMigrationRunner } from '../../config/migrations.mjs';
@@ -12,6 +11,7 @@ import { verifyRuntimeSchemaReadiness, verifySupervisedSchemaReadiness } from '.
 import { acquireNormalRuntimeAdmission } from '../../bootstrap/runtimeAdmission.mjs';
 import { withBackupRestoreSession } from '../../services/backupRestoreSession.mjs';
 import { createMigrationDiagnostics } from '../../services/migrationDiagnostics.mjs';
+import { ReconnectingPool } from './helpers/reconnectingPool.mjs';
 import { trackDatabaseSessions } from './helpers/databaseSessionExit.mjs';
 
 // Fixture files sort after UUID_PROGRAM_FIRST_MIGRATION, so they carry a class header.
@@ -50,7 +50,7 @@ describe('one-shot schema maintenance and authenticated runtime readiness', () =
       public.policy_native_intent_reconciliation_restore_gates TO ${identifier(role)}`);
     config = { host: runtime.host, port: runtime.port, database, user: role, password,
       max: 3, connectionTimeoutMillis: 5000, statement_timeout: 5000 };
-    runtimePool = new pg.Pool(config);
+    runtimePool = new ReconnectingPool(config);
   });
   afterAll(async () => {
     await runtimePool?.end();
@@ -65,7 +65,7 @@ describe('one-shot schema maintenance and authenticated runtime readiness', () =
     await expect(maintain()).resolves.toMatchObject({ status: 'complete', applied: 0 });
     await expect(verify()).resolves.toMatchObject({ status: 'ready' });
     await runtimePool.end();
-    runtimePool = new pg.Pool(config);
+    runtimePool = new ReconnectingPool(config);
     await expect(verify()).resolves.toMatchObject({ status: 'ready' });
   });
   test('bootstrap/admin credential is refused for external runtime startup', async () => {
@@ -203,7 +203,7 @@ describe('one-shot schema maintenance and authenticated runtime readiness', () =
     const name = `cf_schema_${randomUUID().replaceAll('-', '')}`;
     const runtime = readRuntime();
     await getPool().query(`CREATE DATABASE ${identifier(name)} TEMPLATE template0`);
-    const freshPool = new pg.Pool({ host: runtime.host, port: runtime.port,
+    const freshPool = new ReconnectingPool({ host: runtime.host, port: runtime.port,
       database: name, user: runtime.user, password: runtime.password, max: 2 });
     try {
       await expect(maintain({}, freshPool)).resolves.toMatchObject({ status: 'complete' });

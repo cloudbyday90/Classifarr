@@ -547,8 +547,6 @@ CREATE INDEX idx_learning_patterns_library ON learning_patterns (library_id);
 
 CREATE INDEX idx_webhook_log_type ON webhook_log (webhook_type);
 
-CREATE INDEX idx_webhook_log_created_at ON webhook_log (created_at);
-
 CREATE INDEX idx_error_log_error_id ON error_log (error_id);
 
 CREATE INDEX idx_error_log_level ON error_log (level);

@@ -21,9 +21,11 @@ import express from 'express';
 import pg from 'pg';
 import { jest } from '@jest/globals';
 import { errorHandler } from '../../middleware/errorHandler.mjs';
+import { ReconnectingPool, isLostConnection } from './helpers/reconnectingPool.mjs';
 import { readRuntime } from './runtime.mjs';
 
-const { Pool, types } = pg;
+const { types } = pg;
+const UNRELEASED_CONNECTIONS_MS = 30_000;
 
 types.setTypeParser(20, (val) => {
     if (val === null) return null;
@@ -84,14 +86,14 @@ async function dropSuiteDatabase() {
         return;
     }
 
-    await adminPool.query(`
-        SELECT pg_terminate_backend(pid)
-        FROM pg_stat_activity
-        WHERE datname = $1
-          AND pid <> pg_backend_pid()
-    `, [suiteDatabaseName]);
-
-    await adminPool.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(suiteDatabaseName)}`);
+    try {
+        // This also ends the connections that are still open.
+        await adminPool.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(suiteDatabaseName)} WITH (FORCE)`);
+    } catch (error) {
+        if (!isLostConnection(error)) throw error;
+        // The tests of this file are over, and the container is removed with everything in it after the last file.
+        process.stderr.write(`[integration-test] ${suiteDatabaseName} was not removed: ${error.message}\n`);
+    }
 }
 
 function getPool() {
@@ -220,7 +222,7 @@ beforeAll(async () => {
     isTearingDown = false;
     suiteDatabaseName = buildSuiteDatabaseName();
 
-    adminPool = new Pool({
+    adminPool = new ReconnectingPool({
         host: runtime.host,
         port: runtime.port,
         database: runtime.adminDatabase,
@@ -236,7 +238,7 @@ beforeAll(async () => {
         TEMPLATE ${quoteIdentifier(runtime.templateDatabase)}
     `);
 
-    pool = new Pool({
+    pool = new ReconnectingPool({
         host: runtime.host,
         port: runtime.port,
         database: suiteDatabaseName,
@@ -249,8 +251,9 @@ beforeAll(async () => {
 afterAll(async () => {
     isTearingDown = true;
 
+    let unreleased = 0;
     if (pool) {
-        await pool.end();
+        unreleased = await pool.endWithin(UNRELEASED_CONNECTIONS_MS);
         pool = null;
     }
 
@@ -262,6 +265,9 @@ afterAll(async () => {
             adminPool = null;
         }
         suiteDatabaseName = null;
+    }
+    if (unreleased > 0) {
+        throw new Error(`The tests of this file did not give back ${unreleased} database connection(s)`);
     }
 }, 120000);
 
