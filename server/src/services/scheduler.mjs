@@ -14,6 +14,7 @@ import { createLogger } from '../utils/logger.mjs';
 import { createSchedulerCronOptions } from './schedulerCronOptions.mjs';
 import { schedulerExecutionReceiptService } from './schedulerExecutionReceiptService.mjs';
 import { createSchedulerTaskExecutionRunner } from './schedulerTaskExecutionRunner.mjs';
+import { schedulerTaskRecovery } from './schedulerTaskRecovery.mjs';
 import {
     createSchedulerTaskAdmission,
     resolveSchedulerTaskAdmissionSlots,
@@ -110,6 +111,7 @@ class SchedulerService {
             admission: createSchedulerTaskAdmission({
                 slots: resolveSchedulerTaskAdmissionSlots(db.pool?.options?.max),
             }),
+            recovery: schedulerTaskRecovery,
         });
         queueService.setScheduler(this);
     }

@@ -8,6 +8,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 import Logs from '@/views/settings/Logs.vue'
 import api from '@/api'
 
@@ -401,8 +402,94 @@ describe('Filter by resolved status', () => {
   })
 })
 
-describe('Pagination', () => {
+describe('Status that a view starts with', () => {
+  const HANDOFF = { handoff: 'capability-metrics-persistence', reasonCode: 'ai_provider_capability_metrics_persistence_failed' }
+  const lastParams = () => api.getLogs.mock.calls.at(-1)[0]
+  const statusSelect = wrapper => wrapper.findAll('select')[1]
+  const click = async (wrapper, text) => {
+    await wrapper.findAll('button').find(button => button.text() === text).trigger('click')
+    await flushPromises()
+  }
+  let wrapper
+
+  async function open(query = {}) {
+    // Only this query is reactive, so that views left over from other tests do not react to it.
+    mockRoute.query = reactive({ tab: 'logs', ...query })
+    mockRouter.replace.mockImplementation(async () => {
+      delete mockRoute.query.handoff
+      delete mockRoute.query.reasonCode
+    })
+    wrapper = mount(Logs)
+    await flushPromises()
+  }
+
   beforeEach(() => {
+    vi.clearAllMocks()
+    api.getLogStats.mockResolvedValue(uniqueStats)
+    api.getLogs.mockResolvedValue({ logs: sampleLogs, pagination: defaultPagination })
+  })
+
+  afterEach(() => { wrapper.unmount() })
+
+  it('opens the plain list on unresolved logs', async () => {
+    await open()
+    expect(api.getLogs).toHaveBeenCalledTimes(1)
+    expect(lastParams().get('resolved')).toBe('false')
+    expect(statusSelect(wrapper).element.value).toBe('false')
+    expect(statusSelect(wrapper).findAll('option').map(option => option.text())).toEqual(['All Status', 'Unresolved', 'Resolved'])
+  })
+
+  it('shows every status in the handoff from AI Settings and returns to unresolved', async () => {
+    await open(HANDOFF)
+    expect(api.getLogs).toHaveBeenCalledTimes(1)
+    expect(lastParams().get('reasonCode')).toBe(HANDOFF.reasonCode)
+    expect(lastParams().get('resolved')).toBeNull()
+    expect(statusSelect(wrapper).element.value).toBe('')
+
+    await click(wrapper, 'Clear handoff filter')
+    expect(lastParams().get('reasonCode')).toBeNull()
+    expect(lastParams().get('resolved')).toBe('false')
+    expect(statusSelect(wrapper).element.value).toBe('false')
+  })
+
+  it('shows every status in the retry audit trail and returns to unresolved', async () => {
+    await open()
+    await click(wrapper, 'Retry Audit Trail')
+    expect(lastParams().get('audit')).toBe('classification_retry')
+    expect(lastParams().get('resolved')).toBeNull()
+
+    await click(wrapper, 'Retry Audit Trail')
+    expect(lastParams().get('audit')).toBeNull()
+    expect(lastParams().get('resolved')).toBe('false')
+  })
+
+  it.each([['the handoff', HANDOFF, 'Clear handoff filter'], ['the retry audit trail', {}, 'Retry Audit Trail']])(
+    'keeps a status picked by hand in %s until the view is cleared', async (_view, query, clear) => {
+      await open(query)
+      if (!query.handoff) await click(wrapper, 'Retry Audit Trail')
+      await statusSelect(wrapper).setValue('true')
+      await wrapper.findAll('select')[0].setValue('WARN')
+      await flushPromises()
+      expect(lastParams().get('resolved')).toBe('true')
+
+      await click(wrapper, clear)
+      expect(lastParams().get('resolved')).toBe('false')
+    })
+
+  it('leaves the status alone while one of the two views is still open', async () => {
+    await open(HANDOFF)
+    await statusSelect(wrapper).setValue('true')
+    await click(wrapper, 'Retry Audit Trail')
+    expect(lastParams().get('resolved')).toBe('true')
+    await click(wrapper, 'Clear handoff filter')
+    expect(lastParams().get('audit')).toBe('classification_retry')
+    expect(lastParams().get('resolved')).toBe('true')
+    await click(wrapper, 'Retry Audit Trail')
+    expect(lastParams().get('resolved')).toBe('false')
+  })
+})
+
+describe('Pagination', () => {  beforeEach(() => {
     vi.clearAllMocks()
     api.getLogStats.mockResolvedValue(uniqueStats)
     api.getLogs.mockResolvedValue({ logs: sampleLogs, pagination: multiPagePagination })
@@ -473,10 +560,23 @@ describe('Empty state', () => {
     api.getLogs.mockResolvedValue({ logs: [], pagination: defaultPagination })
   })
 
-  it('shows no logs found when logs array is empty', async () => {
+  it('says that only unresolved logs were looked for, and how to see the others', async () => {
     const wrapper = mount(Logs)
     await flushPromises()
+    expect(wrapper.text()).toContain('No unresolved logs found. Choose All Status to see resolved logs too.')
+
+    await wrapper.findAll('select')[1].setValue('')
+    await flushPromises()
     expect(wrapper.text()).toContain('No logs found')
+    expect(wrapper.text()).not.toContain('No unresolved logs found')
+  })
+
+  it('does not report an empty list when loading failed', async () => {
+    api.getLogs.mockRejectedValue(new Error('Network error'))
+    const wrapper = mount(Logs)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Failed to load logs')
+    expect(wrapper.text()).not.toContain('No unresolved logs found')
   })
 })
 
@@ -512,8 +612,49 @@ describe('viewDetails', () => {
   })
 })
 
-describe('resolveError', () => {
-  beforeEach(() => {
+describe('Details of a resolved log', () => {
+  const note = 'Closed automatically. Fixture note.'
+  async function openDetails(fields) {
+    vi.clearAllMocks()
+    api.getLogStats.mockResolvedValue(uniqueStats)
+    api.getLogs.mockResolvedValue({ logs: sampleLogs, pagination: defaultPagination })
+    api.getLogError.mockResolvedValue({ error_id: 'err-2', level: 'WARN', module: 'OtherModule', message: 'Warning issued',
+      created_at: '2026-05-12T20:14:52', resolved: true, resolved_at: null, resolution_notes: null, ...fields })
+    const wrapper = mount(Logs)
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === 'View').trigger('click')
+    await flushPromises()
+    return wrapper.find('.fixed').text()
+  }
+
+  it('shows when it was resolved and the note', async () => {
+    const text = await openDetails({ resolved_at: '2026-05-13T10:30:00', resolution_notes: note })
+    expect(text).toContain('Resolved on 05/13/2026, 10:30:00')
+    expect(text).toContain(note)
+    expect(text).not.toContain('Mark as Resolved')
+  })
+
+  it('shows the time alone when it was resolved by hand without a note', async () => {
+    const text = await openDetails({ resolved_at: '2026-05-13T10:30:00' })
+    expect(text).toContain('Resolved on 05/13/2026, 10:30:00')
+    expect(text).not.toContain('null')
+  })
+
+  it('invents no time when none was recorded', async () => {
+    const text = await openDetails({ resolution_notes: note })
+    expect(text).toContain('Resolved')
+    expect(text).not.toContain('Resolved on')
+    expect(text).toContain(note)
+  })
+
+  it('shows no resolution for an open log', async () => {
+    const text = await openDetails({ resolved: false })
+    expect(text).not.toContain('Status')
+    expect(text).toContain('Mark as Resolved')
+  })
+})
+
+describe('resolveError', () => {  beforeEach(() => {
     vi.clearAllMocks()
     api.getLogStats.mockResolvedValue(uniqueStats)
     api.getLogs.mockResolvedValue({ logs: sampleLogs, pagination: defaultPagination })

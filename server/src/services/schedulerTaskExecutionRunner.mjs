@@ -4,6 +4,7 @@ import { readRepresentativeRefreshTaskFailure } from './inventoryRepresentativeR
 import { readSourcePairTaskFailure } from './automaticSourcePairTaskFailure.mjs';
 import { classifyDatabaseFailureCause } from './databaseFailureCause.mjs';
 import { SCHEDULER_TASK_ADMISSION_REASON_IDS } from './schedulerTaskAdmission.mjs';
+import { scheduledTaskFailureMessage } from './schedulerTaskRecovery.mjs';
 import { runDatabaseOperation } from '../utils/databaseOperationContext.mjs';
 
 import {
@@ -49,13 +50,15 @@ function assertAdmission(admission) {
  * Coordinates in-process task execution and records only optional fixed
  * aggregates. Database advisory locks remain the cross-process boundary for
  * tasks that require ownership across replicas. An optional admission gate
- * bounds how many task bodies run at once in this process.
+ * bounds how many task bodies run at once in this process. An optional
+ * recovery observer closes old log entries of a task that works again.
  */
 export function createSchedulerTaskExecutionRunner({
     withSessionAdvisoryLock,
     logger,
     receiptRecorder = null,
     admission = null,
+    recovery = null,
 } = {}) {
     if (typeof withSessionAdvisoryLock !== 'function') {
         throw new TypeError('Scheduler task execution requires an advisory-lock runner.');
@@ -77,6 +80,16 @@ export function createSchedulerTaskExecutionRunner({
             outcomeId,
             durationMs,
         });
+    }
+
+    // Closing old log entries is optional: a task neither waits for it nor fails with it.
+    function observeRecovery(method, ...observation) {
+        try {
+            const pending = recovery?.[method]?.(...observation);
+            Promise.resolve(pending).catch(() => {}); // swallow-error: The log must not alter a task result.
+        } catch (_) {
+            // The log must not alter a task result.
+        }
     }
 
     function reportNotAdmitted(name, permit) {
@@ -101,6 +114,7 @@ export function createSchedulerTaskExecutionRunner({
         const startedAt = process.hrtime.bigint();
         if (!quiet) logger.info(`Starting scheduled task: ${name}`);
 
+        let report;
         try {
             if (lockKey !== null) {
                 const acquired = await withSessionAdvisoryLock(lockKey, handler);
@@ -110,15 +124,16 @@ export function createSchedulerTaskExecutionRunner({
                     return false;
                 }
             } else {
-                await handler();
+                report = await handler();
             }
             if (!quiet) logger.info(`Completed scheduled task: ${name}`);
-            record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.COMPLETED,
-                elapsedSchedulerMilliseconds(startedAt));
+            const elapsedMs = elapsedSchedulerMilliseconds(startedAt);
+            record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.COMPLETED, elapsedMs);
+            observeRecovery('completed', name, report, elapsedMs);
             return true;
         } catch (error) {
             // Fixed IDs only: no raw error text, and no logger call-site stack.
-            logger.error(`Failed scheduled task: ${name}`, {
+            logger.error(scheduledTaskFailureMessage(name), {
                 failureCauseId: classifyDatabaseFailureCause(error),
                 ...readTaskFailureCode(error),
                 ...readDescriptionRefreshTaskFailure(error), ...readRepresentativeRefreshTaskFailure(error),
@@ -126,6 +141,7 @@ export function createSchedulerTaskExecutionRunner({
             }, { persistStack: false });
             record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.FAILED,
                 elapsedSchedulerMilliseconds(startedAt));
+            observeRecovery('failed', name);
             return false;
         }
     }

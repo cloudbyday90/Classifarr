@@ -13,6 +13,7 @@ import { createLogger } from '../utils/logger.mjs';
 import {
   buildAiRuntimeDedupeKey,
 } from './aiEmbeddingProviderIntegrityService.mjs';
+import { errorLogRecovery } from './errorLogAutoClose.mjs';
 import {
   getConnectivityTimeoutMs,
   getProbeTimeoutMs,
@@ -22,10 +23,19 @@ import {
 } from './ollamaPreflightUtils.mjs';
 
 const logger = createLogger('OllamaService');
+const FAILED_CHECK = 'Scheduled Ollama preflight failed';
+const recoveryKey = ({ host, port, model }) => `ollama:${host}:${port}:${model}`;
+
+/** A failure of another host, port or model stays open: this check says nothing about it. */
+const recoveredCheck = target => ({
+  level: 'WARN', module: 'OllamaService', message: FAILED_CHECK, metadataFilter: target,
+  elapsedMs: 0, hold: 'when_frequent', kind: 'ollama_check_passed', proof: 'scheduled_check_passed',
+  note: 'Closed automatically. A later scheduled check reached the same Ollama host and model, so this problem has recovered. The original details are unchanged.',
+});
 
 export async function runScheduledPreflight(
   { enabled, baseIntervalMs, failureCount },
-  { getConfig, preflightConnection, scheduleNext },
+  { getConfig, preflightConnection, scheduleNext, recovery = errorLogRecovery },
   trigger = 'scheduled',
 ) {
   if (!enabled) {
@@ -111,7 +121,10 @@ export async function runScheduledPreflight(
         probeTimeoutMs,
       });
 
+      // The same values as in the warning below, so that a recovery finds it again.
+      const target = { host: preflightResult.host, port: preflightResult.port, model: config.model };
       if (preflightResult.success) {
+        void recovery.recovered(recoveryKey(target), [recoveredCheck(target)]);
         const recoveredFailures = failureCount;
         let newFailureCount = 0;
         let lastEmbeddingPreflight = null;
@@ -200,10 +213,9 @@ export async function runScheduledPreflight(
           nextScheduledAt: nextRun.nextScheduledAt,
         };
 
-        logger.warn('Scheduled Ollama preflight failed', {
-          host: preflightResult.host,
-          port: preflightResult.port,
-          model: config.model,
+        recovery.failed(recoveryKey(target));
+        logger.warn(FAILED_CHECK, {
+          ...target,
           error: preflightResult.error,
           errorCode: preflightResult.errorCode,
           failureType: preflightResult.failureType,

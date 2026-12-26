@@ -1,6 +1,7 @@
 # Comparison warning recovery
 
 Date: 2026-10-09. Scope: error-log lifecycle, not comparison admission or fitting.
+Two decisions below were replaced on 2026-12-26; see [the update](#update-2026-12-26-older-warnings-close-too).
 
 ## Evidence and contract
 
@@ -88,3 +89,38 @@ Official sources discovered through MCP and reviewed on 2026-10-09:
   conditional updates and `RETURNING` identify records actually changed.
 
 These sources inform the design; none mandates this application-specific policy.
+
+## Update 2026-12-26: older warnings close too
+
+A second closer now runs after this one. When a run of this process returns
+`ready` or `revalidated`, it closes every older open comparison warning (the
+retry message above), whoever wrote it and under whatever configuration or
+model. It is part of [closing recovered error log entries](error-log-auto-close-design.md).
+
+This replaces two decisions above:
+
+- "Records without an owned correlation are never inferred recovered from age or
+  a new process's success." They are now closed after a verified run.
+- The rejected option "Resolve every warning from the module". It is now used,
+  limited to this one message. The notice "Library comparison incident
+  persistence deferred" is about saving the ledger, so it stays open.
+
+Reason: the warning says that comparison is being retried and that ordinary
+retrieval keeps working. After a verified run comparison works again, so the
+warning no longer asks for anything. Most of these warnings are deferrals from
+before the model is inspected. They have no durable owner, and a restart left
+them open for good.
+
+Cost: a warning that was written under an earlier configuration or model closes
+as well, although that configuration was never verified again. The original
+details stay in the entry.
+
+The exact closer is unchanged and still runs first. It records
+`comparisonRecovery` on the entries it owns, and the second closer records
+`automaticRecovery` on the others. If the second closer was faster, for example
+when saving the ledger failed in between, a later exact resolution finds nothing
+to change and reports zero entries.
+
+The ownership review of the incident ledger says not to assign old warning
+ownership retrospectively. The second closer assigns no ownership and writes
+nothing to the ledger. It does close those old warnings.

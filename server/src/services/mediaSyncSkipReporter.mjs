@@ -1,4 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { errorLogCloser, errorLogRecovery } from './errorLogAutoClose.mjs';
 import { positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 
 const REASONS = ['invalid_source_identity', 'concurrent_source_change'];
@@ -6,6 +7,16 @@ const ISSUES = ['conflicting_provider_ids', 'invalid_provider_ids', 'invalid_med
 const WARN_AFTER = `state.summary IS DISTINCT FROM EXCLUDED.summary
   OR state.media_server_id<>EXCLUDED.media_server_id OR state.last_warned_at IS NULL
   OR state.last_warned_at<=statement_timestamp()-INTERVAL '1 day'`;
+
+const SKIPPED_ITEMS = 'Library sync skipped source items';
+const olderWarnings = libraryId => ({ level: 'WARN', module: 'mediaSync', message: SKIPPED_ITEMS,
+  metadataFilter: { libraryId }, elapsedMs: 0 });
+const replacedWarnings = libraryId => ({ ...olderWarnings(libraryId),
+  hold: 'always', kind: 'library_sync_replaced', proof: 'newer_warning',
+  note: 'Closed automatically. A newer warning reports the skipped items for this library and is still open. This does not mean the problem is fixed.' });
+const recoveredWarnings = libraryId => ({ ...olderWarnings(libraryId),
+  hold: 'never', kind: 'library_sync_clean', proof: 'full_sync_skipped_nothing',
+  note: 'Closed automatically. A later full sync of this library skipped no items, so this problem has recovered. The original details are unchanged.' });
 
 function counts(input, keys) {
   const result = {};
@@ -19,7 +30,7 @@ function counts(input, keys) {
 }
 
 /** Operational notification policy only; never changes source identity authority. */
-export function createMediaSyncSkipReporter({ query, logger }) {
+export function createMediaSyncSkipReporter({ query, logger, closer = errorLogCloser, recovery = errorLogRecovery }) {
   return Object.freeze({
     async report({ libraryId, mediaServerId, syncStatusId, incremental }, input) {
       if (![libraryId, mediaServerId, syncStatusId].every(positiveDatabaseInteger)) return;
@@ -50,14 +61,21 @@ export function createMediaSyncSkipReporter({ query, logger }) {
           RETURNING summary IS NOT NULL AND last_warning_sync_id=last_sync_id AS should_warn`,
         [libraryId, mediaServerId, incremental ? 'incremental' : 'full', syncStatusId, summary ? JSON.stringify(summary) : null]);
         notify = result.rows[0]?.should_warn === true;
+        // No row means that a newer sync already reported. An incremental sync does not see every item.
+        if (summary === null && !incremental && result.rows[0]) {
+          void recovery.recovered(`sync:${libraryId}`, [recoveredWarnings(libraryId)]);
+        }
       } catch { notify = Boolean(summary); fallback = true; }
       if (!notify) return;
       const data = { libraryId, mediaServerId, ...summary,
         recovery: 'Unresolved items remain excluded; scheduled syncs retry recovery when due.',
       };
       try {
-        await logger.warn('Library sync skipped source items', data, fallback
+        const errorId = await logger.warn(SKIPPED_ITEMS, data, fallback
           ? { dedupeKey: `sync-skips:${libraryId}:${JSON.stringify(summary)}`, dedupeWindowMs: 86400000 } : {});
+        if (!errorId) return;
+        recovery.failed(`sync:${libraryId}`);
+        closer.close(replacedWarnings(libraryId)).catch(() => {}); // swallow-error: The older warnings stay open until the next one.
       } catch { /* Logging must not turn a completed sync into a failed import. */ }
     },
   });

@@ -7,7 +7,9 @@ const summary = { skippedItemCount: 2, reasonCounts: { invalid_source_identity: 
 function setup() {
   const query = jest.fn().mockResolvedValue({ rows: [{ should_warn: true }] });
   const logger = { warn: jest.fn() };
-  return { query, logger, reporter: createMediaSyncSkipReporter({ query, logger }) };
+  const closer = { close: jest.fn(async () => 1) };
+  const recovery = { recovered: jest.fn(async () => {}), failed: jest.fn() };
+  return { query, logger, closer, recovery, reporter: createMediaSyncSkipReporter({ query, logger, closer, recovery }) };
 }
 
 test('projects fixed counts and owner without forwarding private fields or forum links', async () => {
@@ -47,4 +49,65 @@ test.each([undefined, {}, { ...summary, skippedItemCount: 3 }, { ...summary, ski
 test('invalid context cannot reach storage or logs', async () => {
   const test = setup(); await test.reporter.report({ ...context, libraryId: 'secret' }, summary);
   expect(test.query).not.toHaveBeenCalled();
+});
+
+const untouched = ({ closer, recovery }) => {
+  expect(closer.close).not.toHaveBeenCalled();
+  expect(recovery.failed).not.toHaveBeenCalled(); expect(recovery.recovered).not.toHaveBeenCalled();
+};
+const olderOfLibrary = { level: 'WARN', module: 'mediaSync', message: 'Library sync skipped source items',
+  metadataFilter: { libraryId: 10 }, elapsedMs: 0 };
+
+describe('closing earlier warnings of the same library', () => {
+  test.each([false, true])('a stored warning replaces the older ones and is not waited for (incremental=%s)', async incremental => {
+    const test = setup(); const order = [];
+    test.logger.warn.mockImplementation(async () => { order.push('written'); return 'error-id'; });
+    test.recovery.failed.mockImplementation(() => { order.push('failed'); });
+    test.closer.close.mockImplementation(() => { order.push('close'); return new Promise(() => {}); });
+    await test.reporter.report({ ...context, incremental }, summary);
+    expect(order).toEqual(['written', 'failed', 'close']);
+    expect(test.recovery.failed).toHaveBeenCalledWith('sync:10');
+    expect(test.closer.close.mock.calls).toEqual([[{ ...olderOfLibrary, hold: 'always', kind: 'library_sync_replaced',
+      proof: 'newer_warning', note: expect.stringContaining('This does not mean the problem is fixed.') }]]);
+    expect(test.recovery.recovered).not.toHaveBeenCalled();
+    // The filter must find what the warning stored.
+    expect(test.logger.warn.mock.calls[0][0]).toBe(olderOfLibrary.message);
+    expect(test.logger.warn.mock.calls[0][1]).toMatchObject(olderOfLibrary.metadataFilter);
+  });
+
+  test.each([null, undefined])('a warning that was not stored replaces nothing (%s)', async id => {
+    const test = setup(); test.logger.warn.mockResolvedValue(id);
+    await test.reporter.report(context, summary);
+    expect(test.logger.warn).toHaveBeenCalledTimes(1); untouched(test);
+  });
+
+  test('a repeated warning that is not written again leaves the open one alone', async () => {
+    const test = setup(); test.query.mockResolvedValue({ rows: [{ should_warn: false }] });
+    await test.reporter.report(context, summary); untouched(test);
+  });
+
+  test('a clean full sync proves the recovery and is not held up by it', async () => {
+    const test = setup(); test.query.mockResolvedValue({ rows: [{ should_warn: false }] });
+    test.recovery.recovered.mockReturnValue(new Promise(() => {}));
+    await test.reporter.report(context, null);
+    expect(test.recovery.recovered.mock.calls).toEqual([['sync:10', [{ ...olderOfLibrary, hold: 'never',
+      kind: 'library_sync_clean', proof: 'full_sync_skipped_nothing', note: expect.stringContaining('has recovered') }]]]);
+    expect(test.closer.close).not.toHaveBeenCalled(); expect(test.recovery.failed).not.toHaveBeenCalled();
+  });
+
+  test('a clean incremental sync, an older sync and an unsaved state prove nothing', async () => {
+    const incremental = setup(); incremental.query.mockResolvedValue({ rows: [{ should_warn: false }] });
+    await incremental.reporter.report({ ...context, incremental: true }, null); untouched(incremental);
+    const older = setup(); older.query.mockResolvedValue({ rows: [] });
+    await older.reporter.report(context, null); untouched(older);
+    const unsaved = setup(); unsaved.query.mockRejectedValue(new Error('unavailable'));
+    await unsaved.reporter.report(context, null); untouched(unsaved);
+  });
+
+  test('a failed close changes nothing for the sync', async () => {
+    const test = setup(); test.logger.warn.mockResolvedValue('error-id');
+    test.closer.close.mockRejectedValue(new Error('unavailable'));
+    await expect(test.reporter.report(context, summary)).resolves.toBeUndefined();
+    expect(test.logger.warn).toHaveBeenCalledTimes(1);
+  });
 });

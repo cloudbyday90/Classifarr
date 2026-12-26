@@ -133,6 +133,17 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - **Discord says "Automatically routed" only for titles that were placed** — High confidence alone now asks
   you to confirm. "Looks right" also works for titles that were already sent to Radarr or Sonarr, and does
   not send them again.
+- **Recovered problems close in the logs** — An entry in Settings → Logs now closes by itself when a later run
+  proves that its problem is over. This covers the background tasks that analyse your libraries, library
+  comparison, items skipped by a library sync, and scheduled Ollama checks. A note in the entry says why it
+  closed, and its details stay. All other entries stay open until you resolve them.
+  - Entries that were open before the update close after the next successful run.
+  - Of the repeated warnings about items that a library sync skipped, only the newest stays open for each library.
+    It closes after a full sync that skips nothing.
+  - If a background task or an Ollama check failed three or more times within a day, its newest entry stays open
+    until the failures become rarer.
+- **Logs opens on Unresolved** — Choose **All Status** to see resolved entries too. The details of a resolved entry
+  show when it was resolved, and the note.
 - **Genres and age ratings are compared by meaning** — Policies work with genre names and ratings from
   other countries and languages. A genre rule that cannot be checked counts as neutral, and Classifarr
   asks you instead of placing the title automatically when a library was only considered because of it.

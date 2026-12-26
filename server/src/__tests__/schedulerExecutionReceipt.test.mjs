@@ -500,6 +500,80 @@ describe('scheduler task execution runner failure log', () => {
     });
 });
 
+describe('scheduler task execution runner recovery', () => {
+    function setup(recovery = { completed: jest.fn(async () => {}), failed: jest.fn() }) {
+        const logger = { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() };
+        const receiptRecorder = { record: jest.fn() };
+        const create = options => createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(),
+            logger, receiptRecorder, recovery, ...options });
+        return { create, logger, receiptRecorder, recovery };
+    }
+    const untouched = recovery => {
+        expect(recovery.completed).not.toHaveBeenCalled();
+        expect(recovery.failed).not.toHaveBeenCalled();
+    };
+
+    test('passes on the report and how long ago the run started, after the receipt', async () => {
+        const { create, recovery, receiptRecorder } = setup();
+        const report = { status: 'evaluated' };
+        const handler = () => new Promise(resolve => { setTimeout(() => resolve(report), 60); });
+        await expect(create().run({ name: 'evidence-gap-audit', handler })).resolves.toBe(true);
+        expect(recovery.completed.mock.calls).toEqual([['evidence-gap-audit', report, expect.any(Number)]]);
+        const [[, passedReport, elapsedMs]] = recovery.completed.mock.calls;
+        expect(passedReport).toBe(report);
+        expect(elapsedMs).toBeGreaterThan(50);
+        expect(receiptRecorder.record.mock.calls).toEqual([[{ taskName: 'evidence-gap-audit', outcomeId: 'completed', durationMs: elapsedMs }]]);
+        expect(receiptRecorder.record.mock.invocationCallOrder[0]).toBeLessThan(recovery.completed.mock.invocationCallOrder[0]);
+        expect(recovery.failed).not.toHaveBeenCalled();
+    });
+
+    test('a failed task is reported as failed only', async () => {
+        const { create, recovery } = setup();
+        await expect(create().run({ name: 'evidence-gap-audit', handler: () => { throw new Error('boom'); } })).resolves.toBe(false);
+        expect(recovery.failed.mock.calls).toEqual([['evidence-gap-audit']]);
+        expect(recovery.completed).not.toHaveBeenCalled();
+    });
+
+    test('a task under a lock passes no report, because the lock does not return it', async () => {
+        const { create, recovery } = setup();
+        const runner = create({ withSessionAdvisoryLock: async (_key, handler) => { await handler(); return true; } });
+        await runner.run({ name: 'library-sync', lockKey: 8, handler: async () => ({ status: 'up_to_date' }) });
+        expect(recovery.completed.mock.calls).toEqual([['library-sync', undefined, expect.any(Number)]]);
+    });
+
+    test('a task that did not run is neither', async () => {
+        const held = setup();
+        await held.create({ withSessionAdvisoryLock: jest.fn().mockResolvedValue(false) })
+            .run({ name: 'library-sync', lockKey: 8, handler: jest.fn() });
+        untouched(held.recovery);
+
+        const refused = setup();
+        await refused.create({ admission: { acquire: async () => ({ admitted: false, reasonId: 'scheduler_admission_stopped' }),
+            reset: jest.fn(), snapshot: () => ({ slots: 1 }) } }).run({ name: 'evidence-gap-audit', handler: jest.fn() });
+        untouched(refused.recovery);
+
+        const overlapping = setup(); const runner = overlapping.create(); let finish;
+        const first = runner.run({ name: 'evidence-gap-audit', handler: () => new Promise(resolve => { finish = resolve; }) });
+        await new Promise(resolve => { setImmediate(resolve); });
+        await expect(runner.run({ name: 'evidence-gap-audit', handler: jest.fn() })).resolves.toBe(false);
+        untouched(overlapping.recovery);
+        finish(); await first;
+    });
+
+    test.each([
+        ['throws', () => { throw new Error('recovery broke'); }],
+        ['rejects', () => Promise.reject(new Error('recovery broke'))],
+        ['never settles', () => new Promise(() => {})],
+    ])('a recovery that %s changes neither result, receipt nor log', async (_label, broken) => {
+        const { create, logger, receiptRecorder } = setup({ completed: jest.fn(broken), failed: jest.fn(broken) });
+        const runner = create();
+        await expect(runner.run({ name: 'evidence-gap-audit', handler: async () => ({ status: 'evaluated' }) })).resolves.toBe(true);
+        expect(logger.error).not.toHaveBeenCalled(); expect(logger.warn).not.toHaveBeenCalled();
+        await expect(runner.run({ name: 'evidence-gap-audit', handler: () => { throw new Error('boom'); } })).resolves.toBe(false);
+        expect(logger.error).toHaveBeenCalledTimes(1);
+        expect(receiptRecorder.record.mock.calls.map(([observation]) => observation.outcomeId)).toEqual(['completed', 'failed']);
+    });
+});
 describe('scheduler cron options', () => {
     test('enforces no-overlap while preserving supported node-cron options', () => {
         expect(createSchedulerCronOptions({ name: 'cleanup', unref: true })).toEqual({

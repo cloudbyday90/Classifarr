@@ -56,7 +56,7 @@ const CAUSE_BY_CODE = new Map([
   ...['08000', '08001', '08003', '08004', '08006', '08007', '08P01',
     'ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH',
     'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN']
-    .map(code => [code, CAUSE.DATABASE_CONNECTION]),
+    .map(code => /** @type {const} */ ([code, CAUSE.DATABASE_CONNECTION])),
 ]);
 
 // Codeless messages, compared for exact equality only and never emitted. The

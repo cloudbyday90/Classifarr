@@ -71,7 +71,7 @@
             Capability telemetry persistence warnings
           </h3>
           <p class="mt-1 text-sm text-gray-300">
-            This protected view is pre-filtered from AI Settings. Clear the filter to return to all Error Logs.
+            This protected view is pre-filtered from AI Settings. Clear the filter to return to unresolved Error Logs.
           </p>
         </div>
         <button
@@ -293,10 +293,10 @@
 
     <!-- No Logs -->
     <div
-      v-if="!loading && logs.length === 0"
+      v-if="!loading && !error && logs.length === 0"
       class="text-center py-8 text-gray-400"
     >
-      No logs found
+      {{ emptyText }}
     </div>
 
     <!-- Pagination -->
@@ -410,6 +410,22 @@
               </div>
             </div>
 
+            <!-- Resolution -->
+            <div v-if="selectedLog.resolved">
+              <div class="text-sm text-gray-400 mb-2">
+                Status
+              </div>
+              <div class="bg-gray-900 p-3 rounded-sm space-y-2">
+                <p>{{ resolvedText }}</p>
+                <p
+                  v-if="selectedLog.resolution_notes"
+                  class="text-sm whitespace-pre-line break-words"
+                >
+                  {{ selectedLog.resolution_notes }}
+                </p>
+              </div>
+            </div>
+
             <MediaSyncRemediation
               v-if="selectedLog.remediation"
               :key="selectedLog.error_id"
@@ -481,7 +497,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../../api'
 import MediaSyncRemediation from '@/components/settings/MediaSyncRemediation.vue'
@@ -511,10 +527,11 @@ const route = useRoute()
 const router = useRouter()
 let isMounted = false
 
+const UNRESOLVED = 'false'
 const filters = ref({
   level: '',
   module: '',
-  resolved: '',
+  resolved: UNRESOLVED,
   retryAudit: false,
   reasonCode: '',
 })
@@ -524,6 +541,15 @@ const pagination = ref({
   limit: 50,
   total: 0,
   totalPages: 0
+})
+
+const emptyText = computed(() => filters.value.resolved === UNRESOLVED
+  ? 'No unresolved logs found. Choose All Status to see resolved logs too.'
+  : 'No logs found')
+
+const resolvedText = computed(() => {
+  const time = selectedLog.value?.resolved_at ? formatDate(selectedLog.value.resolved_at) : ''
+  return time ? `Resolved on ${time}` : 'Resolved'
 })
 
 onMounted(() => {
@@ -538,12 +564,21 @@ watch(
     const handoffReasonCode = resolveCapabilityMetricsErrorLogHandoffReasonCode(route.query)
     if (filters.value.reasonCode === handoffReasonCode) return
 
-    filters.value.reasonCode = handoffReasonCode || ''
+    switchView({ reasonCode: handoffReasonCode || '' })
     pagination.value.page = 1
     if (isMounted) loadLogs()
   },
   { immediate: true },
 )
+
+// A pre-filtered view answers a question about past events, so it starts with resolved logs included.
+// The plain list starts with what still needs attention. In between, the operator's own choice stands.
+function switchView(changes) {
+  const isPreFiltered = () => Boolean(filters.value.reasonCode || filters.value.retryAudit)
+  const before = isPreFiltered()
+  Object.assign(filters.value, changes)
+  if (isPreFiltered() !== before) filters.value.resolved = before ? UNRESOLVED : ''
+}
 
 async function loadStats() {
   try {
@@ -595,7 +630,7 @@ function resetAndLoadLogs() {
 }
 
 function toggleRetryAuditFilter() {
-  filters.value.retryAudit = !filters.value.retryAudit
+  switchView({ retryAudit: !filters.value.retryAudit })
   if (filters.value.retryAudit && !filters.value.module) {
     filters.value.module = 'ClassificationRetryService'
   }
