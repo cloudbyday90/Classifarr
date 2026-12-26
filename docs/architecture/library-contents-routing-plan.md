@@ -29,7 +29,7 @@ metadata language, country, media server and AI provider must never be assumed.
 | 5 | A declared rule and the contents disagree | Ask. |
 | 6 | Libraries that content cannot tell apart | Never place automatically between them. Use the request's quality flag, or a tie rule the operator sets. |
 | 7 | Favouring larger libraries | No. A preference learned from the operator's own answers is measured only. |
-| 8 | Repeated answers | After five agreeing answers on different titles, suggest a rule for approval. Discord answers count only from linked operator accounts. |
+| 8 | Repeated answers | After five agreeing answers on different titles, suggest a rule for approval. Discord answers count only from linked operator accounts. Not built for now, see "Settled after stage 4". |
 | 9 | Automatic placements as examples | Only once marked right, or after 14 days without a correction. |
 | 10 | Unanswered questions | Keep waiting, with a daily reminder. Never place on a timeout. |
 | 11 | Matching evidence | TMDB genre IDs, regional age ratings, language, decade and content categories. Operator-defined categories are deferred. |
@@ -99,7 +99,7 @@ are supporting evidence, not acceptance criteria.
    in its last 20 placements; reminders.
 4. **The switch for automatic placement,** then removal of the older logic.
 5. **Suggested rules** from repeated answers, with Discord users linked to operator
-   accounts.
+   accounts. Not built for now, see "Settled after stage 4".
 
 Found while building stage 1, to settle in stage 3: a library whose own hard limit
 cannot be checked for a title (no readable rating, for example) stops being a
@@ -157,6 +157,23 @@ These follow from earlier decisions:
 
 A version without stage 4 does not start on a database that has its migrations. Going back
 means restoring the backup made before the update; the release notes say so.
+
+Settled after stage 4, with the owner on 2026-12-26: stage 5 is not built for now.
+
+- **What a suggestion could do.** The only operator rule that places a title is the rule
+  for two libraries whose contents cannot be told apart, such as a standard and a 4K
+  library. A suggestion would therefore appear about once for each such pair, and never on
+  an installation whose libraries all differ. On the installation that was checked, every
+  pair can be told apart.
+- **What exists already.** The question about two such libraries links to their rule, so an
+  administrator can set it at the first question instead of after five answers.
+- **Linking Discord users** would only decide which answers count towards a suggestion. It
+  waits with the suggestions. Discord answers keep working as they do now.
+- **Rules for libraries that differ,** by a fact of the title, were considered. They would
+  need a new kind of rule that may place a title on a weak contents match.
+- **When to look again.** After placement from contents has been on for a few weeks on a real
+  installation. History keeps the two libraries, the reason for the question and the
+  library that the operator chose, so it can show which questions repeat.
 
 Left for stage 4 after stage 3:
 
