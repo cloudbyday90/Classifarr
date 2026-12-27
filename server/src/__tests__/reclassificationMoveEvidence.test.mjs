@@ -60,7 +60,8 @@ test.each([['/media/item', '/media/item'], ['/media/item', '/media/item/child'],
 });
 test('TV identity uses metadata TVDB and never falls back to TMDB; music is excluded', () => {
   expect(moveProviderIdentity({ media_type: 'tv', tmdb_id: 22, metadata: { tvdb_id: 44 } })).toBe(44);
-  expect(() => moveProviderIdentity({ media_type: 'tv', tmdb_id: 22 })).toThrow('TVDB');
+  expect(moveProviderIdentity({ media_type: 'tv', tmdb_id: 22 })).toBeNull();
+  expect(() => moveProviderIdentity({ media_type: 'movie' })).toThrow('A valid TMDB movie ID');
   expect(() => moveProviderIdentity({ media_type: 'tv', metadata: { tvdb_id: 44, tvdbId: 55 } })).toThrow('conflict');
   expect(() => moveProviderIdentity({ media_type: 'music', tmdb_id: 22 })).toThrow();
 });

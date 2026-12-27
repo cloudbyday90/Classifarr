@@ -395,8 +395,8 @@ describe('processVerification', () => {
     });
 
     test.each([
-        ['has an unfinished move', { ...sentTitle }, { unfinishedMove: true }, 'still being finished'],
-        ['was not sent and has an unfinished move', { ...completedClassification }, { unfinishedMove: true }, 'still being finished'],
+        ['has an unfinished move', { ...sentTitle }, { unfinishedMove: true }, 'A move of this title is not finished.'],
+        ['was not sent and has an unfinished move', { ...completedClassification }, { unfinishedMove: true }, 'A move of this title is not finished.'],
         ['was moved under another request', { ...sentTitle }, { state: 'corrected' }, 'moved to another library'],
     ])('a title that %s is not marked right', async (_name, title, found, message) => {
         saveTitle(title, found);

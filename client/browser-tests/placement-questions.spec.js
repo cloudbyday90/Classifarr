@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { REASON_EXAMPLES, WAITING, contentsRecord, waitingTitle } from '../src/__tests__/fixtures/placementQuestion.js'
 import { pauseList, pausedLibrary, placedTitle, placementList } from '../src/__tests__/fixtures/automaticPlacements.js'
+import { moveList, unfinishedMove } from '../src/__tests__/fixtures/unfinishedMoves.js'
 
 const WIDE = { width: 1280, height: 1100 }, NARROW = { width: 390, height: 844 }
 /** High enough to have the whole part of a page in one picture. */
@@ -23,7 +24,7 @@ async function answerRequests(page, answers) {
   const seen = { writes: [], errors: [] }
   page.on('pageerror', error => seen.errors.push(error.message))
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
-    const request = route.request(), url = new globalThis.URL(request.url()), path = url.pathname
+    const request = route.request(), path = new globalThis.URL(request.url()).pathname
     let data = {}, status = 200
     if (path === '/api/setup/status') data = { setupRequired: false }
     if (['/api/auth/me', '/api/user/me', '/api/user/profile'].includes(path)) data = { id: 1, role: answers.role ?? 'admin', username: 'operator' }
@@ -33,10 +34,7 @@ async function answerRequests(page, answers) {
     if (['/api/notifications/active', '/api/classification/progress', '/api/queue/pending', '/api/queue/failed'].includes(path)) data = []
     if (path === '/api/queue/live-stats') data = { queue: { pending: 0 }, health: { ai: false, worker: true } }
     if (path === '/api/libraries') data = answers.libraries ?? [...shelves, TV_SHELF]
-    if (path === '/api/classification/history') {
-      seen.history = url.searchParams.get('search')
-      data = { data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } }
-    }
+    if (path === '/api/classification/moves/unfinished') data = moveList(answers.moves ?? [])
     // The other panels of these pages have their own tests. Here they get no answer that they would show.
     if (/^\/api\/(libraries|stats|media-server)\/./.test(path) || path.includes('native-intent-reconciliation') || path.includes('held-out-semantic')) status = 403
     if (path === '/api/libraries/tie-rules' && (answers.role ?? 'admin') === 'admin') { status = 200; data = { pairs: [] } }
@@ -165,6 +163,7 @@ test('Placed automatically: marking right, moving, and what happens when a move 
     placedTitle(5, { state: 'aged', days_left: null }), placedTitle(4, { move: 'in_progress' }), placedTitle(3, { move: 'needs_attention', title: 'Invented & title? 3 100%' }),
     placedTitle(2, { move: 'stopped' })],
     pauses: [pausedLibrary(2, LONG_NAME)],
+    moves: [unfinishedMove(3), unfinishedMove(2, { reason_code: 'move_classification_changed' })],
   }
   const seen = await answerRequests(page, answers)
   await page.setViewportSize(WIDE)
@@ -223,9 +222,14 @@ test('Placed automatically: marking right, moving, and what happens when a move 
   await expect(panel).not.toContainText('is paused')
   expect(seen).toMatchObject({ writes: [{ path: '/api/libraries/2/placement-pause/resume' }], errors: [] })
 
-  await panel.getByRole('link', { name: 'See what to do in History' }).click()
-  await expect(page.getByPlaceholder('Search title...')).toHaveValue('Invented & title? 3 100%')
-  await expect.poll(() => seen.history).toBe('Invented & title? 3 100%')
+  await expect(row('Invented & title? 3 100%').getByRole('link')).toHaveText('See Unfinished moves')
+  await row('Invented title 2').getByRole('link', { name: 'See Unfinished moves' }).focus()
+  await page.keyboard.press('Enter')
+  const unfinished = page.getByRole('region', { name: 'Unfinished moves', exact: true })
+  await expect(unfinished.getByRole('heading', { name: 'Unfinished moves', exact: true })).toBeInViewport()
+  // The keyboard goes on there.
+  await page.keyboard.press('Tab')
+  await expect(unfinished.getByRole('button', { name: 'Check again: Invented title 3' })).toBeFocused()
   expect(seen.errors).toEqual([])
 })
 

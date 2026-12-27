@@ -122,7 +122,7 @@ function findSimilar(title, held) {
     .slice(0, SIMILAR_TITLES);
 }
 
-/** As the enrichment leaves it. A TV title now and then has no TVDB ID, so it could not be moved later. */
+/** As the enrichment leaves it. A TV title now and then has no TVDB ID, so it is asked about. */
 const describeRequest = title => ({ title: `Invented ${title.key}`, overview: describeTitle(title), ...toRequestMetadata(title),
   request: { quality: 'unknown' }, tvdb_id: title.mediaType === 'tv' && title.tmdbId % 10 !== 0 ? 50_000 + title.tmdbId : null });
 

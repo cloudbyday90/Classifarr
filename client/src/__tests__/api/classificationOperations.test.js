@@ -37,6 +37,9 @@ import {
   moveToLibrary,
   getAutomaticPlacements,
   markPlacementRight,
+  getUnfinishedMoves,
+  checkMoveAgain,
+  giveUpMove,
   getStats,
   getClassificationProfile,
   getClassificationHistoryItem,
@@ -77,6 +80,17 @@ describe('classificationOperations', () => {
     await markPlacementRight('9223372036854775807')
     expect(mockPost).toHaveBeenCalledWith('/classification/automatic-placements/9223372036854775807/right')
     await expect(markPlacementRight('../1')).rejects.toThrow('Invalid classification id')
+  })
+
+  it('reads unfinished moves, and checks one or gives it up once, whatever the answer is', async () => {
+    mockGetDataRequest.mockResolvedValueOnce({ items: [] })
+    await getUnfinishedMoves()
+    expect(mockGetDataRequest).toHaveBeenCalledExactlyOnceWith('/classification/moves/unfinished')
+    await checkMoveAgain('../1')
+    await giveUpMove('00000000-0000-4000-8000-000000000001')
+    expect(mockPost.mock.calls).toEqual([
+      ['/classification/moves/..%2F1/check', {}, { skipAutomaticRetry: true }],
+      ['/classification/moves/00000000-0000-4000-8000-000000000001/give-up', {}, { skipAutomaticRetry: true }]])
   })
 
   it('classify calls POST /classification/classify with data', async () => {

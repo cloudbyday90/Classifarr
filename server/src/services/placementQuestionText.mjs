@@ -189,7 +189,7 @@ export function describeQuestionReason(found, { title, nameOf, missing = [] }) {
       return say(`Classifarr has a best guess for ${item}, but is not sure enough to place it alone.`, {
         [SHORTFALL_IDS.NOT_TESTED]: 'It has not finished testing itself on your libraries.',
         [SHORTFALL_IDS.NOT_RELIABLE]: 'It has not been reliable enough for this library in its own test.',
-        [SHORTFALL_IDS.NO_TVDB_ID]: 'This title has no TVDB ID, so it could not be moved afterwards.',
+        [SHORTFALL_IDS.NO_TVDB_ID]: 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.',
         [SHORTFALL_IDS.RULE_NOT_CHECKED]: `A rule of ${nameLibrary(found.libraryId ?? null)} could not be checked for this title.`,
       }[found.shortfall]);
     case reasons.LIBRARY_PAUSED:

@@ -259,7 +259,7 @@ test('"Looks right" in Discord marks a sent title once and never asks to send it
   await db.query('UPDATE classification_history SET discord_message_id = $2 WHERE id = $1', [moving, messageId]);
   await db.query('UPDATE discord_notification_deliveries SET classification_id = $1 WHERE classification_id = $2', [moving, sent]);
   await history.startMove(moving, second);
-  expect((await press(moving)).message).toBe('A move of this title is still being finished.');
+  expect((await press(moving)).message).toBe('A move of this title is not finished. Finish it or give it up in Command Center under Unfinished moves.');
   expect((await readRow(moving)).status).toBe('routed');
 });
 

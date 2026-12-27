@@ -226,6 +226,29 @@ describe('Modal.vue', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
   })
 
+  it('starts at the control its caller names, and at the title when that cannot be used', async () => {
+    const initialFocusTarget = () => [...document.querySelectorAll('dialog button')].at(-1)
+    const wrapper = buildModal({ initialFocusTarget })
+    await nextTick()
+    expect(document.activeElement.textContent).toBe('Continue setup')
+    wrapper.unmount()
+    buildModal({ initialFocusTarget: () => null })
+    await nextTick()
+    expect(document.activeElement).toBe(document.querySelector('dialog h3'))
+  })
+
+  it('works the same as an alert dialog', async () => {
+    const wrapper = buildModal({ role: 'alertdialog' })
+    await nextTick()
+    const dialog = document.querySelector('[role="alertdialog"]')
+    const buttons = [...dialog.querySelectorAll('button')]
+    buttons.at(-1).focus()
+    dispatchKeydown(buttons.at(-1), 'Tab')
+    expect(document.activeElement).toBe(buttons[0])
+    dispatchKeydown(buttons[0], 'Escape')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+  })
+
   it('returns focus to its invoking control after a normal close', async () => {
     const opener = document.createElement('button')
     opener.textContent = 'Open recovery workflow'

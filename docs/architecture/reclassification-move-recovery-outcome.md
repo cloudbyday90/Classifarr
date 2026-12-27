@@ -40,6 +40,11 @@ no longer count as successful moves. Cross-instance transfers are rejected.
 The Plex scan query now uses the actual `media_server` table. Scan failure is
 reported separately and does not undo or duplicate a completed correction.
 
+Update 2026-12-27: a show no longer needs a saved TVDB ID. A missing one is looked up
+at TMDB, and the show is moved only when Sonarr reports the same TMDB ID for it. A
+TMDB ID is still never used as a TVDB ID. See
+[the design](reclassification-move-give-up-design.md#shows-without-a-saved-tvdb-id).
+
 Completed journals expire after 30 days, at most 100 per tick. Unresolved journals
 are operational reservations, not disposable logs; they survive history/library
 cleanup and are capped at 1,000. Credentials and full metadata are never stored

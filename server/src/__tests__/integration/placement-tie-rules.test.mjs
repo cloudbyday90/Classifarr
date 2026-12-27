@@ -391,7 +391,7 @@ describe('two libraries for series', () => {
     await store(known, movies);
     for (const title of [fresh, known]) {
       const { id, status, pending_reason: pendingReason } = await request(title, '4k');
-      expect({ status, pendingReason }).toEqual({ status: 'awaiting_decision', pendingReason: 'This title has no TVDB ID, so it could not be moved afterwards.' });
+      expect({ status, pendingReason }).toEqual({ status: 'awaiting_decision', pendingReason: 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.' });
       expect(suggestionOf(await itemOf(id))).toEqual([movies4k, 'library_tie_rule']);
       expect(sentTo()).toEqual([]);
     }

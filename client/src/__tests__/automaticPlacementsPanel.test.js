@@ -15,7 +15,7 @@ vi.mock('@/stores/toast', () => ({ useToast: () => toast }))
 let wrapper
 async function open(items = [placedTitle(1)], change, libraries = SHELVES) {
   if (items) api.getAutomaticPlacements.mockResolvedValue(placementList(items, change))
-  wrapper = mount(AutomaticPlacementsPanel, { props: { libraries }, attachTo: document.body, global: { stubs: { RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } })
+  wrapper = mount(AutomaticPlacementsPanel, { props: { libraries }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -78,12 +78,11 @@ describe('the list of what was placed automatically', () => {
     expect(rows()[0].find('h3').text()).toMatch(/Fixture Attic \(#1\)$/)
   })
 
-  it('opens History with the title whose move needs attention', async () => {
-    await open([placedTitle(1, { move: 'needs_attention', title: 'Invented & title? 3' })])
-    const link = rows()[0].find('a')
-    expect(link.text()).toBe('See what to do in History')
-    expect(JSON.parse(link.attributes('data-to'))).toEqual({ path: '/history', query: { search: 'Invented & title? 3' } })
-  })
+  it.each([['needs_attention', true], ['stopped', true], ['in_progress', false], ['none', false]])(
+    'shows the way to the unfinished moves when something can be done there: %s', async (move, isShown) => {
+      await open([placedTitle(1, { move })])
+      expect(rows()[0].findAll('a').map(link => [link.text(), link.attributes('href')])).toEqual(isShown ? [['See Unfinished moves', '#unfinished-moves']] : [])
+    })
 
   it('says when there is nothing', async () => {
     await open([])

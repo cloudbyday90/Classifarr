@@ -57,7 +57,7 @@ describe('with one library for each kind of title', () => {
     await turnOn(libraryIds);
     const { classification_id: id } = await classify(series[0]);
     expect(sentTo()).toEqual([]);
-    expect(await rowOf(id)).toMatchObject({ status: 'awaiting_decision', library_id: null, pending_reason: 'This title has no TVDB ID, so it could not be moved afterwards.' });
+    expect(await rowOf(id)).toMatchObject({ status: 'awaiting_decision', library_id: null, pending_reason: 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.' });
     const { policy_question_answer: answer, policy_question_reason: reason } = await itemOf(id);
     expect(answer.candidate_destinations.map(destination => destination.library_id)).toEqual([libraryIds[1]]);
     expect(reason).toMatchObject({ reason: 'not_strong_enough', detail: expect.stringContaining('TVDB') });

@@ -366,8 +366,8 @@ describe('"Wrong library" in Discord', () => {
 });
 
 describe('a decision while a move of the title is unfinished', () => {
-  const inProgress = { error: 'A move of this title is still being finished.', code: 'move_in_progress',
-    message: 'A move of this title is still being finished.', record_only: false };
+  const inProgress = { error: 'A move of this title is not finished. Finish it or give it up in Command Center under Unfinished moves.', code: 'move_in_progress',
+    message: 'A move of this title is not finished. Finish it or give it up in Command Center under Unfinished moves.', record_only: false };
   const planFor = row => adapter.prepare(row, target().id);
 
 

@@ -179,7 +179,7 @@ describe('a rule for two libraries that hold the same', () => {
     test('a series without a TVDB ID', async () => {
       const found = await decide(await openTitle({ mediaType: 'tv' }));
       expect(summarize(found)).toBe('ask');
-      expect(explain(found).reason).toMatchObject({ reason: 'not_strong_enough', detail: 'This title has no TVDB ID, so it could not be moved afterwards.' });
+      expect(explain(found).reason).toMatchObject({ reason: 'not_strong_enough', detail: 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.' });
       expect(suggested(explain(found))).toEqual([2, 'library_tie_rule']);
       expect(summarize(await decide(await openTitle({ mediaType: 'tv', tvdbId: 4711 })))).toBe('place in Movies 4K, library_tie_rule');
     });
@@ -310,7 +310,7 @@ describe('a request for 4K of a title that is known', () => {
     const found = await decide(known('existing_media', 1, { mediaType: 'tv' }));
     expect(found.route).toEqual({ shouldRoute: false, reason: 'not_final' });
     const shown = explain(found, { contents: null, learned: null });
-    expect(shown.reason).toMatchObject({ reason: 'not_strong_enough', detail: 'This title has no TVDB ID, so it could not be moved afterwards.' });
+    expect(shown.reason).toMatchObject({ reason: 'not_strong_enough', detail: 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.' });
     expect(suggested(shown)).toEqual([2, 'library_tie_rule']);
   });
 

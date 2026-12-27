@@ -1,8 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { jest, beforeEach, test, expect } from '@jest/globals';
+import { jest, beforeEach, describe, test, expect } from '@jest/globals';
 import { createReclassificationMoveAdapter } from '../services/reclassificationMoves.mjs';
 
-let adapter, row, database, mappings, files, remote, service, prepareEvidence, verifyEvidence, fingerprint;
+let adapter, row, database, mappings, files, remote, service, tmdb, prepareEvidence, verifyEvidence, fingerprint;
 beforeEach(() => {
   row = { id: 1, library_id: 10, media_type: 'movie', tmdb_id: 123, title: 'Synthetic' };
   remote = { id: 2, tmdbId: 123, tvdbId: 456, path: '/old/item', qualityProfileId: 1 };
@@ -16,15 +16,17 @@ beforeEach(() => {
     updateMoviePath: jest.fn(async (_url, _key, _id, next) => { remote.path = next; }),
     updateSeriesPath: jest.fn(async (_url, _key, _id, next) => { remote.path = next; }),
     validatePathInRootFolder: jest.fn().mockResolvedValue({ isValid: true }) };
+  tmdb = { getExternalIds: jest.fn(async id => ({ id, tvdb_id: 456 })) };
   prepareEvidence = jest.fn().mockResolvedValue('digest'); verifyEvidence = jest.fn();
   fingerprint = jest.fn().mockResolvedValue('digest');
-  adapter = createReclassificationMoveAdapter({ database, mappings, files, radarr: service, sonarr: service,
+  adapter = createReclassificationMoveAdapter({ database, mappings, files, radarr: service, sonarr: service, tmdb,
     prepareEvidence, verifyEvidence, fingerprint });
 });
 test.each(['movie', 'tv'])('%s plans and verifies typed remote identity with explicit readback', async type => {
   row.media_type = type; row.metadata = { tvdb_id: 456 };
   const plan = await adapter.prepare(row, 20);
-  expect(plan.providerId).toBe(type === 'movie' ? 123 : 456);
+  expect(plan).toMatchObject({ providerId: type === 'movie' ? 123 : 456, providerIdSource: 'request' });
+  expect(tmdb.getExternalIds).not.toHaveBeenCalled();
   expect(JSON.stringify(plan)).not.toContain('secret');
   await adapter.moveFiles(plan);
   await adapter.reconcile(plan);
@@ -94,4 +96,53 @@ test('credentials may rotate without invalidating a plan', async () => {
     : [{ id: 1, url: 'http://arr.invalid', api_key: 'rotated' }] }));
   await adapter.reconcile(plan);
   expect(service.updateMoviePath.mock.calls[0][1]).toBe('rotated');
+});
+
+describe('a TV show without a saved TVDB ID', () => {
+  const reserved = () => prepareEvidence.mock.calls.length + files.translatePath.mock.calls.length;
+  beforeEach(() => { row = { ...row, media_type: 'tv', metadata: {} }; });
+
+  test('gets it from TMDB, and only the plan keeps it', async () => {
+    const plan = await adapter.prepare(row, 20);
+    expect(plan).toMatchObject({ providerId: 456, providerIdSource: 'tmdb', oldPath: '/old/item' });
+    expect(tmdb.getExternalIds.mock.calls).toEqual([[123, 'tv']]);
+    expect(service.getSeriesByTvdbId).toHaveBeenCalledWith('http://arr.invalid', 'secret', 456);
+    await adapter.moveFiles(plan);
+    await adapter.reconcile(plan);
+    expect(service.updateSeriesPath).toHaveBeenCalledTimes(1);
+    expect(tmdb.getExternalIds).toHaveBeenCalledTimes(1);
+    expect(row.metadata).toEqual({});
+  });
+  test.each([['nothing', {}], ['another show', { id: 124, tvdb_id: 456 }], ['no show', { tvdb_id: 456 }],
+    ['text', { id: 123, tvdb_id: 'tt456' }], ['zero', { id: 123, tvdb_id: 0 }], ['no answer', undefined]])(
+    'is not moved when TMDB gives %s', async (_name, answer) => {
+      tmdb.getExternalIds.mockResolvedValue(answer);
+      await expect(adapter.prepare(row, 20)).rejects.toMatchObject({ code: 'move_identity_missing', message: expect.stringContaining('from TMDB') });
+      // The TMDB ID is not tried as a TVDB ID.
+      expect(service.getSeriesByTvdbId).not.toHaveBeenCalled();
+      expect(reserved()).toBe(0);
+    });
+  test('is not looked up without a TMDB ID', async () => {
+    row.tmdb_id = null;
+    await expect(adapter.prepare(row, 20)).rejects.toMatchObject({ code: 'move_identity_missing' });
+    expect(tmdb.getExternalIds).not.toHaveBeenCalled();
+  });
+  test.each([['another TMDB ID', 999], ['no TMDB ID', undefined], ['zero', 0]])('is not moved when Sonarr reports %s for it', async (_name, tmdbId) => {
+    remote.tmdbId = tmdbId;
+    await expect(adapter.prepare(row, 20)).rejects.toMatchObject({ code: 'move_identity_unconfirmed' });
+    expect(reserved()).toBe(0);
+    // With a saved ID nothing changed: Sonarr does not have to know the TMDB ID.
+    row.metadata = { tvdbId: '456' };
+    await expect(adapter.prepare(row, 20)).resolves.toMatchObject({ providerId: 456, providerIdSource: 'request' });
+  });
+  test('conflicting saved IDs are not settled by TMDB', async () => {
+    row.metadata = { tvdb_id: 456, tvdbId: 789 };
+    await expect(adapter.prepare(row, 20)).rejects.toMatchObject({ code: 'move_identity_conflict' });
+    expect(tmdb.getExternalIds).not.toHaveBeenCalled();
+  });
+  test('a movie without a TMDB ID is refused as before', async () => {
+    row = { ...row, media_type: 'movie', tmdb_id: null };
+    await expect(adapter.prepare(row, 20)).rejects.toMatchObject({ code: 'move_identity_missing', message: expect.stringContaining('A valid TMDB movie ID') });
+    expect(tmdb.getExternalIds).not.toHaveBeenCalled();
+  });
 });

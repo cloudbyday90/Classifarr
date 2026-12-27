@@ -43,7 +43,7 @@ const KNOWN_TITLE_KEPT_OUT = 'The request is for 4K, but the library that your r
 const PENDING_DETAILS = Object.freeze({
   [DETAILS.CONTENTS_NOT_CHECKED]: 'The library contents could not be checked in time.',
   [DETAILS.THRESHOLD_UNKNOWN]: 'Classifarr could not read the threshold for automatic placement.',
-  [DETAILS.NO_TVDB_ID]: 'This title has no TVDB ID, so it could not be moved afterwards.',
+  [DETAILS.NO_TVDB_ID]: 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.',
   [DETAILS.RULE_NOT_CHECKED]: 'A rule of the suggested library could not be checked for this title.',
   [DETAILS.ONLY_OTHER_AVOIDS]: 'Your rule for the only other library says to avoid this title.',
   [DETAILS.CHOSEN_AVOIDS]: 'Your rule for the suggested library says to avoid this title.',

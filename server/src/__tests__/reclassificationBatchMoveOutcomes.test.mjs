@@ -32,5 +32,7 @@ test('completion requires the exact durable reference and never changes paused/c
 test('history selects only safe summary fields for one exact classification', () => {
   expect(historyMoveRecoverySql).toContain('move.classification_id = ch.id');
   expect(historyMoveRecoverySql).toContain('LIMIT 1');
-  expect(historyMoveRecoverySql).not.toMatch(/plan|resource_key|corrected_by|SELECT \*/);
+  // Of the saved plan, only what was seen when the move was given up may be shown.
+  expect(historyMoveRecoverySql.replaceAll("move.plan->'givenUp'->", '')).not.toMatch(/plan|resource_key|corrected_by|SELECT \*/);
+  expect(historyMoveRecoverySql).toContain("THEN 'given_up' ELSE move.state END");
 });

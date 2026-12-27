@@ -403,6 +403,14 @@ the decision rests on), `reason` and `detail` of a question, `share` and
 `neededShare` of the leading library, `unavailable` (why nothing was compared),
 and the IDs of the libraries. It holds no titles or library names.
 
+`move_recovery` is the unfinished move of the title to another library, or else the last
+one that is still in the journal, or `null`: `operationId`, `state`, `reasonCode`, `nextAttemptAt`, `updatedAt`,
+`completedAt` and `givenUp`. The state is `moving`, `files_verified`, `needs_attention`,
+`completed` or `given_up`. `given_up` means that an administrator ended the move and
+that Classifarr did not finish it. `givenUp` then holds `stateBefore` and `observed`, as
+described under [giving up a move](#post-apiclassificationmovesidgive-up). It is `null`
+otherwise.
+
 **Example:**
 ```bash
 # Get recent classifications (exclude source_library for "new" classifications)
@@ -566,7 +574,7 @@ remembered for this title.
 
 While a move of the title is unfinished, the answer is `409` with
 `{ "error", "code": "move_in_progress", "message", "record_only": false }`. This does not apply to a move
-that stopped because the title changed.
+that stopped because the title changed, or that was given up.
 
 **Example:**
 ```bash
@@ -607,6 +615,100 @@ The actor is always the signed-in administrator. A `corrected_by` value in the b
 `move_classification_changed` with `record_only: true` means that an earlier move stopped because the title
 changed. Check where its files are before you record the library. With `record_only: false`, the title changed
 before anything was moved.
+
+For a TV show without a saved TVDB ID, Classifarr asks TMDB for it. `move_identity_missing` means that there is no
+usable answer. `move_identity_unconfirmed` means that Sonarr does not report the same TMDB ID for the show.
+
+### GET /api/classification/moves/unfinished
+
+List the moves to another library that did not finish. At most 50, first those that Classifarr no longer checks
+by itself. This reads the database only.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):**
+```json
+{
+  "version": "unfinished_moves.v1",
+  "total": 1,
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "state": "needs_attention",
+      "reason_code": "move_source_remains",
+      "attempts": 3,
+      "created_at": "2026-12-27T12:00:00.000Z",
+      "updated_at": "2026-12-27T12:05:00.000Z",
+      "next_attempt_at": null,
+      "classification_id": "12",
+      "media_type": "movie",
+      "title": "Example",
+      "year": 2020,
+      "source_library": "Movies",
+      "target_library": "Movies 4K",
+      "old_folder": "/media/movies/Example (2020)",
+      "new_folder": "/media/movies-4k/Example (2020)"
+    }
+  ]
+}
+```
+
+- `state` is `moving`, `files_verified` or `needs_attention`. Classifarr checks the first two again by itself, not
+  before `next_attempt_at`. In `files_verified`, all files are in the new folder and Radarr or Sonarr points to it.
+  Only the record in Classifarr is missing.
+- `reason_code` is `null` until a check has failed.
+- `title` and `year` are `null` when the title is no longer in History. A library name is `null` when the library
+  no longer exists.
+- The folders are the paths as Radarr or Sonarr knows them.
+
+### POST /api/classification/moves/:id/check
+
+Check an unfinished move again, and finish it when its files are in place. This takes as long as reading all files
+of the title. If the move was planned before the files arrived, they are moved now.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):** `{ "status": "completed" }`, or `{ "status": "given_up" }` for a move that was given up.
+
+Returns `400` for an invalid ID and `404` for an unknown move. `409` with `{ error, code, message, record_only }` says
+why the move cannot be finished, or with `move_busy` that Classifarr is working on a move. `503` with
+`move_dependency_unavailable` means that something could not be reached.
+
+### POST /api/classification/moves/:id/give-up
+
+Stop trying to finish a move. Classifarr moves, copies and deletes nothing, and changes nothing in Radarr or Sonarr
+or in History. It looks once where the files are and saves what it saw. After that the title can be corrected or
+moved again.
+
+**Authentication:** Administrator session or administrator bearer JWT.
+
+**Success Response (200):**
+```json
+{
+  "status": "given_up",
+  "replayed": false,
+  "given_up": {
+    "at": "2026-12-27T12:10:00.000Z",
+    "by": "admin",
+    "state_before": "needs_attention",
+    "reason_before": "move_source_remains",
+    "observed": { "oldFolder": "present", "newFolder": "present", "arr": "old_folder" }
+  }
+}
+```
+
+- `oldFolder` and `newFolder` are `present`, `absent` or `unknown`. `present` does not say that the files are complete.
+- `arr` is where Radarr or Sonarr has the title: `old_folder`, `new_folder` or `other_folder`. It is `not_found` when
+  the title is gone, and `unknown` when there was no usable answer.
+- Repeating it returns the first saved record with `replayed: true`.
+
+| Status | Meaning |
+|--------|---------|
+| `400` | Invalid ID |
+| `404` | Unknown move |
+| `409` | `move_already_completed`: the move finished in the meantime. `move_busy`: Classifarr is working on a move, or has not checked this one yet. Nothing was given up |
+
+A batch item whose move was given up cannot be finished. Retrying it fails with `move_given_up`. Skip it instead.
 
 ---
 

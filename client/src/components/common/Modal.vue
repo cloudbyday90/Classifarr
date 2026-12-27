@@ -79,6 +79,11 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  /** Where the focus starts instead of the title: the safe answer to a question that is hard to take back. */
+  initialFocusTarget: {
+    type: /** @type {import('vue').PropType<() => HTMLElement | null>} */ (Function),
+    default: () => null,
+  },
   fallbackFocusTarget: {
     type: /** @type {import('vue').PropType<() => HTMLElement | null>} */ (Function),
     default: () => null,
@@ -101,6 +106,7 @@ const { handleKeydown } = useModalFocusManagement({
   dialogRef,
   titleRef,
   restoreFocus: computed(() => props.restoreFocus),
+  initialFocusTarget: () => props.initialFocusTarget(),
   fallbackFocusTarget: () => props.fallbackFocusTarget(),
 })
 

@@ -16,6 +16,7 @@ export function classificationMoveRevision(row) {
   ])).digest('hex');
 }
 
+/** The ID that Radarr/Sonarr uses for the title. Null for a TV show whose TVDB ID was not saved with the request. */
 export function moveProviderIdentity(row) {
   const metadata = safeParseJsonObject(row.metadata);
   if (row.media_type === 'tv' && metadata.tvdb_id != null && metadata.tvdbId != null &&
@@ -24,7 +25,7 @@ export function moveProviderIdentity(row) {
   }
   const providerId = row.media_type === 'movie' ? positiveDatabaseInteger(row.tmdb_id)
     : row.media_type === 'tv' ? positiveDatabaseInteger(metadata.tvdb_id ?? metadata.tvdbId) : null;
-  if (!providerId) throw moveBlocked('move_identity_missing', 'A valid TMDB movie ID or TVDB show ID is required; refresh the item metadata before retrying.');
+  if (!providerId && row.media_type !== 'tv') throw moveBlocked('move_identity_missing', 'A valid TMDB movie ID or TVDB show ID is required; refresh the item metadata before retrying.');
   return providerId;
 }
 

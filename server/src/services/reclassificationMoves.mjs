@@ -4,13 +4,14 @@ import { radarrService } from './radarr.mjs';
 import { sonarrService } from './sonarr.mjs';
 import { libraryMappingService } from './libraryMappingService.mjs';
 import { fileOperationsService } from './fileOperationsService.mjs';
+import { tmdbService } from './tmdb.mjs';
 import { positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 import { prepareMoveEvidence, verifyMoveEvidence, fingerprintMoveFolder } from './reclassificationMoveEvidence.mjs';
 import { arrPath, assertSeparatePaths, classificationMoveRevision, mappingRevision,
   moveBlocked, moveProviderIdentity, moveTargetPath } from './reclassificationMoveContract.mjs';
 
 export function createReclassificationMoveAdapter({ database = db, mappings = libraryMappingService,
-  radarr = radarrService, sonarr = sonarrService, files = fileOperationsService,
+  radarr = radarrService, sonarr = sonarrService, files = fileOperationsService, tmdb = tmdbService,
   prepareEvidence = prepareMoveEvidence, verifyEvidence = verifyMoveEvidence,
   fingerprint = fingerprintMoveFolder } = {}) {
   async function context(originalLibraryId, targetLibraryId, mediaType) {
@@ -32,6 +33,15 @@ export function createReclassificationMoveAdapter({ database = db, mappings = li
     const config = result.rows[0], service = type === 'radarr' ? radarr : sonarr;
     const url = config.url || service.buildUrl(config);
     return { original, target, config, service, url };
+  }
+  /** A TMDB ID is never a TVDB ID, so TMDB is asked which TVDB ID the show has. */
+  async function lookUpTvdbId(tmdbId) {
+    const ids = tmdbId ? await tmdb.getExternalIds(tmdbId, 'tv') : null;
+    const tvdbId = positiveDatabaseInteger(ids?.tvdb_id);
+    if (!tvdbId || positiveDatabaseInteger(ids.id) !== tmdbId) {
+      throw moveBlocked('move_identity_missing', "Classifarr could not get this show's TVDB ID from TMDB, so nothing was moved. Try again later, or record the library without moving.");
+    }
+    return tvdbId;
   }
   function identityMatches(remote, plan) {
     if (!remote || Number(remote.id) !== plan.remoteId ||
@@ -62,13 +72,18 @@ export function createReclassificationMoveAdapter({ database = db, mappings = li
   }
   return {
     async prepare(classification, targetLibraryId, options) {
-      const providerId = moveProviderIdentity(classification);
+      const savedId = moveProviderIdentity(classification), tmdbId = positiveDatabaseInteger(classification.tmdb_id);
       const ctx = await context(classification.library_id, targetLibraryId, classification.media_type);
+      const providerId = savedId ?? await lookUpTvdbId(tmdbId);
       const remote = classification.media_type === 'movie'
         ? await ctx.service.getMovieByTmdbId(ctx.url, ctx.config.api_key, providerId)
         : await ctx.service.getSeriesByTvdbId(ctx.url, ctx.config.api_key, providerId);
       const remoteId = positiveDatabaseInteger(remote?.id);
       if (!remoteId) throw moveBlocked('move_remote_missing', 'The item was not found in the mapped Radarr/Sonarr instance. Add or match it there before retrying; no move was performed.');
+      // A wrong entry at TMDB must not move the folder of another show.
+      if (!savedId && positiveDatabaseInteger(remote.tmdbId) !== tmdbId) {
+        throw moveBlocked('move_identity_unconfirmed', 'Sonarr does not confirm that this is the same show, so nothing was moved. You can record the library without moving.');
+      }
       const oldPath = arrPath(remote.path), newPath = moveTargetPath(ctx.target.arr_root_folder_path, oldPath);
       if (!oldPath.startsWith(`${arrPath(ctx.original.arr_root_folder_path)}/`)) {
         throw moveBlocked('move_source_root_changed', 'The current remote path is outside the mapped source library. Inspect the source mapping before retrying.');
@@ -77,7 +92,7 @@ export function createReclassificationMoveAdapter({ database = db, mappings = li
       const validation = await ctx.service.validatePathInRootFolder(ctx.url, ctx.config.api_key, newPath, { strict: true });
       if (!validation.isValid) throw moveBlocked('move_root_invalid', 'The destination is outside the configured Radarr/Sonarr roots.');
       const plan = {
-        mediaType: classification.media_type, providerId, remoteId, configId: ctx.target.arr_config_id,
+        mediaType: classification.media_type, providerId, providerIdSource: savedId ? 'request' : 'tmdb', remoteId, configId: ctx.target.arr_config_id,
         originalLibraryId: classification.library_id, targetLibraryId,
         oldPath, newPath, localOldPath: await files.translatePath(oldPath, { fresh: true, strict: true }),
         localNewPath: await files.translatePath(newPath, { fresh: true, strict: true }),

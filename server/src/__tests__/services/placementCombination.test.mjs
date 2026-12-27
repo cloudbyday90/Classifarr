@@ -288,7 +288,7 @@ describe('the only library that can take a title', () => {
 });
 
 describe('a series without a TVDB ID', () => {
-  const TV = { mediaType: 'tv' }, DETAIL = 'This title has no TVDB ID, so it could not be moved afterwards.';
+  const TV = { mediaType: 'tv' }, DETAIL = 'This title has no saved TVDB ID, so it may not be possible to move it afterwards.';
   test.each([
     ['a strong match', TV, 'policy_auto'],
     ['a strong match for an open title', { ...TV, asks: true }, 'signal_calculation'],

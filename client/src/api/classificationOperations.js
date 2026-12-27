@@ -86,6 +86,32 @@ export function markPlacementRight(classificationId) {
   return apiClient.post(`/classification/automatic-placements/${id}/right`)
 }
 
+/**
+ * Moves to another library that did not finish: { version, total, items }. At most 50 items, first those that Classifarr
+ * no longer checks by itself. An item without `reason_code` has not failed a check yet.
+ */
+export function getUnfinishedMoves() {
+  return getDataRequest('/classification/moves/unfinished')
+}
+
+const movePath = (moveId, action) => `/classification/moves/${encodeURIComponent(moveId)}/${action}`
+
+/**
+ * { status: 'completed' | 'given_up' }. Not repeated on its own, so the caller sees the first answer: 409 { code, message }
+ * when the move still cannot be finished, 503 when Classifarr could not check it. It takes as long as reading all files.
+ */
+export function checkMoveAgain(moveId) {
+  return apiClient.post(movePath(moveId, 'check'), {}, { skipAutomaticRetry: true })
+}
+
+/**
+ * { status: 'given_up', replayed, given_up: { at, by, state_before, reason_before, observed } }. Moves, copies and deletes
+ * nothing. 409 { code: 'move_busy' | 'move_already_completed', message } when nothing was given up.
+ */
+export function giveUpMove(moveId) {
+  return apiClient.post(movePath(moveId, 'give-up'), {}, { skipAutomaticRetry: true })
+}
+
 export function getStats() {
   return getDataRequest('/classification/stats')
 }
@@ -176,6 +202,9 @@ const classificationOperationsApi = {
   moveToLibrary,
   getAutomaticPlacements,
   markPlacementRight,
+  getUnfinishedMoves,
+  checkMoveAgain,
+  giveUpMove,
   getStats,
   getClassificationProfile,
   getClassificationProgress,

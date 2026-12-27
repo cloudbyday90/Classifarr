@@ -144,6 +144,7 @@
         />
 
         <BatchActivityPanel />
+        <UnfinishedMovesPanel />
         <EvaluationHistorySummary />
         <RetryReadinessOverview />
 
@@ -324,6 +325,7 @@ import CommandCenterOverviewSections from '@/components/command-center/CommandCe
 import ResourceAdmissionStatus from '@/components/queue/ResourceAdmissionStatus.vue'
 import LibraryRecoveryBanner from '@/components/command-center/LibraryRecoveryBanner.vue'
 import BatchActivityPanel from '@/components/command-center/BatchActivityPanel.vue'
+import UnfinishedMovesPanel from '@/components/command-center/UnfinishedMovesPanel.vue'
 import AutomaticPlacementsPanel from '@/components/command-center/AutomaticPlacementsPanel.vue'
 import NeedsAttentionPanel from '@/components/command-center/NeedsAttentionPanel.vue'
 import AutomaticRerunStatus from '@/components/command-center/AutomaticRerunStatus.vue'

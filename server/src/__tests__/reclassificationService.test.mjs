@@ -1,8 +1,8 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { jest, beforeEach, test, expect } from '@jest/globals';
+import { jest, beforeEach, describe, test, expect } from '@jest/globals';
 import { ReclassificationService } from '../services/reclassificationService.mjs';
 import { classificationMoveRevision, moveBlocked } from '../services/reclassificationMoveContract.mjs';
-import { isStoppedMove, stoppedMoveSql, titleChangedBeforeMove } from '../services/reclassificationMoveRepository.mjs';
+import { givenUpMoveSql, isGivenUpMove, isStoppedMove, stoppedMoveSql, titleChangedBeforeMove } from '../services/reclassificationMoveRepository.mjs';
 import { registerReclassificationMoveSchedule } from '../services/reclassificationMoveScheduler.mjs';
 
 let repository, adapter, service, row, operation, database, logger, scan, options;
@@ -141,6 +141,13 @@ test('database failure after verified movement retains recovery and does not cla
   expect(scan).not.toHaveBeenCalled();
   expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret');
 });
+test.each([['moving', true], ['files_verified', true], ['needs_attention', false], [null, false]])(
+  'promises another check only when recovery makes one: %s', async (state, isRepeated) => {
+    adapter.reconcile.mockRejectedValue(new Error('offline'));
+    repository.defer.mockResolvedValue(state && { ...operation, state });
+    const { message } = await execute().catch(error => error);
+    expect([message.includes('Scheduled recovery will verify'), message.includes('does not check this move again by itself')]).toEqual([isRepeated, !isRepeated]);
+  });
 test('crashed file operation retains intent and does not commit a correction', async () => {
   adapter.moveFiles.mockRejectedValue(new Error('interrupted'));
   await expect(execute()).rejects.toMatchObject({ code: 'move_dependency_unavailable' });
@@ -181,6 +188,114 @@ test('the check for a stopped move is the same in SQL and never gives NULL there
   expect(isStoppedMove({ state: 'needs_attention', reason_code: 'move_classification_changed' })).toBe(true);
   for (const other of [null, { state: 'moving', reason_code: 'move_classification_changed' }, { state: 'needs_attention', reason_code: null },
     { state: 'needs_attention', reason_code: 'move_files_arrived' }, { state: 'completed', reason_code: null }]) expect(isStoppedMove(other)).toBe(false);
+});
+describe('giving a move up', () => {
+  const MOVE_ID = '00000000-0000-4000-8000-000000000001';
+  const observed = { oldFolder: 'present', newFolder: 'unknown', arr: 'old_folder' };
+  const saved = { version: 1, at: '2026-03-01T10:00:00+00:00', by: 'first-operator', stateBefore: 'moving', reasonBefore: 'move_dependency_unavailable', observed };
+  const givenUp = () => ({ ...operation, state: 'completed', reason_code: 'move_given_up', plan: { ...operation.plan, givenUp: saved } });
+  const giveUp = () => service.giveUpMove({ operationId: MOVE_ID, actor: 'operator' });
+  beforeEach(() => {
+    Object.assign(operation, { id: MOVE_ID, reason_code: 'move_source_remains', corrected_by: 'first-operator' });
+    adapter.observe = jest.fn().mockResolvedValue(observed);
+    repository.giveUp = jest.fn(async (row, { actor }) => ({ changed: true, row: { ...row, state: 'completed', reason_code: 'move_given_up',
+      plan: { ...row.plan, givenUp: { ...saved, by: actor, stateBefore: row.state, reasonBefore: row.reason_code } } } }));
+  });
+
+  test.each([['moving', 'move_dependency_unavailable'], ['files_verified', 'move_dependency_unavailable'],
+    ['needs_attention', 'move_source_remains'], ['needs_attention', 'move_classification_changed']])(
+    'in state %s with %s looks once, saves what it saw and touches nothing', async (state, reason) => {
+      Object.assign(operation, { state, reason_code: reason });
+      await expect(giveUp()).resolves.toEqual({ status: 'given_up', replayed: false,
+        given_up: { at: saved.at, by: 'operator', state_before: state, reason_before: reason, observed } });
+      expect(adapter.observe.mock.calls).toEqual([[operation.plan]]);
+      expect(repository.giveUp).toHaveBeenCalledWith(operation, { actor: 'operator', observed });
+      expect(logger.info).toHaveBeenCalledWith('Reclassification move given up',
+        { operationId: MOVE_ID, classificationId: 1, stateBefore: state, reasonBefore: reason, observed });
+      expect(JSON.stringify(logger.info.mock.calls)).not.toMatch(/\/old|\/new/);
+      for (const effect of [adapter.moveFiles, adapter.reconcile, repository.complete, repository.completeBatchReceipt, repository.defer, scan]) {
+        expect(effect).not.toHaveBeenCalled();
+      }
+    });
+  test('again gives the first record and does not look a second time', async () => {
+    repository.byId.mockResolvedValue(givenUp());
+    await expect(giveUp()).resolves.toEqual({ status: 'given_up', replayed: true, given_up: {
+      at: saved.at, by: 'first-operator', state_before: 'moving', reason_before: 'move_dependency_unavailable', observed } });
+    expect(adapter.observe).not.toHaveBeenCalled();
+    expect(repository.giveUp).not.toHaveBeenCalled();
+    expect(logger.info).not.toHaveBeenCalled();
+  });
+  test('is refused once the move finished', async () => {
+    Object.assign(operation, { state: 'completed', reason_code: null });
+    await expect(giveUp()).rejects.toMatchObject({ code: 'move_already_completed' });
+    expect(repository.giveUp).not.toHaveBeenCalled();
+  });
+  test('is refused while no check of it has failed yet', async () => {
+    operation.reason_code = null;
+    await expect(giveUp()).rejects.toMatchObject({ code: 'move_busy', status: 409 });
+    expect(adapter.observe).not.toHaveBeenCalled();
+    expect(repository.giveUp).not.toHaveBeenCalled();
+  });
+  test('waits for no lock, and refuses an unknown or invalid ID', async () => {
+    for (const operationId of [undefined, '', 'x', `${MOVE_ID}0`]) {
+      await expect(service.giveUpMove({ operationId, actor: 'operator' })).rejects.toMatchObject({ status: 400, code: undefined });
+      await expect(service.checkMoveAgain({ operationId })).rejects.toMatchObject({ status: 400, code: undefined });
+    }
+    expect(database.withSessionAdvisoryLock).not.toHaveBeenCalled();
+    repository.byId.mockResolvedValue(null);
+    await expect(giveUp()).rejects.toMatchObject({ status: 404 });
+    await expect(service.checkMoveAgain({ operationId: MOVE_ID })).rejects.toMatchObject({ status: 404 });
+    database.withSessionAdvisoryLock.mockResolvedValue(false);
+    await expect(giveUp()).rejects.toMatchObject({ code: 'move_busy', status: 409 });
+    expect(repository.giveUp).not.toHaveBeenCalled();
+  });
+
+  test('checking again goes on with the saved request, without moving files', async () => {
+    const recording = { authorization: { version: 'v1', actorId: 'first-operator', authenticated: true } };
+    operation.plan = { ...operation.plan, recording };
+    repository.find.mockResolvedValue(operation);
+    repository.complete.mockImplementation(async () => { operation = { ...operation, state: 'completed', reason_code: null }; });
+    const execute = jest.spyOn(service, 'executeReclassification');
+    await expect(service.checkMoveAgain({ operationId: MOVE_ID })).resolves.toEqual({ status: 'completed' });
+    expect(execute).toHaveBeenCalledWith({ classificationId: 1, targetLibraryId: 20, correctedBy: 'first-operator', recording, onlyMoveId: MOVE_ID });
+    expect(adapter.reconcile).toHaveBeenCalledTimes(1);
+    expect(adapter.prepare).not.toHaveBeenCalled();
+    expect(adapter.moveFiles).not.toHaveBeenCalled();
+  });
+  test.each([['given_up', () => givenUp()], ['completed', () => ({ ...operation, state: 'completed', reason_code: null })]])(
+    'checking a move that is already %s only says so', async (status, ended) => {
+      repository.byId.mockResolvedValue(ended());
+      await expect(service.checkMoveAgain({ operationId: MOVE_ID })).resolves.toEqual({ status });
+      expect(database.withSessionAdvisoryLock).not.toHaveBeenCalled();
+    });
+  test('a check that comes second to giving up starts no new move', async () => {
+    repository.byId.mockResolvedValueOnce(operation).mockResolvedValue(givenUp());
+    repository.find.mockResolvedValue(givenUp());
+    await expect(service.checkMoveAgain({ operationId: MOVE_ID })).resolves.toEqual({ status: 'given_up' });
+    expect(adapter.prepare).not.toHaveBeenCalled();
+    expect(repository.reserve).not.toHaveBeenCalled();
+  });
+
+  test('a batch item never counts a given-up move as moved', async () => {
+    operation = givenUp();
+    for (const retry of [true, false]) await expect(recoverBatch({ retry })).rejects.toMatchObject({ code: 'move_given_up', message: expect.stringContaining('Skip it.') });
+    expect(repository.completeBatchReceipt).not.toHaveBeenCalled();
+    expect(adapter.reconcile).not.toHaveBeenCalled();
+  });
+  test('a repeated request never answers "moved" from a given-up move', async () => {
+    repository.find.mockResolvedValue(givenUp());
+    row = { ...row, library_id: 20 };
+    await expect(execute()).rejects.toThrow('already assigned');
+    row = { ...row, library_id: 10 };
+    await expect(execute()).resolves.toMatchObject({ success: true });
+    expect(repository.reserve).toHaveBeenCalledTimes(1);
+  });
+  test('the check for a given-up move is the same in SQL and never gives NULL there', () => {
+    expect(givenUpMoveSql('m')).toBe("(m.state = 'completed' AND m.reason_code IS NOT DISTINCT FROM 'move_given_up')");
+    expect(isGivenUpMove(givenUp())).toBe(true);
+    for (const other of [null, { state: 'completed', reason_code: null }, { state: 'needs_attention', reason_code: 'move_given_up' }]) expect(isGivenUpMove(other)).toBe(false);
+    expect(isStoppedMove(givenUp())).toBe(false);
+  });
 });
 test('busy lock cannot create or recover a move', async () => {
   database.withSessionAdvisoryLock.mockResolvedValue(false);

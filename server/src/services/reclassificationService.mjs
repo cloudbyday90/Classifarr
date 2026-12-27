@@ -6,7 +6,9 @@ import { createLogger } from '../utils/logger.mjs';
 import { radarrService } from './radarr.mjs';
 import { sonarrService } from './sonarr.mjs';
 import { createReclassificationMoveAdapter } from './reclassificationMoves.mjs';
-import { createReclassificationMoveRepository, isStoppedMove, titleChangedBeforeMove } from './reclassificationMoveRepository.mjs';
+import { createReclassificationMoveRepository, GIVEN_UP_REASON, isGivenUpMove, isStoppedMove, moveAlreadyCompleted,
+  titleChangedBeforeMove } from './reclassificationMoveRepository.mjs';
+import { observeMove } from './reclassificationMoveGiveUp.mjs';
 import { prepareMoveEvidence, verifyMoveEvidence } from './reclassificationMoveEvidence.mjs';
 import { arrPath, assertSeparatePaths, classificationMoveRevision, moveBlocked } from './reclassificationMoveContract.mjs';
 import { previewReclassification, triggerPlexScan } from './reclassificationQueries.mjs';
@@ -17,6 +19,16 @@ import { NotFoundError, ValidationError, AppError } from '../utils/appError.mjs'
 // Radarr and Sonarr normally create a title's folder with its first download. Until then there is nothing to copy or
 // to fingerprint, and moving the title means giving it the new path. The plan keeps this value as its fingerprint.
 const NO_FILES = 'no_files';
+const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function requireMoveId(value) {
+  if (typeof value !== 'string' || !OPERATION_ID.test(value)) throw new ValidationError('Invalid move ID');
+}
+
+/** Recovery repeats the check only while a move is in one of these states. `row` is null when the move ended meanwhile. */
+const describeUnconfirmed = row => (['moving', 'files_verified'].includes(row?.state)
+  ? 'Move completion is unconfirmed. Scheduled recovery will verify the files and Radarr/Sonarr state before finishing. Do not move or delete either folder while recovery is pending.'
+  : 'Move completion is unconfirmed, and Classifarr does not check this move again by itself. If it is still listed in Command Center under Unfinished moves, check it again there.');
 
 /** Stops at the first file. A link or a file in place of the folder counts as one, so the file checks refuse it. */
 async function holdsFiles(folder) {
@@ -50,12 +62,13 @@ export function createTitleMoveAdapter({ database = db, radarr = radarrService, 
     },
   });
 
+  /** Null when Radarr/Sonarr does not have the title, undefined when its connection was removed or switched off. */
   async function readRemote(plan) {
     const movie = plan.mediaType === 'movie', service = movie ? radarr : sonarr;
     const { rows: [config] } = movie
       ? await database.query('SELECT * FROM radarr_config WHERE id = $1 AND is_active IS TRUE', [plan.configId])
       : await database.query('SELECT * FROM sonarr_config WHERE id = $1 AND is_active IS TRUE', [plan.configId]);
-    if (!config) return null;
+    if (!config) return undefined;
     const url = config.url || service.buildUrl(config);
     return movie ? service.getMovieById(url, config.api_key, plan.remoteId) : service.getSeriesById(url, config.api_key, plan.remoteId);
   }
@@ -86,6 +99,7 @@ export function createTitleMoveAdapter({ database = db, radarr = radarrService, 
         throw moveBlocked('move_files_left_behind', 'Radarr/Sonarr uses the new folder, but files arrived in the old one. Move them to the new folder, then retry the same move. Classifarr removed nothing.');
       }
     },
+    observe: plan => observeMove(plan, { readRemote }),
   };
 }
 
@@ -125,10 +139,11 @@ export class ReclassificationService {
   /**
    * `recording` says what completion saves besides the correction, also when recovery completes the move later:
    * `authorization` (a signed-in operator) saves the outcome and the memory for the title, `outcomeSource` alone saves
-   * only the outcome. `expectedRevision` refuses a title that changed after the caller checked it.
+   * only the outcome. `expectedRevision` refuses a title that changed after the caller checked it. `onlyMoveId` names
+   * the unfinished move to go on with: when it ended in the meantime, nothing is done and no new move is started.
    */
   async executeReclassification({ classificationId, targetLibraryId, correctedBy = 'user', batchItemId = null, signal,
-    recording = null, expectedRevision = null }) {
+    recording = null, expectedRevision = null, onlyMoveId = null }) {
     classificationId = canonicalDatabaseBigintId(classificationId);
     targetLibraryId = positiveDatabaseInteger(targetLibraryId);
     if ((batchItemId !== null && !positiveDatabaseInteger(batchItemId)) || !classificationId || !targetLibraryId || typeof correctedBy !== 'string' ||
@@ -140,12 +155,13 @@ export class ReclassificationService {
       if (signal) options.signal = options.signal ? AbortSignal.any([signal, options.signal]) : signal;
       options.signal?.throwIfAborted();
       const existing = await this.repository.find(classificationId);
+      if (onlyMoveId !== null && (existing?.id !== onlyMoveId || existing.state === 'completed')) return null;
       const classification = await this.repository.classification(classificationId);
       if (existing && existing.state !== 'completed') {
         const stopped = isStoppedMove(existing);
         if (existing.target_library_id !== targetLibraryId) {
           throw stopped ? moveStopped()
-            : moveBlocked('move_target_conflict', 'This classification already has an unfinished move. Retry its original destination; do not start a second move.');
+            : moveBlocked('move_target_conflict', 'This title already has a move that did not finish. Finish it or give it up in Command Center under Unfinished moves, then move the title again.');
         }
         if (batchItemId !== null) await this.repository.bind(existing, batchItemId);
         if (stopped) throw moveStopped();
@@ -159,7 +175,7 @@ export class ReclassificationService {
       }
       if (!classification) throw new NotFoundError('Classification not found');
       if (classification.library_id === targetLibraryId) {
-        if (existing?.target_library_id === targetLibraryId && this.isUnchangedSince(existing, classification)) {
+        if (existing?.target_library_id === targetLibraryId && !isGivenUpMove(existing) && this.isUnchangedSince(existing, classification)) {
           return this.result(existing, classification.title);
         }
         throw new ValidationError('This item is already assigned to the destination library; no move was started.');
@@ -234,7 +250,7 @@ export class ReclassificationService {
   // Internal worker API: exact receipt only, never prepares or moves files.
   async recoverBatchItem({ operationId, batchItemId, classificationId, targetLibraryId, retry = false, signal }) {
     const historyId = canonicalDatabaseBigintId(classificationId);
-    if (!historyId || typeof operationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(operationId)) {
+    if (!historyId || typeof operationId !== 'string' || !OPERATION_ID.test(operationId)) {
       throw moveBlocked('move_journal_missing', 'The batch move receipt is invalid. Inspect the item and restore its recovery evidence before retrying.');
     }
     return this.exclusive(async options => {
@@ -246,6 +262,9 @@ export class ReclassificationService {
         throw moveBlocked('move_journal_missing', 'The batch move receipt is missing or mismatched. Inspect actual placement before retrying; no files were replayed.');
       }
       await this.repository.bind(operation, batchItemId);
+      if (isGivenUpMove(operation)) {
+        throw moveBlocked(GIVEN_UP_REASON, 'This move was given up, so this item cannot be finished. Skip it. To move the title after all, start a new move.');
+      }
       if (operation.state === 'completed') {
         await this.repository.completeBatchReceipt(operation);
         return { status: 'completed' };
@@ -259,13 +278,54 @@ export class ReclassificationService {
     });
   }
 
+  async findMove(operationId) {
+    const operation = await this.repository.byId(operationId);
+    if (!operation) throw new NotFoundError('Move not found');
+    return operation;
+  }
+
+  /** Goes on with an unfinished move, as a repeated request for the same library does. */
+  async checkMoveAgain({ operationId }) {
+    requireMoveId(operationId);
+    let operation = await this.findMove(operationId);
+    if (operation.state !== 'completed') {
+      await this.executeReclassification({ classificationId: operation.classification_id, targetLibraryId: operation.target_library_id,
+        correctedBy: operation.corrected_by, recording: operation.plan.recording ?? null, onlyMoveId: operation.id });
+      operation = await this.findMove(operationId);
+    }
+    return { status: isGivenUpMove(operation) ? 'given_up' : 'completed' };
+  }
+
+  /**
+   * Ends a move that cannot be finished. Classifarr looks once where the files are, saves what it saw and stops
+   * checking. Files, Radarr/Sonarr, History and corrections stay as they are, and the title can be decided again.
+   */
+  async giveUpMove({ operationId, actor }) {
+    requireMoveId(operationId);
+    return this.exclusive(async () => {
+      let row = await this.findMove(operationId), changed = false;
+      if (row.state === 'completed' && !isGivenUpMove(row)) throw moveAlreadyCompleted();
+      if (row.state !== 'completed') {
+        // After a restart a move may be unfinished without anything being wrong with it.
+        if (!row.reason_code) throw new AppError('Classifarr has not checked this move yet. Try again in a few minutes.', 409, { code: 'move_busy' });
+        ({ row, changed } = await this.repository.giveUp(row, { actor, observed: await this.adapter.observe(row.plan) }));
+      }
+      const { at, by, stateBefore, reasonBefore, observed } = row.plan.givenUp;
+      if (changed) {
+        this.logger.info('Reclassification move given up', { operationId, classificationId: row.classification_id, stateBefore, reasonBefore, observed });
+      }
+      return { status: 'given_up', replayed: !changed, given_up: { at, by, state_before: stateBefore, reason_before: reasonBefore, observed } };
+    });
+  }
+
+  listUnfinishedMoves() { return this.repository.listUnfinished(); }
+
   async failed(operation, error) {
     const blocked = error instanceof ValidationError && error.code?.startsWith('move_');
     const reason = blocked ? error.code : 'move_dependency_unavailable';
-    const message = blocked ? error.message :
-      'Move completion is unconfirmed. Scheduled recovery will verify the files and Radarr/Sonarr state before finishing. Do not move or delete either folder while recovery is pending.';
     // If the connection/lock was lost, this write fails closed; the original reservation remains.
     const updated = await this.repository.defer(operation, reason, blocked);
+    const message = blocked ? error.message : describeUnconfirmed(updated);
     if (updated && operation.reason_code !== reason) {
       this.logger.warn('Reclassification move requires recovery', {
         operationId: operation.id, classificationId: operation.classification_id, reason, recovery: message,

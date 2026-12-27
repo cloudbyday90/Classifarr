@@ -48,7 +48,7 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   - When only one of your libraries can take a title, the title is placed there without asking. Your only library
     for movies, or for TV, needs no test.
   - The hard limits of your policies, "Ask me before every placement" and the pause after corrections still apply.
-    A TV title without a TVDB ID is asked about, because it could not be moved afterwards.
+    A TV title without a TVDB ID is asked about, because it may not be possible to move it afterwards.
   - It pauses by itself when the last test is more than a week old, or when a library no longer passes. After an
     update that changes the scoring, you confirm the new test result once for each library.
   - It works with up to 64 libraries and 50,000 titles of one kind, movies or TV.
@@ -88,6 +88,10 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   mark a placement as right or move the title to another library. The list is in the Command Center under
   **Placed automatically**. If the files cannot be moved, you can often still record the right library
   without moving them.
+- **Unfinished moves** — The Command Center now lists every move to another library that did not finish, with the
+  reason. You can let Classifarr check a move again, or give it up. When you give a move up, nothing is moved or
+  deleted. Classifarr stops trying, shows what it saw in the two folders and in Radarr or Sonarr at that moment, and
+  records that it did not confirm where the files are. After that you can correct the title or move it again.
 - **Automatic placement pauses after corrections** — When you corrected more than 2 of a library's last 20
   automatic placements, Classifarr stops placing titles there on its own and asks you instead. An
   administrator can resume it in Libraries, or in the Command Center under **Placed automatically**.
@@ -188,6 +192,10 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - Correcting a sent title in Discord moves it instead of sending it to the new library a second time.
 - A correction is refused while a move of the same title is unfinished. A title whose move stopped because
   the title changed can be corrected again.
+- **TV shows without a saved TVDB ID can be moved** — Some requests arrive without a TVDB ID. Classifarr could send
+  such a show to Sonarr but not move it later. It now looks the ID up at TMDB and moves the show when Sonarr
+  confirms that it is the same show.
+- A batch no longer has to stay paused for a move that cannot finish: give the move up, then skip the item.
 - Changes to a policy that Classifarr created for a new library are saved again. They were refused with
   "Weights must sum to 1.0", although no weight was changed.
 - Pressing **Resolve** twice no longer sends the answer twice.

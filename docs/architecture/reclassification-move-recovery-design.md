@@ -57,6 +57,15 @@ updates have a final identity/path read guard, but no cross-system atomic CAS;
 concurrent external edits remain a limitation, not a claimed exactly-once remote
 transaction. Corrections and operation completion are atomic only in PostgreSQL.
 
+## Update 2026-12-27: giving up a move
+
+"Preserve the journal" now has an exit. An administrator can
+[give up a move](reclassification-move-give-up-design.md) that cannot be finished. The row
+is then `completed` with the reason `move_given_up`. **It proves nothing about the
+files**, so whoever reads `completed` as "moved" has to rule it out first. The list
+of unfinished moves shows the two Radarr/Sonarr paths of a move to administrators;
+they are still never logged.
+
 ## Official research and tradeoffs
 
 Sources were discovered and opened through online tools on September 24, 2026.

@@ -30,7 +30,7 @@ import {
 import { canonicalDatabaseBigintId } from '../services/databaseIntegerValues.mjs';
 import { hasUnfinishedMove, MOVE_IN_PROGRESS_MESSAGE } from '../services/reclassificationMoveRepository.mjs';
 
-function getCorrectionActor(req) {
+export function getCorrectionActor(req) {
   const actor = req.user?.username || req.user?.email || req.user?.id ||
     (req.apiKey?.id ? `api-key:${req.apiKey.id}` : 'operator');
   return String(actor).trim().slice(0, 100) || 'operator';
@@ -94,7 +94,7 @@ function buildCorrectionLearningResponse(learningResult, exactItemMemoryRecorded
  * correction without moving anything. It is false while a move can still be finished: a correction recorded then would
  * keep that move from being completed.
  */
-function rethrowMoveError(error) {
+export function rethrowMoveError(error) {
   if (!error.code?.startsWith?.('move_')) throw error;
   const { code, message } = error;
   if (error.statusCode === 503) throw new ServiceUnavailableError(message, { code, message });

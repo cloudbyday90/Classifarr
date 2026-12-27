@@ -7,12 +7,16 @@ import { classificationOutcomeService } from './classificationOutcomeService.mjs
 import { normalizeClassification, normalizeDestination } from './policyManualCorrectionExecutionLifecycle.mjs';
 import { PolicyManualCorrectionTransactionError, PolicyManualCorrectionTransactionService } from './policyManualCorrectionTransactionService.mjs';
 import { createLogger } from '../utils/logger.mjs';
+import { NotFoundError } from '../utils/appError.mjs';
 
 const logger = createLogger('ReclassificationMoveRepository');
 
-export const MOVE_IN_PROGRESS_MESSAGE = 'A move of this title is still being finished.';
+export const MOVE_IN_PROGRESS_MESSAGE =
+  'A move of this title is not finished. Finish it or give it up in Command Center under Unfinished moves.';
 export const NOT_SENT_AFTER_STOPPED_MOVE_MESSAGE =
   'Not sent. An earlier move of this title stopped, so its files may be in the old or the new folder. Check where they are.';
+export const moveAlreadyCompleted = () => moveBlocked('move_already_completed',
+  'This move finished in the meantime, so there was nothing to give up.');
 export const titleChangedBeforeMove = () => moveBlocked('move_classification_changed',
   'This title changed in the meantime. Nothing was moved. Open Classifarr to review it.');
 
@@ -25,6 +29,16 @@ export const isStoppedMove = move => move?.state === STOPPED.state && move.reaso
 /** The same check in SQL. Never NULL, so that it can be negated. `alias` is a fixed name of the journal table. */
 export const stoppedMoveSql = alias =>
   `(${alias}.state = '${STOPPED.state}' AND ${alias}.reason_code IS NOT DISTINCT FROM '${STOPPED.reason}')`;
+
+/**
+ * A move that an administrator gave up is saved as completed, so that it no longer keeps the title, its Radarr/Sonarr
+ * item and its folders. It proves nothing about the files: whoever reads `completed` as "moved" has to rule it out.
+ */
+export const GIVEN_UP_REASON = 'move_given_up';
+export const isGivenUpMove = move => move?.state === 'completed' && move.reason_code === GIVEN_UP_REASON;
+/** The same check in SQL. Never NULL, so that it can be negated. */
+export const givenUpMoveSql = alias =>
+  `(${alias}.state = 'completed' AND ${alias}.reason_code IS NOT DISTINCT FROM '${GIVEN_UP_REASON}')`;
 
 /*
  * A move and anything else that decides about a title must not cross: a correction saved between the plan of a move
@@ -42,10 +56,16 @@ export async function hasUnfinishedMove(client, classificationId) {
   return rows.length > 0;
 }
 
-/** The caller holds the History row. */
+/**
+ * True while the files of the title may be in either folder: a move of it stopped, or the last one was given up. A
+ * later move that finished settles it. The caller holds the History row.
+ */
 export async function hasStoppedMove(client, classificationId) {
   const { rows } = await client.query(`SELECT 1 FROM reclassification_move_operations operation
-    WHERE operation.classification_id = $1 AND ${stoppedMoveSql('operation')} LIMIT 1`, [classificationId]); // sql-interpolation: a fixed SQL part for the constant alias operation
+    WHERE operation.classification_id = $1 AND (${stoppedMoveSql('operation')}
+      OR (${givenUpMoveSql('operation')} AND operation.id = (SELECT id FROM reclassification_move_operations
+        WHERE classification_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)))
+    LIMIT 1`, [classificationId]); // sql-interpolation: fixed SQL parts for the constant alias operation
   return rows.length > 0;
 }
 
@@ -99,7 +119,7 @@ export function createReclassificationMoveRepository(db) {
           )
         ON CONFLICT DO NOTHING RETURNING *`, [id, classificationId, targetLibraryId, correctedBy, key,
       JSON.stringify(plan), plan.localOldPath.replaceAll('\\', '/'), plan.localNewPath.replaceAll('\\', '/')]);
-    if (!rows[0]) throw moveBlocked('move_reserved', 'An unresolved move already owns this item, or the recovery limit has been reached. Resolve existing move reports before starting another move.');
+    if (!rows[0]) throw moveBlocked('move_reserved', 'Another move that did not finish uses this title or its folders, or too many moves are unfinished. Finish it or give it up in Command Center under Unfinished moves.');
     await bindBatchMove(client, rows[0], batchItemId);
     return rows[0];
   }
@@ -155,6 +175,7 @@ export function createReclassificationMoveRepository(db) {
         const classification = (await client.query('SELECT * FROM classification_history WHERE id = $1 FOR UPDATE', [operation.classification_id])).rows[0];
         const locked = (await client.query('SELECT * FROM reclassification_move_operations WHERE id = $1 FOR UPDATE', [operation.id])).rows[0];
         if (!locked) throw moveBlocked('move_journal_missing', 'Move recovery evidence is missing; inspect the database before retrying.');
+        if (isGivenUpMove(locked)) throw moveBlocked(GIVEN_UP_REASON, 'This move was given up while it was being checked, so its result was not recorded.');
         if (locked.state === 'completed') return;
         if (!classification || classificationMoveRevision(classification) !== operation.plan.classificationRevision) {
           throw moveBlocked('move_classification_changed', 'Classification changed or was removed during the move. Inspect history and actual placement before applying another correction.');
@@ -183,10 +204,50 @@ export function createReclassificationMoveRepository(db) {
         WHERE state IN ('moving', 'files_verified') AND next_attempt_at <= NOW()
         ORDER BY next_attempt_at, id LIMIT 1`)).rows[0] ?? null;
     },
+    /** Moves that are not finished, with what is needed to look for the files. Those that nobody checks any more first. */
+    async listUnfinished() {
+      const { rows } = await db.query(`SELECT move.id, move.state, move.reason_code, move.attempts, move.created_at, move.updated_at,
+          CASE WHEN move.state IN ('moving', 'files_verified') THEN move.next_attempt_at END AS next_attempt_at,
+          move.classification_id::text AS classification_id, move.plan->>'mediaType' AS media_type, title.title, title.year,
+          source.name AS source_library, target.name AS target_library,
+          move.plan->>'oldPath' AS old_folder, move.plan->>'newPath' AS new_folder,
+          count(*) OVER ()::integer AS total
+        FROM reclassification_move_operations move
+        LEFT JOIN classification_history title ON title.id = move.classification_id
+        LEFT JOIN libraries source ON source.id = CASE WHEN move.plan->>'originalLibraryId' ~ '^[1-9][0-9]{0,8}$'
+          THEN (move.plan->>'originalLibraryId')::integer END
+        LEFT JOIN libraries target ON target.id = move.target_library_id
+        WHERE move.state <> 'completed'
+        ORDER BY (move.state = 'needs_attention') DESC, move.created_at, move.id LIMIT 50`);
+      return { total: rows[0]?.total ?? 0, items: rows.map(({ total: _total, ...item }) => item) };
+    },
+    /** Closes the journal row and changes nothing else. `changed` is false when it was given up before. */
+    async giveUp(operation, { actor, observed }) {
+      return db.withTransaction(async client => {
+        await client.query('SELECT id FROM classification_history WHERE id = $1 FOR UPDATE', [operation.classification_id]);
+        const locked = (await client.query('SELECT * FROM reclassification_move_operations WHERE id = $1 FOR UPDATE', [operation.id])).rows[0];
+        if (!locked) throw new NotFoundError('Move not found');
+        if (isGivenUpMove(locked)) return { row: locked, changed: false };
+        if (locked.state === 'completed') throw moveAlreadyCompleted();
+        // Nothing will be recorded for this move any more, so the saved authorization goes.
+        const { rows: [row] } = await client.query(`UPDATE reclassification_move_operations
+          SET state = 'completed', reason_code = $2, completed_at = NOW(), updated_at = NOW(),
+            plan = (plan - 'recording') || jsonb_build_object('givenUp', $3::jsonb || jsonb_build_object(
+              'at', NOW(), 'stateBefore', state, 'reasonBefore', reason_code, 'attempts', attempts))
+          WHERE id = $1 RETURNING *`, [operation.id, GIVEN_UP_REASON, JSON.stringify({ version: 1, by: actor, observed })]);
+        return { row, changed: true };
+      });
+    },
+    /** A given-up move stays while its title is in History and was not moved again: nobody confirmed where the files are. */
     async prune() {
       await db.query(`DELETE FROM reclassification_move_operations WHERE id IN (
-        SELECT id FROM reclassification_move_operations WHERE state = 'completed'
-          AND completed_at < NOW() - INTERVAL '30 days' ORDER BY completed_at LIMIT 100)`);
+        SELECT move.id FROM reclassification_move_operations move WHERE move.state = 'completed'
+          AND move.completed_at < NOW() - INTERVAL '30 days'
+          AND (NOT ${givenUpMoveSql('move')}
+            OR NOT EXISTS (SELECT 1 FROM classification_history title WHERE title.id = move.classification_id)
+            OR EXISTS (SELECT 1 FROM reclassification_move_operations later
+              WHERE later.classification_id = move.classification_id AND later.created_at > move.created_at))
+        ORDER BY move.completed_at LIMIT 100)`); // sql-interpolation: a fixed SQL part for the constant alias move
     },
     async verified(id) {
       await db.query(`UPDATE reclassification_move_operations SET state = 'files_verified', updated_at = NOW()

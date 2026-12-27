@@ -15,6 +15,7 @@ import { focusAvailableTarget, getModalTabStops } from '@/utils/modalFocusTarget
  *   dialogRef: Readonly<import('vue').Ref<HTMLDialogElement | null>>,
  *   titleRef: Readonly<import('vue').Ref<HTMLElement | null>>,
  *   restoreFocus: import('vue').ComputedRef<boolean>,
+ *   initialFocusTarget: () => HTMLElement | null,
  *   fallbackFocusTarget: () => HTMLElement | null,
  * }} options
  */
@@ -23,6 +24,7 @@ export function useModalFocusManagement({
   dialogRef,
   titleRef,
   restoreFocus,
+  initialFocusTarget,
   fallbackFocusTarget,
 }) {
   /** @type {HTMLElement | null} */
@@ -62,7 +64,7 @@ export function useModalFocusManagement({
     if (!dialog?.isConnected) return
     openedDialog = dialog
     dialog.showModal()
-    if (focusAvailableTarget(titleRef.value)) return
+    if (focusAvailableTarget(initialFocusTarget()) || focusAvailableTarget(titleRef.value)) return
     for (const target of getModalTabStops(openedDialog)) {
       if (focusAvailableTarget(target)) return
     }
@@ -83,7 +85,7 @@ export function useModalFocusManagement({
   const handleKeydown = event => {
     if (!isOpen.value || event.defaultPrevented || event.isComposing) return true
     const dialog = dialogRef.value
-    if (!dialog || !(event.target instanceof Element) || event.target.closest('[role="dialog"]') !== dialog) return true
+    if (!dialog || !(event.target instanceof Element) || event.target.closest('[role="dialog"], [role="alertdialog"]') !== dialog) return true
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()

@@ -31,10 +31,8 @@
       >
         Placed <time :datetime="placement.placed_at">{{ new Date(placement.placed_at).toLocaleDateString() }}</time>
       </p>
-      <p v-if="placement.move === 'needs_attention'">
-        <RouterLink :to="{ path: '/history', query: { search: placement.title } }">
-          See what to do in History
-        </RouterLink>
+      <p v-if="['needs_attention', 'stopped'].includes(placement.move)">
+        <a href="#unfinished-moves">See Unfinished moves</a>
       </p>
       <p
         v-if="problem"
