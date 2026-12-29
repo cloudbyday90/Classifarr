@@ -203,6 +203,9 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   waiting for retries.
 - If the setting "Ask me before every placement" cannot be read, Classifarr asks instead of placing the title.
 - Discord messages work with more than 25 libraries of one type, and with very long or repeated library names.
+- **Developer documentation** — The guides now show how to run the server security check and tests from
+  the repository root and identify retired migration commands. CI checks examples for missing npm scripts,
+  incorrect working directories and incompatible Jest options.
 
 ## [v0.50.0-beta] - 2026-12-24
 
