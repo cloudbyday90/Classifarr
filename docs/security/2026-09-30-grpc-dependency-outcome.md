@@ -60,6 +60,16 @@ internal upstream method import intentionally tests the shared guard and may
 require adjustment if a future dependency release moves that method. Custom
 BuildKit usage and explicit insecure debug opt-in are not certified safe.
 
+## Follow-up of 2026-12-29
+
+GitHub widened [GHSA-f596-whhp-79r4](https://github.com/advisories/GHSA-f596-whhp-79r4) on
+2026-12-29: 1.14.5 is affected too, and 1.14.6 is the first patched version. 1.14.5 still sent the
+text of an error thrown while a request is read, a response is prepared or a message is written.
+
+The lockfile now has 1.14.7; only version, tarball URL and integrity changed. The disclosure suite
+covers the first two cases for all four call shapes. Those eight tests fail with 1.14.5 and pass with
+1.14.7. The exposure assessment is unchanged: only the database test tooling uses the package.
+
 ## PR, deployment and next work
 
 The GitHub MCP search returned no open repository PRs on September 30. None was

@@ -12,7 +12,7 @@ const shapes = [
 ];
 const identity = value => value;
 
-async function withRpc(shape, handler, run) {
+async function withRpc(shape, handler, run, codec = {}) {
   const server = new Server();
   let client;
   try {
@@ -20,7 +20,7 @@ async function withRpc(shape, handler, run) {
       check: {
         path: '/dependency.Security/Check', ...shape,
         requestSerialize: identity, requestDeserialize: identity,
-        responseSerialize: identity, responseDeserialize: identity,
+        responseSerialize: identity, responseDeserialize: identity, ...codec,
       },
     }, { check: handler });
     const port = await new Promise((resolve, reject) => {
@@ -106,6 +106,21 @@ describe('gRPC handler error disclosure (GHSA-f596-whhp-79r4)', () => {
           code: status.PERMISSION_DENIED, details: 'Public permission message',
         });
       });
+    });
+
+    // 1.14.5 still sent the text of these errors; 1.14.6 withholds it.
+    test.each([
+      ['requestDeserialize', 'Error deserializing request'],
+      ['responseSerialize', 'Error serializing response'],
+    ])('does not send the details of an error thrown by %s', async (step, details) => {
+      const handler = (call, callback) => {
+        if (shape.requestStream) call.resume();
+        if (shape.responseStream) call.write(PAYLOAD);
+        else callback(null, PAYLOAD);
+      };
+      await withRpc(shape, handler, async client => {
+        await expect(request(client, shape)).rejects.toMatchObject({ code: status.INTERNAL, details });
+      }, { [step]: () => { throw new Error(SECRET); } });
     });
   });
 });

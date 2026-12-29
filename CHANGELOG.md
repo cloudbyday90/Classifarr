@@ -165,6 +165,8 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - **Development tooling** — Updated `globals` to 17.15.1 for ESLint and Knip to 6.58.0 for dependency checks.
   Database tests use Testcontainers and its PostgreSQL module at 12.2.4. CI scans dependencies with
   OSV-Scanner 2.8.1.
+- **Database test tooling** — Updated `@grpc/grpc-js` to 1.14.7. GHSA-f596-whhp-79r4 now also covers 1.14.5, which
+  could still send the text of some errors to a caller. Only database tests use the package; the application does not.
 
 ### Removed
 
