@@ -126,14 +126,16 @@ test('history allowance is confined to the exact document, package context, scri
   const { put, run } = fixture(context);
   const file = 'docs/architecture/policy-storage-closure-evidence-run.md';
   const old = 'npm run policy:storage-closure-evidence';
-  put(file, block(old));
+  put(file, '`' + old + '`\n');
   assert.equal((await run()).code, 0);
-  put(file, block(old, old, 'npm run policy:bogus', 'npm --prefix server run policy:storage-closure-evidence'));
+  put(file, block(old) + '\n`' + old + '` and `' + old + '`\n\n' +
+    block('npm run policy:bogus', 'npm --prefix server run policy:storage-closure-evidence'));
   put('docs/architecture/other.md', block(old));
   const result = await run();
   assert.equal(result.code, 1);
-  assert.equal(result.errors.length, 4);
-  assert.ok(result.errors.some(line => line.startsWith(file + ':3:9 ')));
+  assert.equal(result.errors.length, 5);
+  assert.ok(result.errors.some(line => line.startsWith(file + ':2:9 ')));
+  assert.equal(result.errors.filter(line => line.startsWith(file + ':5:')).length, 1);
   assert.ok(result.errors.some(line => line.includes('policy:bogus')));
   assert.ok(result.errors.some(line => line.includes('server/package.json')));
   assert.ok(result.errors.some(line => line.includes('other.md')));
@@ -307,7 +309,7 @@ test('inventory maps wrapped names to the original line and keeps workspace sele
   assert.equal(references.length, 2);
   assert.equal(references[0].form, 'wrapped');
   assert.equal(references[0].status, 'valid');
-  assert.equal(references[0].lintForm, false);
+  assert.equal(references[0].lintForm, true);
   assert.equal(references[0].line, 1);
   assert.equal(references[0].scriptLine, 2);
   assert.equal(references[0].scriptColumn, 3);
@@ -318,19 +320,210 @@ test('inventory maps wrapped names to the original line and keeps workspace sele
 test('inventory retains individual conflicts behind one advisory and covers lifecycle shortcuts', async context => {
   const { root, put, manifest, run } = fixture(context);
   manifest('client', { test: 'echo test' });
+  manifest('server', { test: 'echo test', check: 'echo test' });
   put('README.md', block('cd server', 'npm run root', 'npm --prefix client test',
     'npm --prefix server run check').replace('bash', 'text') +
     '\n' + block('cd server && npm test', 'cd client && npm test'));
   const result = await inventoryDocumentedNpm(root, {});
   assert.equal(result.active.counts['directory-conflict'], 4);
   assert.equal(result.references.at(-1).standaloneManifest, 'client/package.json');
-  assert.equal(result.references.at(-1).lintForm, false);
-  assert.equal((await run()).logs.filter(line => line.includes('CFNPM002')).length, 1);
+  assert.equal(result.references.at(-1).lintForm, true);
+  const lint = await run();
+  assert.equal(lint.code, 1);
+  assert.equal(lint.logs.filter(line => line.includes('CFNPM002')).length, 1);
+  assert.equal(lint.errors.length, 1);
+  assert.match(lint.errors[0], /CFNPM003 .*preceding cd/u);
+});
+
+test('lifecycle shorthands select the right manifest and point at the literal alias', async context => {
+  const { root, put, manifest, run } = fixture(context);
+  manifest('server', { test: 'unused', stop: 'unused', start: 'unused' });
+  put('README.md', block('npm --prefix server test -- --prefix client', 'npm --prefix server t',
+    'npm --prefix server tst', 'npm --prefix server start', 'npm --prefix server stop',
+    'npm restart', 'npm --prefix client t', 'npm --prefix client stop'));
+  const { references } = await inventoryDocumentedNpm(root, {});
+  assert.deepEqual(references.map(row => row.script), ['test', 'test', 'test', 'start', 'stop', 'restart', 'test', 'stop']);
+  assert.deepEqual(references.slice(-2).map(row => row.status), ['wrong-package', 'wrong-package']);
+  const result = await run();
+  assert.equal(result.code, 1);
+  assert.equal(result.errors.length, 2);
+  assert.match(result.errors[0], /:8:21 CFNPM001 .*"test" is missing from client/u);
+  assert.match(result.errors[1], /:9:21 CFNPM001 .*"stop" is missing from client/u);
+});
+
+test('removing manifest scripts exposes the formerly inventory-only forms at their exact source positions', async context => {
+  const { root, put, manifest, run } = fixture(context);
+  const files = ['docs/testing/coverage.md', 'database/migrations/README.md',
+    'docs/POSTGRESQL.md', 'docs/testing/integration-log-inventory.md'];
+  put('.markdownlint-repo.json', readExample('.markdownlint-repo.json'));
+  for (const file of files) put(file, readExample(file));
+  for (const dir of ['.', 'server', 'client']) put(dir + '/package.json', readExample(dir + '/package.json'));
+  const { references } = await inventoryDocumentedNpm(root, {});
+  const samples = [
+    references.find(row => row.command === 'test'),
+    references.find(row => row.command === 'start'),
+    references.find(row => row.script === 'test:local:embedded-shutdown-drill'),
+    references.find(row => row.form === 'wrapped'),
+  ];
+  assert.equal((await run()).code, 0);
+  for (const dir of ['.', 'server', 'client']) manifest(dir, {});
+  const { errors, logs } = await run();
+  for (const row of samples) {
+    assert.ok(row, 'Expected a test, a start, an environment assignment and a wrapped example');
+    assert.equal(row.status, 'valid');
+    const fallback = row.command === 'start';
+    const location = [row.path, row.scriptLine, row.scriptColumn].join(':');
+    const expected = location + (fallback ? ' CFNPM002' : ' CFNPM001');
+    assert.ok((fallback ? logs : errors).some(line => line.startsWith(expected) && line.includes(row.manifest)), expected);
+  }
+});
+
+test('simple quoted environment values stay private and npm configuration is left for review', async context => {
+  const { root, put, run } = fixture(context);
+  put('README.md', block('IMAGE_NAME="private:tag" npm run absent',
+    "CI=1 LABEL='private tag' npm run root", 'NPM_CONFIG_IF_PRESENT=true npm run optional'));
+  const result = await run();
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0], /CFNPM001 .*"absent"/u);
+  const report = await inventoryDocumentedNpm(root, {});
+  assert.deepEqual(report.active.counts, { missing: 1, valid: 1, unsupported: 1 });
+  assert.doesNotMatch(JSON.stringify({ report, result }), /private|IMAGE_NAME|IF_PRESENT/u);
+});
+
+test('possible npm start defaults and dynamic package selection remain advisory', async context => {
+  const { root, put, manifest, run } = fixture(context);
+  manifest('.', { start: 'unused', test: 'unused' });
+  put('README.md', block('cd server', 'npm start', 'cd "$WORKTREE"', 'npm test', 'npm --prefix client run build'));
+  const results = await run();
+  assert.equal(results.code, 0);
+  assert.match(results.logs[0], /CFNPM002 .*server\.js fallback/u);
+  assert.equal(results.logs.filter(line => line.includes('CFNPM002')).length, 3);
+  assert.deepEqual((await inventoryDocumentedNpm(root, {})).active.counts, { ambiguous: 3 });
+});
+
+test('wrapped commands and literal assignments produce precise, redacted GitHub errors', async context => {
+  const { root, put, run } = fixture(context);
+  put('docs/commands.md', [
+    '---', 'title: Samples', '---',
+    '- `npm --prefix server run', '  lint:server:security`',
+    '', '~~~sh', 'A=one IMAGE_NAME=test:private npm run missing -- --token=private',
+    'IMAGE_NAME=test:private npm --prefix server run lint:security',
+    'IMAGE_NAME=test:private npm --if-present run optional',
+    'npm --workspace server run unknown', '~~~', '',
+  ].join('\r\n'));
+  const report = await inventoryDocumentedNpm(root, {});
+  const lint = await run(true);
+  assert.equal(lint.code, 1);
+  assert.equal(lint.errors.length, 2);
+  assert.match(lint.errors[0], /line=5,col=3::CFNPM001 .*Use "lint:security"/u);
+  assert.match(lint.errors[1], /line=8,col=39::CFNPM001 .*"missing"/u);
+  for (const row of report.references.slice(0, 2)) {
+    assert.ok(lint.errors.some(message => message.includes(`line=${row.scriptLine},col=${row.scriptColumn}::`)));
+  }
+  assert.deepEqual(report.active.counts, { 'wrong-package': 1, missing: 1, valid: 1, unsupported: 2 });
+  assert.doesNotMatch(JSON.stringify({ report, lint }), /private|IMAGE_NAME|--token/u);
+});
+
+test('all six Phase 3 sequential failures block shell examples without leaking between blocks', async context => {
+  const { root, put, manifest, run } = fixture(context);
+  manifest('server', { test: 'unused', 'test:unit': 'unused', 'test:integration': 'unused',
+    'test:coverage': 'unused', 'test:coverage:unit': 'unused', 'test:coverage:integration': 'unused' });
+  manifest('client', { test: 'unused', 'test:coverage': 'unused' });
+  const examples = [
+    block('cd server && npm test', 'cd client && npm test', 'cd ../client && npm test'),
+    block('cd server && npm run test:coverage', 'cd client && npm run test:coverage'),
+    block('cd server && npm run test:unit', 'cd server && npm run test:integration',
+      'cd server && npm run test:coverage:unit', 'cd server && npm run test:coverage:integration'),
+    block('cd server', 'npm --prefix server test'),
+    block('cd server', 'npm --prefix ../client test', 'cd ..', 'npm --prefix server test'),
+  ];
+  put('README.md', examples.join('\n'));
+  const report = await inventoryDocumentedNpm(root, {});
+  assert.equal(report.active.counts['directory-conflict'], 6);
+  const result = await run();
+  assert.equal(result.code, 1);
+  assert.equal(result.errors.length, 6);
+  assert.ok(result.errors.every(error => error.includes('CFNPM003')));
+  assert.deepEqual(result.logs, ['Markdown: 1 files checked; 6 errors']);
+});
+
+test('direct Jest commands fail without treating prose, quotes or the ESM wrappers as launchers', async context => {
+  const { put, run } = fixture(context);
+  put('README.md', [
+    'Plain `npx jest` fails in the server workspace.',
+    '`npx jest --clearCache`',
+    block('cd server && npx jest --clearCache', 'jest --testTimeout=30000',
+      'npm exec -- jest --listTests', 'node node_modules/jest/bin/jest.js', 'npx jest',
+      'npm exec --prefix server -- jest --listTests',
+      'echo "npx jest --clearCache"', 'node ./scripts/run-jest.mjs --runInBand',
+      'node ../scripts/run-jest.mjs --testNamePattern="npx jest"', '# npx jest'),
+    '`npx jest`',
+    'Avoid `npx jest`.',
+    '- `jest` 30.4.2 → 30.5.0',
+    '| `jest` | 30.5.0 | 30.5.1 |',
+    '~~~js', 'jest --not-a-command', '~~~', '',
+  ].join('\n'));
+  const result = await run(true);
+  assert.equal(result.code, 1);
+  assert.equal(result.errors.length, 8);
+  assert.ok(result.errors.every(error => error.includes('CFJEST001') && error.includes('scripts/run-jest.mjs')));
+  assert.match(result.errors[1], /line=4,col=18::CFJEST001/u);
+});
+
+test('Jest worker conflicts use the actual server runner and only forwarded options', async context => {
+  const { put, manifest, run } = fixture(context);
+  manifest('server', {
+    'test:unit': 'node ./scripts/run-jest.mjs --maxWorkers=2 --no-coverage',
+    'test:integration': 'node ./scripts/run-jest.mjs -c jest.integration.config.mjs --runInBand',
+    test: 'node ./scripts/run-jest.mjs --maxWorkers=2 && node ./scripts/run-jest.mjs --runInBand',
+    other: 'echo --maxWorkers=2',
+  });
+  manifest('client', { 'test:unit': 'node ./scripts/run-vitest.mjs run' });
+  put('README.md', block(
+    'npm --prefix server run test:unit -- --runInBand --no-coverage',
+    'npm --prefix server run test:integration -- --maxWorkers 2',
+    'node scripts/run-jest.mjs --maxWorkers=4 --runInBand',
+    'node ./scripts/run-jest.mjs -i -w 2',
+    'npm --prefix server run test:unit -- --runInBand=false',
+    'npm --prefix server run test:unit -- --runInBand false',
+    'npm --prefix server run test:unit -- --testNamePattern="--runInBand"',
+    'npm --prefix server run test:unit -- -- --runInBand',
+    'npm --prefix server test -- --runInBand',
+    'npm --prefix server run other -- --runInBand',
+    'npm --prefix client run test:unit -- --runInBand',
+    'node scripts/run-jest.mjs --runInBand --testPathPatterns="--maxWorkers=2"',
+    'cd server && npm run test:unit -- --run-in-band',
+  ));
+  const result = await run();
+  assert.equal(result.code, 1);
+  assert.equal(result.errors.length, 5);
+  assert.ok(result.errors.every(message => message.includes('CFJEST002')));
+  assert.match(result.errors[0], /:2:38 CFJEST002/u);
+  put('README.md', block('cd server', 'npm --prefix server run test:unit -- --runInBand').replace('bash', 'text'));
+  const list = await run();
+  assert.equal(list.code, 1);
+  assert.match(list.logs[0], /CFNPM002/u);
+  assert.match(list.errors[0], /CFJEST002/u);
+  manifest('server', { 'test:unit': 'node ./scripts/run-jest.mjs --no-coverage' });
+  put('README.md', block('npm --prefix server run test:unit -- --runInBand'));
+  assert.equal((await run()).code, 0);
+});
+
+test('Jest suppressions apply only to their rule and line, and changelogs retain formatting checks', async context => {
+  const { put, run } = fixture(context);
+  put('README.md', '<!-- markdownlint-disable-next-line CFJEST001 -->\n`npx jest --clearCache`\n' +
+    '`npx jest --runInBand`\n');
+  put('CHANGELOG.md', block('npx jest --clearCache', 'npm test'));
+  put('docs/changelog/old.md', '`jest --clearCache`');
+  const result = await run();
+  assert.equal(result.errors.length, 2);
+  assert.ok(result.errors.some(message => message.startsWith('README.md:3:6 CFJEST001')));
+  assert.ok(result.errors.some(message => message.includes('old.md:1:') && message.includes('MD047')));
 });
 
 test('historical matches require observed missing names and respect file and count limits', async context => {
   const { root, put, manifest } = fixture(context);
-  put('README.md', block('npm run old', 'npm run old', 'npm --prefix server run old'));
+  put('README.md', '`npm run old`\n\n' + block('npm run old', 'npm --prefix server run old'));
   put('docs/current.md', block('npm run old'));
   const history = { 'README.md': { old: 1, unused: 2 } };
   const raw = await inventoryDocumentedNpm(root, {});
@@ -355,7 +548,7 @@ test('inventory is read-only, ignores inline lint suppressions and never exports
   put('README.md', content);
   const report = await inventoryDocumentedNpm(root, {});
   assert.deepEqual(report.active.counts, { valid: 1, ambiguous: 1, missing: 1 });
-  assert.equal(report.references[0].lintForm, false);
+  assert.equal(report.references[0].lintForm, true);
   assert.equal(report.references[0].manifest, 'package.json');
   assert.doesNotMatch(JSON.stringify(report), /private|outside/u);
   assert.equal((await run()).code, 0);

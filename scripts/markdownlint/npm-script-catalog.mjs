@@ -30,17 +30,28 @@ export function readScriptCatalog(root) {
   return catalog;
 }
 
-export function checkScript(catalog, { directory, script, implicit }) {
+// Classification is shared by Markdownlint and the read-only inventory.
+function lookup(catalog, { directory, script, implicit }) {
   if (!directory) {
-    return { advisory: true, detail: `Cannot determine the package for "${script}"` };
+    return { status: 'ambiguous', detail: `Cannot determine the package for "${script}"` };
+  }
+  if (!catalog.has(directory)) {
+    return {
+      status: 'directory-conflict',
+      detail: `"${directory}" is a nested package path. Run from the repository root or return there with cd ..`,
+    };
   }
   const { manifest, scripts } = catalog.get(directory);
-  if (Object.hasOwn(scripts, script) || script === 'env' || script === 'restart') return;
+  if (Object.hasOwn(scripts, script) || script === 'env' || script === 'restart') return { status: 'valid' };
+  if (script === 'start') {
+    // npm can supply a default start command. Do not probe for files named by a document.
+    return { status: 'ambiguous', detail: `No "start" in ${manifest}. Check the server.js fallback` };
+  }
 
   const owners = [...catalog.values()].filter(pkg => Object.hasOwn(pkg.scripts, script));
   const locations = owners.map(pkg => pkg.manifest).join(', ');
   if (implicit && owners.length) {
-    return { advisory: true, detail: `Specify the working directory for "${script}" (defined in ${locations})` };
+    return { status: 'ambiguous', detail: `Specify the working directory for "${script}" (defined in ${locations})` };
   }
 
   let detail = `"${script}" is missing from ${manifest}`;
@@ -52,5 +63,17 @@ export function checkScript(catalog, { directory, script, implicit }) {
   } else if (locations) {
     detail += `. Defined in ${locations}`;
   }
-  return { advisory: false, detail };
+  return { status: owners.length ? 'wrong-package' : 'missing', detail };
+}
+
+export function checkScript(catalog, reference, standalone) {
+  const result = lookup(catalog, reference);
+  if (!standalone || result.status === 'ambiguous' || result.status === 'valid' ||
+      lookup(catalog, standalone).status !== 'valid') return result;
+  return {
+    status: 'directory-conflict',
+    standaloneManifest: catalog.get(standalone.directory).manifest,
+    detail: `"${reference.script}" resolves from the repository root but conflicts with a preceding cd. ` +
+      'Return to the root or use independent commands with root-relative prefixes',
+  };
 }

@@ -35,7 +35,7 @@ runs both suites, so a filter passed to it cannot reliably select unit tests.
 
 The [rule](../../scripts/markdownlint/npm-command-rule.mjs) uses
 [markdownlint's micromark tokens](https://github.com/DavidAnson/markdownlint/blob/v0.42.2/doc/CustomRules.md)
-to locate single-line code spans and commands in shell, console, plain
+to locate inline code, including wrapped spans, and commands in shell, console, plain
 text and unlabeled fences. It shares the existing file selection, 32-file
 batches and formatting checks. Its script catalog comes from three fixed
 files, `package.json`, `server/package.json` and `client/package.json`.
@@ -47,9 +47,21 @@ literal `npm run` and `npm run-script` commands, simple chains, and
 [prefix](https://docs.npmjs.com/cli/v12/using-npm/config/#prefix)
 selects the package even after the script name. After the
 [argument separator](https://docs.npmjs.com/cli/v12/commands/npm-run/),
-a prefix belongs to the script. The checker skips dynamic script names,
-optional scripts, workspace selectors and unsupported options. It cannot
-verify shell expansion, the contents of a script, or its runtime dependencies.
+a prefix belongs to the script. The checker also recognizes the
+[test shortcut and aliases](https://docs.npmjs.com/cli/v12/commands/npm-test/),
+`start`, `stop`, `restart` and simple leading environment assignments.
+It leaves dynamic script names, optional scripts, workspace selectors,
+environment overrides of npm configuration and unfamiliar options for review.
+It does not expand shell expressions or verify runtime dependencies.
+
+The [inventory](../../scripts/inventory-documented-npm.mjs) and the linter use
+the [same command reader](../../scripts/markdownlint/documented-commands.mjs)
+and package lookup. A wrapped span renders as one command. Diagnostics point
+to the original line and column, including list indentation and front matter.
+Neither tool runs commands from Markdown. The inventory counts npm references
+and ignores lint suppressions so reviewers can inspect the underlying examples.
+
+## Understanding diagnostics
 
 - **CFNPM001** fails the check when a literal script is missing from the
   selected package. The runner suggests a replacement only when a direct
@@ -57,16 +69,33 @@ verify shell expansion, the contents of a script, or its runtime dependencies.
 - **CFNPM002** reports an unclear package without failing the check. Common
   cases include a bare script found only in a subdirectory, an unknown
   working directory, and plain-text lists that mix independent commands
-  with directory changes. A shell block retains its directory changes.
+  with directory changes. A missing [start script](https://docs.npmjs.com/cli/v12/commands/npm-start/)
+  also needs review because npm may fall back to `server.js`.
+- **CFNPM003** fails a shell example when a literal directory change leaves
+  a command in the wrong package. For example, a second `cd server` from
+  `server/` tries to enter `server/server`. A failed change leaves the shell
+  in its last valid directory. Use root-relative prefixes for independent checks.
+- **CFJEST001** fails direct Jest invocations. Use the repository wrapper
+  for the [ESM setup](https://jestjs.io/docs/ecmascript-modules). A bare
+  launcher name in explanatory prose can still describe an old failure.
+- **CFJEST002** fails when a Jest command combines
+  [serial execution and worker limits](https://jestjs.io/docs/cli#--runinband).
+  The [Jest check](../../scripts/markdownlint/jest-command.mjs) considers
+  the last literal server runner in the selected package script and the
+  options forwarded after `--`. It also checks direct wrapper arguments.
+  A checklist can have an ambiguous directory and a definite option conflict
+  in its independently runnable command.
 
 ## Historical examples and exceptions
 
-Only the npm rules skip `CHANGELOG.md` and `docs/changelog/`. The
+The command rules skip `CHANGELOG.md` and `docs/changelog/`. Formatting
+checks still apply. The
 [historical reference counts](../../scripts/markdownlint/historical-npm-references.json)
 preserve 16 inline records about [migration tools](documented-npm-corrections.md#retired-policy-migration-scripts)
 retired in [1bfeffa14](https://github.com/cloudbyday90/Classifarr/commit/1bfeffa14).
-Each count applies to one document and one unqualified script name.
-Additional occurrences and explicit package references receive normal checks.
+Each count applies to one exact, unqualified inline command in one document.
+Fenced examples, extra arguments, additional occurrences and explicit package
+references receive normal checks.
 Reduce the count when removing a historical reference. Keep new instructions
 current instead of adding them to this list.
 
@@ -84,3 +113,30 @@ after the server and client checks. It keeps read-only permissions and
 emits escaped [file and line annotations](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands).
 The design was checked against Node 24.22.3, npm 12.2.2 and markdownlint
 0.42.2 on December 29, 2026.
+
+### Phase 4 comparison
+
+The [Phase 3 baseline](documented-npm-corrections.md) at
+[`a193cede2`](https://github.com/cloudbyday90/Classifarr/commit/a193cede21c0fd2d5b73d665ed90bd199fb23501)
+contained 738 valid script references across 234 documents. The general
+lint rules recognized 623. The other 115 spanned 44 documents.
+
+| Valid examples covered by the command rules | Before | After |
+| --- | ---: | ---: |
+| Previously supported explicit runs | 623 | 623 |
+| Test shortcuts | 0 | 99 |
+| Start shortcut | 0 | 1 |
+| Commands with environment assignments | 0 | 12 |
+| Wrapped inline commands | 0 | 3 |
+| **Total** | **623** | **738** |
+
+To verify coverage, the same Markdown was linted against three temporary
+manifests with empty script maps. All 738 original script positions produced
+diagnostics, including one advisory for the start fallback. With the real
+manifests, all 3,028 files passed without command advisories. The 16 historical
+records still matched, with no unused allowances.
+
+Replaying the pages as they appeared before the Phase 3 corrections caught
+all six shell directory errors, five direct Jest calls and 16 worker conflicts.
+The 30 directory conflicts in text lists produced one advisory per checklist
+across 12 checklists. The ten contextual examples also remained advisory.

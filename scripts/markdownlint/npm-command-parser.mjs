@@ -1,53 +1,61 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 // undefined means the example starts at the repository root by convention.
-// null means the directory is unknown. Never ask the filesystem to resolve it.
+// null means an unknown path. Keep a literal nested package distinct so a
+// repeated cd or relative --prefix cannot be mistaken for a dynamic path.
 function changeDirectory(current, path) {
   if (current === null || !path || /^[\\/]/u.test(path)) return null;
-  let directory = current ?? '.';
+  const parts = current && current !== '.' ? current.split('/') : [];
   for (const part of path.split(/[\\/]/u)) {
     if (!part || part === '.') continue;
-    if (part === '..' && directory !== '.') directory = '.';
-    else if (directory === '.' && (part === 'server' || part === 'client')) directory = part;
+    if (part === '..' && parts.length) parts.pop();
+    else if ((part === 'server' || part === 'client') && parts.length < 2) parts.push(part);
     else return null;
   }
-  return directory;
+  return parts.join('/') || '.';
 }
 
 function literal(word) {
   return word?.replace(/^(["'])(.*)\1$/u, '$2');
 }
 
-function npmReference(words, cwd, lifecycle = false) {
-  let run = false;
+export const scriptCommands = new Set([
+  'run', 'run-script', 'rum', 'urn', 'test', 't', 'tst', 'start', 'stop', 'restart',
+]);
+
+function npmReference(words, cwd) {
+  let command;
   let name;
   let prefix;
   for (let i = 1; i < words.length; i++) {
-    const word = literal(words[i][0]);
+    const { value, offset } = words[i];
+    const word = literal(value);
     if (word === '--') break; // Everything after this belongs to the script.
     if (word === '--prefix' || word.startsWith('--prefix=')) {
       if (prefix !== undefined) return;
-      prefix = word === '--prefix' ? literal(words[++i]?.[0]) : literal(word.slice(9));
+      prefix = word === '--prefix' ? literal(words[++i]?.value) : literal(word.slice(9));
       if (!prefix) return;
+      continue;
     } else if (['--silent', '-s', '--quiet', '--verbose'].includes(word)) {
       continue;
     } else if (word.startsWith('-')) {
       // Optional scripts, workspaces and unfamiliar npm options need more context.
       return;
-    } else if (!run) {
-      if (word !== 'run' && word !== 'run-script') {
-        if (!lifecycle || !['test', 'start', 'stop', 'restart', 't'].includes(word)) return;
-        name = { script: word === 't' ? 'test' : word, offset: words[i].index };
-      }
-      run = true;
-    } else if (!name) {
-      if (!/^[\w.:@/-]+$/u.test(word) || word === '...') return;
-      name = { script: word, offset: words[i].index + (word === words[i][0] ? 0 : 1) };
+    } else if (!command) {
+      if (!scriptCommands.has(word)) return;
+      command = word;
+      if (['run', 'run-script', 'rum', 'urn'].includes(word)) continue;
+    } else if (name) {
+      continue;
+    } else if (!/^[\w.:@/-]+$/u.test(word) || word === '...') {
+      return;
     }
+    const script = command === 't' || command === 'tst' ? 'test' : word;
+    name = { script, offset: offset + (word === value ? 0 : 1), length: word.length };
   }
   if (!name) return;
   return {
-    ...name,
+    ...name, command,
     directory: prefix ? changeDirectory(cwd, prefix) : (cwd === undefined ? '.' : cwd),
     implicit: !prefix && cwd === undefined,
   };
@@ -55,30 +63,37 @@ function npmReference(words, cwd, lifecycle = false) {
 
 // Recognize literal commands, not general shell syntax. Quoted arguments stay
 // together so a quoted "&& npm run ..." never becomes a second command.
-export function parseCommandLine(text, cwd, observe) {
-  const references = [];
+export function parseCommandLine(text, state = {}) {
+  let { cwd, failedCd } = state;
+  const commands = [];
   let words = [];
   function visit() {
-    const command = words[0]?.[0];
+    let start = 0;
+    while (/^[A-Za-z_]\w*=(?:[\w./:@+-]*|"[^"$`]*"|'[^']*')$/u.test(words[start]?.value ?? '')) start++;
+    const args = words.slice(start);
+    const command = args[0]?.value;
     if (command === 'cd') {
-      cwd = words.length === 2 ? changeDirectory(cwd, literal(words[1][0])) : null;
-    } else {
-      const reference = command === 'npm' ? npmReference(words, cwd) : undefined;
-      if (reference) references.push(reference);
-      if (observe) {
-        // Report additional forms to the inventory without extending lint enforcement.
-        let start = 0;
-        while (/^[A-Za-z_]\w*=[\w./:@+-]+$/u.test(words[start]?.[0] ?? '')) start++;
-        if (words[start]?.[0] === 'npm') {
-          const invocation = words.slice(start);
-          observe(invocation, reference ?? npmReference(invocation, cwd, true), Boolean(reference));
-        }
+      const target = args.length === 2 ? changeDirectory(cwd, literal(args[1].value)) : null;
+      // A failed cd does not move the shell. Carry its error to the next
+      // npm command, then resolve later lines from the last valid directory.
+      failedCd = target?.includes('/') ? target : undefined;
+      if (!failedCd) cwd = target;
+    } else if (command) {
+      // npm configuration in the environment can change the package or
+      // make a missing script optional. Leave such commands for review.
+      const configured = words.slice(0, start).some(({ value }) => /^npm_config_/iu.test(value));
+      const reference = command === 'npm' && !configured ? npmReference(args, cwd) : undefined;
+      if (reference && failedCd) {
+        reference.directory = failedCd;
+        reference.implicit = false;
       }
+      if (command === 'npm') failedCd = undefined;
+      commands.push({ words: args, reference });
     }
     words = [];
   }
 
-  const tokens = /(?:--prefix=)?(?:"[^"]*"|'[^']*')|&&|[^\s"'&|;]+|[^\s]/gu;
+  const tokens = /(?:(?:--prefix|[A-Za-z_]\w*)=)?(?:"[^"]*"|'[^']*')|&&|[^\s"'&|;]+|[^\s]/gu;
   for (const token of text.matchAll(tokens)) {
     const word = token[0];
     if (word.startsWith('#')) break;
@@ -88,9 +103,9 @@ export function parseCommandLine(text, cwd, observe) {
     } else if (['&', '|', '"', "'"].includes(word)) {
       break;
     } else {
-      words.push(token);
+      words.push({ value: word, offset: token.index });
     }
   }
   visit();
-  return { cwd, references };
+  return { state: { cwd, failedCd }, commands };
 }
