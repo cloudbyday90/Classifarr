@@ -1,5 +1,9 @@
 # Policy Builder Phase 8R Starter Template Mechanics Removal
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Status
 
 Implemented as the first current compatibility-path removal slice.

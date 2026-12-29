@@ -112,8 +112,10 @@ RAG loop traces now include bounded child span timing:
 
 ## Validation
 
-- `npm --prefix server run test:unit -- --testPathPatterns="decisionTraceContext|decisionTraceSpanCollector|classificationPersistenceService|classification.test.mjs" --runInBand --no-coverage`
-- `cd client && node scripts/run-vitest.mjs run src/__tests__/views/HistoryEnhancements.test.js`
+Start each check from the repository root.
+
+- `node scripts/run-jest.mjs --testPathPatterns="decisionTraceContext|decisionTraceSpanCollector|classificationPersistenceService|classification.test.mjs" --runInBand --no-coverage`
+- `npm --prefix client test -- src/__tests__/views/HistoryEnhancements.test.js`
 - `npm --prefix server run typecheck`
 - `npm --prefix server run lint`
 - `npm --prefix client run build`
@@ -122,7 +124,7 @@ RAG loop traces now include bounded child span timing:
 
 The integration RAG flow should also be run where Docker/Testcontainers is available:
 
-- `npm --prefix server run test:integration -- --testPathPatterns="rag-loop-flow" --runInBand --no-coverage`
+- `npm --prefix server run test:integration -- --testPathPatterns="rag-loop-flow" --no-coverage`
 
 ## Next Design Targets
 

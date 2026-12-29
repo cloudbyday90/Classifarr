@@ -1,69 +1,18 @@
 {
-  "docs/architecture/policy-builder-intent-model-roadmap.md": {
-    "policy:compatibility-deletion-execution-plan-artifact": 1,
-    "policy:compatibility-removal-completion-audit": 1,
-    "policy:compatibility-removal-evidence": 1,
-    "policy:controlled-compatibility-removal-batch": 1,
-    "policy:next-batch-authorization": 1,
-    "policy:post-removal-verification": 1,
-    "policy:storage-closure-evidence": 2,
-    "policy:storage-closure-final-removal-audit": 2,
-    "policy:storage-closure-path-state-evidence": 1,
-    "policy:storage-closure-requirement-audit": 1,
-    "policy:storage-closure-validation-evidence": 1,
-    "policy:storage-completion-checkpoint": 1,
-    "policy:storage-current-closure-audit": 1,
-    "policy:storage-final-closure-readout": 1
-  },
-  "docs/architecture/policy-compatibility-deletion-current-inventory.md": {
-    "policy:compatibility-deletion-current-inventory": 2
-  },
-  "docs/architecture/policy-compatibility-deletion-evidence-maintenance-runner.md": {
-    "policy:compatibility-deletion-maintenance-evidence": 2
-  },
   "docs/architecture/policy-compatibility-deletion-execution-plan-artifact.md": {
-    "policy:compatibility-deletion-execution-plan-artifact": 2,
-    "policy:storage-closure-final-removal-audit": 1,
-    "policy:storage-closure-path-state-evidence": 1
+    "policy:compatibility-deletion-execution-plan-artifact": 1
   },
   "docs/architecture/policy-compatibility-deletion-execution-plan-evidence-bundle.md": {
     "policy:compatibility-deletion-execution-plan-evidence": 1
   },
-  "docs/architecture/policy-compatibility-deletion-preflight-evidence-collection.md": {
-    "policy:compatibility-deletion-preflight-evidence": 1
-  },
-  "docs/architecture/policy-compatibility-deletion-readiness.md": {
-    "policy:compatibility-deletion-current-inventory": 1
-  },
-  "docs/architecture/policy-compatibility-deletion-recovery-evidence-binding.md": {
-    "policy:compatibility-removal-evidence": 1
-  },
-  "docs/architecture/policy-compatibility-deletion-release-review-artifact.md": {
-    "policy:compatibility-deletion-release-review-artifact": 1
-  },
-  "docs/architecture/policy-compatibility-removal-completion-audit-artifact-exporter.md": {
-    "policy:compatibility-removal-completion-audit": 1
-  },
   "docs/architecture/policy-compatibility-removal-completion-audit-module-cutover.md": {
     "policy:compatibility-removal-completion-audit": 1
   },
-  "docs/architecture/policy-compatibility-removal-evidence-regeneration.md": {
-    "policy:compatibility-removal-evidence": 3
-  },
   "docs/architecture/policy-controlled-compatibility-removal-batch-artifact.md": {
-    "policy:controlled-compatibility-removal-batch": 2
-  },
-  "docs/architecture/policy-next-compatibility-removal-batch-authorization-artifact-exporter.md": {
-    "policy:next-batch-authorization": 1
+    "policy:controlled-compatibility-removal-batch": 1
   },
   "docs/architecture/policy-next-compatibility-removal-batch-authorization-module-cutover.md": {
     "policy:next-batch-authorization": 1
-  },
-  "docs/architecture/policy-post-removal-runtime-verification-artifact-exporter.md": {
-    "policy:post-removal-verification": 1
-  },
-  "docs/architecture/policy-storage-closure-evidence-launcher.md": {
-    "policy:storage-closure-evidence-launcher": 1
   },
   "docs/architecture/policy-storage-closure-evidence-run-module-cutover.md": {
     "policy:storage-closure-evidence": 1
@@ -72,26 +21,22 @@
     "policy:storage-closure-evidence": 1
   },
   "docs/architecture/policy-storage-closure-final-removal-audit.md": {
-    "policy:storage-closure-evidence": 2,
-    "policy:storage-closure-final-removal-audit": 2
+    "policy:storage-closure-final-removal-audit": 1
   },
   "docs/architecture/policy-storage-closure-path-state-evidence.md": {
-    "policy:storage-closure-path-state-evidence": 2
+    "policy:storage-closure-path-state-evidence": 1
   },
   "docs/architecture/policy-storage-closure-requirement-audit-module-cutover.md": {
     "policy:storage-closure-requirement-audit": 1
   },
   "docs/architecture/policy-storage-closure-requirement-audit.md": {
-    "policy:storage-closure-requirement-audit": 2
+    "policy:storage-closure-requirement-audit": 1
   },
   "docs/architecture/policy-storage-closure-validation-evidence-module-cutover.md": {
     "policy:storage-closure-validation-evidence": 1
   },
   "docs/architecture/policy-storage-closure-validation-evidence.md": {
-    "policy:storage-closure-validation-evidence": 2
-  },
-  "docs/architecture/policy-storage-completion-checkpoint-artifact-exporter.md": {
-    "policy:storage-completion-checkpoint": 1
+    "policy:storage-closure-validation-evidence": 1
   },
   "docs/architecture/policy-storage-completion-checkpoint-module-cutover.md": {
     "policy:storage-completion-checkpoint": 1
@@ -99,16 +44,7 @@
   "docs/architecture/policy-storage-current-closure-audit-module-cutover.md": {
     "policy:storage-current-closure-audit": 1
   },
-  "docs/architecture/policy-storage-current-closure-audit.md": {
-    "policy:storage-current-closure-audit": 1
-  },
   "docs/architecture/policy-storage-final-closure-readout-module-cutover.md": {
     "policy:storage-final-closure-readout": 1
-  },
-  "docs/architecture/policy-storage-final-closure-readout.md": {
-    "policy:storage-final-closure-readout": 1
-  },
-  "docs/architecture/policy-storage-instance-closure-evidence-assembly.md": {
-    "policy:storage-closure-instance-evidence": 1
   }
 }

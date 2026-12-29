@@ -1,5 +1,9 @@
 # Policy Storage Closure Validation Evidence
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Policy storage closure requires machine-readable validation evidence for the
@@ -170,12 +174,9 @@ Implemented:
   Fresh evidence therefore binds the repository versus active-installation
   boundary before a current closure audit can consume it.
 
-Example:
+The generator wrote validation evidence to a JSON file under `.tmp`.
 
-```bash
-npm run --silent policy:storage-closure-validation-evidence -- \
-  --output .tmp/policy-storage/validation-evidence.json
-```
+[Archived example for the retired `policy:storage-closure-validation-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-closure-validation-evidence.md?plain=1#L175-L178)
 
 ## Security Boundary
 

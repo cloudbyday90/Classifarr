@@ -1,5 +1,9 @@
 # Policy Storage Closure Evidence Run Module Cutover
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 This cutover removes production-facing phase-coded names from the storage

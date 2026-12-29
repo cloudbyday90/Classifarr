@@ -1,5 +1,9 @@
 # Policy Compatibility-Removal Evidence Regeneration
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Compatibility-removal closure evidence must describe the current checkout and
@@ -160,8 +164,8 @@ Implemented:
   execution-plan wrapper, path-state, source-reference scan, and validation
   evidence into a durable regeneration record and nested completion-audit
   artifact.
-- `generate-policy-compatibility-removal-evidence.mjs` exposes that read-only
-  collection path through `npm run policy:compatibility-removal-evidence`.
+- The retired `policy:compatibility-removal-evidence` script used
+  `generate-policy-compatibility-removal-evidence.mjs` for read-only collection.
 - Completion audits now require the same verified execution-plan wrapper that
   bound the authorization artifact. Raw nested plans, altered wrappers, and
   cross-chain wrappers cannot be rewrapped as current closure proof.
@@ -194,46 +198,28 @@ Implemented:
   verified artifacts, source scan, path state, and generated record in one
   checkout boundary while preserving explicit absolute-path support.
 
-Example:
+The collector combined the plan, authorization, review fingerprint and
+validation evidence to regenerate the completion audit.
 
-```bash
-npm run --silent policy:compatibility-removal-evidence -- \
-  --execution-plan-artifact .tmp/policy-storage/execution-plan-artifact.json \
-  --next-batch-authorization-artifact \
-    .tmp/policy-storage/next-batch-authorization-artifact.json \
-  --review-artifact-fingerprint "$REVIEW_ARTIFACT_FINGERPRINT" \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --output .tmp/policy-storage/compatibility-removal-evidence.json \
-  --completion-audit-artifact-output \
-    .tmp/policy-storage/compatibility-removal-completion-artifact.json
-```
+[Archived example for the retired `policy:compatibility-removal-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-removal-evidence-regeneration.md?plain=1#L199-L209)
 
-When `--cwd <repository-root>` is supplied, every relative artifact path in
-the command resolves from that repository root, not from the shell's current
-directory. This prevents a checkout scan from being combined with artifacts or
-outputs from a different caller directory.
+The `--cwd` option resolved relative artifact paths from the selected
+checkout so that scans and outputs belonged to the same checkout.
 
-Use `--require-complete` only when a complete result is an explicit release
-gate. Without it, a valid remaining-inventory record is still written for
-operator review. A blocked record requires explicit `--allow-blocked`; this
-prevents invalid evidence from being accidentally reused as closure authority.
-The nested completion-audit artifact is the only regeneration output accepted
-by the current-closure command; that command's current-closure artifact is then
-the input to the requirement audit.
+The `--require-complete` flag made completion a release gate. Without it,
+the collector could write a valid remaining-inventory record for review.
+Blocked records required `--allow-blocked` and could never establish closure.
+Only the nested completion audit could feed the current closure audit,
+which in turn supplied the requirement audit.
 
-To capture the current readiness state before a new approved chain exists:
+The `--allow-blocked` mode recorded readiness without an approved chain.
 
-```bash
-npm run --silent policy:compatibility-removal-evidence -- \
-  --allow-blocked \
-  --output .tmp/policy-storage/compatibility-removal-evidence.json
-```
+[Archived example for the retired `policy:compatibility-removal-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-removal-evidence-regeneration.md?plain=1#L226-L230)
 
-This command intentionally exits `1` and writes only a blocked diagnostic. It
-does not create an execution plan, authorization, review fingerprint, or
-validation claim or nested completion-audit artifact. Supply an explicit path
-only when that artifact actually exists; a supplied path that cannot be read
-exits `2` and writes no output.
+A blocked run exited `1` and wrote only a diagnostic. It produced no
+execution plan, authorization, review fingerprint, validation claim or
+nested completion audit. An unreadable explicit path caused exit `2`
+without output.
 
 ## Revalidation Outcome
 

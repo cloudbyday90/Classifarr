@@ -1,5 +1,9 @@
 # Documented npm commands, December 29, 2026
 
+> **Phase 2 snapshot.** These counts and line numbers describe the
+> [baseline revision](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/documented-npm-inventory.md).
+> See the [Phase 3 comparison](documented-npm-corrections.md) for the corrected examples.
+
 Six commands in two Bash guides fail if the reader runs each block from
 top to bottom. All six work individually from the repository root.
 The other findings concern historical commands and unclear starting

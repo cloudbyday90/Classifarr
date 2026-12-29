@@ -104,13 +104,15 @@ The classification path now has a stable decision trace shape:
 
 ## Validation
 
-- `npm --prefix server run test:unit -- --testPathPatterns="decisionTraceContext|classificationPersistenceService" --runInBand --no-coverage`
-- `npm --prefix server run test:unit -- --testPathPatterns="classification.test.mjs" --runInBand --no-coverage`
-- `cd client && node scripts/run-vitest.mjs run src/__tests__/views/HistoryEnhancements.test.js`
+Start each check from the repository root.
+
+- `node scripts/run-jest.mjs --testPathPatterns="decisionTraceContext|classificationPersistenceService" --runInBand --no-coverage`
+- `node scripts/run-jest.mjs --testPathPatterns="classification.test.mjs" --runInBand --no-coverage`
+- `npm --prefix client test -- src/__tests__/views/HistoryEnhancements.test.js`
 
 The integration RAG flow should also be run in an environment with Docker/Testcontainers access:
 
-- `npm --prefix server run test:integration -- --testPathPatterns="rag-loop-flow" --runInBand --no-coverage`
+- `npm --prefix server run test:integration -- --testPathPatterns="rag-loop-flow" --no-coverage`
 
 ## Next Design Targets
 

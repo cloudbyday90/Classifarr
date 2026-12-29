@@ -58,15 +58,14 @@ Out of scope:
 ## Safe Execution Phases
 
 ### Phase 0 - Baseline Gate (No Removals)
-Run baseline tests/build:
+Run the remaining checks from the repository root. The `PolicyCard` and
+`PresetSelectionModal` tests in the [original baseline](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/implementation_plan_smart_rule_form_deprecation.md?plain=1#L60-L78)
+are no longer present. The recorded results below refer to that baseline.
+
 1. `npm --prefix client test -- src/__tests__/PolicyBuilderModal.test.js`
-2. `npm --prefix client test -- src/__tests__/PolicyCard.test.js`
-3. `npm --prefix client test -- src/__tests__/PresetSelectionModal.test.js`
-4. `npm --prefix server test -- policies-routes.coverage.test.js`
-5. `npm --prefix server test -- policies-api.test.js`
-6. `npm --prefix server test -- presets-api.test.js`
-7. `npm --prefix server test -- suggestions-api.test.js`
-8. `npm --prefix client run build`
+2. `npm --prefix server run test:unit -- --runTestsByPath src/__tests__/policies-routes.coverage.test.mjs`
+3. `npm --prefix server run test:integration -- --runTestsByPath src/__tests__/integration/policies-api.test.mjs src/__tests__/integration/presets-api.test.mjs src/__tests__/integration/suggestions-api.test.mjs`
+4. `npm --prefix client run build`
 
 Phase 0 status (2026-02-25):
 - `PolicyBuilderModal.test.js` passed (2/2)

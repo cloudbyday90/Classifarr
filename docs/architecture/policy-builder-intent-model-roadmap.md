@@ -1,5 +1,9 @@
 # Policy Builder Intent Model Roadmap
 
+> **Phase 8R tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The closure and compatibility removal steps below
+> describe the original implementation. Other validation commands are independent.
+
 Status: authoritative phased implementation plan and component inventory. This
 document defines the execution sequence, task names, product rationale, and
 completion criteria for policy work.
@@ -9605,8 +9609,8 @@ Implementation status:
   `server/src/services/policyStorageClosureEvidenceRun.mjs`.
 - The current-state evidence collector lives in
   `server/src/services/policyStorageClosureCurrentEvidenceCollector.mjs`.
-- The root runner lives in `scripts/run-policy-storage-closure-evidence.mjs`
-  and is exposed as `npm run policy:storage-closure-evidence`.
+- The retired `policy:storage-closure-evidence` script used
+  `scripts/run-policy-storage-closure-evidence.mjs`.
 - The focused evidence-run test suite lives in
   `server/src/__tests__/services/policyStorageClosureEvidenceRun.test.mjs`.
 - The focused current-state collector test suite lives in
@@ -9676,9 +9680,8 @@ Implementation status:
   [Policy Storage Closure Validation Evidence Module Cutover](policy-storage-closure-validation-evidence-module-cutover.md).
 - The validation evidence contract lives in
   `server/src/services/policyStorageClosureValidationEvidence.mjs`.
-- The generator script lives in
+- The retired `policy:storage-closure-validation-evidence` script used
   `scripts/generate-policy-storage-closure-validation-evidence.mjs`.
-- The root runner is exposed as `npm run policy:storage-closure-validation-evidence`.
 - The focused validation evidence test suite lives in
   `server/src/__tests__/services/policyStorageClosureValidationEvidence.test.mjs`.
 - Task 8R.24.1 is implemented. The v2 artifact binds a source-controlled
@@ -9752,7 +9755,7 @@ Acceptance criteria:
 - Existing manifest paths are reported as remaining inventory.
 - Removed manifest paths are covered by bounded removal verification evidence.
 - Final scan references block completion.
-- The generated JSON can be passed to `npm run policy:storage-closure-evidence`.
+- The retired `policy:storage-closure-evidence` script accepted the generated JSON.
 - The exporter does not delete files, archive files, mutate storage, run Git, or
   fabricate completion when current evidence says inventory remains.
 
@@ -9764,20 +9767,18 @@ Implementation status:
   [Policy Storage Closure Final Removal Audit Module Cutover](policy-storage-closure-final-removal-audit-module-cutover.md).
 - The final-removal audit evidence contract lives in
   `server/src/services/policyStorageClosureFinalRemovalAudit.mjs`.
-- The exporter script lives in
+- The retired `policy:storage-closure-final-removal-audit` script used
   `scripts/generate-policy-storage-closure-final-removal-audit.mjs`.
-- The root runner is exposed as `npm run policy:storage-closure-final-removal-audit`.
 - The focused final-removal audit evidence test suite lives in
   `server/src/__tests__/services/policyStorageClosureFinalRemovalAudit.test.mjs`.
 - Checkout snapshot design and implementation are documented in
   [Policy Storage Closure Path-State Evidence](policy-storage-closure-path-state-evidence.md).
-- The snapshot collector, evidence, fingerprint, and integrity contracts live
-  under `server/src/services/policyStorageClosurePathState*.mjs` and the root
-  runner is exposed as `npm run policy:storage-closure-path-state-evidence`.
-- Current implementation can generate the final-removal-audit JSON input for
-  the policy storage closure evidence run. It now requires the wrapper artifact
-  and a replay-verified path-state artifact at the generator boundary;
-  completion remains dependent on its real current checkout removal state.
+- The snapshot collector, evidence, fingerprint and integrity contracts lived
+  under `server/src/services/policyStorageClosurePathState*.mjs`. The
+  `policy:storage-closure-path-state-evidence` script has since been retired.
+- Generating the final audit required both the wrapper artifact and a
+  replay-verified path-state artifact. Completion depended on the state
+  of the checkout at the time.
 - Task 8R.25.4 adds process-level coverage of that public generator boundary,
   including a complete artifact chain, a real scanner-derived reference block,
   and a cross-artifact checkout-snapshot block.
@@ -9820,9 +9821,9 @@ Acceptance criteria:
 - Ready input writes a valid fingerprint-valid compatibility deletion
   execution-plan wrapper artifact.
 - Blocked diagnostic output requires explicit `--allow-blocked`.
-- The generated wrapper artifact can be passed to
-  `npm run policy:storage-closure-final-removal-audit`; its nested plan cannot
-  be passed as final-removal authority.
+- The retired `policy:storage-closure-final-removal-audit` script accepted
+  the generated wrapper artifact. Its nested plan alone could not authorize
+  final removal.
 - The exporter does not delete files, archive files, mutate storage, run Git, or
   apply removal batches.
 
@@ -9834,10 +9835,8 @@ Implementation status:
   [Policy Compatibility Deletion Execution Plan Artifact Module Cutover](policy-compatibility-deletion-execution-plan-artifact-module-cutover.md).
 - The execution-plan artifact contract lives in
   `server/src/services/policyCompatibilityDeletionExecutionPlanArtifact.mjs`.
-- The exporter script lives in
+- The retired `policy:compatibility-deletion-execution-plan-artifact` script used
   `scripts/generate-policy-compatibility-deletion-execution-plan-artifact.mjs`.
-- The root runner is exposed as
-  `npm run policy:compatibility-deletion-execution-plan-artifact`.
 - The focused execution-plan artifact test suite lives in
   `server/src/__tests__/services/policyCompatibilityDeletionExecutionPlanArtifact.test.mjs`.
 - Current implementation generates the fingerprint-valid wrapper artifact
@@ -9898,10 +9897,8 @@ Implementation status:
   [Policy Controlled Compatibility Removal Batch Artifact Module Cutover](policy-controlled-compatibility-removal-batch-artifact-module-cutover.md).
 - The controlled-removal batch artifact contract lives in
   `server/src/services/policyControlledCompatibilityRemovalBatchArtifact.mjs`.
-- The exporter script lives in
+- The retired `policy:controlled-compatibility-removal-batch` script used
   `scripts/generate-policy-controlled-compatibility-removal-batch-artifact.mjs`.
-- The root runner is exposed as
-  `npm run policy:controlled-compatibility-removal-batch`.
 - The focused controlled-removal batch artifact test suite lives in
   `server/src/__tests__/services/policyControlledCompatibilityRemovalBatchArtifact.test.mjs`.
 - Current implementation generates the reviewed removal-batch JSON input for
@@ -10001,10 +9998,8 @@ Implementation status:
   [Policy Post-Removal Runtime Verification Module Cutover](policy-post-removal-runtime-verification-module-cutover.md).
 - The post-removal verification artifact contract lives in
   `server/src/services/policyPostRemovalRuntimeVerificationArtifact.mjs`.
-- The exporter script lives in
+- The retired `policy:post-removal-verification` script used
   `scripts/generate-policy-post-removal-verification.mjs`.
-- The root runner is exposed as
-  `npm run policy:post-removal-verification`.
 - The focused post-removal verification artifact test suite lives in
   `server/src/__tests__/services/policyPostRemovalRuntimeVerificationArtifact.test.mjs`.
 - Current implementation consumes explicit scan/check/validation evidence,
@@ -10064,10 +10059,8 @@ Implementation status:
   [Policy Next Compatibility Removal Batch Authorization Artifact Exporter](policy-next-compatibility-removal-batch-authorization-artifact-exporter.md).
 - The next-batch authorization artifact contract lives in
   `server/src/services/policyNextCompatibilityRemovalBatchAuthorizationArtifact.mjs`.
-- The exporter script lives in
+- The retired `policy:next-batch-authorization` script used
   `scripts/generate-policy-next-batch-authorization.mjs`.
-- The root runner is exposed as
-  `npm run policy:next-batch-authorization`.
 - The focused next-batch authorization artifact test suite lives in
   `server/src/__tests__/services/policyNextCompatibilityRemovalBatchAuthorizationArtifact.test.mjs`.
 - Task 8R.30.1 adds public process-level coverage in
@@ -10127,10 +10120,8 @@ Implementation status:
   [Policy Compatibility Removal Completion Audit Artifact Exporter](policy-compatibility-removal-completion-audit-artifact-exporter.md).
 - The completion-audit artifact contract lives in
   `server/src/services/policyCompatibilityRemovalCompletionAuditArtifact.mjs`.
-- The exporter script lives in
+- The retired `policy:compatibility-removal-completion-audit` script used
   `scripts/generate-policy-compatibility-removal-completion-audit.mjs`.
-- The root runner is exposed as
-  `npm run policy:compatibility-removal-completion-audit`.
 - The focused completion-audit artifact test suite lives in
   `server/src/__tests__/services/policyCompatibilityRemovalCompletionAuditArtifact.test.mjs`.
 - Public command coverage lives in
@@ -10201,10 +10192,8 @@ Implementation status:
   [Policy Storage Completion Checkpoint Module Cutover](policy-storage-completion-checkpoint-module-cutover.md).
 - The completion-checkpoint artifact contract lives in
   `server/src/services/policyStorageCompletionCheckpointArtifact.mjs`.
-- The exporter script lives in
+- The retired `policy:storage-completion-checkpoint` script used
   `scripts/generate-policy-storage-completion-checkpoint.mjs`.
-- The root runner is exposed as
-  `npm run policy:storage-completion-checkpoint`.
 - The focused completion-checkpoint artifact test suite lives in
   `server/src/__tests__/services/policyStorageCompletionCheckpointArtifact.test.mjs`.
 - Public command coverage lives in
@@ -10268,10 +10257,8 @@ Implementation status:
   [Policy Storage Final Closure Readout Module Cutover](policy-storage-final-closure-readout-module-cutover.md).
 - The final closure readout contract lives in
   `server/src/services/policyStorageFinalClosureReadout.mjs`.
-- The exporter script lives in
+- The retired `policy:storage-final-closure-readout` script used
   `scripts/generate-policy-storage-final-closure-readout.mjs`.
-- The root runner is exposed as
-  `npm run policy:storage-final-closure-readout`.
 - The focused final closure readout test suite lives in
   `server/src/__tests__/services/policyStorageFinalClosureReadout.test.mjs`.
 - Public command coverage lives in
@@ -10334,10 +10321,8 @@ Implementation status:
   [Policy Storage Current Closure Audit Module Cutover](policy-storage-current-closure-audit-module-cutover.md).
 - The policy storage current closure audit contract lives in
   `server/src/services/policyStorageCurrentClosureAudit.mjs`.
-- The exporter script lives in
+- The retired `policy:storage-current-closure-audit` script used
   `scripts/run-policy-storage-current-closure-audit.mjs`.
-- The root runner is exposed as
-  `npm run policy:storage-current-closure-audit`.
 - The focused policy storage current closure audit test suite lives in
   `server/src/__tests__/services/policyStorageCurrentClosureAudit.test.mjs`.
 - Current closure audit v4 retains the normalized evidence needed to reproduce
@@ -10408,10 +10393,8 @@ Implementation status:
   [Policy Storage Closure Requirement Audit Module Cutover](policy-storage-closure-requirement-audit-module-cutover.md).
 - The policy storage closure requirement audit contract lives in
   `server/src/services/policyStorageClosureRequirementAudit.mjs`.
-- The exporter script lives in
+- The retired `policy:storage-closure-requirement-audit` script used
   `scripts/run-policy-storage-closure-requirement-audit.mjs`.
-- The root runner is exposed as
-  `npm run policy:storage-closure-requirement-audit`.
 - The focused policy storage closure requirement audit test suite lives in
   `server/src/__tests__/services/policyStorageClosureRequirementAudit.test.mjs`.
 - Current implementation verifies the complete mapped closure component range
@@ -10589,7 +10572,7 @@ Implementation status:
   Regeneration](policy-compatibility-removal-evidence-regeneration.md).
 - The read-only service lives in
   `server/src/services/policyCompatibilityRemovalEvidenceRegeneration.mjs`.
-- The root runner is `npm run policy:compatibility-removal-evidence`.
+- The root script `policy:compatibility-removal-evidence` has since been retired.
 - The focused suite lives in
   `server/src/__tests__/services/policyCompatibilityRemovalEvidenceRegeneration.test.mjs`.
 - The public artifact-chain suite lives in

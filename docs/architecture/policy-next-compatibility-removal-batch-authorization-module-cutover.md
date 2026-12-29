@@ -1,5 +1,9 @@
 # Policy Next Compatibility Removal Batch Authorization Module Cutover
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Cut over the next compatibility removal batch authorization modules from

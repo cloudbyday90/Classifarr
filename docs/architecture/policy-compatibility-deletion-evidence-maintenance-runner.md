@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Evidence Maintenance Runner
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The compatibility-deletion evidence generator needs current database access, a
@@ -108,48 +112,24 @@ Decision: selected.
 
 ## Operational Contract
 
-The public command is:
+The maintenance runner collected a diagnostic by default. It also accepted
+an optional file of reviewed evidence.
 
-```powershell
-npm run policy:compatibility-deletion-maintenance-evidence -- `
-  --container classifarr `
-  --output .tmp/policy-storage/current-execution-plan-evidence.json
-```
+[Archived examples for the retired `policy:compatibility-deletion-maintenance-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-deletion-evidence-maintenance-runner.md?plain=1#L113-L127)
 
-The optional reviewed input can be added when later release evidence is
-available:
+Without input the runner used a fixed empty envelope. It collected database
+evidence without claiming coverage, support stance, residual-reference
+resolution, rollback support, support diagnostics or manifest approval.
+Both paths had to stay inside the reviewed checkout. Output had to be a new
+`.json` file below `.tmp`. The command rejected a free-form image, database
+URL, shell command, source root, output directory, timestamp or approval flag.
 
-```powershell
-npm run policy:compatibility-deletion-maintenance-evidence -- `
-  --container classifarr `
-  --input .tmp/policy-storage/reviewed-evidence-input.json `
-  --output .tmp/policy-storage/current-execution-plan-evidence.json
-```
+The runner rejected images with an unknown revision before starting a helper
+or reaching the database. The separate `docker:smart:provenance-rebuild`
+script can recreate the local service. Rebuilding an image cannot restore the
+retired runner. See [Local Docker Build Provenance](local-docker-build-provenance.md).
 
-When omitted, input is a fixed empty envelope. The resulting artifact is an
-automatic, fail-closed diagnostic: it collects database-owned evidence but does
-not claim coverage, support stance, residual-reference resolution, rollback
-support, support diagnostics, or manifest approval. Input and output must
-remain inside the reviewed checkout when input is supplied. Output must be a
-new `.json` file below `.tmp`. The command does not accept a free-form image,
-database URL, shell command, source root, output directory, timestamp, or
-approval flag.
-
-The GitHub image build already passes `VCS_REF=${{ github.sha }}`. A custom or
-local image with an `unknown` revision is intentionally blocked before the
-runner starts a helper or reaches the database. Build a reviewed local image
-with the exact checkout revision when maintenance evidence is needed:
-
-```powershell
-npm run docker:smart:provenance-rebuild
-```
-
-The command verifies the checkout before it asks Docker to build or recreate
-the service, builds without cache, and waits for the local health check. It
-never labels a dirty checkout with its nearest commit. See [Local Docker Build
-Provenance](local-docker-build-provenance.md) for the exact contract.
-
-Exit outcomes:
+The retired runner reported these outcomes.
 
 | Exit | Status | Meaning |
 | --- | --- | --- |

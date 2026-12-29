@@ -782,7 +782,7 @@ The following areas demonstrate good security practices:
 - **Package overrides:** Vulnerable transitive deps pinned (undici, glob, minimatch)
 - **Secret scanning:** Gitleaks workflow enforced in GitHub Actions (`.github/workflows/gitleaks.yml`)
 - **Vulnerability scanning:** Trivy workflow enforced in GitHub Actions (`.github/workflows/trivy.yml`)
-- **SAST linting:** `eslint-plugin-security` integrated via `npm run lint:security` in CI
+- **SAST linting:** `eslint-plugin-security` integrated via `npm --prefix server run lint:security` in CI
 
 ---
 
@@ -848,7 +848,7 @@ The following areas demonstrate good security practices:
 5. Require webhook secrets by default
 6. Remediate dependency vulnerabilities in runtime and development toolchains
 7. Add `SECURITY.md` disclosure policy at repository root
-8. Integrate `eslint-plugin-security` into server lint/CI (`npm run lint:security`)
+8. Integrate `eslint-plugin-security` into server lint/CI (`npm --prefix server run lint:security`)
 9. Add required security scan workflows for gitleaks and Trivy in GitHub Actions
 10. Document Docker Content Trust, image pinning, and interface binding guidance in deployment docs
 

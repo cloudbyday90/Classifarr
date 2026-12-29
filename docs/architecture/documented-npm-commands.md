@@ -14,9 +14,22 @@ a command belongs to the server or client. For example, the root wrapper
 server prefix caused [issue #616](https://github.com/cloudbyday90/Classifarr/issues/616).
 
 Within a shell block, a simple `cd server` or `cd client` changes the
-working directory for later lines. Use `cd ..` to return to the root.
-Each inline example and new block starts independently. Keep one example
-per block if commands require different starting directories.
+working directory for later lines. Keep independent checks in the same block
+at the root by using `--prefix server` or `--prefix client`. Each inline
+example and new block starts independently.
+
+For focused server tests, use the [ESM runner](../../server/scripts/run-jest.mjs)
+through the package script. For example, `npm --prefix server run test:unit -- --testPathPatterns="queueService"`
+forwards the filter to Jest. For a serial run, use the
+[root wrapper](../../scripts/run-jest.mjs) directly from the repository root.
+
+```bash
+node scripts/run-jest.mjs --testPathPatterns="queueService" --runInBand --no-coverage
+```
+
+The unit script sets `--maxWorkers=2`, which conflicts with `--runInBand`.
+Use `test:integration` for integration tests. The full server test script
+runs both suites, so a filter passed to it cannot reliably select unit tests.
 
 ## What the runner checks
 
@@ -50,8 +63,8 @@ verify shell expansion, the contents of a script, or its runtime dependencies.
 
 Only the npm rules skip `CHANGELOG.md` and `docs/changelog/`. The
 [historical reference counts](../../scripts/markdownlint/historical-npm-references.json)
-preserve 61 mentions of 21 migration scripts retired in
-[1bfeffa14](https://github.com/cloudbyday90/Classifarr/commit/1bfeffa14).
+preserve 16 inline records about [migration tools](documented-npm-corrections.md#retired-policy-migration-scripts)
+retired in [1bfeffa14](https://github.com/cloudbyday90/Classifarr/commit/1bfeffa14).
 Each count applies to one document and one unqualified script name.
 Additional occurrences and explicit package references receive normal checks.
 Reduce the count when removing a historical reference. Keep new instructions

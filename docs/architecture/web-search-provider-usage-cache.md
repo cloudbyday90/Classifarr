@@ -166,7 +166,7 @@ Broader validation:
 ```bash
 npm --prefix server run lint
 npm --prefix server run lint:knip
-npm --prefix server test -- --runInBand
+npm --prefix server test
 ```
 
 ## Next High-Value Items

@@ -907,49 +907,47 @@ Cons:
 
 ## Validation
 
+Run the remaining checks from the repository root. The
+[original validation list](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-builder-phase-5-implementation.md?plain=1#L908-L951)
+records the preview tests removed with the corresponding features.
+
 Schema validation:
 
 ```bash
-npm --prefix server test -- policyIntentSchema.test.mjs policyIntentContract.test.mjs
+npm --prefix server run test:unit -- --testPathPatterns="policyIntentSchema|policyIntentContract"
 ```
 
 Focused policy projection and route validation:
 
 ```bash
-cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentMapper.test.mjs|policyIntentSchema.test.mjs|policyIntentContract.test.mjs|policies-routes.coverage.test.mjs" --no-coverage
+node scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentMapper.test.mjs|policyIntentSchema.test.mjs|policyIntentContract.test.mjs|policies-routes.coverage.test.mjs" --no-coverage
 ```
 
 Focused write preflight validation:
 
 ```bash
-cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentRequestValidator.test.mjs" --no-coverage
+node scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentRequestValidator.test.mjs" --no-coverage
 ```
 
 Focused write route preflight validation:
 
 ```bash
-cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentRequestValidator.test.mjs|policies-routes.coverage.test.mjs" --no-coverage
+node scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentRequestValidator.test.mjs|policies-routes.coverage.test.mjs" --no-coverage
 ```
 
 Focused client write preflight consumption:
 
 ```bash
-cd client && node scripts/run-vitest.mjs run src/__tests__/utils/policyIntentWritePreflight.test.js src/__tests__/composables/usePolicyBuilderState.test.js src/__tests__/PolicyBuilderModal.test.js
+npm --prefix client test -- src/__tests__/utils/policyIntentWritePreflight.test.js src/__tests__/composables/usePolicyBuilderState.test.js src/__tests__/PolicyBuilderModal.test.js
 ```
 
-Focused impact preview validation:
+Client API validation:
 
 ```bash
-cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyIntentImpactPreview.test.mjs|policyIntentRequestValidator.test.mjs|policies-routes.coverage.test.mjs" --no-coverage
-cd client && node scripts/run-vitest.mjs run src/__tests__/api/policiesApi.test.js src/__tests__/api/barrelExports.test.js
+npm --prefix client test -- src/__tests__/api/policiesApi.test.js src/__tests__/api/barrelExports.test.js
 ```
 
-Focused modal preview UX validation:
-
-```bash
-cd client && node scripts/run-vitest.mjs run src/__tests__/utils/policyIntentImpactPreview.test.js src/__tests__/composables/usePolicyIntentImpactPreview.test.js src/__tests__/PolicyIntentImpactPreviewCard.test.js src/__tests__/PolicyBuilderModal.test.js
-```
-
+The impact preview and modal tests were removed with the preview UI.
 The replay-readiness, replay-preview UX, and provider-readiness validation
 commands in this historical phase are retired with the replay verifier. Current
 coverage is the impact-verifier route test, bounded evidence contract tests,

@@ -8,10 +8,10 @@ Implemented July 2026; tooling reviewed October 2026.
 
 Classifarr keeps two complementary server Knip checks:
 
-1. `npm run lint:knip` analyzes the complete server source and server-owned
+1. `npm --prefix server run lint:knip` analyzes the complete server source and server-owned
    executable scripts. It fails on unused files, exports, dependencies, and
    unresolved imports.
-2. `npm run lint:knip:production` starts at `src/index.mjs` and checks only
+2. `npm --prefix server run lint:knip:production` starts at `src/index.mjs` and checks only
    production dependency declarations, unresolved imports, and executable
    binaries. File and export reachability remain the responsibility of the
    comprehensive check.
@@ -34,11 +34,11 @@ to the dependency issue types that are unique to the shipped runtime path.
 
 ## Validation
 
-Run both commands from `server/`:
+Run both commands from the repository root.
 
 ```text
-npm run lint:knip
-npm run lint:knip:production
+npm --prefix server run lint:knip
+npm --prefix server run lint:knip:production
 ```
 
 The CI workflow runs both checks before server tests.

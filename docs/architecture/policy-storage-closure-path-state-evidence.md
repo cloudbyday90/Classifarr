@@ -1,5 +1,9 @@
 # Policy Storage Closure Path-State Evidence
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The storage-closure final-removal audit must prove the checkout state of the
@@ -123,13 +127,10 @@ Implemented:
   tests. The storage-closure validation and requirement-audit catalogs now
   require this component's contracts, tests, and documentation.
 
-Generate a fresh snapshot before the final-removal audit:
+The workflow captured a fresh snapshot of the execution plan’s paths before
+the final audit.
 
-```bash
-npm run --silent policy:storage-closure-path-state-evidence -- \
-  --execution-plan-artifact .tmp/policy-storage/execution-plan-artifact.json \
-  --output .tmp/policy-storage/path-state-evidence.json
-```
+[Archived example for the retired `policy:storage-closure-path-state-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-closure-path-state-evidence.md?plain=1#L128-L132)
 
 ## Outcome
 

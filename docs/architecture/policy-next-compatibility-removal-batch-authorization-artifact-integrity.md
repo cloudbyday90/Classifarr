@@ -1,5 +1,9 @@
 # Policy Next-Batch Authorization Artifact Integrity
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Next compatibility-removal batch authorization must not trust a detached
@@ -126,9 +130,9 @@ artifact exporter:
 - blocked integrity states expose bounded risk IDs instead of raw evidence,
 - the wrapper artifact retains the consumed runtime evidence artifact and binds
   its own bounded payload with a SHA-256 fingerprint,
-- `generate-policy-post-removal-verification.mjs` can now write a standalone
+- `generate-policy-post-removal-verification.mjs` could write a standalone
   runtime evidence artifact with `--runtime-evidence-output`, and
-- `generate-policy-next-batch-authorization.mjs` now requires that standalone
+- `generate-policy-next-batch-authorization.mjs` required that standalone
   artifact through `--runtime-evidence-artifact`.
 
 Focused tests cover a valid chain, missing or altered artifact, review-context

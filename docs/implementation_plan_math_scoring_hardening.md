@@ -553,30 +553,31 @@ Execution order:
 3. once all five implementation steps are complete, run the full server suite
 4. if the targeted suite passes but score bands or actions still look suspicious, add or tighten fixture-based tests before merging
 
-Primary commands:
+For a rerun from the repository root, use the current `.mjs` suites below.
+The `formulaEngine` suite from the recorded run is no longer present.
 
 - targeted regression suite:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyCandidateRanker.test.js|policyDecisionBuilder.test.js|clarificationService.test.js|classification-auto-route-threshold.test.js|policies-threshold-routes.test.js|confidenceCalculator.test.js|policyEngine.scoringFunctions.test.js|policyEngine.presetSemantics.test.js|policyEngine.combinationModes.test.js|policyEngine.resultContract.test.js|formulaEngine.test.js|classificationRoutingService.test.js|ratingNormalizer.test.js" --no-coverage`
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="policyCandidateRanker.test.mjs|policyDecisionBuilder.test.mjs|clarificationService.test.mjs|classification-auto-route-threshold.test.mjs|policies-threshold-routes.test.mjs|confidenceCalculator.test.mjs|policyEngine.scoringFunctions.test.mjs|policyEngine.presetSemantics.test.mjs|policyEngine.combinationModes.test.mjs|policyEngine.resultContract.test.mjs|classificationRoutingService.test.mjs|ratingNormalizer.test.mjs" --no-coverage`
 - full server verification:
   - `npm --prefix server test`
 
 Recommended focused reruns while implementing:
 
 - Step 1 threshold/ranker changes:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyCandidateRanker.test.js|policyDecisionBuilder.test.js|clarificationService.test.js|classification-auto-route-threshold.test.js|policies-threshold-routes.test.js" --no-coverage`
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="policyCandidateRanker.test.mjs|policyDecisionBuilder.test.mjs|clarificationService.test.mjs|classification-auto-route-threshold.test.mjs|policies-threshold-routes.test.mjs" --no-coverage`
 - Step 2 confidence-calculator changes:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="confidenceCalculator.test.js" --no-coverage`
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="confidenceCalculator.test.mjs" --no-coverage`
 - Step 3 policy-engine changes:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="policyEngine.scoringFunctions.test.js|policyEngine.presetSemantics.test.js|policyEngine.combinationModes.test.js|policyEngine.resultContract.test.js" --no-coverage`
-- Step 4 formula/routing/normalizer changes:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="formulaEngine.test.js|classificationRoutingService.test.js|ratingNormalizer.test.js" --no-coverage`
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="policyEngine.scoringFunctions.test.mjs|policyEngine.presetSemantics.test.mjs|policyEngine.combinationModes.test.mjs|policyEngine.resultContract.test.mjs" --no-coverage`
+- Step 4 routing/normalizer changes:
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="classificationRoutingService.test.mjs|ratingNormalizer.test.mjs" --no-coverage`
 
 Optional debugging commands:
 
 - if a failure is order-sensitive or hard to reproduce:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="<same patterns>" --no-coverage`
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="<same patterns>" --no-coverage`
 - if Jest hangs or appears to keep resources open:
-  - `cd server && node ./scripts/run-jest.mjs --runInBand --testPathPatterns="<same patterns>" --no-coverage --detectOpenHandles`
+  - `node scripts/run-jest.mjs --runInBand --testPathPatterns="<same patterns>" --no-coverage --detectOpenHandles`
 - these debugging flags are not part of normal verification because they are slower and intended for diagnosis
 
 Pass criteria by layer:

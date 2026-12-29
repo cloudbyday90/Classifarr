@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Automatic Diagnostic Collection
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 An installation must be able to collect its current compatibility-deletion
@@ -106,14 +110,13 @@ Decision: selected.
 
 Implemented:
 
-- `policy:compatibility-deletion-maintenance-evidence` now accepts an omitted
-  `--input` option and runs the existing helper without a source-mounted JSON
-  file.
-- The underlying execution-plan evidence CLI now uses an empty input envelope
-  when no input path is supplied and still writes a bounded blocked diagnostic
-  under `.tmp`.
-- Explicit `--input` remains supported for reviewed evidence. Unreadable or
-  non-object input remains a hard failure rather than falling back to defaults.
+- The retired `policy:compatibility-deletion-maintenance-evidence` script
+  accepted an omitted `--input` option and ran the helper without a
+  source-mounted JSON file.
+- With no input path the CLI used an empty input envelope and still wrote
+  a bounded blocked diagnostic under `.tmp`.
+- Explicit `--input` accepted reviewed evidence. Unreadable or non-object
+  input caused a hard failure.
 - Focused tests prove the no-input path omits `--input` from the container
   command, keeps the helper result nonzero when blocked, writes only the
   requested temporary output, and continues to preserve the existing

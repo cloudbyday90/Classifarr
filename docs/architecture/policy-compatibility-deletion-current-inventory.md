@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Current Inventory
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Compatibility removal cannot rely on a manually supplied conversion count or
@@ -98,18 +102,14 @@ Implemented:
 - `policyCompatibilityDeletionReadiness.mjs` blocks without a current valid
   inventory, and the execution-plan service repeats the contract check as a
   defense-in-depth boundary.
-- `npm run policy:compatibility-deletion-current-inventory` emits the
-  read-only JSON report. It can persist an explicitly requested diagnostic
-  artifact, and `--require-all-enabled-policies-native` turns the result into a
-  non-zero gate when conversion is incomplete.
+- The retired `policy:compatibility-deletion-current-inventory` script emitted
+  a read-only report. It could save a diagnostic on request. With
+  `--require-all-enabled-policies-native` it exited nonzero if conversion
+  was incomplete.
 
-Example:
+The inventory check required native authority for every enabled policy.
 
-```bash
-npm run --silent policy:compatibility-deletion-current-inventory -- \
-  --output .tmp/policy-storage/current-policy-inventory.json \
-  --require-all-enabled-policies-native
-```
+[Archived example for the retired `policy:compatibility-deletion-current-inventory` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-deletion-current-inventory.md?plain=1#L108-L112)
 
 ## Next Step
 

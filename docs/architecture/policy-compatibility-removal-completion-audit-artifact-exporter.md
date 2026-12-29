@@ -1,5 +1,9 @@
 # Policy Compatibility Removal Completion Audit Artifact Exporter
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The compatibility removal completion audit artifact exporter generates a
@@ -194,16 +198,10 @@ Implemented:
   `nextStep.stepId = policy_storage_completion_checkpoint`; production output
   does not expose `nextPhase.phaseId`.
 
-Example:
+The exporter used the execution plan and next-batch authorization to write
+the completion audit and its wrapper artifact.
 
-```bash
-npm run --silent policy:compatibility-removal-completion-audit -- \
-  --next-batch-authorization-artifact .tmp/phase8r/next-batch-authorization-artifact.json \
-  --execution-plan-artifact .tmp/phase8r/execution-plan-artifact.json \
-  --input .tmp/phase8r/completion-audit-input.json \
-  --output .tmp/phase8r/completion-audit.json \
-  --artifact-output .tmp/phase8r/completion-audit-artifact.json
-```
+[Archived example for the retired `policy:compatibility-removal-completion-audit` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-removal-completion-audit-artifact-exporter.md?plain=1#L199-L206)
 
 ## Next Step
 

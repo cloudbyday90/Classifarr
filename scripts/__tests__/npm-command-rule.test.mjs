@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
+import { readLintConfiguration, selectMarkdownFiles } from '../markdownlint/files.mjs';
 import { runMarkdownLint } from '../markdownlint/run.mjs';
 import { inventoryDocumentedNpm } from '../inventory-documented-npm.mjs';
 
@@ -192,6 +193,90 @@ test('the checked-in #616 guide retains the corrected server example', () => {
   const guide = readFileSync(new URL('../../docs/architecture/web-search-provider-usage-retention.md', import.meta.url), 'utf8');
   assert.match(guide, /^npm --prefix server run lint:security$/mu);
   assert.doesNotMatch(guide, /npm --prefix server run lint:server:security/u);
+});
+
+const repo = resolve(import.meta.dirname, '../..');
+const readExample = file => readFileSync(resolve(repo, file), 'utf8');
+
+async function inventoryExamples(context, files, history = {}) {
+  const { root, put } = fixture(context);
+  for (const file of ['package.json', 'server/package.json', 'client/package.json', ...files]) {
+    put(file, readExample(file));
+  }
+  return inventoryDocumentedNpm(root, history);
+}
+
+test('coverage, queue and recovery checks run from the root through the ESM test scripts', async context => {
+  const coverage = 'docs/testing/coverage.md';
+  const queue = 'docs/implementation_plan_queue_db_hardening.md';
+  const recovery = 'docs/architecture/policy-native-profile-refresh-recovery-retention-completion-audit.md';
+  const files = [coverage, queue, recovery];
+  for (const file of files) {
+    const text = readExample(file);
+    assert.doesNotMatch(text, /^\s*(?:cd\s|(?:npx\s+)?jest\s)/mu, file);
+    assert.doesNotMatch(text, /test:unit[^\n]*--runInBand/u, file);
+  }
+  const { references } = await inventoryExamples(context, files);
+  assert.deepEqual(references.filter(row => row.status !== 'valid'), []);
+  const packages = script => references.filter(row => row.path === coverage && row.script === script)
+    .map(row => row.manifest);
+  assert.deepEqual(packages('test'), ['package.json', 'server/package.json', 'client/package.json']);
+  assert.deepEqual(packages('test:coverage').slice(0, 3), packages('test'));
+  for (const script of ['test:unit', 'test:integration', 'test:coverage:unit', 'test:coverage:integration']) {
+    assert.ok(packages(script).includes('server/package.json'), script);
+  }
+  const focused = /^npm --prefix server run test:unit -- --testPathPatterns=/gmu;
+  assert.equal(readExample(queue).match(focused)?.length, 2);
+  assert.match(readExample(recovery), /^npm --prefix server run test:unit -- --runTestsByPath /mu);
+});
+
+test('cutover checklists and contextual references resolve without changing directory', async context => {
+  const fullChecks = [
+    'automation-decision-contract', 'engine-completion-audit', 'library-policy-rebuild',
+    'migration-verifier-rollback', 'request-time-learning', 'runtime-completion-audit',
+    'runtime-metrics-trace', 'runtime-question-reduction', 'runtime-rebuild-test-reset',
+  ];
+  const checklists = [
+    ...fullChecks, 'native-schema-contract', 'native-sql-migration-coverage', 'native-storage-operational-safety',
+  ].map(name => `docs/architecture/policy-${name}-module-cutover.md`);
+  const files = [
+    ...checklists, 'RELEASE_NOTES.md', 'docs/SECURITY_REVIEW.md', 'docs/architecture/server-knip-quality-gates.md',
+    'docs/architecture/current-library-semantic-self-match-exclusion-outcome.md',
+    'docs/architecture/policy-cohort-simulator-outcome.md', 'docs/architecture/uuidv7-upgrade-readiness-outcome.md',
+  ];
+  const { references } = await inventoryExamples(context, files);
+  assert.deepEqual(references.filter(row => !['valid', 'other-cli'].includes(row.status)), []);
+  for (const file of files) {
+    const examples = references.filter(row => row.path === file);
+    assert.ok(examples.some(row => row.status === 'valid'), file);
+    if (!checklists.includes(file)) continue;
+    const text = readExample(file);
+    assert.match(text, /^node scripts\/run-jest\.mjs --testPathPatterns=/mu, file);
+    assert.doesNotMatch(text, /^cd\s|test:unit[^\n]*--runInBand/mu, file);
+    for (const script of ['lint:docs', 'policy:production-naming-inventory']) {
+      assert.ok(examples.some(row => row.script === script && row.manifest === 'package.json'), file);
+    }
+    if (fullChecks.some(name => file.endsWith(name + '-module-cutover.md'))) {
+      for (const script of ['lint:security', 'test:unit']) {
+        assert.ok(examples.some(row => row.script === script && row.manifest === 'server/package.json'), file);
+      }
+    }
+  }
+});
+
+test('remaining migration allowances cover only labelled inline records, never runnable blocks', async context => {
+  const history = JSON.parse(readExample('scripts/markdownlint/historical-npm-references.json'));
+  const files = selectMarkdownFiles(repo, readLintConfiguration(repo)).filter(file => Object.hasOwn(history, file));
+  const { references, unusedHistory } = await inventoryExamples(context, files, history);
+  assert.deepEqual(unusedHistory, []);
+  const retained = references.filter(row => row.status === 'historical');
+  assert.ok(retained.length <= 16, 'Review any increase to the migration exception count');
+  for (const { path, form } of retained) {
+    assert.equal(form, 'inline', path);
+    assert.match(readExample(path), /#retired-policy-migration-scripts\)/u, path);
+  }
+  assert.doesNotMatch(readExample('docs/architecture/policy-storage-closure-evidence-run.md'),
+    /node scripts\/run-policy-storage-closure-evidence\.mjs/u);
 });
 
 test('inventory separates active script status from archived and unsupported references', async context => {

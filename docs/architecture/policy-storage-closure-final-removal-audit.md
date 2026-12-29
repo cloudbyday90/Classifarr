@@ -1,5 +1,9 @@
 # Policy Storage Closure Final Removal Audit
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy storage closure final removal audit creates the machine-readable
@@ -19,7 +23,7 @@ The audit is intentionally read-only. It consumes:
 
 It does not delete files, archive files, mutate storage, run Git, or claim
 completion while approved manifest paths still exist. The generated audit JSON
-is consumed by `npm run policy:storage-closure-evidence`.
+was consumed by the now-retired `policy:storage-closure-evidence` script.
 
 ## Official-Source Research
 
@@ -226,26 +230,11 @@ Implemented:
   the audit reports no deletion, storage, route, test, manifest, or Git side
   effects.
 
-Example:
+The final audit used the execution plan, path state and reviewed inputs.
+The closure runner then consumed the audit alongside validation evidence.
 
-```bash
-npm run --silent policy:storage-closure-final-removal-audit -- \
-  --execution-plan-artifact .tmp/policy-storage/execution-plan-artifact.json \
-  --path-state-evidence .tmp/policy-storage/path-state-evidence.json \
-  --next-batch-authorization-artifact \
-    .tmp/policy-storage/next-batch-authorization-artifact.json \
-  --review-artifact-fingerprint "$REVIEW_ARTIFACT_FINGERPRINT" \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --output .tmp/policy-storage/final-removal-audit.json
-```
-
-Then pass the generated audit into the closure evidence run:
-
-```bash
-npm run --silent policy:storage-closure-evidence -- \
-  --final-removal-audit .tmp/policy-storage/final-removal-audit.json \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json
-```
+The retired scripts were `policy:storage-closure-final-removal-audit` and `policy:storage-closure-evidence`.
+[Archived examples](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-closure-final-removal-audit.md?plain=1#L231-L248)
 
 ## Next Step
 

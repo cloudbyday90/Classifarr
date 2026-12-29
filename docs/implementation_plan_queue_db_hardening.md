@@ -2156,15 +2156,18 @@ The March 13 migration added autovacuum cost settings. With `seq_scan = 889,472`
 
 ## Verification Commands
 
+Run these checks from the repository root. The two focused checks use the
+server unit test runner and can be run independently.
+
 ```bash
 # Unit tests (no DB required)
 npm --prefix server run test:unit
 
 # Targeted: queue + database
-cd server && npx jest --testPathPatterns="queueService|queueWorkerLoop|database|logger" --no-coverage
+npm --prefix server run test:unit -- --testPathPatterns="queueService|queueWorkerLoop|database|logger"
 
 # Targeted: classification
-cd server && npx jest --testPathPatterns="classification" --no-coverage
+npm --prefix server run test:unit -- --testPathPatterns="classification"
 
 # Full suite
 npm --prefix server test

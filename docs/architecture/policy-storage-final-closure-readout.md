@@ -1,5 +1,9 @@
 # Policy Storage Final Closure Readout
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy storage final closure readout generates the final operator-facing
@@ -174,14 +178,9 @@ Implemented:
 - Added explicit repository implementation and active-installation cutover
   summaries, with a dedicated pending-cutover operator decision and next step.
 
-Example:
+The readout checked the checkpoint artifact for completion.
 
-```bash
-npm run --silent policy:storage-final-closure-readout -- \
-  --checkpoint-artifact .tmp/phase8r/completion-checkpoint-artifact.json \
-  --output .tmp/phase8r/final-closure-readout.json \
-  --require-complete
-```
+[Archived example for the retired `policy:storage-final-closure-readout` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-final-closure-readout.md?plain=1#L179-L184)
 
 ## Next Step
 

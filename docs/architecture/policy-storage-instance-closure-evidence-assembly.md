@@ -1,5 +1,9 @@
 # Policy Storage Instance Closure-Evidence Assembly
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Purpose
 
 The storage-closure workflow already has separate producers for completion and
@@ -61,21 +65,15 @@ Cons: valid completion and validation evidence are still required inputs.
 
 ## Implementation Outcome
 
-`policyStorageClosureInstanceEvidenceAssembly.mjs` is the modular service.
-`assemble-policy-storage-closure-instance-evidence.mjs` reads the two explicit
-input artifacts relative to its selected `--cwd`, invokes the service, and can
-write the assembly, current-closure audit, and requirement audit together.
+The modular service was `policyStorageClosureInstanceEvidenceAssembly.mjs`.
+`assemble-policy-storage-closure-instance-evidence.mjs` resolved both inputs
+relative to `--cwd` and invoked the service.
 
-```bash
-npm run policy:storage-closure-instance-evidence -- \
-  --completion-audit-artifact .tmp/policy-storage/completion-audit-artifact.json \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --output .tmp/policy-storage/instance-evidence-assembly.json \
-  --current-closure-output .tmp/policy-storage/current-closure-audit.json \
-  --requirement-audit-output .tmp/policy-storage/requirement-audit.json \
-  --require-complete
-```
+The assembler combined the completion audit and validation evidence to
+write the assembly and both audits.
 
-The command exits nonzero for incomplete evidence. It emits no output by
-default in that state; `--allow-blocked` permits only the evaluated, blocked
-artifact chain to be written for diagnosis.
+[Archived example for the retired `policy:storage-closure-instance-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-instance-closure-evidence-assembly.md?plain=1#L69-L77)
+
+The command exited nonzero for incomplete evidence. By default it wrote
+nothing in that case. With `--allow-blocked` it could write only the
+evaluated, blocked artifact chain for diagnosis.

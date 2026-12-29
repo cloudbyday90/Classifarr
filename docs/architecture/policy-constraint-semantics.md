@@ -158,10 +158,12 @@ first, then as a plain age, then as a rating on which all listed countries agree
 
 ## Validation
 
+Start each check from the repository root.
+
 Focused validation:
 
 ```bash
-npm --prefix server run test:unit -- --testPathPatterns="policyConstraintSemantics|policyExclusionService|policyCandidateDiagnostics|policyEngine.presetSemantics|policyEngine.scoringFunctions" --runInBand --no-coverage
+node scripts/run-jest.mjs --testPathPatterns="policyConstraintSemantics|policyExclusionService|policyCandidateDiagnostics|policyEngine.presetSemantics|policyEngine.scoringFunctions" --runInBand --no-coverage
 ```
 
 ## Follow-Up Design Items

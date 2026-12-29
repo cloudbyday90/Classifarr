@@ -1,5 +1,9 @@
 # Policy Next Compatibility Removal Batch Authorization Artifact Exporter
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The next-batch authorization artifact exporter generates a machine-readable
@@ -191,17 +195,10 @@ Implemented:
   `nextStep.stepId = compatibility_removal_completion_audit`; production output
   does not expose `nextPhase.phaseId`.
 
-Example:
+The exporter combined runtime evidence, the execution plan and path state
+with the reviewed input to produce the next authorization artifact.
 
-```bash
-npm run --silent policy:next-batch-authorization -- \
-  --runtime-evidence-artifact .tmp/phase8r/post-removal-runtime-evidence.json \
-  --execution-plan-artifact .tmp/phase8r/execution-plan-artifact.json \
-  --path-state-evidence .tmp/phase8r/path-state-evidence.json \
-  --input .tmp/phase8r/next-batch-authorization-input.json \
-  --output .tmp/phase8r/next-batch-authorization.json \
-  --artifact-output .tmp/phase8r/next-batch-authorization-artifact.json
-```
+[Archived example for the retired `policy:next-batch-authorization` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-next-compatibility-removal-batch-authorization-artifact-exporter.md?plain=1#L196-L204)
 
 ## Next Step
 

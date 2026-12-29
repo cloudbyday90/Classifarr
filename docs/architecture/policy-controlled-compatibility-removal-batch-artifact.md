@@ -1,5 +1,9 @@
 # Policy Controlled Compatibility Removal Batch Artifact
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The controlled compatibility removal batch artifact creates a machine-readable,
@@ -195,15 +199,10 @@ Implemented:
   cross-plan collector artifact by default, and writes a bounded blocked
   diagnostic only with `--allow-blocked`.
 
-Example:
+The exporter combined the execution plan and reviewed inputs to record
+the proposed batch.
 
-```bash
-npm run --silent policy:controlled-compatibility-removal-batch -- \
-  --execution-plan-artifact .tmp/policy-storage/execution-plan-artifact.json \
-  --input .tmp/policy-storage/removal-batch-input.json \
-  --output .tmp/policy-storage/removal-batch.json \
-  --artifact-output .tmp/policy-storage/removal-batch-artifact.json
-```
+[Archived example for the retired `policy:controlled-compatibility-removal-batch` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-controlled-compatibility-removal-batch-artifact.md?plain=1#L200-L206)
 
 ## Next Step
 

@@ -1,5 +1,9 @@
 # Policy Storage Closure Execution-Plan Source
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy storage closure final-removal audit takes its deletion manifest only
@@ -110,8 +114,8 @@ Implemented:
   to the resolved artifact fingerprint, while the v3 final audit blocks with
   `blocked_by_execution_plan_artifact` before it can consume any snapshot from
   an invalid source.
-- `generate-policy-storage-closure-final-removal-audit.mjs` now requires
-  `--execution-plan-artifact` and rejects invalid sources before scanning or
+- `generate-policy-storage-closure-final-removal-audit.mjs` required
+  `--execution-plan-artifact` and rejected invalid sources before scanning or
   writing output.
 - Focused tests cover valid artifact acceptance, raw-plan rejection,
   fingerprint mismatch, re-fingerprinted traversal and duplicate path

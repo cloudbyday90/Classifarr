@@ -1,5 +1,9 @@
 # Policy Storage Closure Evidence Launcher
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Purpose
 
 The instance closure-evidence assembler removes the need to hand-create its
@@ -97,7 +101,7 @@ Cons:
 ## Outcome
 
 `policyStorageClosureEvidenceLauncherPlan.mjs` constructs the fixed command
-plan. `run-policy-storage-closure-evidence-launcher.mjs` executes that plan
+plan. `run-policy-storage-closure-evidence-launcher.mjs` executed that plan
 with a 15-minute validation timeout and a five-minute assembly timeout.
 Each timeout first requests graceful termination, then forces termination after
 a bounded ten-second grace period; it also returns a blocked result after that
@@ -159,13 +163,11 @@ only the expected blocked assembly. Its current-closure audit reported the
 retained completion artifact as incomplete and validation-failed; the
 requirement audit retained no separate changelog or component-coverage gap.
 
-Dry-run example:
+The dry run showed the plan for a specified checkout and completion audit.
 
-```text
-npm run policy:storage-closure-evidence-launcher -- --dry-run --cwd . --completion-audit-artifact .tmp/completion-audit.json
-```
+[Archived example for the retired `policy:storage-closure-evidence-launcher` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-closure-evidence-launcher.md?plain=1#L164-L166)
 
-Non-dry execution runs existing local validation checks. It does not call
+Non-dry execution ran local validation checks. It did not call
 Docker, a database, a media server, an external provider, Git, or the network.
 
 ## Verification

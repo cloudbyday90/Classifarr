@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Execution Gate
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Policy compatibility deletion execution gate is the final pre-execution gate
@@ -178,13 +182,11 @@ Implemented:
   targets cannot validate.
 - Added focused tests for artifact mutation, evidence binding, stale records,
   worktree, recovery, approval, stance, manifest, and side-effect blockers.
-- The public `policy:controlled-compatibility-removal-batch` command is the
-  intentional operator boundary for the gate. It consumes one v2
-  execution-plan artifact, a separately collected preflight artifact, a bound
-  recovery artifact, and bound operator evidence; it serializes the evaluated gate as `executionGate`
-  inside its batch artifact and is covered by a public contract test. A second
-  standalone gate writer would duplicate authority without providing a new
-  workflow capability.
+- The retired `policy:controlled-compatibility-removal-batch` script was the
+  operator entry point for the gate. It consumed a v2 execution plan,
+  separately collected preflight evidence, a bound recovery artifact and
+  bound operator evidence. A public contract test covered the resulting
+  `executionGate` field. A second writer would have duplicated authority.
 
 Not implemented in this component:
 

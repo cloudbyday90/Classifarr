@@ -1,5 +1,9 @@
 # Policy Storage Completion Checkpoint Artifact Exporter
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy storage completion checkpoint artifact exporter generates a
@@ -210,18 +214,10 @@ Implemented:
   CLI artifact-chain test. Historical unreplayable version 3 wrappers are
   intentionally rejected rather than carried as a compatibility fallback.
 
-Example:
+The checkpoint combined component, roadmap, audit, validation and
+changelog evidence.
 
-```bash
-npm run --silent policy:storage-completion-checkpoint -- \
-  --component-evidence .tmp/phase8r/component-evidence.json \
-  --roadmap-evidence .tmp/phase8r/roadmap-evidence.json \
-  --completion-audit-artifact .tmp/phase8r/completion-audit-artifact.json \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --changelog-evidence .tmp/phase8r/changelog-evidence.json \
-  --output .tmp/phase8r/completion-checkpoint.json \
-  --artifact-output .tmp/phase8r/completion-checkpoint-artifact.json
-```
+[Archived example for the retired `policy:storage-completion-checkpoint` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-completion-checkpoint-artifact-exporter.md?plain=1#L215-L224)
 
 ## Next Step
 

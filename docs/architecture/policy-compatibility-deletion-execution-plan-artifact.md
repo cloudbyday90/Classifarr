@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Execution Plan Artifact
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy compatibility deletion execution-plan artifact creates the
@@ -196,38 +200,11 @@ Implemented:
   authority, writes nothing for blocked input by default, and writes a bounded
   non-authoritative blocked diagnostic only with `--allow-blocked`.
 
-Example:
+The workflow exported the execution plan, captured a checkout snapshot for
+that artifact and passed both to the final audit with reviewed authorization.
 
-```bash
-npm run --silent policy:compatibility-deletion-execution-plan-artifact -- \
-  --input .tmp/policy-storage/execution-plan-input.json \
-  --output .tmp/policy-storage/execution-plan.json \
-  --artifact-output .tmp/policy-storage/execution-plan-artifact.json
-```
-
-Capture a replayable checkout snapshot for that exact generated artifact before
-the storage-closure final-removal audit:
-
-```bash
-npm run --silent policy:storage-closure-path-state-evidence -- \
-  --execution-plan-artifact .tmp/policy-storage/execution-plan-artifact.json \
-  --output .tmp/policy-storage/path-state-evidence.json
-```
-
-Then pass the generated execution-plan artifact and its snapshot into the
-storage-closure final-removal audit together with the existing reviewed
-authorization inputs:
-
-```bash
-npm run --silent policy:storage-closure-final-removal-audit -- \
-  --execution-plan-artifact .tmp/policy-storage/execution-plan-artifact.json \
-  --path-state-evidence .tmp/policy-storage/path-state-evidence.json \
-  --next-batch-authorization-artifact \
-    .tmp/policy-storage/next-batch-authorization-artifact.json \
-  --review-artifact-fingerprint "$REVIEW_ARTIFACT_FINGERPRINT" \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --output .tmp/policy-storage/final-removal-audit.json
-```
+The retired scripts were `policy:compatibility-deletion-execution-plan-artifact`, `policy:storage-closure-path-state-evidence` and `policy:storage-closure-final-removal-audit`.
+[Archived examples](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-deletion-execution-plan-artifact.md?plain=1#L201-L230)
 
 ## Next Step
 

@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Preflight Evidence Collection
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The compatibility deletion execution gate needs current facts about the reviewed
@@ -100,17 +104,13 @@ Cons:
 
 ## Contract
 
-The public command is:
+The collector read an execution plan and wrote preflight evidence under `.tmp`.
 
-```text
-npm run policy:compatibility-deletion-preflight-evidence -- \
-  --execution-plan-artifact <artifact.json> \
-  --output .tmp/preflight-evidence.json
-```
+[Archived example for the retired `policy:compatibility-deletion-preflight-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-deletion-preflight-evidence-collection.md?plain=1#L105-L109)
 
-Both paths must remain inside the reviewed checkout; the output must be a new
-JSON file below `.tmp`. The command rejects unsupported arguments, including a
-caller-controlled collection timestamp.
+Both paths had to stay inside the reviewed checkout. The output had to be a
+new JSON file below `.tmp`. The collector rejected unsupported arguments,
+including a caller-controlled collection timestamp.
 
 The collector records only these fact classes:
 
@@ -144,7 +144,7 @@ Implemented:
 - `policyCompatibilityDeletionPreflightEvidenceArtifact.mjs` provides the
   versioned, deterministic evidence contract.
 - `collect-policy-compatibility-deletion-preflight-evidence.mjs` and its
-  modular collector gather checkout and source-path observations without
+  modular collector gathered checkout and source-path observations without
   starting a container or contacting the application.
 - The artifact validates the execution-plan artifact's fingerprint and approval
   summary, carries its own deterministic fingerprint, and distinguishes

@@ -130,11 +130,12 @@ branches.
 
 ## Validation
 
+Run the checks from the repository root.
+
 ```bash
-cd server
-node ./scripts/run-jest.mjs --testPathPatterns="services/webSearchProviderQuotaPolicy|services/webSearchProviderRouter|services/webSearchProviderStorage|services/webSearchProviderCachedSearch" --runInBand --no-coverage
-npm run lint
-npm run lint:knip
+node scripts/run-jest.mjs --testPathPatterns="services/webSearchProviderQuotaPolicy|services/webSearchProviderRouter|services/webSearchProviderStorage|services/webSearchProviderCachedSearch" --runInBand --no-coverage
+npm --prefix server run lint
+npm --prefix server run lint:knip
 ```
 
 ## Follow-Up Status

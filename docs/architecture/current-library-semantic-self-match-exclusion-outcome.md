@@ -18,7 +18,8 @@ created.
 
 - Focused semantic retrieval, policy-adjudication, prompt, held-out-study,
   snapshot, capture, and frozen-study tests: 34 suites / 153 tests passed.
-- `npm run typecheck` and `npm run lint:security` passed in `server/`.
+- Server type and security checks passed. From the repository root, the equivalent
+  commands are `npm --prefix server run typecheck` and `npm --prefix server run lint:security`.
 - `docker compose up -d --build` rebuilt the local application, and its
   `/health` endpoint returned HTTP 200 with a connected database.
 - A complete security diff review covered the 17 changed executable files and

@@ -2,16 +2,19 @@
 
 ## Running Tests
 
+Run each example from the repository root. Choose the checks you need.
+The full test suite includes the server integration tests.
+
 ### All Tests
 ```bash
 # Root (runs both server + client)
 npm test
 
 # Server only
-cd server && npm test
+npm --prefix server test
 
 # Client only
-cd client && npm test
+npm --prefix client test
 ```
 
 ### With Coverage
@@ -20,23 +23,23 @@ cd client && npm test
 npm run test:coverage
 
 # Server coverage
-cd server && npm run test:coverage
+npm --prefix server run test:coverage
 
 # Client coverage
-cd client && npm run test:coverage
+npm --prefix client run test:coverage
 ```
 
 ### Unit vs Integration
 ```bash
 # Server unit tests
-cd server && npm run test:unit
+npm --prefix server run test:unit
 
 # Server integration tests
-cd server && npm run test:integration
+npm --prefix server run test:integration
 
 # With coverage
-cd server && npm run test:coverage:unit
-cd server && npm run test:coverage:integration
+npm --prefix server run test:coverage:unit
+npm --prefix server run test:coverage:integration
 ```
 
 Integration log interpretation:
@@ -139,13 +142,10 @@ markdown summary table to the workflow step summary.
 
 ```bash
 # Generate coverage
-cd server && npm run test:coverage
-
-# Open HTML report
-open coverage/index.html  # macOS
-xdg-open coverage/index.html  # Linux
-start coverage/index.html  # Windows
+npm --prefix server run test:coverage
 ```
+
+Open `server/coverage/index.html` in a browser.
 
 ## Coverage Delta Check
 
@@ -221,14 +221,14 @@ describe('Feature Name', () => {
 
 ### Tests Timing Out
 ```bash
-# Increase timeout
-jest --testTimeout=10000
+# Raise the server unit test timeout from 10 to 30 seconds for this run
+npm --prefix server run test:unit -- --testTimeout=30000
 ```
 
 ### Coverage Not Updating
 ```bash
 # Clear Jest cache
-cd server && npx jest --clearCache
+npm --prefix server run test:unit -- --clearCache
 ```
 
 ### Logger Noise in Tests

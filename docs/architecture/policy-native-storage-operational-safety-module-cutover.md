@@ -107,13 +107,13 @@ Cons:
 
 ## Validation
 
-Validation should include:
+Run these checks from the repository root. The focused check selects the
+suites still present from the [original cutover checklist](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-native-storage-operational-safety-module-cutover.md?plain=1#L110).
 
 ```text
-cd server
-node ../scripts/run-jest.mjs --testPathPatterns="policyNativeSchemaContract|policyNativeSqlMigrationCoverage|policyNativeStorageOperationalSafety|policyIntentConversionWorkflow|policyNativeStorageTestReset|policyBuilderProductionNameInventory" --no-coverage --runInBand
+node scripts/run-jest.mjs --testPathPatterns="policyNativeSchemaContract|policyIntentConversionWorkflow" --no-coverage --runInBand
 npm run lint:docs
-node scripts/generate-policy-builder-production-name-inventory.mjs --require-valid
+npm run policy:production-naming-inventory
 ```
 
 ## Next Step

@@ -120,10 +120,12 @@ This does not change scoring authority by itself. It creates the platform contra
 
 ## Validation
 
+Start each check from the repository root.
+
 Focused validation:
 
 ```bash
-npm --prefix server run test:unit -- --testPathPatterns="policyConfigurationView|policies-routes|policyConstraintSemantics|policySignals" --runInBand --no-coverage
+node scripts/run-jest.mjs --testPathPatterns="policyConfigurationView|policies-routes|policyConstraintSemantics|policySignals" --runInBand --no-coverage
 npm --prefix server run lint
 git diff --check
 ```

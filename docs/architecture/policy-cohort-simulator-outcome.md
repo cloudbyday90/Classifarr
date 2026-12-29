@@ -54,9 +54,11 @@ API client, and accessible component behavior:
 
 The complete quality gates passed on 2026-08-29:
 
-- `npm run test:unit` in `server`: 878 suites, 25,434 tests;
-- `node scripts/run-vitest.mjs run` in `client`: 249 files, 3,638 tests;
-- server and client lint and typecheck; and
+- server unit tests (878 suites, 25,434 tests), equivalent to
+  `npm --prefix server run test:unit` from the repository root,
+- client tests (249 files, 3,638 tests), equivalent to
+  `npm --prefix client test` from the repository root,
+- server and client lint and typecheck, and
 - client production build.
 
 The security-diff review is performed against the final working-tree patch

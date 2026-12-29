@@ -134,10 +134,12 @@ If a legacy preset contains unsupported signal data, the policy still loads and 
 
 ## Validation
 
+Start each check from the repository root.
+
 Focused validation:
 
 ```bash
-npm --prefix server run test:unit -- --testPathPatterns="policyIntentContract|policyConfigurationView|policies-routes" --runInBand --no-coverage
+node scripts/run-jest.mjs --testPathPatterns="policyIntentContract|policyConfigurationView|policies-routes" --runInBand --no-coverage
 npm --prefix server run lint
 git diff --check
 ```

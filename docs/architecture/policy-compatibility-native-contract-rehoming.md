@@ -122,12 +122,12 @@ Adopted.
 
 ## Verification
 
-```powershell
-cd client
-node scripts/run-vitest.mjs run src/__tests__/PolicyBuilderDestinationQuestions.test.js src/__tests__/PolicyIntentConstraintControlSurface.test.js src/__tests__/ReviewTriggerControl.test.js src/__tests__/PolicyIntentEditor.test.js
+Run the client checks from the repository root. The three server suites in
+the [original verification record](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-native-contract-rehoming.md?plain=1#L123-L131)
+are no longer present.
 
-cd ../server
-node ./scripts/run-jest.mjs --testPathPatterns="policyCompatibilityComponentDeletionDependencies|policyAuthoringCompatibilityRegressionInventory|policyAuthoringPresentationTests" --no-coverage
+```powershell
+npm --prefix client test -- src/__tests__/PolicyBuilderDestinationQuestions.test.js src/__tests__/PolicyIntentConstraintControlSurface.test.js src/__tests__/ReviewTriggerControl.test.js src/__tests__/PolicyIntentEditor.test.js
 ```
 
 ## Next Step

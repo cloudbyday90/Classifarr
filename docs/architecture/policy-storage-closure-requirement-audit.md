@@ -1,5 +1,9 @@
 # Policy Storage Closure Requirement Audit
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy storage closure requirement audit proves that every mapped storage
@@ -204,14 +208,10 @@ Implemented:
   It verifies coherent complete output, fail-closed altered input, and explicit
   blocked diagnostics for requirement-only missing evidence.
 
-Example:
+The requirement audit consumed the current closure audit and checked for
+completion.
 
-```bash
-npm run --silent policy:storage-closure-requirement-audit -- \
-  --current-closure-audit .tmp/policy-storage/current-closure-audit.json \
-  --output .tmp/policy-storage/closure-requirement-audit.json \
-  --require-complete
-```
+[Archived example for the retired `policy:storage-closure-requirement-audit` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-closure-requirement-audit.md?plain=1#L209-L214)
 
 ## Next Step
 

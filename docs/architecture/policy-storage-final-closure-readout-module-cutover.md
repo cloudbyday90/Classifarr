@@ -1,5 +1,9 @@
 # Policy Storage Final Closure Readout Module Cutover
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Remove temporary roadmap-phase naming from the policy storage final closure

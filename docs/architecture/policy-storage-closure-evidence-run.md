@@ -1,5 +1,9 @@
 # Policy Storage Closure Evidence Run
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Policy storage closure needs a durable evidence runner that distinguishes two
@@ -198,18 +202,14 @@ Implemented:
   custom map; checkpoint and runner validators reject missing, relabeled, or
   count-mismatched scope entries. See [Policy Closure-Map
   Reconciliation](policy-closure-map-reconciliation.md).
-- The public command now resolves relative completion-audit and validation
-  artifacts from `--cwd`, so a caller directory cannot mix another checkout's
+- The retired command resolved relative completion-audit and validation
+  artifacts from `--cwd`, so a caller directory could not mix another checkout's
   evidence with the selected repository inventory.
 
-Example:
+The runner checked the completion audit and validation evidence with
+`--require-complete`.
 
-```bash
-node scripts/run-policy-storage-closure-evidence.mjs \
-  --completion-audit-artifact .tmp/policy-storage/completion-audit-artifact.json \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --require-complete
-```
+[Archived example for the retired `policy:storage-closure-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-closure-evidence-run.md?plain=1#L207-L212)
 
 ## Next Step
 

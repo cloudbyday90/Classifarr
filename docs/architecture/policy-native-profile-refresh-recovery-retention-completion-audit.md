@@ -124,18 +124,18 @@ the scheduler-owned lifecycle. The retirement outcome is documented in
 
 ## Verification
 
-Run the focused orchestration test with:
+Run both checks from the repository root.
+
+### Orchestration unit test
 
 ```powershell
-cd server
-npx jest --testPathPatterns="policyProfileRefreshAutomationService.test.mjs" --no-coverage
+npm --prefix server run test:unit -- --runTestsByPath src/__tests__/services/policyProfileRefreshAutomationService.test.mjs
 ```
 
-Run the retention integration suite with:
+### Retention integration test
 
 ```powershell
-cd server
-node ./scripts/run-jest.mjs -c jest.integration.config.mjs --runInBand --no-coverage --runTestsByPath src/__tests__/integration/policy-native-profile-refresh-circuit-compaction.test.mjs
+npm --prefix server run test:integration -- --no-coverage --runTestsByPath src/__tests__/integration/policy-native-profile-refresh-circuit-compaction.test.mjs
 ```
 
 ## Next Task

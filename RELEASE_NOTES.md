@@ -2813,7 +2813,7 @@ Build Speed (Vite 8 Rolldown) [█████████░] ~909ms production
 - AI and OMDb/TMDB transient HTTP errors (429, 500, 502, 503, 504) are now retried instead of failing permanently.
 - `task_queue` row-count cap prevents slow INSERT performance on high-volume instances (was unbounded; now capped at 50 000 rows with nightly and startup cleanup).
 - PostgreSQL autovacuum tuning for `task_queue` ensures the query planner keeps accurate row estimates on heavily-written tables.
-- Integration tests now double-check the complete `npm test` run by default — no need to separately invoke `npm run test:integration`.
+- The full server test run (`npm --prefix server test` from the repository root) now includes integration tests by default. A separate `test:integration` run is unnecessary.
 
 ### 👥 Who This Helps
 - **All users:** AI classification is more reliable and gets smarter faster; fewer manual re-classifications needed.

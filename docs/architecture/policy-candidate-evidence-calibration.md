@@ -113,10 +113,12 @@ A negative-conflict candidate calibrates to `0` and is removed from ranked resul
 
 ## Validation
 
+Start each check from the repository root.
+
 Focused validation:
 
 ```bash
-npm --prefix server run test:unit -- --testPathPatterns="policyCandidateCalibration|policyCandidateRanker|policyCandidateDiagnostics|policyEngine.presetSemantics" --runInBand --no-coverage
+node scripts/run-jest.mjs --testPathPatterns="policyCandidateCalibration|policyCandidateRanker|policyCandidateDiagnostics|policyEngine.presetSemantics" --runInBand --no-coverage
 ```
 
 ## Follow-Up Design Items

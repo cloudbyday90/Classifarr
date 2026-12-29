@@ -1,5 +1,9 @@
 # Policy Storage Current Closure Audit
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The policy storage current closure audit verifies the current checkout against
@@ -291,17 +295,10 @@ Implemented:
   quality gate therefore yields the same candidate assessment for either
   checkout path syntax.
 
-Example:
+The audit evaluated completion and validation evidence and produced a
+checkpoint and final readout.
 
-```bash
-npm run --silent policy:storage-current-closure-audit -- \
-  --completion-audit-artifact .tmp/policy-storage/completion-audit-artifact.json \
-  --validation-evidence .tmp/policy-storage/validation-evidence.json \
-  --output .tmp/policy-storage/current-closure-audit.json \
-  --checkpoint-artifact-output .tmp/policy-storage/current-checkpoint-artifact.json \
-  --final-readout-output .tmp/policy-storage/current-final-readout.json \
-  --require-complete
-```
+[Archived example for the retired `policy:storage-current-closure-audit` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-storage-current-closure-audit.md?plain=1#L296-L304)
 
 ## Next Step
 

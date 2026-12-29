@@ -1,5 +1,9 @@
 # Policy Storage Closure Final Removal Audit Module Cutover
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 This cutover removes temporary phase-coded names from the final removal audit

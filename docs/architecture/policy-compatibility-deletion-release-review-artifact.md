@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Release Review Artifact
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 Status: implemented. The artifact is a review handoff only; it does not
 approve a release, authorize deletion, modify storage, or execute Git or Docker
 commands.
@@ -130,18 +134,13 @@ inputs, and unknown options fail closed. The artifact leaves all side-effect
 flags false and validates that its own schema cannot contain `approvedBy`, an
 attestation, or any other unrecognized field.
 
-Use it immediately after a fresh maintenance evidence collection:
+The review request used freshly collected maintenance evidence.
 
-```powershell
-npm run policy:compatibility-deletion-release-review-artifact -- `
-  --input .tmp/policy-storage/current-execution-plan-evidence.json `
-  --output .tmp/release-review/compatibility-deletion-review.json
-```
+[Archived example for the retired `policy:compatibility-deletion-release-review-artifact` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-deletion-release-review-artifact.md?plain=1#L135-L139)
 
-An exit code of `0` means the artifact is a valid request for review, not that
-the release or deletion is approved. Exit code `1` emits a bounded diagnostic
-when its source is stale or context-inconsistent. Exit code `2` means the
-input/output contract was invalid and no artifact was written.
+Exit `0` indicated a valid review request. It granted no release or deletion
+approval. Exit `1` reported stale or inconsistent sources. Exit `2` indicated
+an invalid input or output contract and produced no artifact.
 
 ## Final Recommendation Stack
 
@@ -170,7 +169,7 @@ Implemented:
   canonical bounded projections and both SHA-256 fingerprints.
 - `policyCompatibilityDeletionReleaseReviewArtifactRunner.mjs` enforces the
   non-interactive, checkout-contained input/new-`.tmp`-output CLI contract.
-- `policy:compatibility-deletion-release-review-artifact` exposes the command
+- `policy:compatibility-deletion-release-review-artifact` exposed the command
   without adding a CommonJS path or a database/API mutation.
 - Focused service and runner tests cover a valid request, stale-source
   diagnostic, context mismatch, output-path rejection, approval-field

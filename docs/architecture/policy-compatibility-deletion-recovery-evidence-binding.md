@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Recovery Evidence Binding
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Compatibility-path deletion must not treat a caller-provided
@@ -159,14 +163,11 @@ contract: run the compatibility-removal evidence regeneration chain against a
 current ready execution-plan artifact, next-batch authorization artifact,
 applied-review fingerprint, and validation-evidence artifact.
 
-The diagnostic command can report missing prerequisites without authorizing
-deletion or producing completion evidence:
+The diagnostic reported missing prerequisites without authorizing deletion
+or producing completion evidence.
 
-```powershell
-npm run policy:compatibility-removal-evidence -- --cwd . --allow-blocked --output .tmp/policy-storage/compatibility-removal-evidence-diagnostic.json
-```
+[Archived example for the retired `policy:compatibility-removal-evidence` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-compatibility-deletion-recovery-evidence-binding.md?plain=1#L165-L167)
 
-For the current checkout, the diagnostic correctly reported all four required
-inputs absent. That is a safe blocked state. It must be resolved through the
-existing policy compatibility-deletion readiness workflow, never by creating
-synthetic evidence or weakening the gate.
+At the time of verification, all four required inputs were absent. The
+diagnostic correctly blocked the workflow. Synthetic evidence could not
+satisfy the readiness gate.

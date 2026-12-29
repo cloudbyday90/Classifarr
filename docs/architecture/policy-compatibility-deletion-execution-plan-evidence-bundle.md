@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Execution-Plan Evidence Bundle
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Compatibility deletion execution planning needs one current observation of the

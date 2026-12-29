@@ -83,7 +83,7 @@ PostgreSQL 18. Server suites through `server/scripts/run-jest.mjs`.
 | First draft: targeted server unit (runner, class, gate, reconcile, maintenance, coordinator, work routes, dump, runtime) | 17 suites, 543 passed |
 | Migration tooling (`npm run test:tooling:migrations`) | 20 of 20 passed |
 | First draft: targeted client (card, Command Center, System view, API, preparation card, maintenance) | 18 files, 166 passed |
-| First draft: full server unit (`npm run test:unit`) | 1,999 suites, 67,044 tests: 67,041 passed, 1 skipped, 2 failed (both described below); the code health suite then passed with the fix (4 suites, 39,423 tests with the readiness unit suites) |
+| First draft, full server unit suite (root equivalent `npm --prefix server run test:unit`) | 1,999 suites, 67,044 tests: 67,041 passed, 1 skipped, 2 failed (both described below); the code health suite then passed with the fix (4 suites, 39,423 tests with the readiness unit suites) |
 | First draft: full client (`run-vitest.mjs run`) | 502 files, 8,007 passed |
 | Gates, after the revision | server lint, typecheck, knip, knip production; client lint; docs lint; ownership check (`failures: []`); copyright; migration check; `git diff --check`: all exit 0 |
 

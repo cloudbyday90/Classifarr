@@ -1,5 +1,9 @@
 # Policy Post-Removal Runtime Verification Artifact Exporter
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 The post-removal runtime verification artifact exporter generates a
@@ -179,16 +183,10 @@ Implemented:
   cross-review evidence, plus explicit blocked diagnostics for remaining
   references.
 
-Example:
+The exporter combined the apply result and verification input to produce
+the runtime evidence and verification artifact.
 
-```bash
-npm run --silent policy:post-removal-verification -- \
-  --apply-result .tmp/policy-removal/removal-apply.json \
-  --input .tmp/policy-removal/post-removal-verification-input.json \
-  --output .tmp/policy-removal/post-removal-verification.json \
-  --runtime-evidence-output .tmp/policy-removal/post-removal-runtime-evidence.json \
-  --artifact-output .tmp/policy-removal/post-removal-verification-artifact.json
-```
+[Archived example for the retired `policy:post-removal-verification` script](https://github.com/cloudbyday90/Classifarr/blob/e6e4f31a06316481a0426b7fb7fe86cf914ce78c/docs/architecture/policy-post-removal-runtime-verification-artifact-exporter.md?plain=1#L184-L191)
 
 ## Next Step
 

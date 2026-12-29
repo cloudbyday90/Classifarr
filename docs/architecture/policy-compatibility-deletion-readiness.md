@@ -1,5 +1,9 @@
 # Policy Compatibility Deletion Readiness
 
+> **Historical migration tooling.** Classifarr [retired the policy migration scripts](documented-npm-corrections.md#retired-policy-migration-scripts)
+> on December 25, 2026. The migration commands, runner files and flags
+> described here are no longer available.
+
 ## Intent
 
 Policy compatibility deletion readiness proves whether compatibility paths are ready for a deletion execution plan. It does not delete files, remove routes, drop tests, archive
@@ -191,10 +195,9 @@ Implemented:
 - Added a mandatory current-policy-inventory gate. Compatibility deletion
   readiness and the execution-plan contract both reject absent, stale-contract,
   invalid, or non-native-authoritative current inventory evidence.
-- Added `npm run policy:compatibility-deletion-current-inventory` to collect a
-  read-only current inventory. Use
-  `--require-all-enabled-policies-native` when the inventory is an explicit
-  release gate.
+- The retired `policy:compatibility-deletion-current-inventory` script collected
+  a read-only inventory. The `--require-all-enabled-policies-native` flag
+  made that check a release gate.
 - Hardened serialized readiness validation. Ready reports now carry the
   upstream cutover and deletion-gate contract versions and are rejected when
   their retained source summaries, derived status, ready flag, recovery
