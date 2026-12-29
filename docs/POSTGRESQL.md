@@ -373,34 +373,53 @@ and [validation outcome](architecture/embedded-database-startup-outcome.md).
 
 ### Runtime Database Monitoring
 
-After startup, a single monitor waits five seconds between checks of the embedded
-database process. A recognized probe timeout or temporary process-resource shortage gets
-one fifteen-second recovery window. Missing/changed database identity, concrete
-process death and permission failures still stop application work promptly.
-Process liveness is not SQL readiness; the existing health endpoint is unchanged.
+Classifarr looks at the embedded database every five seconds: is its process still
+running, and does its lock file `postmaster.pid` still belong to it? It stops only
+when the answer is no. The process is asked for without using the data folder, and a
+missing or different lock file counts when a second look confirms it.
 
-For probe recovery, `EmbeddedSupervisor` logs transitions rather than every retry:
+**While Classifarr runs, storage that does not answer does not stop it.** The check waits
+for as long as the database process runs, and everything continues when the storage
+answers. Requests that need the database are slow or fail during that time. The health
+endpoint is unchanged. A start still has time limits, see below.
 
-| Status / stop reason | Meaning | Next step |
+You see this on the Logs page, under `DatabaseSupervision`:
+
+- **Classifarr could not check its database for a while and kept running** — the
+  storage was silent for more than three seconds. The entry shows since when, and closes
+  itself with the duration when the check works again. If this happens three times in a
+  day, the newest entry stays open until it has been quiet for a day. There is at most
+  one new entry an hour. If it returns often, check the storage that holds the data folder.
+- **Classifarr stopped because …** — written at the next start when the database or the
+  main process of Classifarr had ended unexpectedly, or when the storage did not answer
+  during a start. It shows the reason, the time and what to look at. If the storage was
+  still silent then, the reason could not be saved and is only in the container log.
+
+The container log has the exact times. `EmbeddedSupervisor` writes a change once:
+
+| Status or stop reason | Meaning | Next step |
 | --- | --- | --- |
-| `database_probe_waiting` | A bounded probe failed temporarily | Wait for recovery; investigate repeated occurrences |
-| `database_probe_recovered` | A fresh check confirmed the same database process | No action for an isolated occurrence |
-| `database_probe_grace_expired` | The fixed window expired | Check storage latency, CPU/memory and container logs |
-| `database_unavailable` | A concrete or unrecognized failure stopped monitoring | Inspect PostgreSQL logs and identity/permissions; do not remove lock files |
-| `database_probe_exit_unconfirmed` | Cancellation could not confirm probe completion | Inspect host/kernel I/O and container shutdown; no further database command is issued |
+| `database_probe_waiting` | A check has no answer yet | None. Investigate the storage if it happens often |
+| `database_probe_still_waiting` | Still no answer, repeated every five minutes | Check the storage and the host |
+| `database_probe_recovered` | The database was confirmed again | None |
+| `database_process_ended` | The PostgreSQL process is gone | Read the PostgreSQL log. Look for a lack of memory or a full disk |
+| `database_lock_missing` | `postmaster.pid` is gone | Check whether something moved or cleaned the data folder. Do not create the file yourself |
+| `database_lock_changed` | `postmaster.pid` names another process | Make sure that no second container uses this data folder |
+| `database_probe_exit_unconfirmed` | During a stop, a check still had no answer after ten seconds | None for the data: PostgreSQL recovers at the next start. Check the storage |
 
-No new mounts, environment variables or template changes are required. The
-updated image supplies this behavior; it does not internally restart PostgreSQL
-or change the host's restart/stop policy. See the
-[monitor design](architecture/embedded-database-monitor-design.md) and
-[validation outcome](architecture/embedded-database-monitor-outcome.md).
+Whether the container starts again after it stopped by itself is up to its restart
+policy. The Compose files use `unless-stopped`. For Unraid, see
+[Start again after an error](../unraid/README.md#start-again-after-an-error).
+
+See the [design](architecture/embedded-database-storage-stall-design.md).
 
 ### Bounded adoption and shutdown
 
-The image now bounds the whole database adoption operation to five seconds and
-shutdown to twenty-five seconds, including identity-file reads. Cancellation may
-use one additional second to join pending work. These are internal budgets, not
-new Compose, Unraid or Synology settings. Your host's stop timeout still wins.
+After PostgreSQL has started, Classifarr verifies its process for up to 60 seconds
+before it starts the application. A shutdown takes at most twenty-five seconds,
+including the reads of the lock file. A cancelled operation gets one additional
+second to finish. These are internal limits, not Compose, Unraid or Synology
+settings. Your host's stop timeout still wins.
 
 Adoption here means verifying the embedded PostgreSQL process. It does **not**
 adopt an unknown library-ingestion writer or recover a legacy import.

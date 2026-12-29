@@ -2,6 +2,12 @@
 
 Date: 2026-10-04. Scope: Linux embedded database bootstrap; no live recovery.
 
+> **Extended on 2026-12-29:** a rehearsal with a killed database reproduced the same refusal for a `V8Worker`
+> thread of the helper. The exception now covers every thread that Node starts for itself and keeps until the
+> process ends: `libuv-worker`, `V8Worker`, `DelayedTaskScheduler` and `SignalInspector`. The proof is unchanged:
+> number, thread group and an unchanged lock file. `docker:smoke:postgres-startup` checks every thread of the helper
+> in the real image, so a Node version with other names fails there.
+
 ## Reproduced failure
 
 An isolated, seeded historical-source image passed ordinary restarts but failed

@@ -24,7 +24,7 @@ function child(events, name) {
 function fixture(maintenanceCodes) {
   const events = [];
   const processRef = new EventEmitter();
-  const database = { adopt: jest.fn(async () => {}), check: jest.fn(async () => {}), stop: jest.fn(async () => { events.push('db_stop'); }) };
+  const database = { adopt: jest.fn(async () => {}), check: jest.fn(async () => {}), processState: () => 'running', stop: jest.fn(async () => { events.push('db_stop'); }) };
   const maintenance = [], applications = [], upgrades = [];
   const codes = [...maintenanceCodes];
   const options = {
@@ -282,7 +282,7 @@ describe('held maintenance exit code', () => {
     const exit = deferred();
     const startUpgradeApplication = jest.fn(() => ({ done: exit.promise, signal: () => exit.resolve({ code: 0, signal: null }) }));
     const startApplication = jest.fn();
-    const control = { adopt: jest.fn(), check: jest.fn(async () => {}), stop: jest.fn() };
+    const control = { adopt: jest.fn(), check: jest.fn(async () => {}), processState: () => 'running', stop: jest.fn() };
     const supervision = runEmbeddedSupervisor({ database: control, processRef,
       startMaintenance: () => job, startApplication, startUpgradeApplication });
     f.proc.emit('exit', code, null); f.proc.emit('close', code, null);

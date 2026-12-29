@@ -3,6 +3,10 @@
 Date: 2026-10-09. Baseline: `bce87b3e`. Scope: explain slow liveness checks,
 not alter shutdown, ownership, memory protection or production deployment.
 
+> **Partly superseded on 2026-12-29:** the stage timings and the
+> recovery window are gone. The records of the container log have schema version 2. See [Slow Storage Must Not Stop
+> Classifarr](embedded-database-storage-stall-design.md).
+
 ## Evidence and contract
 
 The [Unraid investigation](unraid-stop-investigation-outcome.md) established that

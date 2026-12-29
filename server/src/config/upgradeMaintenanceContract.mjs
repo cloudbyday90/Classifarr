@@ -53,8 +53,8 @@ export const UPGRADE_READY_EXIT = 79;
 /**
  * Normal runtime: an administrator saved a pre-update backup restore request and confirmed the
  * restart. The process ends with this code after a graceful shutdown. Supervised, the
- * supervisor treats it as any application exit (the container exits non-zero and its restart
- * policy starts it again); unsupervised, whatever started the process starts it again. On the
+ * supervisor ends the container non-zero, so that its restart policy starts it again, and leaves
+ * no note about an unexpected stop; unsupervised, whatever started the process starts it again. On the
  * next start schema maintenance sees the open request and holds with `restore_requested`
  * (exit 77 or the in-process hold), so upgrade maintenance runs the restore before normal
  * bootstrap. Not used by any other process; distinct from 75-79 and the image index worker's 67-83.

@@ -19,6 +19,13 @@ test('verifies a persistent worker of this helper and unchanged identity before 
   expect(f.environment.PG_GRANDPARENT_PID).toBe('unsafe');
 });
 
+test.each(['V8Worker', 'DelayedTaskSche', 'SignalInspector'])('the %s thread of Node lives as long as this helper and counts too', async name => {
+  const f = fixture(); f.readTask.mockResolvedValue(task.replace('libuv-worker', name));
+  expect((await prepare(f)).environment.PG_GRANDPARENT_PID).toBe('157');
+  f.readTask.mockResolvedValue(task.replace('libuv-worker', name).replace('143', '999'));
+  expect((await prepare(f)).ownThreadCollision).toBe(false);
+});
+
 test.each(['', '157\n', identity.replace('157', '-157'), identity.replace('157', '0'),
   identity.replace('157', '2147483648'), identity.replace('157', '../157'), identity.replace('157', '143'),
   identity.replace('/app/data/postgres', '/other'), identity.replace('1790000000', 'unknown')])(

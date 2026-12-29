@@ -11,7 +11,7 @@ import { runEmbeddedSupervisor } from './embeddedSupervisor.mjs';
 export async function runSelectedEmbeddedStartup({ journal, binding, verify, database,
   startMaintenance, startApplication, attachRuntimeMaintenance = null, startUpgradeApplication = null,
   processRef = process, report = () => {},
-  maintenanceOnly = false, restoreHttp = false,
+  maintenanceOnly = false, restoreHttp = false, delay = undefined,
 }) {
   if (typeof verify !== 'function'
     || typeof maintenanceOnly !== 'boolean' || typeof restoreHttp !== 'boolean'
@@ -19,7 +19,7 @@ export async function runSelectedEmbeddedStartup({ journal, binding, verify, dat
       : typeof startMaintenance !== 'function')
     || (maintenanceOnly ? startApplication != null || attachRuntimeMaintenance != null : typeof startApplication !== 'function')
     || (startUpgradeApplication !== null && (typeof startUpgradeApplication !== 'function' || restoreHttp || maintenanceOnly))
-    || !['adopt', 'check', 'stop'].every(key => typeof database?.[key] === 'function')) {
+    || !['adopt', 'check', 'processState', 'stop'].every(key => typeof database?.[key] === 'function')) {
     throw new Error('selected_startup_composition_invalid');
   }
   return runEmbeddedSupervisor({
@@ -35,9 +35,10 @@ export async function runSelectedEmbeddedStartup({ journal, binding, verify, dat
         await database.adopt({ signal });
       },
       check: options => database.check(options),
+      processState: () => database.processState(),
       stop: () => database.stop(),
     },
     startMaintenance, startApplication, attachRuntimeMaintenance, startUpgradeApplication,
-    processRef, report, maintenanceTimeoutMs: 920_000, maintenanceOnly,
+    processRef, report, maintenanceTimeoutMs: 920_000, maintenanceOnly, delay,
   });
 }

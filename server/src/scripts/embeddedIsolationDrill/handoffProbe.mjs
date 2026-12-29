@@ -18,7 +18,7 @@ const identity = users.find(user => user.name === 'postgres');
 assert(identity && identity.uid !== 1000);
 const pg = (program, args) => asUser('postgres', program, args, { admin: true });
 const status = () => pg('pg_ctl', ['-D', PG_DATA, 'status']);
-const database = { adopt: status, check: status,
+const database = { adopt: status, check: status, processState: () => 'running',
   stop: () => pg('pg_ctl', ['-D', PG_DATA, '-m', 'fast', '-w', '-t', '20', 'stop']) };
 
 for (const kind of ['schema', 'restore', 'indexes', 'vacuum']) {

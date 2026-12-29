@@ -25,6 +25,7 @@ import { queueStartupPerformanceReceiptService } from '../services/queueStartupP
 import { avxGuard } from '../services/avxGuard.mjs';
 import { schedulerService as defaultSchedulerService } from '../services/scheduler.mjs';
 import { backfillOrchestrator } from '../services/backfillOrchestrator.mjs';
+import { startSupervisorReports } from '../services/supervisorReports.mjs';
 import { createApp } from './createApp.mjs';
 import { initializeServices } from './initializeServices.mjs';
 import { registerProcessHandlers, startHttpServer } from './runtimeLifecycle.mjs';
@@ -43,6 +44,7 @@ export async function startServer({
   providerLockService = providerLock,
   runtimeSettingsService = runtimeSettings,
   avxGuardService = avxGuard,
+  supervisorReports = startSupervisorReports,
   port = DEFAULT_PORT,
 } = {}) {
   const app = await createApp({
@@ -57,6 +59,9 @@ export async function startServer({
     runtimeSettings: runtimeSettingsService,
     avxGuard: avxGuardService,
   });
+
+  // Needs the log table, and nothing waits for it.
+  void supervisorReports().catch(() => {}); // swallow-error: a missing report must not end the start
 
   await initializeServices({
     discordBot: discordBotService,

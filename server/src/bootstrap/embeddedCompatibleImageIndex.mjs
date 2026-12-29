@@ -20,13 +20,13 @@ export function startCompatibleImageIndex({ task, spawnFn = spawn,
   return observeEmbeddedMaintenance(child, request);
 }
 
-export function createCompatibleImageIndexBroker({ channel, onFatal, report,
+export function createCompatibleImageIndexBroker({ channel, report,
   start = startCompatibleImageIndex, uid = process.getuid?.(), gid = process.getgid?.(),
   platform = process.platform,
 }) {
   if (platform !== 'linux') throw new Error('compatible_index_worker_environment_invalid');
   parseEmbeddedId(uid); parseEmbeddedId(gid);
-  return createQueueMaintenanceBroker({ channel, onFatal, report,
+  return createQueueMaintenanceBroker({ channel, report,
     start: task => start({ task, uid, gid, platform }), requestBytes: IMAGE_INDEX_REQUEST_BYTES,
     decodeRequest: decodeImageIndexClaim, intervalMs: IMAGE_INDEX_REQUEST_INTERVAL_MS,
     timeoutMs: IMAGE_INDEX_WORKER_TIMEOUT_MS, resultByte: imageIndexResultByte });

@@ -10,7 +10,7 @@ function fixture() {
   const job = deferred(), runtime = deferred();
   const journal = { read: jest.fn(async () => ({ version: 1, binding, completed: 5, pending: null })),
     selection: { read: jest.fn(async () => null), write: jest.fn(async value => { events.push(value.phase); }) } };
-  const database = { adopt: jest.fn(async () => { events.push('adopt'); }), check: jest.fn(),
+  const database = { adopt: jest.fn(async () => { events.push('adopt'); }), check: jest.fn(), processState: jest.fn(() => 'running'),
     stop: jest.fn(async () => { events.push('stop'); }) };
   const options = { journal, binding, database, processRef,
     verify: jest.fn(async () => { events.push('verify'); }),
@@ -62,6 +62,21 @@ test.each(['verification', 'selection'])('host signal during %s cannot launch th
   expect(f.database.adopt).not.toHaveBeenCalled();
   expect(f.options.startApplication).not.toHaveBeenCalled();
   expect(f.processRef.eventNames()).toEqual([]);
+});
+
+test('a database process that has ended stops the runtime', async () => {
+  const f = fixture();
+  f.database.processState.mockReturnValue('gone');
+  const run = runSelectedEmbeddedStartup({ ...f.options, delay: async () => {} });
+  await tick(); f.job.resolve({ code: 0, signal: null });
+  expect(await run).toBe(1);
+  expect(f.events).toContain('runtime');
+});
+
+test.each(['adopt', 'check', 'processState', 'stop'])('a database without %s is refused before anything starts', async key => {
+  const f = fixture();
+  await expect(runSelectedEmbeddedStartup({ ...f.options, database: { ...f.database, [key]: undefined } })).rejects.toThrow('selected_startup_composition_invalid');
+  expect(f.events).toEqual([]);
 });
 
 test('an existing selection still verifies before adopting', async () => {

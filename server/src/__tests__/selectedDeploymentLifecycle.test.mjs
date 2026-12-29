@@ -8,7 +8,7 @@ function fixture(mode = 'normal') {
   const events = [], binding = 'a'.repeat(64), processRef = new EventEmitter();
   let resolve;
   const application = { done: new Promise(done => { resolve = done; }), signal: jest.fn(() => { resolve({ code: 0, signal: null }); }) };
-  const database = { adopt: jest.fn(async () => { events.push('database'); }), check: jest.fn(), stop: jest.fn(async () => { events.push('stop'); }) };
+  const database = { adopt: jest.fn(async () => { events.push('database'); }), check: jest.fn(), processState: jest.fn(() => 'running'), stop: jest.fn(async () => { events.push('stop'); }) };
   const identities = { users: [{ name: 'classifarr', uid: 99, gid: 100 }, { name: 'postgres', uid: 70, gid: 70 }] };
   const options = {
     environment: { NODE_OPTIONS: '--max-old-space-size=1536', CLASSIFARR_RUNTIME_MODE: mode, PUID: '99', PGID: '100', UMASK: '002',

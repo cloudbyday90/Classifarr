@@ -9,7 +9,8 @@ export function assertEmbeddedStartupPolicy(environment) {
     throw new Error('embedded_external_schema_unsupported');
   }
   // Channels and schema hints are supplied by the supervisor, not saved templates.
-  if (environment.CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL !== undefined || environment.CLASSIFARR_IMAGE_INDEX_CHANNEL !== undefined) {
+  if (environment.CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL !== undefined || environment.CLASSIFARR_IMAGE_INDEX_CHANNEL !== undefined
+    || environment.CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL !== undefined) {
     throw new Error('embedded_maintenance_channel_unsupported');
   }
   if (environment.CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF !== undefined) throw new Error('embedded_schema_handoff_unsupported');
@@ -20,7 +21,7 @@ const FAILURES = Object.freeze({
   'CLASSIFARR_SCHEMA_MAINTENANCE must be startup or external.': 'CLASSIFARR_SCHEMA_MAINTENANCE must be startup for this embedded image; omit it for the default.',
   embedded_external_schema_unsupported: 'External schema maintenance is not supported by this embedded entrypoint. Keep startup mode until OS/authentication isolation is deployed.',
   embedded_schema_handoff_unsupported: 'Remove CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF from saved settings. The supervisor supplies this internal hint after maintenance.',
-  embedded_maintenance_channel_unsupported: 'Remove CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL and CLASSIFARR_IMAGE_INDEX_CHANNEL from saved settings. These are internal inherited capabilities, not deployment settings.',
+  embedded_maintenance_channel_unsupported: 'Remove CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL, CLASSIFARR_IMAGE_INDEX_CHANNEL and CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL from saved settings. These are internal inherited capabilities, not deployment settings.',
   embedded_nonroot_account_unavailable: 'The forced container UID has no named OS account. PostgreSQL cannot use this identity. Review the saved container user with the documented PUID/PGID setup; permissions were not expanded.',
 });
 

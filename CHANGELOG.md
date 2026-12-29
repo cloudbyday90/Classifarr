@@ -182,6 +182,21 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 
 ### Fixed
 
+- **Slow storage no longer stops Classifarr** — When the storage of the data folder did not answer for about four
+  seconds, Classifarr stopped itself, although the database was healthy. On a system that does not start containers
+  again, for example Unraid by default, it stayed off. Classifarr now keeps running and continues when the storage
+  answers.
+  - It stops only when the database process has ended, or when the database's lock file is gone or belongs to
+    another process.
+  - The Logs page shows a warning when the storage was silent for more than three seconds, at most one an hour. The
+    warning closes itself. When the database or Classifarr's main process ended unexpectedly, the next start shows
+    the reason there.
+  - During the start, Classifarr waits up to 60 seconds for slow storage instead of 5.
+  - After an error, the container no longer waits for an unfinished read of the storage before it ends. Before, a
+    restart policy could not start it again as long as the storage was silent.
+  - After a crash of the database, the next start could fail with "lock file postmaster.pid already exists". That
+    no longer happens when the old process number belongs to a part of Classifarr's own start.
+  - For Unraid, the guide explains [how to start again after an error](unraid/README.md#start-again-after-an-error).
 - A library sync no longer replaces categories that were found with TMDB data.
 - If a category check fails, Classifarr keeps the earlier result and shows the failure.
 - Titles that are already in a library are recorded in History as **Already in a Library** instead of

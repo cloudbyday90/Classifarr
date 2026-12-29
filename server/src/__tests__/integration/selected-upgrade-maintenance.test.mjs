@@ -145,7 +145,7 @@ function selectedHost(pool, { maintenanceVersion, assessVersion }) {
     binding: 'a'.repeat(64), processRef: hostProcess, context: { platform: 'linux', uid: 0, umask: 0o022 },
     accounts: async () => accounts, verify: async () => {}, verifyVectorStaging: async () => {},
     report: (status, reason) => { events.push(reason ? `${status}:${reason}` : status); },
-    createDatabase: () => ({ adopt: async () => {}, check: async () => {}, stop: async () => { events.push('database_stopped'); } }),
+    createDatabase: () => ({ adopt: async () => {}, check: async () => {}, processState: () => 'running', stop: async () => { events.push('database_stopped'); } }),
     startNormal: options => startSelectedApplication({ ...options, spawnFn: spawnApplication, uid: 0, platform: 'linux' }),
     startMaintenance: options => startSelectedMaintenance({ ...options, spawnFn: spawnMaintenance, uid: 0, platform: 'linux' }),
   });

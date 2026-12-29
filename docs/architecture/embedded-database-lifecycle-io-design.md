@@ -2,6 +2,10 @@
 
 Reviewed: 2026-10-02. Builds on the bounded runtime monitor.
 
+> **Partly superseded on 2026-12-29:** adoption may take 60
+> seconds and repeats a failed status helper. See [Slow Storage Must Not Stop
+> Classifarr](embedded-database-storage-stall-design.md).
+
 ## Decision
 
 Bound the complete adoption and shutdown operations, not just subprocess waits.

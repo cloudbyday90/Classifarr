@@ -16,6 +16,7 @@ test.each([
   ['CLASSIFARR_SCHEMA_MAINTENANCE', 'STARTUP'], ['CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL', 'stdio-v1'],
   ['CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL', ''], ['CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL', 'private-secret'],
   ['CLASSIFARR_IMAGE_INDEX_CHANNEL', 'stdio-v1'], ['CLASSIFARR_IMAGE_INDEX_CHANNEL', ''],
+  ['CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL', 'stdio-v1'], ['CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL', ''],
   ['CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF', 'supervised-v1'], ['CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF', ''],
 ])('rejects %s=%j before even reading accounts', async (key, value) => {
   const read = jest.fn(), run = jest.fn();

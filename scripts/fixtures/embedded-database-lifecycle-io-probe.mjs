@@ -56,6 +56,21 @@ assert.equal(query('SELECT value FROM lifecycle_sentinel'), 'preserved');
 await assert.rejects(cancelled.stop(), /not_adopted/);
 process.stdout.write('PASS: host cancellation joins delayed adoption; no application or database command starts\n');
 
+// A start may wait for slow storage: nothing runs yet that a wait could hurt.
+execFileSync('mkfifo', ['/tmp/blocked-adoption'], { timeout: 2000, shell: false });
+let adoptionReads = 0;
+const patient = createEmbeddedDatabaseControl({ read: async options => {
+  if (++adoptionReads === 1) await (await open('/tmp/blocked-adoption', 'r')).close();
+  return readEmbeddedDatabaseIdentityFile(options);
+} });
+const adoptionStarted = performance.now();
+setTimeout(() => execFileSync('sh', ['-c', ': > /tmp/blocked-adoption'], { timeout: 2000 }), 12_000);
+await patient.adopt();
+assert.ok(performance.now() - adoptionStarted >= 11_900);
+assert.equal(patient.processState(), 'running');
+await patient.check();
+process.stdout.write('PASS: a start waits for storage that blocks for 12 seconds and then adopts the same database\n');
+
 let slow = false;
 const delayed = createEmbeddedDatabaseControl({ read: async options => {
   if (slow) await sleep(26_500); // Return after the 25s budget and 1s join window.

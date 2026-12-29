@@ -268,6 +268,33 @@ reports alone do not prove the updated container is still failing.
    - Unraid 6.12+: Shares → `appdata` → Primary Storage should point to your cache or named pool
    - If `appdata` has spilled onto the array, stop Docker first and move it back with the Mover or `rsync`
 
+### Start again after an error
+
+Unraid does not start a container again that ended by itself. Its Autostart switch
+works only when the array or Docker starts. If you want Classifarr to come back after
+an error, add this to **Extra Parameters**, after what is already there:
+
+```text
+--restart=on-failure
+```
+
+A container that you stop in Unraid stays stopped, and Autostart works as before. This
+does not repair the cause: after the next start, look at the Logs page in Classifarr for
+an entry that begins with **Classifarr stopped**, and at the container log.
+
+### Slow storage
+
+If the Logs page shows **Classifarr could not check its database for a while and kept
+running**, the storage of the `appdata` share did not answer in time. If it returns often:
+
+- Keep `appdata` on one SSD pool, with no secondary storage. Then turn on exclusive
+  access for shares (Unraid 6.12 or later), so that Docker reaches the pool directly
+  instead of through the `/mnt/user` layer. See the
+  [official share guidance](https://docs.unraid.net/unraid-os/using-unraid-to/manage-storage/shares/).
+- Look at what else uses the pool at these times, for example a backup, the Mover or a
+  scrub.
+- Check the health of the drives in the pool.
+
 ### Permission Issues
 
 If you see permission errors in logs:

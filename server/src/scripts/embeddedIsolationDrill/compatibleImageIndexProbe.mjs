@@ -35,7 +35,7 @@ async function execute(task, expected, interrupt) {
     stdio: ['ignore', 'inherit', 'inherit', 'ignore', 'pipe'],
   });
   const runtime = observeEmbeddedChild(child);
-  const broker = createCompatibleImageIndexBroker({ channel: child.stdio[4], onFatal: () => runtime.signal('SIGKILL') });
+  const broker = createCompatibleImageIndexBroker({ channel: child.stdio[4] });
   try {
     if (interrupt) { await interrupt(); await broker.stop(); }
     assert.deepEqual(await waitForEmbeddedExit(runtime.done, 145_000), { code: 0, signal: null });

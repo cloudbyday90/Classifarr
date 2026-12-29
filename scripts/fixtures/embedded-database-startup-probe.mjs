@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createEmbeddedDatabaseStartupProcess } from '/app/src/bootstrap/embeddedDatabaseStartupProcess.mjs';
 import { runEmbeddedDatabaseStartup } from '/app/src/bootstrap/embeddedDatabaseStartup.mjs';
+import { prepareEmbeddedDatabaseStartupEnvironment } from '/app/src/bootstrap/embeddedDatabaseStartupPreflight.mjs';
 
 assert.equal(process.env.CLASSIFARR_STARTUP_DRILL, 'disposable-v1');
 assert.equal(process.getuid(), 1000);
@@ -61,22 +62,30 @@ process.stdout.write('PASS: crash recovery preserves committed data and durabili
 // Deterministic PID-reuse fixture. Only this fresh disposable cluster is
 // modified; native lock files are NEVER rewritten by application recovery.
 await readFile('/proc/self/status'); // Ensure this fixture's persistent I/O pool exists.
-const worker = readdirSync('/proc/self/task').find(tid =>
-  /^Name:\s+libuv-worker$/m.test(readFileSync(`/proc/self/task/${tid}/status`, 'utf8')));
-assert.ok(worker, 'fixture requires a persistent libuv worker');
-const staleWorkerIdentity = existingIdentity.replace(/^\d+/, worker);
-writeFileSync(`${data}/postmaster.pid`, staleWorkerIdentity);
-const raw = createEmbeddedDatabaseStartupProcess().launch();
-try { assert.deepEqual(await raw.done, { code: 1, signal: null }); }
-finally { raw.detach(); }
-assert.equal(readFileSync(`${data}/postmaster.pid`, 'utf8'), staleWorkerIdentity);
-const reuseEvents = [];
-await start({ events: reuseEvents });
-assert.ok(reuseEvents.some(event => event.status === 'parent_thread_pid_reused'));
-assert.equal(query('SELECT value FROM startup_sentinel'), 'preserved');
-assert.notEqual(readFileSync(`${data}/postmaster.pid`, 'utf8').split('\n')[0], worker);
-stop('fast');
-process.stdout.write('PASS: verified parent-worker PID reuse recovers without deleting the native lock\n');
+const threads = readdirSync('/proc/self/task').filter(tid => tid !== String(process.pid)).map(tid =>
+  [tid, readFileSync(`/proc/self/task/${tid}/status`, 'utf8').match(/^Name:\s+(.*)$/m)[1]]);
+// PostgreSQL would take any of these numbers for a live server. A Node version that names one differently fails here.
+for (const [tid, name] of threads) {
+  writeFileSync(`${data}/postmaster.pid`, existingIdentity.replace(/^\d+/, tid));
+  assert.equal((await prepareEmbeddedDatabaseStartupEnvironment()).ownThreadCollision, true, name);
+}
+for (const kind of ['libuv-worker', 'V8Worker']) {
+  const [worker] = threads.find(([, name]) => name === kind) ?? [];
+  assert.ok(worker, `fixture requires a persistent ${kind}`);
+  const staleWorkerIdentity = existingIdentity.replace(/^\d+/, worker);
+  writeFileSync(`${data}/postmaster.pid`, staleWorkerIdentity);
+  const raw = createEmbeddedDatabaseStartupProcess().launch();
+  try { assert.deepEqual(await raw.done, { code: 1, signal: null }); }
+  finally { raw.detach(); }
+  assert.equal(readFileSync(`${data}/postmaster.pid`, 'utf8'), staleWorkerIdentity);
+  const reuseEvents = [];
+  await start({ events: reuseEvents });
+  assert.ok(reuseEvents.some(event => event.status === 'parent_thread_pid_reused'));
+  assert.equal(query('SELECT value FROM startup_sentinel'), 'preserved');
+  assert.notEqual(readFileSync(`${data}/postmaster.pid`, 'utf8').split('\n')[0], worker);
+  stop('fast');
+}
+process.stdout.write('PASS: a reused number of any thread of the helper recovers without deleting the native lock\n');
 
 // A foreign process is deliberately NOT exempted, even if it is harmless.
 const foreign = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });

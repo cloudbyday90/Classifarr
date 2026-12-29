@@ -8,13 +8,13 @@ import { queueMaintenanceResultByte } from '../utils/queueMaintenanceHandoffProt
 const channel = () => Object.assign(new EventEmitter(), { write: jest.fn(() => true), destroy: jest.fn(), unref: jest.fn() });
 const tick = () => new Promise(resolve => { setImmediate(resolve); });
 function broker(options = {}) {
-  const stream = channel(), report = jest.fn(), onFatal = jest.fn();
+  const stream = channel(), report = jest.fn();
   let resolve;
   const job = { done: new Promise(done => { resolve = done; }), signal: jest.fn() };
   const start = jest.fn(() => job);
   const value = createEmbeddedQueueMaintenanceBroker({ channel: stream, identity: { name: 'postgres', uid: 70, gid: 70 },
-    databaseName: 'fixture', parentUid: 0, start, report, onFatal, ...options });
-  return { stream, report, onFatal, job, start, resolve, value };
+    databaseName: 'fixture', parentUid: 0, start, report, ...options });
+  return { stream, report, job, start, resolve, value };
 }
 
 test.each([[0, null, 0x43], [75, null, 0x44], [1, null, 0x45], [0, 'SIGTERM', 0x45]])
@@ -124,11 +124,54 @@ test.each(['deadline', 'unconfirmed', 'spawn', 'backpressure', 'write-throw', 'c
     if (!['deadline', 'unconfirmed'].includes(scenario)) f.resolve({ code: 1, signal: null });
     f.stream.emit('data', Buffer.from('Q')); await tick();
     if (scenario === 'unconfirmed') {
-      await expect(f.value.stop()).rejects.toThrow('maintenance_exit_unconfirmed'); expect(f.onFatal).toHaveBeenCalledTimes(1);
+      expect(f.stream.write.mock.calls[0][0]).toEqual(Buffer.from('E'));
+      await expect(f.value.stop()).rejects.toThrow('maintenance_exit_unconfirmed');
     } else await f.value.stop();
     expect(JSON.stringify(f.report.mock.calls)).not.toContain('secret');
     expect(f.report).not.toHaveBeenCalledWith('completed');
   });
+test('a helper that cannot be ended is left alone: no second one starts, requests are deferred, and work resumes after its exit', async () => {
+  jest.useFakeTimers();
+  try {
+    const f = broker({ now: () => Date.now() });
+    const request = async () => { f.stream.emit('data', Buffer.from('Q')); await jest.advanceTimersByTimeAsync(0); };
+    await request();
+    await jest.advanceTimersByTimeAsync(94_000);
+    expect(f.job.signal.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    expect(f.report).toHaveBeenCalledWith('exit_unconfirmed');
+    expect(f.stream.destroy).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(300_000);
+    await request();
+    expect(f.start).toHaveBeenCalledTimes(1);
+    expect(f.stream.write.mock.calls.map(([frame]) => frame.toString())).toEqual(['E', 'D']);
+    f.resolve({ code: null, signal: 'SIGKILL' });
+    await jest.advanceTimersByTimeAsync(300_000);
+    expect(f.report).toHaveBeenCalledWith('exit_confirmed');
+    f.start.mockReturnValue({ done: Promise.resolve({ code: 0, signal: null }), signal: jest.fn() });
+    await request();
+    expect(f.start).toHaveBeenCalledTimes(2);
+    expect(f.stream.write.mock.calls.at(-1)[0]).toEqual(Buffer.from('C'));
+    await f.value.stop();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
+test.each([true, false])('a stop waits ten seconds for a helper that could not be ended, exit seen=%s', async seen => {
+  jest.useFakeTimers();
+  try {
+    const f = broker();
+    f.stream.emit('data', Buffer.from('Q'));
+    await jest.advanceTimersByTimeAsync(94_000);
+    let outcome;
+    const stopped = f.value.stop().then(() => { outcome = 'stopped'; }, error => { outcome = error.message; });
+    await jest.advanceTimersByTimeAsync(9999);
+    expect(outcome).toBeUndefined();
+    if (seen) f.resolve({ code: null, signal: 'SIGKILL' });
+    await jest.advanceTimersByTimeAsync(1);
+    await stopped;
+    expect(outcome).toBe(seen ? 'stopped' : 'maintenance_exit_unconfirmed');
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
 test('broker refuses untrusted composition', () => {
   expect(() => broker({ parentUid: 1000 })).toThrow('maintenance_broker_invalid');
   expect(() => broker({ channel: null })).toThrow();

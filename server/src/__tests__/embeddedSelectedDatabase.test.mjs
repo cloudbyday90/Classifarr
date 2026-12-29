@@ -33,9 +33,20 @@ test.each(['pid', 'path', 'start', 'port'])('rejects changed %s and never signal
   const changed = { pid: pid.replace('123', '456'), path: pid.replace('/candidate', '/source'),
     start: pid.replace('1790000000', '1790000001'), port: pid.replace('5432', '5433') };
   f.options.read.mockResolvedValue(changed[field]);
-  await expect(f.db.check()).rejects.toThrow('identity_changed');
+  await expect(f.db.check()).rejects.toMatchObject({ code: 'database_identity_changed' });
   await expect(f.db.stop()).rejects.toThrow('identity_changed');
   expect(f.child.signal).not.toHaveBeenCalled();
+});
+
+test('the direct child tells whether the database runs, without a read', async () => {
+  const f = fixture();
+  expect(f.db.processState()).toBe('unknown');
+  await f.db.adopt();
+  f.options.read.mockClear();
+  expect(f.db.processState()).toBe('running');
+  f.finish({ code: 1, signal: null });
+  expect(f.db.processState()).toBe('gone');
+  expect(f.options.read).not.toHaveBeenCalled();
 });
 
 test('preflight refusal and pre-cancellation never launch', async () => {

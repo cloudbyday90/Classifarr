@@ -8,7 +8,7 @@ test('returns completed work or preserves its error', async () => {
   const error = new Error('denied');
   await expect(runEmbeddedDatabaseOperation(async () => { throw error; }, { timeoutMs: 5000 })).rejects.toBe(error);
 });
-test.each([undefined, 0, -1, Infinity, 25001])('refuses unsafe budget %s before work', async timeoutMs => {
+test.each([undefined, 0, -1, Infinity, 60001])('refuses unsafe budget %s before work', async timeoutMs => {
   const work = jest.fn();
   await expect(runEmbeddedDatabaseOperation(work, { timeoutMs })).rejects.toThrow('budget_invalid');
   expect(work).not.toHaveBeenCalled();

@@ -3,11 +3,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, appendFileSync, readFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { EventEmitter, once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createEmbeddedDatabaseStartupProcess } from '/app/src/bootstrap/embeddedDatabaseStartupProcess.mjs';
 import { runEmbeddedDatabaseStartup } from '/app/src/bootstrap/embeddedDatabaseStartup.mjs';
 import { createEmbeddedDatabaseControl } from '/app/src/bootstrap/embeddedDatabaseControl.mjs';
-import { runEmbeddedDatabaseStatusProbe } from '/app/src/bootstrap/embeddedDatabaseStatusProbe.mjs';
+import { readEmbeddedDatabaseIdentityFile } from '/app/src/bootstrap/embeddedDatabaseIdentityFile.mjs';
+import { runEmbeddedDatabaseShutdownCommand } from '/app/src/bootstrap/embeddedDatabaseShutdownCommand.mjs';
 import { observeEmbeddedChild } from '/app/src/bootstrap/embeddedChildProcess.mjs';
 import { runEmbeddedSupervisor } from '/app/src/bootstrap/embeddedSupervisor.mjs';
 
@@ -25,21 +28,28 @@ const stop = () => run('pg_ctl', ['-D', data, '-m', 'fast', '-w', '-t', '20', 's
 await start();
 query("CREATE TABLE monitor_sentinel(value text); INSERT INTO monitor_sentinel VALUES ('preserved')");
 
-let helper;
-const stalledProbe = options => runEmbeddedDatabaseStatusProbe({ ...options, spawnFn: () => {
-  // Fault injection replaces only the read-only status helper, not PostgreSQL.
-  helper = spawn(process.execPath, ['--input-type=module', '-e', 'setInterval(() => {}, 1000)'], { shell: false, stdio: 'ignore' });
-  return helper;
-} });
+/** Opening a pipe that has no writer blocks a real worker thread, like a disk that does not answer. */
+let pipes = 0;
+function blockage() {
+  const path = `/tmp/blocked-${++pipes}`;
+  execFileSync('mkfifo', [path], { timeout: 2000 });
+  return {
+    path,
+    read: async options => { const file = await open(path, 'r'); await file.close(); return readEmbeddedDatabaseIdentityFile(options); },
+    // Opens and closes the other end, which lets the pending open return.
+    release: () => execFileSync('sh', ['-c', `: > ${path}`], { timeout: 2000 }),
+  };
+}
 
-async function supervise({ status, onReport, delay } = {}) {
+async function supervise({ read = readEmbeddedDatabaseIdentityFile, onReport } = {}) {
   const processRef = new EventEmitter();
-  const events = [];
+  const events = [], notices = [], commands = [], reasons = [];
   let started = 0;
-  // Adoption now uses the same bounded read-only helper. Inject faults only
-  // after adoption so these cases continue to exercise runtime monitoring.
-  const database = createEmbeddedDatabaseControl({ status: options =>
-    started && status ? status(options) : runEmbeddedDatabaseStatusProbe(options) });
+  // The adoption reads the real file. Faults begin with the first check of the running database.
+  const database = createEmbeddedDatabaseControl({
+    read: options => started ? read(options) : readEmbeddedDatabaseIdentityFile(options),
+    command: (kind, options) => { commands.push(kind); return runEmbeddedDatabaseShutdownCommand(kind, options); },
+  });
   // A real small application child exercises drain ordering without the full
   // product's migrations, providers or background work in this lifecycle test.
   const child = spawn(process.execPath, ['--input-type=module', '-e',
@@ -47,8 +57,10 @@ async function supervise({ status, onReport, delay } = {}) {
   { shell: false, stdio: ['ignore', 'pipe', 'inherit'] });
   const application = observeEmbeddedChild(child);
   await once(child.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-  const result = await runEmbeddedSupervisor({ database, processRef, delay,
+  const result = await runEmbeddedSupervisor({ database, processRef,
     startApplication: () => { started++; return application; },
+    openNotices: () => notice => { if (notice.kind !== 'working') notices.push(notice); },
+    leaveStopNote: async reason => { reasons.push(reason); },
     report: (state, reason, diagnostics) => {
       events.push([state, reason, diagnostics]);
       onReport?.({ state, reason, diagnostics, processRef, child });
@@ -57,78 +69,105 @@ async function supervise({ status, onReport, delay } = {}) {
   assert.equal(started, 1);
   assert.equal(application.hasExited(), true);
   assert.equal(processRef.eventNames().length, 0);
-  return { result, events };
+  const has = (state, reason) => events.some(event => event[0] === state && (reason === undefined || event[1] === reason));
+  return { result, events, notices, commands, reasons, has };
 }
 
-let checks = 0;
 const identity = readFileSync(`${data}/postmaster.pid`, 'utf8');
+const stall = blockage();
+let stalls = 0, readsAtRecovery;
 const recovered = await supervise({
-  status: options => ++checks === 1 ? stalledProbe(options) : runEmbeddedDatabaseStatusProbe(options),
+  read: options => ++stalls === 1 ? stall.read(options) : readEmbeddedDatabaseIdentityFile(options),
   onReport: ({ state, child, processRef }) => {
+    if (state === 'supervising') setTimeout(stall.release, 22_000);
+    if (state === 'database_probe_waiting') assert.equal(query('SELECT value FROM monitor_sentinel'), 'preserved');
     if (state !== 'database_probe_recovered') return;
-    assert.equal(helper.signalCode, 'SIGKILL');
+    readsAtRecovery = stalls;
     assert.equal(child.exitCode, null);
     assert.equal(readFileSync(`${data}/postmaster.pid`, 'utf8'), identity);
-    assert.equal(query('SELECT value FROM monitor_sentinel'), 'preserved');
     processRef.emit('SIGTERM');
   },
 });
 assert.equal(recovered.result, 0);
-assert.equal(checks, 2);
-assert.ok(recovered.events.some(([state]) => state === 'database_probe_waiting'));
-assert.ok(recovered.events.some(([state]) => state === 'database_stopped'));
-const recoveredDiagnostics = recovered.events.filter(([state]) => state === 'database_probe_diagnostic');
-assert.deepEqual(recoveredDiagnostics.map(([, phase]) => phase), ['waiting', 'recovered']);
-assert.equal(recoveredDiagnostics[0][2].latest.helperTimeout.stage, 'status_wait');
-assert.equal(recoveredDiagnostics[0][2].latest.joined, true);
-assert.equal(recoveredDiagnostics[1][2].episodeId, recoveredDiagnostics[0][2].episodeId);
-assert.equal(recoveredDiagnostics[1][2].latest.state, 'ok');
-process.stdout.write('PASS: real timed-out helper exits; recovery keeps application and database identity unchanged\n');
+assert.equal(readsAtRecovery, 1, 'the blocked read is never repeated');
+assert.ok(recovered.has('database_probe_waiting', 'database_probe_timeout'));
+assert.ok(recovered.has('database_stopped'));
+assert.deepEqual(recovered.reasons, []);
+assert.equal(recovered.notices.length, 1);
+assert.equal(recovered.notices[0].kind, 'recovered');
+assert.ok(recovered.notices[0].durationMs >= 15_000 && recovered.notices[0].durationMs < 20_000);
+const records = recovered.events.filter(([state]) => state === 'database_probe_diagnostic');
+assert.deepEqual(records.map(([, phase]) => phase), ['waiting', 'recovered']);
+assert.equal(records[1][2].episodeId, records[0][2].episodeId);
+assert.ok(JSON.stringify(records[0][2]).length < 2000);
+process.stdout.write('PASS: a read that blocks for 17 seconds is never repeated; application and database run on unchanged\n');
 
 await start();
-let waitingAt;
-const expired = await supervise({ status: options => stalledProbe(options),
-  onReport: ({ state, reason }) => {
-    if (state === 'database_probe_waiting') waitingAt = performance.now();
-    if (state === 'stopping') {
-      assert.equal(reason, 'database_probe_grace_expired');
-      assert.ok(performance.now() - waitingAt >= 15_000);
-      assert.ok(performance.now() - waitingAt < 20_000);
-    }
-  },
-});
-assert.equal(expired.result, 1);
-assert.equal(expired.events.filter(([state]) => state === 'database_probe_waiting').length, 1);
-assert.ok(expired.events.some(([state]) => state === 'database_stopped'));
-const stoppedDiagnostics = expired.events.filter(([state]) => state === 'database_probe_diagnostic');
-assert.deepEqual(stoppedDiagnostics.map(([, phase]) => phase), ['waiting', 'database_probe_grace_expired']);
-assert.equal(stoppedDiagnostics[1][2].firstFailure.sequence, 1);
-assert.ok(stoppedDiagnostics[1][2].latest.sequence > 1);
-assert.ok(JSON.stringify(stoppedDiagnostics[1][2]).length < 6000);
-process.stdout.write('PASS: repeated helper timeouts exhaust one fixed grace window and drain once\n');
+const hung = blockage();
+let killedAt, stoppingAt;
+const killed = await supervise({ read: hung.read, onReport: ({ state }) => {
+  if (state === 'database_probe_waiting') {
+    process.kill(Number(readFileSync(`${data}/postmaster.pid`, 'utf8').split('\n')[0]), 'SIGKILL');
+    killedAt = performance.now();
+  }
+  if (state === 'stopping') stoppingAt = performance.now();
+} });
+assert.equal(killed.result, 1);
+assert.ok(killed.has('stopping', 'database_process_ended'));
+assert.ok(stoppingAt - killedAt < 6000, 'the end of the database is seen within one round');
+assert.ok(killed.has('database_probe_exit_unconfirmed'));
+assert.deepEqual(killed.commands, [], 'no database command over an unfinished read');
+assert.deepEqual(killed.reasons, ['database_process_ended']);
+hung.release();
+process.stdout.write('PASS: a database that dies during a blocked read stops the application within one round\n');
+
+// process.exit() alone would wait here for as long as the storage does.
+const ending = blockage();
+const helper = spawn(process.execPath, ['--input-type=module', '-e',
+  `import { open } from 'node:fs/promises';
+   import { endLifecycleProcess } from '/app/src/bootstrap/embeddedProcessEnd.mjs';
+   void open('${ending.path}', 'r');
+   setTimeout(() => endLifecycleProcess(1), 300);`], { shell: false, stdio: 'inherit' });
+const [, endedBy] = await once(helper, 'exit', { signal: AbortSignal.timeout(10_000) });
+assert.equal(endedBy, 'SIGKILL');
+process.stdout.write('PASS: a failed lifecycle process ends although a read is still blocked\n');
 
 await start();
+assert.equal(query('SELECT value FROM monitor_sentinel'), 'preserved');
 const dead = await supervise({ onReport: ({ state }) => { if (state === 'supervising') stop(); } });
 assert.equal(dead.result, 1);
-assert.ok(dead.events.some(([state, reason]) => state === 'stopping' && reason === 'database_unavailable'));
-assert.equal(dead.events.some(([state]) => state === 'database_probe_waiting'), false);
-process.stdout.write('PASS: actual stopped PostgreSQL fails without a transient grace window\n');
+assert.ok(dead.has('stopping', 'database_process_ended'));
+assert.equal(dead.has('database_probe_waiting'), false);
+assert.deepEqual(dead.reasons, ['database_process_ended']);
+process.stdout.write('PASS: a stopped PostgreSQL is seen in the first round\n');
 
-await start();
-let cancelTimer;
-const cancelled = await supervise({
-  status: options => stalledProbe(options),
-  delay: async () => {},
-  onReport: ({ state, processRef }) => {
-    if (state === 'supervising') cancelTimer = setTimeout(() => processRef.emit('SIGTERM'), 250);
-    if (state === 'database_stopped') assert.notEqual(helper.signalCode, null);
-  },
-});
-clearTimeout(cancelTimer);
-assert.equal(cancelled.result, 0);
-assert.equal(cancelled.events.some(([state]) => state === 'database_probe_waiting'), false);
+for (const inTime of [true, false]) {
+  await start();
+  const pending = blockage();
+  let first = true;
+  const asked = await supervise({
+    read: options => { if (!first) return readEmbeddedDatabaseIdentityFile(options); first = false; return pending.read(options); },
+    onReport: ({ state, processRef }) => {
+      if (state !== 'database_probe_waiting') return;
+      processRef.emit('SIGTERM');
+      if (inTime) setTimeout(pending.release, 4000);
+    },
+  });
+  assert.equal(asked.result, inTime ? 0 : 1);
+  assert.equal(asked.has('application_stopped'), true);
+  assert.equal(asked.has('database_stopped'), inTime);
+  assert.equal(asked.has('database_probe_exit_unconfirmed'), !inTime);
+  assert.deepEqual(asked.commands, inTime ? ['stop', 'control'] : []);
+  assert.deepEqual(asked.reasons, []);
+  if (inTime) continue;
+  pending.release();
+  await sleep(100);
+  stop();
+}
+process.stdout.write('PASS: a host stop waits for a slow read and stops cleanly; without an answer no database command is sent\n');
+
 await start();
 assert.equal(query('SELECT value FROM monitor_sentinel'), 'preserved');
 assert.equal(query('SHOW fsync'), 'on');
 stop();
-process.stdout.write('PASS: host cancellation joins the helper before database stop; committed data survives every restart\n');
+process.stdout.write('PASS: committed data survives every restart\n');

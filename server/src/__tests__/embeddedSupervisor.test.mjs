@@ -22,7 +22,8 @@ function fixture() {
   const exit = deferred();
   const processRef = new EventEmitter();
   const events = [];
-  const database = { adopt: jest.fn(async () => {}), check: jest.fn(async () => {}), stop: jest.fn(async () => { events.push('db_stop'); }) };
+  const database = { adopt: jest.fn(async () => {}), check: jest.fn(async () => {}), processState: jest.fn(() => 'running'),
+    stop: jest.fn(async () => { events.push('db_stop'); }) };
   const application = { done: exit.promise, signal: jest.fn(signal => {
     events.push(signal);
     exit.resolve({ code: 0, signal: null });
@@ -132,13 +133,23 @@ test('synchronous spawn failure still cleans adopted database', async () => {
   expect(f.database.stop).toHaveBeenCalledTimes(1);
 });
 
-test('serial status failure drains runtime and exits nonzero', async () => {
+test('a database process that has ended drains the application, stops everything and exits nonzero', async () => {
   const f = fixture();
   f.options.delay = jest.fn(async () => {});
-  f.database.check.mockRejectedValue(new Error('lost'));
+  f.database.processState.mockReturnValue('gone');
   expect(await runEmbeddedSupervisor(f.options)).toBe(1);
   expect(f.options.delay).toHaveBeenCalledTimes(1);
-  expect(f.events).toContainEqual(['stopping', 'database_unavailable']);
+  expect(f.application.signal).toHaveBeenCalledWith('SIGTERM');
+  expect(f.events).toContainEqual(['stopping', 'database_process_ended']);
+});
+
+test('a missing lock file stops the application after the second read', async () => {
+  const f = fixture();
+  f.options.delay = jest.fn(async () => {});
+  f.database.check.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+  expect(await runEmbeddedSupervisor(f.options)).toBe(1);
+  expect(f.database.check).toHaveBeenCalledTimes(2);
+  expect(f.events).toContainEqual(['stopping', 'database_lock_missing']);
 });
 
 test('slow status check cannot overlap and is joined before shutdown', async () => {
@@ -160,7 +171,7 @@ test('slow status check cannot overlap and is joined before shutdown', async () 
 test('recovered transient probe does not restart or drain the application', async () => {
   const f = fixture();
   f.options.delay = jest.fn(async () => {});
-  f.database.check.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'database_probe_timeout' }));
+  f.database.check.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EMFILE' }));
   f.options.report = (status, reason) => {
     f.events.push([status, reason]);
     if (status === 'database_probe_recovered') {
@@ -171,30 +182,120 @@ test('recovered transient probe does not restart or drain the application', asyn
   expect(await runEmbeddedSupervisor(f.options)).toBe(0);
   expect(f.options.startApplication).toHaveBeenCalledTimes(1);
   expect(f.database.check).toHaveBeenCalledTimes(2);
-  expect(f.events).toContainEqual(['database_probe_waiting', 'database_probe_timeout']);
+  expect(f.events).toContainEqual(['database_probe_waiting', 'database_probe_resource_pressure']);
   expect(f.events).toContainEqual(['database_probe_recovered', undefined]);
 });
 
-test('unjoinable probe does not hold app drain or permit another database command', async () => {
+test.each([true, false])('a read that hangs during a host stop holds neither the drain nor the exit; it finishes in time=%s', async inTime => {
   jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   try {
-    const f = fixture();
+    const f = fixture(), read = deferred();
     f.options.delay = jest.fn(async () => {});
-    f.database.check.mockReturnValue(new Promise(() => {}));
+    f.database.check.mockReturnValue(read.promise);
     const run = runEmbeddedSupervisor(f.options);
     await tick();
     f.processRef.emit('SIGTERM');
     await tick();
     expect(f.application.signal).toHaveBeenCalledWith('SIGTERM');
+    await jest.advanceTimersByTimeAsync(9000);
     expect(f.database.stop).not.toHaveBeenCalled();
+    if (inTime) read.resolve();
     await jest.advanceTimersByTimeAsync(1000);
-    expect(await run).toBe(1);
+    expect(await run).toBe(inTime ? 0 : 1);
     expect(f.database.check).toHaveBeenCalledTimes(1);
-    expect(f.database.stop).not.toHaveBeenCalled();
-    expect(f.events).toContainEqual(['database_probe_exit_unconfirmed', undefined]);
+    expect(f.database.stop).toHaveBeenCalledTimes(inTime ? 1 : 0);
+    if (!inTime) expect(f.events).toContainEqual(['database_probe_exit_unconfirmed', undefined]);
     expect(jest.getTimerCount()).toBe(0);
     expect(f.processRef.eventNames()).toEqual([]);
   } finally { jest.useRealTimers(); }
+});
+
+test('a stall longer than every former limit keeps the application running', async () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+  try {
+    const f = fixture(), read = deferred();
+    f.options.delay = (ms, _value, { signal }) => new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, ms);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+    });
+    const notices = [];
+    f.options.openNotices = jest.fn(() => notice => notices.push(notice));
+    f.database.check.mockReturnValueOnce(read.promise);
+    const run = runEmbeddedSupervisor(f.options);
+    await tick();
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(f.application.signal).not.toHaveBeenCalled();
+    expect(f.database.check).toHaveBeenCalledTimes(1);
+    read.resolve(); await jest.advanceTimersByTimeAsync(5000);
+    expect(f.options.openNotices).toHaveBeenCalledWith(f.application);
+    expect(notices).toEqual([expect.objectContaining({ kind: 'recovered', reason: 'database_probe_timeout', durationMs: 115_000 })]);
+    f.processRef.emit('SIGTERM');
+    expect(await run).toBe(0);
+    expect(f.options.startApplication).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
+});
+
+test.each([
+  ['the database ended', f => f.database.processState.mockReturnValue('gone'), 'database_process_ended'],
+  ['the application ended', f => f.exit.resolve({ code: 1, signal: null }), 'application_exit'],
+  ['the application ended because of the database', f => { f.database.processState.mockReturnValue('gone'); f.exit.resolve({ code: 1, signal: null }); }, 'database_process_ended'],
+])('a stop that nobody asked for leaves its reason: %s', async (_name, cause, reason) => {
+  const f = fixture();
+  f.options.delay = jest.fn(() => tick());
+  f.options.leaveStopNote = jest.fn(async () => {});
+  const run = runEmbeddedSupervisor(f.options);
+  cause(f);
+  expect(await run).toBe(1);
+  expect(f.options.leaveStopNote.mock.calls).toEqual([[reason]]);
+  expect(f.events).toContainEqual(['stopping', reason]);
+});
+
+test.each([
+  ['a host stop', f => f.processRef.emit('SIGTERM')],
+  ['an application that ends normally', f => f.exit.resolve({ code: 0, signal: null })],
+  ['a restart that an administrator confirmed', f => f.exit.resolve({ code: 84, signal: null })],
+  ['a failure during a host stop', f => { f.application.signal.mockImplementation(() => f.exit.resolve({ code: 9, signal: null })); f.processRef.emit('SIGTERM'); }],
+])('no reason is left after %s', async (_name, cause) => {
+  const f = fixture();
+  f.options.leaveStopNote = jest.fn(async () => {});
+  const run = runEmbeddedSupervisor(f.options);
+  await tick();
+  cause(f);
+  await run;
+  expect(f.options.leaveStopNote).not.toHaveBeenCalled();
+});
+
+test.each([['database_operation_timeout', 1], ['database_operation_unjoined', 1], ['database_operation_cancelled', 0], ['ENOENT', 0]])(
+  'a start that fails with %s leaves %i reasons', async (code, count) => {
+    const f = fixture();
+    f.options.leaveStopNote = jest.fn(async () => {});
+    f.database.adopt.mockRejectedValue(Object.assign(new Error('private details'), { code }));
+    expect(await runEmbeddedSupervisor(f.options)).toBe(1);
+    expect(f.options.leaveStopNote.mock.calls).toEqual(count ? [['database_start_unconfirmed']] : []);
+  });
+
+test('a host stop while the start waits for storage leaves no reason', async () => {
+  const f = fixture();
+  f.options.leaveStopNote = jest.fn(async () => {});
+  f.database.adopt.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(Object.assign(new Error('x'), { code: 'database_operation_unjoined' })), { once: true });
+  }));
+  const run = runEmbeddedSupervisor(f.options);
+  await tick();
+  f.processRef.emit('SIGTERM');
+  expect(await run).toBe(1);
+  expect(f.options.leaveStopNote).not.toHaveBeenCalled();
+});
+
+test('a note or a notice channel that fails changes neither the drain nor the result', async () => {
+  const f = fixture();
+  f.options.openNotices = () => { throw new Error('no channel'); };
+  f.options.leaveStopNote = () => { throw new Error('read-only'); };
+  const run = runEmbeddedSupervisor(f.options);
+  await tick();
+  f.exit.resolve({ code: 3, signal: null });
+  expect(await run).toBe(1);
+  expect(f.database.stop).toHaveBeenCalledTimes(1);
 });
 
 test.each([true, false])('forced exit joined=%s is failure, never graceful success', async joined => {
@@ -328,6 +429,20 @@ test('child error after spawn is not proof of exit; output and arguments are fix
   expect(child.kill).toHaveBeenCalledTimes(1);
 });
 
+test('the application gets the notice channel on descriptor 5 together with its marker', () => {
+  const stdio = [null, null, null, {}, {}, {}];
+  const spawnFn = jest.fn(() => Object.assign(new EventEmitter(), { pid: 55, kill: jest.fn(), stdio }));
+  const environment = { TEST: 'value' };
+  const runtime = startEmbeddedApplication({ spawnFn, environment, queueMaintenance: true, imageIndexMaintenance: true, supervisorNotices: true });
+  expect(spawnFn.mock.calls[0][2].stdio).toEqual(['ignore', 'inherit', 'inherit', 'pipe', 'pipe', 'pipe']);
+  expect(spawnFn.mock.calls[0][2].env.CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL).toBe('stdio-v1');
+  expect(environment).toEqual({ TEST: 'value' });
+  expect(runtime.noticeChannel).toBe(stdio[5]);
+  // Without the two channels before it the descriptor would be another one.
+  expect(() => startEmbeddedApplication({ spawnFn, environment, supervisorNotices: true })).toThrow('launch_invalid');
+  expect(() => startEmbeddedApplication({ spawnFn, environment, supervisorNotices: 'yes' })).toThrow('launch_invalid');
+});
+
 test('failed spawn settles once, without unhandled rejection', async () => {
   const child = Object.assign(new EventEmitter(), { kill: jest.fn() });
   const runtime = startEmbeddedApplication({ spawnFn: () => child });
@@ -356,6 +471,7 @@ test('fixed embedded launch contract accepts custom non-root identity', () => {
 test.each([{ uid: 0 }, { uid: undefined }, { platform: 'win32' }, { cwd: '/tmp' }, { args: [] }, { args: ['--run', '--force'] }])('rejects unsafe launch context %j', change => {
   expect(() => assertEmbeddedSupervisorEnvironment(environment, { ...context, ...change })).toThrow('environment_invalid');
 });
-test.each(['POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DB', 'POSTGRES_USER', 'CLASSIFARR_SCHEMA_MAINTENANCE', 'CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF'])('rejects altered %s', key => {
+test.each(['POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DB', 'POSTGRES_USER', 'CLASSIFARR_SCHEMA_MAINTENANCE', 'CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF',
+  'CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL'])('rejects altered %s', key => {
   expect(() => assertEmbeddedSupervisorEnvironment({ ...environment, [key]: 'external' }, context)).toThrow('environment_invalid');
 });

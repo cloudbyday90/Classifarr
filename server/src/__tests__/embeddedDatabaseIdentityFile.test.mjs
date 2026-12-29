@@ -24,7 +24,7 @@ test('fixed path, no-follow/nonblocking flags, bounded buffer and partial reads'
 });
 test.each([{ isFile: () => false, size: 0 }, { isFile: () => true, size: 2048 }])('rejects unsuitable file before read', async stat => {
   const f = fixture(); f.file.stat.mockResolvedValue(stat);
-  await expect(readEmbeddedDatabaseIdentityFile(f)).rejects.toThrow('file_invalid');
+  await expect(readEmbeddedDatabaseIdentityFile(f)).rejects.toMatchObject({ message: 'database_identity_file_invalid', code: 'database_identity_changed' });
   expect(f.file.read).not.toHaveBeenCalled();
   expect(f.file.close).toHaveBeenCalledTimes(1);
 });

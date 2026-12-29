@@ -19,7 +19,7 @@ const pg = (program, args) => asUser('postgres', program, args, { admin: true })
 const sql = async text => (await pg('psql', ['-X', '-h', '/run/postgresql', '-U', 'classifarr', '-d', DATABASE,
   '-At', '-v', 'ON_ERROR_STOP=1', '-c', text])).stdout.trim();
 const status = () => pg('pg_ctl', ['-D', PG_DATA, 'status']);
-const database = { adopt: status, check: status,
+const database = { adopt: status, check: status, processState: () => 'running',
   stop: () => pg('pg_ctl', ['-D', PG_DATA, '-m', 'fast', '-w', '-t', '20', 'stop']) };
 await sql(`SET classifarr.ingestion_protocol='1';
   REVOKE ALL ON queue_vacuum_recovery_state FROM cf_runtime;
@@ -57,8 +57,8 @@ for (const mode of ['healthy', 'eligible', 'cooldown', 'invalid']) {
       });
       return { ...observeEmbeddedChild(child), maintenanceChannel: child.stdio[3] };
     },
-    attachRuntimeMaintenance: (application, onFatal) => createEmbeddedQueueMaintenanceBroker({
-      channel: application.maintenanceChannel, identity, databaseName: DATABASE, onFatal,
+    attachRuntimeMaintenance: application => createEmbeddedQueueMaintenanceBroker({
+      channel: application.maintenanceChannel, identity, databaseName: DATABASE,
       report: event => events.push(event),
     }),
   });

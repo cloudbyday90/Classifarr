@@ -52,7 +52,7 @@ async function assess(expected) {
   let starts = 0;
   const broker = createCompatibleQueueMaintenanceBroker({ channel: child.stdio[3],
     start: () => { starts += 1; return startCompatibleQueueMaintenance(); },
-    report: status => events.push(status), onFatal: () => runtime.signal('SIGKILL') });
+    report: status => events.push(status) });
   try { assert.deepEqual(await runtime.done, { code: 0, signal: null }); }
   finally { await broker.stop(); }
   assert.equal(starts, 1);

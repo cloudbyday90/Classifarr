@@ -19,11 +19,11 @@ export function startCompatibleQueueMaintenance({ spawnFn = spawn,
   return observeEmbeddedMaintenance(child);
 }
 
-export function createCompatibleQueueMaintenanceBroker({ channel, onFatal, report,
+export function createCompatibleQueueMaintenanceBroker({ channel, report,
   start = startCompatibleQueueMaintenance, uid = process.getuid?.(), gid = process.getgid?.(),
   platform = process.platform,
 }) {
   if (platform !== 'linux') throw new Error('compatible_queue_worker_environment_invalid');
   parseEmbeddedId(uid); parseEmbeddedId(gid);
-  return createQueueMaintenanceBroker({ channel, onFatal, report, start: () => start({ uid, gid, platform }) });
+  return createQueueMaintenanceBroker({ channel, report, start: () => start({ uid, gid, platform }) });
 }

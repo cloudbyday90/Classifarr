@@ -64,8 +64,10 @@ test('normal composition attaches the direct child channel and labels shared aut
   const attachIndexes = jest.fn(() => ({ stop: jest.fn() }));
   const composition = embeddedRuntimeComposition({ environment, start, attach, attachIndexes, report });
   composition.attachRuntimeMaintenance(composition.startApplication(), onFatal);
-  expect(start).toHaveBeenCalledWith({ environment, queueMaintenance: true, imageIndexMaintenance: true, schemaMaintenance: true });
-  expect(attach).toHaveBeenCalledWith({ channel, onFatal, report: expect.any(Function) });
+  expect(start).toHaveBeenCalledWith({ environment, queueMaintenance: true, imageIndexMaintenance: true, schemaMaintenance: true,
+    supervisorNotices: true });
+  expect(attach).toHaveBeenCalledWith({ channel, report: expect.any(Function) });
+  expect(onFatal).not.toHaveBeenCalled();
   expect(report).toHaveBeenCalledWith('available', 'shared_identity', 'queue_recovery');
   expect(report).toHaveBeenCalledWith('available', 'shared_identity', 'image_indexes');
   attach.mock.calls[0][0].report('deferred');
@@ -76,7 +78,9 @@ test('restore composition never attaches a maintenance channel', () => {
   const composition = embeddedRuntimeComposition({ environment: { ...environment, CLASSIFARR_RUNTIME_MODE: 'restore' }, start, attach });
   composition.startApplication();
   expect(start.mock.calls[0][0].queueMaintenance).toBe(false);
+  expect(start.mock.calls[0][0].supervisorNotices).toBe(false);
   expect(composition.attachRuntimeMaintenance).toBeUndefined(); expect(attach).not.toHaveBeenCalled();
+  expect(composition.openNotices).toBeUndefined(); expect(composition.leaveStopNote).toBeUndefined();
 });
 test('application gets FD3 and marker together without mutating saved configuration', async () => {
   const f = fixture(), app = startEmbeddedApplication({ ...f, environment, queueMaintenance: true });

@@ -1,16 +1,23 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { runEmbeddedDatabaseStatusProbe } from './embeddedDatabaseStatusProbe.mjs';
 import { runEmbeddedDatabaseOperation } from './embeddedDatabaseOperation.mjs';
 import { readEmbeddedDatabaseIdentityFile } from './embeddedDatabaseIdentityFile.mjs';
 import { runEmbeddedDatabaseShutdownCommand } from './embeddedDatabaseShutdownCommand.mjs';
-import { observeProbe } from './embeddedProbeDiagnostics.mjs';
+import { readProcessIdentity } from './embeddedDatabaseProcessIdentity.mjs';
 
 const PG_DATA = '/app/data/postgres';
+// Nothing runs yet while the database is adopted, so waiting for slow storage costs nothing.
+const ADOPTION_TIMEOUT_MS = 60_000;
+const STATUS_RETRY_MS = 1000;
+const STATUS_WITHOUT_ANSWER = ['database_probe_timeout', 'database_probe_resource_pressure'];
+
+const changed = reason => Object.assign(new Error(reason), { code: 'database_identity_changed' });
 
 export function parseEmbeddedDatabaseIdentity(text) {
   const [pid, path, started] = text.trim().split('\n');
   if (!/^[1-9]\d*$/.test(pid) || path !== PG_DATA || !/^[1-9]\d*$/.test(started)) {
-    throw new Error('database_identity_invalid');
+    throw changed('database_identity_invalid');
   }
   return `${pid}\n${path}\n${started}`;
 }
@@ -18,8 +25,9 @@ export function parseEmbeddedDatabaseIdentity(text) {
 /** Fixed local cluster only; no SQL, passwords, caller-supplied commands or paths. */
 export function createEmbeddedDatabaseControl({ command = runEmbeddedDatabaseShutdownCommand,
   read = readEmbeddedDatabaseIdentityFile, status = runEmbeddedDatabaseStatusProbe,
+  readProcess = readProcessIdentity, delay = sleep,
 } = {}) {
-  let identity, busy = false, state = 'new';
+  let identity, owner, busy = false, state = 'new';
   const exclusive = async work => {
     if (busy) throw new Error('database_operation_busy');
     busy = true;
@@ -34,7 +42,21 @@ export function createEmbeddedDatabaseControl({ command = runEmbeddedDatabaseShu
   };
   const verifyIdentity = async signal => {
     const current = await readIdentity(signal);
-    if (!identity || current !== identity) throw new Error('database_identity_changed');
+    if (!identity || current !== identity) throw changed('database_identity_changed');
+  };
+  // The helper needs the data folder as well. Without an answer it is asked again until the adoption deadline.
+  const confirmStatus = async signal => {
+    for (;;) {
+      try { return await status({ signal }); }
+      catch (error) { if (!STATUS_WITHOUT_ANSWER.includes(error?.code)) throw error; }
+      await delay(STATUS_RETRY_MS, undefined, { signal });
+    }
+  };
+  const processState = () => {
+    if (!owner) return 'unknown';
+    const current = readProcess(owner.pid);
+    if (current.state !== 'running') return current.state;
+    return current.startedAt === owner.startedAt ? 'running' : 'gone';
   };
   return {
     /** @param {{signal?: AbortSignal}} [options] */
@@ -45,35 +67,34 @@ export function createEmbeddedDatabaseControl({ command = runEmbeddedDatabaseShu
         try {
           const candidate = await runEmbeddedDatabaseOperation(async cancellation => {
             const before = await readIdentity(cancellation);
-            await status({ signal: cancellation });
-            if (await readIdentity(cancellation) !== before) throw new Error('database_identity_changed');
-            return before;
-          }, { signal, timeoutMs: 5000 });
+            const pid = Number(before.split('\n')[0]);
+            const { startedAt } = readProcess(pid);
+            await confirmStatus(cancellation);
+            if (await readIdentity(cancellation) !== before) throw changed('database_identity_changed');
+            const after = readProcess(pid);
+            if (after.state !== 'running' || after.startedAt !== startedAt) throw new Error('database_process_unconfirmed');
+            return { identity: before, owner: { pid, startedAt } };
+          }, { signal, timeoutMs: ADOPTION_TIMEOUT_MS });
           signal?.throwIfAborted();
-          identity = candidate;
+          ({ identity, owner } = candidate);
           state = 'adopted';
         } catch (error) { state = 'failed'; throw error; }
       });
     },
-    /** @param {{signal?: AbortSignal, observe?: Function}} [options] */
-    async check({ signal, observe } = {}) {
+    /**
+     * Whether the adopted process still runs. Reads no storage and may be asked during a pending check. A later
+     * process with the same number counts as `gone`.
+     * @returns {'running' | 'gone' | 'unknown'}
+     */
+    processState,
+    /**
+     * Reads the lock file once. ENOENT, ENOTDIR and the code `database_identity_changed` say that it is missing or
+     * different. Every other error is no answer about the database.
+     * @param {{signal?: AbortSignal}} [options]
+     */
+    async check({ signal } = {}) {
       requireAdopted();
-      return exclusive(async () => {
-        observeProbe(observe, 'identity_before');
-        await verifyIdentity(signal);
-        let failure;
-        observeProbe(observe, 'status_spawn');
-        try { await status({ signal, observe }); }
-        catch (error) {
-          if (!['database_probe_timeout', 'database_probe_resource_pressure'].includes(error?.code)) throw error;
-          failure = error;
-        }
-        // Neither success nor a transient result grants replacement ownership.
-        observeProbe(observe, 'identity_after');
-        await verifyIdentity(signal);
-        if (failure) throw failure;
-        observeProbe(observe, 'complete');
-      });
+      return exclusive(() => verifyIdentity(signal));
     },
     /** @param {{signal?: AbortSignal}} [options] */
     async stop({ signal } = {}) {
@@ -89,7 +110,8 @@ export function createEmbeddedDatabaseControl({ command = runEmbeddedDatabaseShu
               missing = true;
             }
             cancellation.throwIfAborted();
-            if (!missing) await command('stop', { signal: cancellation });
+            // A crash leaves the lock file behind. Its process number may belong to another program by now.
+            if (!missing && processState() !== 'gone') await command('stop', { signal: cancellation });
             cancellation.throwIfAborted();
             const { stdout } = await command('control', { signal: cancellation });
             cancellation.throwIfAborted();

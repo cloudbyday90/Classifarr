@@ -5,13 +5,17 @@ import { runEmbeddedSupervisor } from '../bootstrap/embeddedSupervisor.mjs';
 import { createCompatibleQueueMaintenanceBroker } from '../bootstrap/embeddedCompatibleQueueMaintenance.mjs';
 import { createCompatibleImageIndexBroker } from '../bootstrap/embeddedCompatibleImageIndex.mjs';
 import { startCompatibleStartupMaintenance } from '../bootstrap/embeddedCompatibleStartupMaintenance.mjs';
+import { endLifecycleProcess } from '../bootstrap/embeddedProcessEnd.mjs';
+import { createSupervisorNoticeSender } from '../bootstrap/embeddedSupervisorNotices.mjs';
 import { readOperatingMode } from '../config/operatingMode.mjs';
+import { leaveStopNote } from '../utils/supervisorStopNote.mjs';
 
 export function assertEmbeddedSupervisorEnvironment(environment, { uid, platform, cwd, args }) {
   if (platform !== 'linux' || !Number.isInteger(uid) || uid <= 0 || cwd !== '/app'
     || args.length !== 1 || args[0] !== '--run'
     || environment.CLASSIFARR_QUEUE_MAINTENANCE_CHANNEL !== undefined
     || environment.CLASSIFARR_IMAGE_INDEX_CHANNEL !== undefined
+    || environment.CLASSIFARR_SUPERVISOR_NOTICE_CHANNEL !== undefined
     || environment.CLASSIFARR_EMBEDDED_SCHEMA_HANDOFF !== undefined
     || (environment.CLASSIFARR_SCHEMA_MAINTENANCE ?? 'startup') !== 'startup'
     || environment.POSTGRES_HOST !== 'localhost' || environment.POSTGRES_PORT !== '5432'
@@ -22,21 +26,23 @@ export function assertEmbeddedSupervisorEnvironment(environment, { uid, platform
 
 export function embeddedRuntimeComposition({ environment = process.env, start = startEmbeddedApplication,
   attach = createCompatibleQueueMaintenanceBroker, attachIndexes = createCompatibleImageIndexBroker, report = () => {},
-  startMaintenance = startCompatibleStartupMaintenance,
+  startMaintenance = startCompatibleStartupMaintenance, openNotices = createSupervisorNoticeSender, leaveNote = leaveStopNote,
 } = {}) {
   const normal = readOperatingMode(environment) === 'normal';
   return {
     ...(normal ? { startMaintenance: () => startMaintenance({ report }), maintenanceTimeoutMs: 920_000 } : {}),
-    startApplication: () => start({ environment, queueMaintenance: normal, imageIndexMaintenance: normal, schemaMaintenance: normal }),
+    ...(normal ? { openNotices: application => openNotices(application.noticeChannel), leaveStopNote: reason => leaveNote(reason) } : {}),
+    startApplication: () => start({ environment, queueMaintenance: normal, imageIndexMaintenance: normal, schemaMaintenance: normal,
+      supervisorNotices: normal }),
     // Held upgrade: no queue or index channels; the child serves upgrade maintenance mode only.
     ...(normal ? { startUpgradeApplication: ({ rerunAvailable }) => start({ environment,
       upgradeMaintenance: rerunAvailable === true ? 'rerun' : 'final' }) } : {}),
     ...(normal ? { attachRuntimeMaintenance: (application, onFatal) => {
       const brokers = [];
       try {
-        brokers.push(attach({ channel: application.maintenanceChannel, onFatal,
+        brokers.push(attach({ channel: application.maintenanceChannel,
           report: status => report(status, 'shared_identity', 'queue_recovery') }));
-        brokers.push(attachIndexes({ channel: application.imageIndexChannel, onFatal,
+        brokers.push(attachIndexes({ channel: application.imageIndexChannel,
           report: status => report(status, 'shared_identity', 'image_indexes') }));
         report('available', 'shared_identity', 'queue_recovery');
         report('available', 'shared_identity', 'image_indexes');
@@ -66,6 +72,5 @@ if (import.meta.main) {
   } catch {
     process.stderr.write('Embedded supervisor refused startup; verify the packaged embedded entrypoint and configuration.\n');
   }
-  // eslint-disable-next-line n/no-process-exit -- final container lifecycle decision, including an unjoinable child failure
-  process.exit(code);
+  endLifecycleProcess(code);
 }

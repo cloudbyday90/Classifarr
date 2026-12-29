@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { readDatabaseStartupTimeout, runEmbeddedDatabaseStartup } from '../bootstrap/embeddedDatabaseStartup.mjs';
 import { createEmbeddedDatabaseStartupProcess } from '../bootstrap/embeddedDatabaseStartupProcess.mjs';
+import { endLifecycleProcess } from '../bootstrap/embeddedProcessEnd.mjs';
 
 export async function startEmbeddedDatabase({ processRef = process,
   createProcess = createEmbeddedDatabaseStartupProcess, start = runEmbeddedDatabaseStartup } = {}) {
@@ -36,6 +37,5 @@ if (import.meta.main) {
       : 'PostgreSQL startup did not complete. Check /app/data/postgres.log and available storage; no application work was started.';
     process.stderr.write(`${message}\n`);
   }
-  // eslint-disable-next-line n/no-process-exit -- a deadline may leave a kernel I/O operation unjoinable; failure must reach the entrypoint
-  process.exit(code);
+  endLifecycleProcess(code);
 }

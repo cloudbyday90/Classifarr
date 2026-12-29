@@ -2,9 +2,12 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { waitForEmbeddedExit } from './embeddedChildProcess.mjs';
 import { watchEmbeddedDatabase } from './embeddedDatabaseMonitor.mjs';
-import { SCHEMA_MAINTENANCE_HELD_EXIT, UPGRADE_READY_EXIT } from '../config/upgradeMaintenanceContract.mjs';
+import { SCHEMA_MAINTENANCE_HELD_EXIT, UPGRADE_READY_EXIT, UPGRADE_RESTORE_RESTART_EXIT } from '../config/upgradeMaintenanceContract.mjs';
 
 const exitedWith = (result, code) => result?.signal === null && result.code === code;
+// Stops that nobody asked for. The next start tells the operator about them.
+const NOTED_STOPS = ['database_process_ended', 'database_lock_missing', 'database_lock_changed', 'application_exit'];
+const UNANSWERED_START = ['database_operation_timeout', 'database_operation_unjoined'];
 
 /**
  * Docker owns restart policy; this owns drain order. One deliberate exception: a held
@@ -14,13 +17,16 @@ const exitedWith = (result, code) => result?.signal === null && result.code === 
  * and then starts the application. The budget is one re-run per supervisor start:
  * a second hold stays in upgrade maintenance, and a second ready exit ends the
  * supervisor so the container's restart policy decides. No other failure is retried.
+ *
+ * `openNotices` gives a function that sends notices to a normal application. `leaveStopNote` keeps the reason of a
+ * stop that nobody asked for. Both are best effort and never change what the supervisor does.
  */
 export async function runEmbeddedSupervisor({
   database, startApplication, processRef = process, report: diagnostic = () => {},
   delay = sleep, waitForExit = waitForEmbeddedExit, startMaintenance = null,
   attachRuntimeMaintenance = null, startUpgradeApplication = null,
   maintenanceTimeoutMs = 200_000,
-  maintenanceOnly = false,
+  maintenanceOnly = false, openNotices = null, leaveStopNote = null,
 }) {
   if (typeof maintenanceOnly !== 'boolean' || (maintenanceOnly
     && (typeof startMaintenance !== 'function' || startApplication != null || attachRuntimeMaintenance != null))) {
@@ -40,6 +46,13 @@ export async function runEmbeddedSupervisor({
     if (request) { if (event.failed) request.failed = true; return; }
     request = event; adoption.abort(); wake();
   };
+  // The application often notices first that its database is gone, and exits because of it.
+  const reasonToNote = () => {
+    if (!request.failed || !NOTED_STOPS.includes(request.reason)) return null;
+    if (request.reason !== 'application_exit') return request.reason;
+    try { return database.processState() === 'gone' ? 'database_process_ended' : request.reason; }
+    catch { return request.reason; }
+  };
   const onTerm = () => requestStop({ reason: 'SIGTERM', failed: false });
   const onInt = () => requestStop({ reason: 'SIGINT', failed: false });
   processRef.on('SIGTERM', onTerm);
@@ -53,6 +66,7 @@ export async function runEmbeddedSupervisor({
   let failed = false;
   let applicationStopped = true;
   let runtimeMaintenance, runtimeMaintenanceStopped = true;
+  let sendNotice = null, noteReason = null;
   let rerunsLeft = 1;
   // Resolves 'normal' or 'upgrade', or null when a host stop cancelled the run.
   const maintain = async () => {
@@ -89,7 +103,8 @@ export async function runEmbeddedSupervisor({
         if (readyExit && request) return;
         if (readyExit && rerunsLeft > 0) { resolve(true); return; }
         resolve(false);
-        requestStop({ reason: readyExit ? 'upgrade_rerun_exhausted' : 'application_exit',
+        requestStop({ reason: readyExit ? 'upgrade_rerun_exhausted'
+          : exitedWith(result, UPGRADE_RESTORE_RESTART_EXIT) ? 'restart_requested' : 'application_exit',
           failed: readyExit || result.code !== 0 || result.signal !== null });
       },
       () => requestStop({ reason: 'application_exit_unconfirmed', failed: true }),
@@ -98,7 +113,11 @@ export async function runEmbeddedSupervisor({
       runtimeMaintenance = attachRuntimeMaintenance(application, () => requestStop({ reason: 'maintenance_exit_unconfirmed', failed: true }));
       runtimeMaintenanceStopped = false;
     }
-    watching ??= watchEmbeddedDatabase({ database, signal: monitor.signal, requestStop, delay, report });
+    if (!upgrade && openNotices) {
+      try { sendNotice = openNotices(application); } catch { /* The container log still has every event. */ }
+    }
+    watching ??= watchEmbeddedDatabase({ database, signal: monitor.signal, requestStop, delay, report,
+      notify: notice => sendNotice?.(notice) });
     report(upgrade ? 'upgrade_maintenance' : 'supervising');
     return ready;
   };
@@ -124,12 +143,16 @@ export async function runEmbeddedSupervisor({
     await stopped;
     // A cancelled one-shot restore is not a completed restoration, even if drained cleanly.
     failed = request.failed || (maintenanceOnly && request.reason !== 'maintenance_completed');
-    report('stopping', request.reason);
+    noteReason = reasonToNote();
+    report('stopping', noteReason ?? request.reason);
   } catch (error) {
     failed = true;
+    if (!request && !adopted && UNANSWERED_START.includes(error?.code)) noteReason = 'database_start_unconfirmed';
     report('startup_failed', operationReason(error));
   } finally {
     monitor.abort();
+    const noted = noteReason && leaveStopNote
+      ? Promise.resolve().then(() => leaveStopNote(noteReason)).catch(() => {}) : null; // swallow-error: the stop goes on without a note
     // Cancel online maintenance concurrently with application drain. Join before stopping PG.
     const maintenanceDrain = runtimeMaintenance ? Promise.resolve().then(() => runtimeMaintenance.stop())
       .then(() => { runtimeMaintenanceStopped = true; }, () => { failed = true; report('maintenance_exit_unconfirmed'); }) : null;
@@ -166,8 +189,8 @@ export async function runEmbeddedSupervisor({
       }
       if (applicationStopped) report('application_stopped');
     }
-    // Drain immediately; a pending status probe must not consume the host's
-    // shutdown window before SIGTERM reaches Node. Join it before stopping PG.
+    // The monitor waits for an unfinished read while the application drains, so that
+    // it does not use up the host's shutdown window. Join it before stopping PG.
     const databaseProbeJoined = (await watching)?.joined !== false;
     if (!databaseProbeJoined) failed = true;
     await maintenanceDrain;
@@ -180,6 +203,7 @@ export async function runEmbeddedSupervisor({
         report('database_shutdown_unconfirmed', operationReason(error));
       }
     }
+    await noted;
     processRef.removeListener('SIGTERM', onTerm);
     processRef.removeListener('SIGINT', onInt);
   }

@@ -29,13 +29,17 @@ export async function readStartupOwnTask(pid, { signal, openFile = open } = {}) 
   } finally { await file?.close(); }
 }
 
+// Threads that Node starts for itself and ends only with the process, as the kernel names them (15 characters).
+// PostgreSQL takes the number of any thread for a live process, so each of them can block a start after a crash.
+const LASTING_THREADS = new Set(['libuv-worker', 'V8Worker', 'DelayedTaskSche', 'SignalInspector']);
+
 export async function readStartupPidFile(signal) {
   try { return await readEmbeddedDatabaseIdentityFile({ signal }); }
   catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
 }
 
 /**
- * Exempt only a persistent libuv worker belonging to this dedicated helper.
+ * Exempt only a lasting thread of this dedicated helper. Its number cannot also belong to a live PostgreSQL.
  * @param {{ readPid?: typeof readStartupPidFile, readTask?: typeof readStartupOwnTask,
  *   environment?: NodeJS.ProcessEnv, processId?: number, signal?: AbortSignal }} [options]
  */
@@ -60,10 +64,9 @@ export async function prepareEmbeddedDatabaseStartupEnvironment({
   catch { signal?.throwIfAborted(); return ordinary; }
   signal?.throwIfAborted();
   const fields = new Map(task.split('\n').map(line => line.split(/:\s*/, 2)));
-  if (fields.get('Name') !== 'libuv-worker' || fields.get('Pid') !== pid
+  if (!LASTING_THREADS.has(fields.get('Name')) || fields.get('Pid') !== pid
     || fields.get('Tgid') !== String(processId)) return ordinary;
-  // libuv pool workers live until this helper's process cleanup. Arbitrary
-  // Node workers/foreign PIDs are not stable enough for this exception.
+  // Other threads and foreign PIDs are not stable enough for this exception.
   if (await readPid(signal) !== before) throw new Error('database_startup_identity_changed');
   signal?.throwIfAborted();
   launchEnvironment.PG_GRANDPARENT_PID = pid;

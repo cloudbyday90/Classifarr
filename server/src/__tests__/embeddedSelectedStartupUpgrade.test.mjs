@@ -35,7 +35,7 @@ function fixture(maintenanceCodes) {
   const codes = [...maintenanceCodes];
   const journal = { read: jest.fn(async () => ({ version: 1, binding, completed: 5, pending: null })),
     selection: { read: jest.fn(async () => null), write: jest.fn(async value => { events.push(value.phase); }) } };
-  const database = { adopt: jest.fn(async () => { events.push('adopt'); }), check: jest.fn(async () => {}),
+  const database = { adopt: jest.fn(async () => { events.push('adopt'); }), check: jest.fn(async () => {}), processState: jest.fn(() => 'running'),
     stop: jest.fn(async () => { events.push('db_stop'); }) };
   const options = { journal, binding, database, processRef,
     verify: jest.fn(async () => { events.push('verify'); }),

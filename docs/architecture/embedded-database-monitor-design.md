@@ -2,6 +2,10 @@
 
 Reviewed: 2026-10-02. Scope: runtime process monitoring after PostgreSQL adoption.
 
+> **Partly superseded on 2026-12-29:** the recovery window, the
+> periodic status helper and `embeddedDatabaseProbe.mjs` are gone. See [Slow Storage Must Not Stop
+> Classifarr](embedded-database-storage-stall-design.md).
+
 ## Decision
 
 Keep one serial monitor. Allow only recognized status-helper timeouts and

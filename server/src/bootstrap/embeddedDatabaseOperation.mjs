@@ -9,7 +9,7 @@ const failure = reason => Object.assign(new Error(`database_operation_${reason}`
  * @param {{signal?: AbortSignal, timeoutMs?: number, now?: () => number}} [options]
  */
 export async function runEmbeddedDatabaseOperation(work, { signal, timeoutMs, now = () => performance.now() } = {}) {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 25_000) throw failure('budget_invalid');
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60_000) throw failure('budget_invalid');
   if (signal?.aborted) throw failure('cancelled');
   const controller = new AbortController();
   const started = now();

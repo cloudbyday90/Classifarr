@@ -4,12 +4,13 @@ import { runEmbeddedDatabaseOperation } from './embeddedDatabaseOperation.mjs';
 import { waitForEmbeddedExit } from './embeddedChildProcess.mjs';
 import { prepareSelectedDatabase, readSelectedDatabaseFile, SELECTED_DATABASE_DATA } from './embeddedSelectedDatabaseLayout.mjs';
 import { launchSelectedDatabase, verifySelectedDatabaseShutdown } from './embeddedSelectedDatabaseProcess.mjs';
-import { observeProbe } from './embeddedProbeDiagnostics.mjs';
+
+const changed = () => Object.assign(new Error('selected_database_identity_changed'), { code: 'database_identity_changed' });
 
 function identityOf(text, pid) {
   const lines = text.split('\n');
   if (!Number.isSafeInteger(pid) || pid <= 0 || lines[0] !== String(pid) || lines[1] !== SELECTED_DATABASE_DATA
-    || !/^[1-9]\d*$/.test(lines[2]) || lines[3] !== '5432') throw new Error('selected_database_identity_changed');
+    || !/^[1-9]\d*$/.test(lines[2]) || lines[3] !== '5432') throw changed();
   return { identity: lines.slice(0, 3).join('\n'), ready: lines[7]?.trim() === 'ready' };
 }
 
@@ -37,7 +38,7 @@ export function createSelectedEmbeddedDatabase({ prepare = prepareSelectedDataba
       return { identity: undefined, ready: false };
     }
     const value = identityOf(text, child.pid);
-    if (identity && identity !== value.identity) throw new Error('selected_database_identity_changed');
+    if (identity && identity !== value.identity) throw changed();
     return value;
   };
   return {
@@ -61,12 +62,12 @@ export function createSelectedEmbeddedDatabase({ prepare = prepareSelectedDataba
         } catch (error) { state = 'failed'; throw error; }
       });
     },
-    async check({ signal, observe } = {}) {
+    /** The direct child reports its own end, so this never reads storage. */
+    processState: () => !child ? 'unknown' : child.hasExited() ? 'gone' : 'running',
+    async check({ signal } = {}) {
       requireAdopted();
       return exclusive(async () => {
-        observeProbe(observe, 'identity_before');
         if (!(await current(signal)).ready) throw new Error('selected_database_not_ready');
-        observeProbe(observe, 'complete');
       });
     },
     async stop() {
