@@ -44,6 +44,9 @@ describe('migration runner rules on a disposable template0 database', () => {
   let name, pool, runtime;
   const ledger = async () => (await pool.query('SELECT filename FROM schema_migrations ORDER BY filename')).rows.map(row => row.filename);
   const relation = async table => (await pool.query('SELECT to_regclass($1) AS object', [`public.${table}`])).rows[0].object;
+  // PostgreSQL may still see the last idle client after pool.end(). Forcing a drop
+  // can send 57P01 to that client and fail the test that originally opened it.
+  const dropFixture = admin => admin.query(`DROP DATABASE IF EXISTS ${identifier(name)}`);
 
   // In-process path: the database module's transaction helper and pool default
   // (statement_timeout 30 s), as bare `node src/index.mjs` uses them. The
@@ -78,8 +81,7 @@ describe('migration runner rules on a disposable template0 database', () => {
   });
   afterAll(async () => {
     await pool?.end();
-    // Only the generated, validated fixture database created above is removed.
-    if (name) await getPool().query(`DROP DATABASE IF EXISTS ${identifier(name)} WITH (FORCE)`);
+    if (name) await dropFixture(getPool());
   });
   beforeEach(async () => {
     await pool.query('DROP SCHEMA public CASCADE');
@@ -242,5 +244,21 @@ describe('migration runner rules on a disposable template0 database', () => {
       fileSystem: fixtureFileSystem(files) }).run())).rejects.toThrow('schema_version_not_supported');
     expect(await relation('runner_rules_known')).toBeNull();
     expect(await ledger()).toEqual(['20990101_000009_runner_rules_from_other_branch.sql']);
+  });
+
+  test('fixture cleanup leaves an open session usable when the drop times out', async () => {
+    const session = await pool.connect();
+    let admin;
+    try {
+      admin = await getPool().connect();
+      // Bound only this probe. The real teardown runs after the fixture pool closes.
+      await admin.query("SET statement_timeout = '300ms'");
+      await expect(dropFixture(admin)).rejects.toMatchObject({ code: '57014' });
+      const { rows } = await session.query('SELECT current_database() AS database');
+      expect(rows[0].database).toBe(name);
+    } finally {
+      admin?.release(true);
+      session.release();
+    }
   });
 });

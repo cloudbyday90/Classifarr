@@ -163,7 +163,8 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - **Server dependencies** — Updated `node-cron` to 4.6.2 to handle daylight saving time changes and
   cancel delayed runs when a task stops. Updated `discord.js` to 14.29.0 and `js-yaml` to 5.6.1.
 - **Development tooling** — Updated `globals` to 17.15.1 for ESLint and Knip to 6.58.0 for dependency checks.
-  CI now scans dependencies with OSV-Scanner 2.8.1.
+  Database tests use Testcontainers and its PostgreSQL module at 12.2.4. CI scans dependencies with
+  OSV-Scanner 2.8.1.
 
 ### Removed
 
@@ -210,6 +211,8 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - **Developer documentation** — The guides now show how to run the server security check and tests from
   the repository root and identify retired migration commands. CI checks examples for missing npm scripts,
   incorrect working directories and incompatible Jest options.
+- **Database tests** — Migration tests now let the last connection close before removing the test database.
+  Forcing it to close could make a successful rollback look like a test failure.
 
 ## [v0.50.0-beta] - 2026-12-24
 
