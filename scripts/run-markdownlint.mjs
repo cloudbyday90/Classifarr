@@ -5,6 +5,7 @@ import { runMarkdownLint } from './markdownlint/run.mjs';
 try {
   process.exitCode = await runMarkdownLint({
     root: fileURLToPath(new URL('../', import.meta.url)),
+    actions: process.env.GITHUB_ACTIONS === 'true',
     patterns: process.argv.slice(2),
   });
 } catch (error) {

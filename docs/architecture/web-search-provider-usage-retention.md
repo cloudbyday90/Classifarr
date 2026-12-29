@@ -133,19 +133,22 @@ Added:
 
 ## Validation
 
-Targeted validation:
+Start either check from the repository root. The targeted tests run in a
+subshell so the working directory stays the same when they finish.
 
 ```bash
-cd server
-node ./scripts/run-jest.mjs --testPathPatterns="services/webSearchProviderRetentionService|schedulerRetentionService|scheduler|migrations" --runInBand --no-coverage
+(
+  cd server &&
+    node ./scripts/run-jest.mjs --testPathPatterns="services/webSearchProviderRetentionService|schedulerRetentionService|scheduler|migrations" --runInBand --no-coverage
+)
 ```
 
-Broader validation:
+Run the broader checks from the same repository root.
 
 ```bash
 npm --prefix server run test:unit
 npm --prefix server run typecheck
-npm --prefix server run lint:server:security
+npm --prefix server run lint:security
 ```
 
 ## Next High-Value Items

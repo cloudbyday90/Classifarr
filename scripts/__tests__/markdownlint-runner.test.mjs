@@ -125,6 +125,9 @@ function fixture(context) {
   };
   put('.markdownlint-repo.json', JSON.stringify({ globs: configuration.globs, ignores: configuration.ignores }));
   put('.markdownlint.json', JSON.stringify(configuration.config));
+  for (const directory of ['', 'server/', 'client/']) {
+    put(`${directory}package.json`, JSON.stringify({ scripts: {} }));
+  }
   return { directory, put };
 }
 

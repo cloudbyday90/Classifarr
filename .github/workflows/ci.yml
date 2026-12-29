@@ -47,6 +47,7 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
           cache-dependency-path: |
+            package-lock.json
             server/package-lock.json
             client/package-lock.json
 
@@ -289,6 +290,14 @@ jobs:
             client/test-results
           if-no-files-found: warn
           retention-days: 14
+
+      # Install root tooling only after the server and client have passed in isolation.
+      - name: Validate Markdown and documented npm scripts
+        timeout-minutes: 5
+        run: |
+          npm ci
+          node --test scripts/__tests__/markdownlint-runner.test.mjs scripts/__tests__/npm-command-rule.test.mjs
+          npm run lint:docs
 
       - name: Generate test password for Docker build
         run: |
