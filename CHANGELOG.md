@@ -163,6 +163,7 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - **Server dependencies** — Updated `node-cron` to 4.6.2 to handle daylight saving time changes and
   cancel delayed runs when a task stops. Updated `discord.js` to 14.29.0 and `js-yaml` to 5.6.1.
 - **Development tooling** — Updated `globals` to 17.15.1 for ESLint and Knip to 6.58.0 for dependency checks.
+  CI now scans dependencies with OSV-Scanner 2.8.1.
 
 ### Removed
 

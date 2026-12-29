@@ -105,7 +105,7 @@ test('PR 537 pins verified Docker revisions without changing tag-only publishing
 });
 
 test('pins all OSV entrypoints and preserves failure gates and Dependabot least privilege', () => {
-  const osv = workflow('osv-scanner'), revision = 'a2b667c3c1f146327c5e3ec33cc24173895ae77e';
+  const osv = workflow('osv-scanner'), revision = 'b063649de1d90608953d3544d68935524358a428';
   expect(osv.on.pull_request_target).toBeUndefined();
   expect(osv.on.merge_group.branches).toEqual(['main']);
   const bot = osv.jobs['pr-scan-dependabot'];
