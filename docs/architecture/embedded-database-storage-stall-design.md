@@ -54,6 +54,8 @@ In Node.js, `process.exit()` waits for worker threads. With a read that hangs in
 the kernel, the supervisor announced its end and did not end, so the host's restart
 policy never saw it. `embeddedProcessEnd.mjs` therefore ends the process with
 `SIGKILL` when the exit code is not zero and a file operation is unfinished.
+Node.js still lists an operation at the moment when it finishes, so the process looks
+again for up to half a second. Without that, every failed stop ended with exit code 137.
 Everything that has to be saved is saved before.
 
 ### Starting again after a crash

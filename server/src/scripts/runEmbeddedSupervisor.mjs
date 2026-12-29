@@ -72,5 +72,5 @@ if (import.meta.main) {
   } catch {
     process.stderr.write('Embedded supervisor refused startup; verify the packaged embedded entrypoint and configuration.\n');
   }
-  endLifecycleProcess(code);
+  await endLifecycleProcess(code);
 }

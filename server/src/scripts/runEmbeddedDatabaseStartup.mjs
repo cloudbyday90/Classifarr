@@ -37,5 +37,5 @@ if (import.meta.main) {
       : 'PostgreSQL startup did not complete. Check /app/data/postgres.log and available storage; no application work was started.';
     process.stderr.write(`${message}\n`);
   }
-  endLifecycleProcess(code);
+  await endLifecycleProcess(code);
 }
