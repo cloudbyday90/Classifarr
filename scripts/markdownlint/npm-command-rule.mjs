@@ -9,7 +9,11 @@ const shellLanguages = new Set([
   '', 'bash', 'sh', 'shell', 'zsh', 'console', 'powershell', 'pwsh', 'cmd', 'bat', 'text', 'plaintext',
 ]);
 
-function* examples(tokens) {
+export function isChangelog(path) {
+  return path === 'CHANGELOG.md' || path.startsWith('docs/changelog/');
+}
+
+export function* commandExamples(tokens, { includeWrapped = false } = {}) {
   const stack = [...tokens].reverse();
   while (stack.length) {
     const token = stack.pop();
@@ -18,6 +22,7 @@ function* examples(tokens) {
       const language = info?.text.toLowerCase() ?? '';
       if (shellLanguages.has(language)) {
         yield {
+          language,
           lines: token.children.filter(child => child.type === 'codeFlowValue'),
           plain: language === 'text' || language === 'plaintext',
         };
@@ -26,6 +31,8 @@ function* examples(tokens) {
       if (token.startLine === token.endLine) {
         const data = token.children.find(child => child.type === 'codeTextData');
         if (data) yield { lines: [data] };
+      } else if (includeWrapped) {
+        yield { lines: token.children.filter(child => child.type === 'codeTextData'), wrapped: true };
       }
     } else if (token.children) {
       for (let i = token.children.length - 1; i >= 0; i--) stack.push(token.children[i]);
@@ -82,10 +89,10 @@ export function npmCommandRules(root) {
     const findings = [];
     cache.set(tokens, findings);
     const path = relative(root, params.name).replaceAll('\\', '/');
-    if (path === 'CHANGELOG.md' || path.startsWith('docs/changelog/')) return findings;
+    if (isChangelog(path)) return findings;
     if (!params.lines.some(line => line.includes('npm'))) return findings;
     const historical = new Map(Object.entries(historicalReferences[path] ?? {}));
-    for (const example of examples(tokens)) inspectExample(example, catalog, historical, findings);
+    for (const example of commandExamples(tokens)) inspectExample(example, catalog, historical, findings);
     return findings;
   }
   function rule(id, description, advisory) {

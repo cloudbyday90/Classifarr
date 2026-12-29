@@ -18,7 +18,7 @@ function literal(word) {
   return word?.replace(/^(["'])(.*)\1$/u, '$2');
 }
 
-function npmReference(words, cwd) {
+function npmReference(words, cwd, lifecycle = false) {
   let run = false;
   let name;
   let prefix;
@@ -35,7 +35,10 @@ function npmReference(words, cwd) {
       // Optional scripts, workspaces and unfamiliar npm options need more context.
       return;
     } else if (!run) {
-      if (word !== 'run' && word !== 'run-script') return;
+      if (word !== 'run' && word !== 'run-script') {
+        if (!lifecycle || !['test', 'start', 'stop', 'restart', 't'].includes(word)) return;
+        name = { script: word === 't' ? 'test' : word, offset: words[i].index };
+      }
       run = true;
     } else if (!name) {
       if (!/^[\w.:@/-]+$/u.test(word) || word === '...') return;
@@ -52,16 +55,25 @@ function npmReference(words, cwd) {
 
 // Recognize literal commands, not general shell syntax. Quoted arguments stay
 // together so a quoted "&& npm run ..." never becomes a second command.
-export function parseCommandLine(text, cwd) {
+export function parseCommandLine(text, cwd, observe) {
   const references = [];
   let words = [];
   function visit() {
     const command = words[0]?.[0];
     if (command === 'cd') {
       cwd = words.length === 2 ? changeDirectory(cwd, literal(words[1][0])) : null;
-    } else if (command === 'npm') {
-      const reference = npmReference(words, cwd);
+    } else {
+      const reference = command === 'npm' ? npmReference(words, cwd) : undefined;
       if (reference) references.push(reference);
+      if (observe) {
+        // Report additional forms to the inventory without extending lint enforcement.
+        let start = 0;
+        while (/^[A-Za-z_]\w*=[\w./:@+-]+$/u.test(words[start]?.[0] ?? '')) start++;
+        if (words[start]?.[0] === 'npm') {
+          const invocation = words.slice(start);
+          observe(invocation, reference ?? npmReference(invocation, cwd, true), Boolean(reference));
+        }
+      }
     }
     words = [];
   }

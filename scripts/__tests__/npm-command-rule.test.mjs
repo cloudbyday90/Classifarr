@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
 import { runMarkdownLint } from '../markdownlint/run.mjs';
+import { inventoryDocumentedNpm } from '../inventory-documented-npm.mjs';
 
 function fixture(context) {
   const root = mkdtempSync(resolve(tmpdir(), 'classifarr-npm-docs-'));
@@ -191,4 +192,87 @@ test('the checked-in #616 guide retains the corrected server example', () => {
   const guide = readFileSync(new URL('../../docs/architecture/web-search-provider-usage-retention.md', import.meta.url), 'utf8');
   assert.match(guide, /^npm --prefix server run lint:security$/mu);
   assert.doesNotMatch(guide, /npm --prefix server run lint:server:security/u);
+});
+
+test('inventory separates active script status from archived and unsupported references', async context => {
+  const { root, put } = fixture(context);
+  put('README.md', [
+    '---', 'title: Test', '---', '`npm run root` and `npm --prefix server run root`',
+    '~~~sh', 'npm run check', 'npm run missing', 'npm run $DYNAMIC',
+    'npm ci --offline', '~~~', '~~~js', 'npm run only-in-output', '~~~', '',
+  ].join('\r\n'));
+  put('docs/changelog/old.md', block('npm run missing'));
+  const report = await inventoryDocumentedNpm(root, {});
+  assert.equal(report.files, 2);
+  assert.deepEqual(report.active.counts, {
+    valid: 1, 'wrong-package': 1, ambiguous: 1, missing: 1, unsupported: 2, 'other-cli': 1,
+  });
+  assert.deepEqual(report.archive.counts, { missing: 1 });
+  assert.equal(report.references[0].line, 4);
+  assert.equal(report.references[1].manifest, 'server/package.json');
+  assert.equal(report.references[1].column, 21);
+  assert.equal(report.references.at(-1).form, 'unparsed');
+  assert.deepEqual(await inventoryDocumentedNpm(root, {}), report);
+});
+
+test('inventory maps wrapped names to the original line and keeps workspace selectors unsupported', async context => {
+  const { root, put, run } = fixture(context);
+  put('README.md', '- `npm --prefix server run\n  check`\n- `npm --workspace server run absent`\n');
+  const { references } = await inventoryDocumentedNpm(root, {});
+  assert.equal(references.length, 2);
+  assert.equal(references[0].form, 'wrapped');
+  assert.equal(references[0].status, 'valid');
+  assert.equal(references[0].lintForm, false);
+  assert.equal(references[0].line, 1);
+  assert.equal(references[0].scriptLine, 2);
+  assert.equal(references[0].scriptColumn, 3);
+  assert.equal(references[1].status, 'unsupported');
+  assert.equal((await run()).code, 0);
+});
+
+test('inventory retains individual conflicts behind one advisory and covers lifecycle shortcuts', async context => {
+  const { root, put, manifest, run } = fixture(context);
+  manifest('client', { test: 'echo test' });
+  put('README.md', block('cd server', 'npm run root', 'npm --prefix client test',
+    'npm --prefix server run check').replace('bash', 'text') +
+    '\n' + block('cd server && npm test', 'cd client && npm test'));
+  const result = await inventoryDocumentedNpm(root, {});
+  assert.equal(result.active.counts['directory-conflict'], 4);
+  assert.equal(result.references.at(-1).standaloneManifest, 'client/package.json');
+  assert.equal(result.references.at(-1).lintForm, false);
+  assert.equal((await run()).logs.filter(line => line.includes('CFNPM002')).length, 1);
+});
+
+test('historical matches require observed missing names and respect file and count limits', async context => {
+  const { root, put, manifest } = fixture(context);
+  put('README.md', block('npm run old', 'npm run old', 'npm --prefix server run old'));
+  put('docs/current.md', block('npm run old'));
+  const history = { 'README.md': { old: 1, unused: 2 } };
+  const raw = await inventoryDocumentedNpm(root, {});
+  assert.deepEqual(raw.active.counts, { missing: 4 });
+  const report = await inventoryDocumentedNpm(root, history);
+  assert.deepEqual(report.active.counts, { historical: 1, missing: 3 });
+  assert.deepEqual(report.unqualifiedMissing, { occurrences: 3, scripts: 1, files: 2 });
+  assert.deepEqual(report.unqualifiedMissing, raw.unqualifiedMissing);
+  assert.deepEqual(report.unusedHistory, [{ path: 'README.md', script: 'unused', count: 2 }]);
+  manifest('.', { old: 'echo restored' });
+  const restored = await inventoryDocumentedNpm(root, history);
+  assert.equal(restored.active.counts.historical, undefined);
+  assert.equal(restored.unusedHistory.length, 2);
+});
+
+test('inventory is read-only, ignores inline lint suppressions and never exports raw arguments', async context => {
+  const { root, put, run } = fixture(context);
+  const content = block(
+    'IMAGE_NAME=example:private npm run root -- --prefix server --key private-flag',
+    'npm --prefix ../../outside run unknown',
+  ) + '\n<!-- markdownlint-disable-next-line CFNPM001 -->\n`npm run intentional`\n';
+  put('README.md', content);
+  const report = await inventoryDocumentedNpm(root, {});
+  assert.deepEqual(report.active.counts, { valid: 1, ambiguous: 1, missing: 1 });
+  assert.equal(report.references[0].lintForm, false);
+  assert.equal(report.references[0].manifest, 'package.json');
+  assert.doesNotMatch(JSON.stringify(report), /private|outside/u);
+  assert.equal((await run()).code, 0);
+  assert.equal(readFileSync(resolve(root, 'README.md'), 'utf8'), content);
 });
