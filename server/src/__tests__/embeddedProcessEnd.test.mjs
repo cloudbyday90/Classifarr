@@ -1,7 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { expect, jest, test } from '@jest/globals';
-import { spawnSync } from 'node:child_process';
 import { endLifecycleProcess } from '../bootstrap/embeddedProcessEnd.mjs';
+import { NODE_FIXTURE_TEST_TIMEOUT_MS, assertNodeFixtureExited, runNodeFixture } from './helpers/nodeFixtureProcess.mjs';
 
 const processRef = (...answers) => ({ pid: 77, exit: jest.fn(), kill: jest.fn(),
   getActiveResourcesInfo: () => (answers.length > 1 ? answers.shift() : answers[0]) });
@@ -36,13 +36,13 @@ test('a clean stop is never turned into a kill', async () => {
   expect(ref.exit).toHaveBeenCalledWith(0);
 });
 
-test('in a real process a file operation that has just finished is not taken for a hung one', () => {
+test('in a real process a file operation that has just finished is not taken for a hung one', async () => {
   const module = new URL('../bootstrap/embeddedProcessEnd.mjs', import.meta.url).href;
-  const { status, signal, stdout } = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import { readFile } from 'node:fs/promises';
+  const { code, stdout } = assertNodeFixtureExited(await runNodeFixture(['--input-type=module', '--eval', `
+    import { access } from 'node:fs/promises';
     import { endLifecycleProcess } from ${JSON.stringify(module)};
-    await readFile('/there/is/no/such/file').catch(() => {});
+    await access('.');
     process.stdout.write(process.getActiveResourcesInfo().filter(name => name.startsWith('FSReq')).join());
-    await endLifecycleProcess(3);`], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, NODE_OPTIONS: '' } });
-  expect({ status, signal, listed: stdout }).toEqual({ status: 3, signal: null, listed: 'FSReqPromise' });
-});
+    await endLifecycleProcess(3);`], { env: { ...process.env, NODE_OPTIONS: '' } }));
+  expect({ code, listed: stdout }).toEqual({ code: 3, listed: 'FSReqPromise' });
+}, NODE_FIXTURE_TEST_TIMEOUT_MS);
