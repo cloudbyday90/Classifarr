@@ -4,7 +4,7 @@ import { getPool } from './setup.mjs';
 import { QueueRefillService } from '../../services/queueRefillService.mjs';
 import { inventoryObservationValidityCases } from '../helpers/inventoryObservationValidityCases.mjs';
 
-let db, refill, acquiredAt;
+let db, refill, acquiredAt, clock;
 beforeEach(async () => {
     db = await getPool().connect();
     await db.query('BEGIN');
@@ -23,7 +23,8 @@ beforeEach(async () => {
         CREATE TEMP TABLE omdb_config (id serial PRIMARY KEY, is_active boolean, api_key text) ON COMMIT DROP;
         INSERT INTO libraries VALUES (1, 'Fixture', true);
         INSERT INTO tmdb_config VALUES (true, 'fixture');`);
-    refill = new QueueRefillService({ db });
+    clock = Date.now();
+    refill = new QueueRefillService({ db, now: () => clock });
 });
 afterEach(async () => { await db.query('ROLLBACK'); db.release(); });
 
@@ -40,8 +41,10 @@ test('32 explicit validity cases agree with automatic repair for fresh captures'
     for (const [index, fixture] of inventoryObservationValidityCases.entries()) await insert(index + 1, fixture.record);
     expect(await selected()).toEqual(inventoryObservationValidityCases.flatMap((fixture, i) => fixture.reusable ? [] : [i + 1]));
     await db.query("UPDATE media_server_items SET inventory_tmdb_attempted_at = NOW() - INTERVAL '5 hours'");
+    clock += 5 * 3600000;
     expect(await selected()).toEqual([]);
     await db.query("UPDATE media_server_items SET inventory_tmdb_attempted_at = NOW() - INTERVAL '6 hours'");
+    clock += 3600000;
     expect(await selected()).toHaveLength(26);
 });
 

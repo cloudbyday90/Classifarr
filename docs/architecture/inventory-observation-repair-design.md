@@ -91,3 +91,11 @@ coverage/freshness health → independently evaluated classification assistance.
 Human review and frozen-study readiness contracts remain separate from inventory
 observations. The [outcome](inventory-observation-repair-outcome.md) records results
 and the next task.
+
+## Follow-up of 2026-12-30
+
+Measurements showed that most reads returned only current titles. SQL now leaves
+out titles whose record has the shape of a current one, but still certifies
+nothing: every title is read and validated in JS in a full pass after a start and
+then every six hours. See
+[background work that repeats without a result](repeated-background-work-design.md).

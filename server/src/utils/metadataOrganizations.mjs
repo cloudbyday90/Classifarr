@@ -7,7 +7,11 @@ export function normalizeOrganizationName(value) {
   return name && name.length <= 160 ? name : null;
 }
 
-function readCompanies(value, maxItems = 32) {
+/**
+ * TMDB lists some companies twice in one answer, under two numbers. That is one company, and the lower number, the
+ * older entry, stays. Two sources that name different numbers contradict each other: `severalSources` rejects them.
+ */
+function readCompanies(value, { maxItems = 32, severalSources = false } = {}) {
   if (value == null) return [];
   if (!Array.isArray(value) || value.length > maxItems) return null;
   const companies = new Map(), ids = new Map();
@@ -17,9 +21,12 @@ function readCompanies(value, maxItems = 32) {
     if (!name || (id != null && (!Number.isSafeInteger(id) || id <= 0))) return null;
     const key = name.toLowerCase();
     if (id != null && ids.has(id) && ids.get(id) !== key) return null;
-    if (companies.has(key) && companies.get(key).id != null && id != null && companies.get(key).id !== id) return null;
+    const known = companies.get(key)?.id ?? null;
+    if (severalSources && known !== null && id != null && known !== id) return null;
     if (id != null) ids.set(id, key);
-    if (!companies.has(key) || id != null) companies.set(key, { ...(id != null ? { id } : {}), name });
+    if (!companies.has(key) || (id != null && (known === null || id <= known))) {
+      companies.set(key, { ...(id != null ? { id } : {}), name });
+    }
   }
   return [...companies.values()];
 }
@@ -45,7 +52,7 @@ export function mergeOrganizationMetadata(original = {}, incoming = {}) {
   if (Object.hasOwn(left, 'production_companies') && Object.hasOwn(right, 'production_companies')) {
     const a = readCompanies(original.production_companies), b = readCompanies(incoming.production_companies);
     // Check claims across both sources, not just conflicts inside either list.
-    const combined = a && b ? readCompanies([...a, ...b], 64) : null;
+    const combined = a && b ? readCompanies([...a, ...b], { maxItems: 64, severalSources: true }) : null;
     const contains = (superset, subset) => subset.every(company => superset.some(other =>
       company.name.toLowerCase() === other.name.toLowerCase() &&
       (company.id == null || other.id == null || company.id === other.id)));

@@ -201,6 +201,25 @@ test('valid empty records stop automatic retries until expiry', async () => {
     expect(await pending()).toEqual([]);
 });
 
+test.each([
+    ['one company under two numbers', [{ id: 70, name: 'Twice' }, { id: 5, name: 'Twice' }], [{ id: 5, name: 'Twice' }]],
+    ['one number for two companies', [{ id: 5, name: 'A' }, { id: 5, name: 'B' }], null],
+])('a title whose company list was unusable is asked for once, not every six hours: %s', async (_name, production_companies, kept) => {
+    const item = await add();
+    const later = () => db.query(`UPDATE media_server_items SET inventory_tmdb_attempted_at = NOW() - INTERVAL '7 hours',
+        inventory_tmdb_fetched_at = NOW() - INTERVAL '7 hours',
+        metadata = jsonb_set(metadata, '{inventory_tmdb,fetched_at}', to_jsonb((NOW() - INTERVAL '7 hours')::text)) WHERE id = $1`, [item.id]);
+    provider.getMovieDetails.mockResolvedValue({ ...response('movie'), production_companies });
+    await run((await pending())[0]);
+    // What an earlier version saved for such an answer: everything except the list.
+    await db.query("UPDATE media_server_items SET metadata = metadata #- '{inventory_tmdb,production_companies}' WHERE id = $1", [item.id]);
+    await later();
+    await run((await pending())[0]);
+    expect((await stored(item.id)).metadata.inventory_tmdb.production_companies).toEqual(kept);
+    for (let check = 0; check < 3; check++) { await later(); expect(await pending()).toEqual([]); }
+    expect(provider.getMovieDetails).toHaveBeenCalledTimes(2);
+});
+
 test('refill repairs 26 malformed fresh captures through guarded observation-only workers', async () => {
     const acquiredAt = (await db.query('SELECT NOW() AS now')).rows[0].now.toISOString();
     for (const fixture of inventoryObservationValidityCases) {

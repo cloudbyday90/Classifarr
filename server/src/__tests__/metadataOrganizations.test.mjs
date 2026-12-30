@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { captureOrganizationMetadata, mergeOrganizationMetadata, normalizeOrganizationName } from '../utils/metadataOrganizations.mjs';
+import { captureOrganizationMetadata, mergeOrganizationMetadata, normalizeOrganizationName, normalizeProductionCompanies } from '../utils/metadataOrganizations.mjs';
 import { projectInventoryCandidateMetadata, projectClassificationCandidateMetadata } from '../services/inventoryMetadataProjection.mjs';
 import { parseOverseerrPayload, mergeMetadataForRecheck } from '../services/classificationMetadataServiceShared.mjs';
 import { buildRetryPayload, buildMetadataEnrichmentPayload } from '../utils/classificationRetryPayloads.mjs';
@@ -35,7 +35,7 @@ test('a bounded Unicode studio has identical query and training features', () =>
 test.each([
   'not an array', ['Valid', null], [{ title: 'Not a company name' }], Array(33).fill('Company'),
   ['x'.repeat(161)], [{ id: -1, name: 'Company' }], [{ id: '1', name: 'Company' }],
-  [company('A', 1), company('B', 1)], [company('A', 1), company('a', 2)],
+  [company('A', 1), company('B', 1)],
 ])('malformed or conflicting company claims are not partially admitted: %j', value => {
   expect(captureOrganizationMetadata({ production_companies: value })).toEqual({ production_companies: [] });
   expect(mergeOrganizationMetadata({ production_companies: ['Good'] }, { production_companies: value }).production_companies).toEqual([]);
@@ -47,6 +47,20 @@ test('deduplicates normalized names, preserves provider IDs and is idempotent', 
   expect(projected.production_companies).toEqual([company('a', 1), company('Other')]);
   expect(captureOrganizationMetadata(projected)).toEqual(projected);
   expect(captureOrganizationMetadata({ production_companies: Array(32).fill('A') }).production_companies).toEqual([company('A')]);
+});
+
+test.each([
+  ['the lower number first', [company('Twice', 5), company('Other', 9), company('Twice', 70)]],
+  ['the lower number last', [company('twice', 70), company('Other', 9), company('Twice', 5)]],
+  ['three numbers and a bare name', ['Twice', company('Twice', 70), company('Other', 9), company('Twice', 5), company('TWICE', 6)]],
+])('a company that one answer lists under several numbers is kept once: %s', (_name, production_companies) => {
+  const kept = captureOrganizationMetadata({ production_companies }).production_companies;
+  expect(kept).toEqual([company('Twice', 5), company('Other', 9)]);
+  expect(normalizeProductionCompanies(production_companies)).toEqual(kept);
+  expect(normalizeProductionCompanies(kept)).toEqual(kept);
+  // A recheck of the same title meets the same answer, or a source that knows only the name.
+  expect(mergeOrganizationMetadata({ production_companies: kept }, { production_companies }).production_companies).toEqual(kept);
+  expect(mergeOrganizationMetadata({ production_companies: ['Twice'] }, { production_companies }).production_companies).toEqual(kept);
 });
 
 test('does not invent studio from companies, networks, library name or authority fields', () => {

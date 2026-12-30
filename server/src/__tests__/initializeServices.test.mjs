@@ -31,7 +31,6 @@ describe('initializeServices', () => {
   let healthCheckService;
   let ollamaService;
   let embeddingMigrationService;
-  let graphRelationshipBackfillService;
   let libraryProfileService;
   let ratingNormalizer;
   let ratingNormalizationQueueService;
@@ -71,10 +70,6 @@ describe('initializeServices', () => {
 
     embeddingMigrationService = {
       checkAndStartMigration: jest.fn().mockResolvedValue(),
-    };
-
-    graphRelationshipBackfillService = {
-      checkAndBackfill: jest.fn().mockResolvedValue(),
     };
 
     libraryProfileService = {
@@ -140,7 +135,6 @@ describe('initializeServices', () => {
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
-      graphRelationshipBackfillService,
       ratingNormalizerService: ratingNormalizer,
       ratingNormalizationQueueService,
       database,
@@ -158,7 +152,6 @@ describe('initializeServices', () => {
     expect(schedulerService.startSourceIdentityEvidenceReplayObservation).toHaveBeenCalledTimes(1);
     expect(providerLock.init).toHaveBeenCalled();
     expect(backfillOrchestrator.init).toHaveBeenCalled();
-    expect(graphRelationshipBackfillService.checkAndBackfill).toHaveBeenCalled();
     expect(webhookService.ensureSecretKey).toHaveBeenCalled();
     expect(ratingNormalizationQueueService.queueStartupBackfill).toHaveBeenCalledTimes(1);
     expect(healthCheckService.startHeartbeat).toHaveBeenCalledWith(15 * 60 * 1000);
@@ -181,7 +174,6 @@ describe('initializeServices', () => {
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
-      graphRelationshipBackfillService,
       ratingNormalizerService: ratingNormalizer,
       ratingNormalizationQueueService,
       postUpgradeResult: { profilesRefreshAttempted: true, failed: 1 },
@@ -214,7 +206,6 @@ describe('initializeServices', () => {
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
-      graphRelationshipBackfillService,
       ratingNormalizerService: ratingNormalizer,
       ratingNormalizationQueueService,
       database,
@@ -255,7 +246,6 @@ describe('initializeServices', () => {
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
-      graphRelationshipBackfillService,
       ratingNormalizerService: ratingNormalizer,
       ratingNormalizationQueueService,
       database,
@@ -283,7 +273,6 @@ describe('initializeServices', () => {
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
-      graphRelationshipBackfillService,
       ratingNormalizerService: ratingNormalizer,
       ratingNormalizationQueueService,
       database,
@@ -319,7 +308,6 @@ describe('initializeServices', () => {
       startupService,
       webhookService,
       backfillOrchestratorService: backfillOrchestrator,
-      graphRelationshipBackfillService,
       ratingNormalizerService: ratingNormalizer,
       ratingNormalizationQueueService,
       database,

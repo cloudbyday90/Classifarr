@@ -170,7 +170,10 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   - Under **Background AI settings**, administrators can choose **Check AI model** to see whether the configured model
     is suitable. The check reads only the details of the model. It starts no AI work and changes no setting.
   - When the report about a failed database update cannot be read, you can try again or open a GitHub issue.
-  - The Graph page no longer shows a command, which never worked. Classifarr fills the columns by itself at every start.
+  - The Graph page no longer shows a command, which never worked. It says where its details come from.
+- **Less work when nothing is due** — Every five minutes, Classifarr looks for titles whose TMDB details need a
+  refresh. It used to load up to 5,000 titles with all their details for this. Now the database skips titles that are
+  still current. A complete check runs after each start and then every six hours.
 - **Development tooling** — Updated `globals` to 17.15.1 for ESLint and Knip to 6.58.0 for dependency checks.
   Database tests use Testcontainers and its PostgreSQL module at 12.2.4. CI scans dependencies with
   OSV-Scanner 2.8.1.
@@ -194,6 +197,12 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   then failed again and again. The three additional examples that a local AI got from similar data are gone as
   well, because they showed no benefit. The AI still gets the most similar titles of each library. Open log entries
   of these checks close by themselves at the first start.
+- **Filling old history entries for the Graph page at every start** — Classifarr rewrote nearly every history entry each
+  time it started and could not add anything, because titles that it only read from a library come without a
+  director, studio or cast. With a TMDB key in the container settings, a part of this could go on without end.
+  Classifarr still saves these details when it classifies a request. If you update directly from v0.43.7-beta or
+  older, history entries from before the update stay without them. Only graph retrieval, which is off by default,
+  and the fill rates on the Graph page use them.
 - **Unused code and one server dependency** — Screens, maintenance scripts and internal policy records that
   nothing in the app used are gone, along with the Socket.IO package. This changes nothing that you can open
   or call, and no stored data is removed.
@@ -215,6 +224,9 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   - After a crash of the database, the next start could fail with "lock file postmaster.pid already exists". That
     no longer happens when the old process number belongs to a part of Classifarr's own start.
   - For Unraid, the guide explains [how to start again after an error](unraid/README.md#start-again-after-an-error).
+- **Some titles were looked up at TMDB every six hours** — TMDB lists some companies twice for one title, under two
+  numbers. Classifarr then discarded all companies of that title and asked again, without end. It now keeps them. When
+  a list really cannot be used, Classifarr asks again after 30 days, as for every other title.
 - A library sync no longer replaces categories that were found with TMDB data.
 - If a category check fails, Classifarr keeps the earlier result and shows the failure.
 - **A size limit no longer fills the logs** — A background check that finds more data than it can read used to fail

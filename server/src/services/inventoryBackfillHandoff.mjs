@@ -38,7 +38,7 @@ export async function materializeInventoryBackfillPage({ db, buildPayload, logge
     const cursor = state.backfill_run_id === state.run_id
       ? { afterId: state.backfill_after_id, throughId: state.backfill_through_id } : null;
     const page = await readRefillCandidatePage(client, cursor, null,
-      { libraryId: state.library_id, batchLimit: PAGE_LIMIT });
+      { libraryId: state.library_id, batchLimit: PAGE_LIMIT, skipCurrent: true });
     const payloads = page.rows.map(buildPayload);
     if (payloads.some(payload => !payload)) throw new Error('backfill_payload_invalid');
     // Candidate filtering and all writes share the generation row lock. Replayed

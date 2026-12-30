@@ -19,7 +19,6 @@ import { startContentsRequestScoring as defaultStartContentsRequestScoring } fro
 import { ollamaService as defaultOllamaService } from '../services/ollama.mjs';
 import { schedulerService as defaultSchedulerService } from '../services/scheduler.mjs';
 import { startupService as defaultStartupService } from '../services/startupService.mjs';
-import * as graphRelationshipBackfillServiceModule from '../services/graphRelationshipBackfillService.mjs';
 import { webhookService as defaultWebhookService } from '../services/webhook.mjs';
 import { ratingNormalizer } from '../utils/ratingNormalizer.mjs';
 import { RatingNormalizationQueueService } from '../services/ratingNormalizationQueueService.mjs';
@@ -203,16 +202,6 @@ async function initializeBackfillOrchestrator(backfillOrchestratorService) {
   }
 }
 
-async function startGraphRelationshipBackfill(graphRelationshipBackfillService) {
-  try {
-    graphRelationshipBackfillService.checkAndBackfill().catch(error => {
-      logger.warn('Graph relationship backfill check failed:', { error: error.message });
-    });
-  } catch (error) {
-    logger.warn('Graph relationship backfill service not available:', { error: error.message });
-  }
-}
-
 async function generateMissingPolicies(database) {
   try {
     const result = await database.query(`
@@ -270,7 +259,6 @@ export async function initializeServices({
   startupService = defaultStartupService,
   webhookService = defaultWebhookService,
   backfillOrchestratorService = backfillOrchestrator,
-  graphRelationshipBackfillService = graphRelationshipBackfillServiceModule,
   ratingNormalizerService = ratingNormalizer,
   ratingNormalizationQueueService,
   database = db,
@@ -286,7 +274,6 @@ export async function initializeServices({
   startOllamaPreflight(ollamaService);
   await checkEmbeddingMigration(embeddingMigrationService);
   await initializeBackfillOrchestrator(backfillOrchestratorService);
-  await startGraphRelationshipBackfill(graphRelationshipBackfillService);
   // Inventory revisions and the profile-refresh outbox own both initial and
   // upgrade regeneration. Do not start an unbounded parallel rebuild here.
   await generateMissingPolicies(database);

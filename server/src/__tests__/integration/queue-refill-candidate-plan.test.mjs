@@ -114,8 +114,9 @@ test.each([
   ['nested loops forced', ['enable_hashjoin', 'enable_mergejoin']],
   ['nested loops and index paths forced', ['enable_hashjoin', 'enable_mergejoin', 'enable_seqscan', 'enable_bitmapscan']],
   ['nested loops disabled', ['enable_nestloop']],
-])('the page reads media_server_items once per scan with %s', async (_name, disabled) => {
-  const statement = await captureStatement();
+].flatMap(([name, disabled]) => [[name, disabled, false], [`${name}, current titles skipped`, disabled, true]]),
+)('the page reads media_server_items once per scan with %s', async (_name, disabled, skipCurrent) => {
+  const statement = await captureStatement({ skipCurrent });
   const nodes = await db.withTransaction(async client => {
     for (const setting of disabled) await client.query(`SET LOCAL ${setting} = off`);
     return explainNodes(client, statement);

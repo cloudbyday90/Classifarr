@@ -2,6 +2,7 @@
 import { jest, test, expect } from '@jest/globals';
 import { QueueRefillService, REFILL_QUEUE_BATCH_LIMIT } from '../services/queueRefillService.mjs';
 import { readRefillCandidatePage } from '../services/queueRefillCandidates.mjs';
+import { INVENTORY_TMDB_CURRENT_SQL } from '../services/queueInventoryTmdbRefill.mjs';
 import { inventoryObservationValidityCases } from './helpers/inventoryObservationValidityCases.mjs';
 
 const now = new Date('2026-09-05T12:00:00Z');
@@ -43,6 +44,36 @@ test('a full fresh page advances progress; a short page wraps the next call', as
     expect(await service.selectRefillCandidates()).toEqual([broken]);
     expect(await service.selectRefillCandidates()).toEqual([]);
     expect(query.mock.calls.map(call => call[1])).toEqual([[6, 0, null, 30], [6, 5000, 6000, 30], [6, 0, null, 30]]);
+});
+
+test('a round after a start and one every six hours read titles whose record looks current', async () => {
+    const more = { id: null, through_id: 6000, scan_count: REFILL_QUEUE_BATCH_LIMIT, scan_after_id: REFILL_QUEUE_BATCH_LIMIT };
+    const last = { id: null, through_id: 6000, scan_count: 1000, scan_after_id: 6000 };
+    const query = jest.fn().mockResolvedValueOnce({ rows: [more] }).mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ rows: [last] }).mockResolvedValueOnce({ rows: [more] }).mockResolvedValueOnce({ rows: [last] })
+        .mockResolvedValue({ rows: [last] });
+    let clock = now.getTime();
+    const service = new QueueRefillService({ db: { query }, now: () => clock });
+    const skips = () => query.mock.calls.map(([sql]) => sql.includes(INVENTORY_TMDB_CURRENT_SQL));
+    await service.selectRefillCandidates();
+    await expect(service.selectRefillCandidates()).rejects.toThrow('offline');
+    for (let page = 0; page < 4; page++) await service.selectRefillCandidates();
+    // Two pages and a failed read belong to the first round.
+    expect(skips()).toEqual([false, false, false, true, true, true]);
+    expect(query.mock.calls.map(call => call[1])).toEqual([[6, 0, null, 30], [6, 5000, 6000, 30], [6, 5000, 6000, 30],
+        [6, 0, null, 30], [6, 5000, 6000, 30], [6, 0, null, 30]]);
+    for (const hours of [5.9, 0.2, 0.2]) { clock += hours * 3600000; await service.selectRefillCandidates(); }
+    expect(skips().slice(6)).toEqual([true, false, true]);
+});
+
+test('a full round whose work could not be queued is repeated', async () => {
+    const query = jest.fn().mockResolvedValue({ rows: [row(null)] });
+    const enqueueTask = jest.fn().mockRejectedValueOnce(new Error('queue unavailable')).mockResolvedValue(undefined);
+    const service = new QueueRefillService({ db: { query }, enqueueTask, logger: logger(), now: () => now.getTime() });
+    await expect(service.refillQueue()).rejects.toThrow('queue unavailable');
+    await service.refillQueue();
+    await service.refillQueue();
+    expect(query.mock.calls.map(([sql]) => sql.includes(INVENTORY_TMDB_CURRENT_SQL))).toEqual([false, false, true]);
 });
 
 test('an ineligible scanned page still advances to the next bounded page', async () => {

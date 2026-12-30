@@ -92,11 +92,29 @@ test.each([undefined, null, 'invalid', 123, new Date(now + 1).toISOString(),
         7, now, { requireCompanies: true })).toBe(false);
 });
 
-test.each([undefined, null, [{ name: '' }], 'invalid'])('legacy or malformed company sets remain eligible for bounded backfill: %j', production_companies => {
+test.each([undefined, [{ name: '' }], 'invalid'])('legacy or malformed company sets remain eligible for bounded backfill: %j', production_companies => {
     const input = { ...payload(), inventory_tmdb: { ...record(), production_companies }, inventory_tmdb_fetched_at: new Date(now) };
     expect(inventoryTmdbObservationDue(input, 7, now, { requireCompanies: true })).toBe(true);
     expect(readInventoryTmdbObservation({ tmdb_id: 7, media_type: 'movie', metadata: { inventory_tmdb: input.inventory_tmdb } }))
         .toEqual({ keywords: ['space'], original_language: 'ja' });
+});
+
+test.each([
+    ['no list', undefined], ['null', null], ['an unusable name', [{ id: 1, name: ' ' }]], ['one number for two names', [{ id: 1, name: 'A' }, { id: 1, name: 'B' }]],
+    ['too many companies', Array.from({ length: 33 }, (_, n) => ({ id: n + 1, name: `Company ${n}` }))],
+])('an answer without a usable company list counts as asked until its ordinary refresh: %s', (_name, production_companies) => {
+    const observation = buildInventoryTmdbObservation({ ...details(), production_companies }, 7, 'movie', new Date(now).toISOString());
+    expect(observation).toMatchObject({ keywords: ['space'], production_companies: null });
+    const after = days => inventoryTmdbObservationDue({ ...payload(), inventory_tmdb: observation, inventory_tmdb_fetched_at: new Date(now),
+        inventory_tmdb_attempted_at: new Date(now) }, 7, now + days * 86400000, { requireCompanies: true });
+    expect([0.25, 1, 29.9].map(after)).toEqual([false, false, false]);
+    expect(after(30)).toBe(true);
+});
+
+test('a company that TMDB lists under two numbers does not cost the title its companies', () => {
+    const production_companies = [{ id: 158526, name: 'Synthetic Studio' }, { id: 6125, name: 'Synthetic Studio' }, { id: 3, name: 'Partner' }];
+    expect(buildInventoryTmdbObservation({ ...details(), production_companies }, 7, 'movie', 'time').production_companies)
+        .toEqual([{ id: 6125, name: 'Synthetic Studio' }, { id: 3, name: 'Partner' }]);
 });
 
 test('a fresh valid empty company set is complete and does not fetch repeatedly', () => {

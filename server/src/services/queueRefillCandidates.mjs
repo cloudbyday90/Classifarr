@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { inventoryTmdbObservationDue, INVENTORY_TMDB_RETRY_HOURS } from './inventoryTmdbObservation.mjs';
-import { INVENTORY_TMDB_REFILL_SQL } from './queueInventoryTmdbRefill.mjs';
+import { INVENTORY_TMDB_CURRENT_SQL, INVENTORY_TMDB_REFILL_SQL } from './queueInventoryTmdbRefill.mjs';
 import { STANDARD_METADATA_REFILL_SQL as STANDARD_ENRICHMENT_SQL } from './queueMetadataRefillPolicy.mjs';
 import {
     elapsedMilliseconds,
@@ -39,14 +39,17 @@ function isCandidateRow(row) {
  * once into a hashed set; IS NOT NULL keeps NOT IN equal to the former
  * NOT EXISTS. A per-item correlated lookup can rescan the queue per item when
  * queue statistics are stale.
+ *
+ * skipCurrent leaves titles out whose saved TMDB record looks current, before their details are loaded.
  */
 export async function readRefillCandidatePage(db, cursor, performanceReceiptRecorder = null,
-    { libraryId = null, batchLimit = REFILL_QUEUE_BATCH_LIMIT } = {}) {
+    { libraryId = null, batchLimit = REFILL_QUEUE_BATCH_LIMIT, skipCurrent = false } = {}) {
     if ((libraryId !== null && !boundedPositiveInteger(libraryId)) ||
         !Number.isSafeInteger(batchLimit) || batchLimit < 1 || batchLimit > REFILL_QUEUE_BATCH_LIMIT) {
         throw new TypeError('Invalid backfill page bounds');
     }
     const libraryScope = libraryId === null ? '' : 'AND msi.library_id=$5';
+    const currentScope = skipCurrent ? `AND (${INVENTORY_TMDB_CURRENT_SQL}) IS NOT TRUE` : '';
     const startedAt = process.hrtime.bigint();
     const result = await db.query(
         `WITH scan_bounds AS (
@@ -86,7 +89,7 @@ export async function readRefillCandidatePage(db, cursor, performanceReceiptReco
              AND msi.id <= scan_progress.scan_after_id
              AND msi.media_type IN ('movie', 'tv')
              ${libraryScope}
-             AND ((${STANDARD_ENRICHMENT_SQL}) OR (${INVENTORY_TMDB_REFILL_SQL}))
+             AND ((${STANDARD_ENRICHMENT_SQL}) OR (${INVENTORY_TMDB_REFILL_SQL} ${currentScope}))
              ${libraryId === null ? `AND NOT EXISTS (SELECT 1 FROM library_ingestion_state s WHERE s.library_id=msi.library_id
                 AND (s.phase<>'complete' OR s.backfill_run_id IS DISTINCT FROM s.run_id OR s.backfill_completed_at IS NULL))` : ''}
              AND ${sourceConflictAuthorityExclusionForMediaServerItem('$4')}

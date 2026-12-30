@@ -160,6 +160,25 @@ test('optional provider cooldown completes the handoff and remains eligible when
   expect((await readRefillCandidatePage(db)).rows.some(item => item.library_id === l.id)).toBe(true);
 });
 
+test('a pass skips titles whose TMDB record looks current, and a full round still finds damage inside one', async () => {
+  const l = await library({ count: 3, metadata: { content_analysis: { source: 'metadata_enrichment' }, omdb: {} } });
+  await db.query("INSERT INTO tmdb_config(api_key,is_active) VALUES ('synthetic-only',true)");
+  await db.query('UPDATE media_server_items SET tmdb_id=7 WHERE library_id=$1', [l.id]);
+  const record = { version: 1, tmdb_id: 7, media_type: 'movie', keywords: ['space'], original_language: 'en',
+    production_companies: [], fetched_at: new Date(Date.now() - 86400000).toISOString() };
+  const save = (title, value) => db.query(`UPDATE media_server_items SET metadata=metadata||jsonb_build_object('inventory_tmdb',$3::jsonb),
+    inventory_tmdb_attempted_at=clock_timestamp()-interval '1 day', inventory_tmdb_fetched_at=clock_timestamp()-interval '1 day'
+    WHERE library_id=$1 AND external_id=$2 RETURNING id`, [l.id, title, JSON.stringify(value)]);
+  await save('1', record);
+  const damaged = (await save('2', { ...record, keywords: [' space '] })).rows[0].id;
+  const outdated = (await save('3', { ...record, version: 2 })).rows[0].id;
+  expect(await relay()).toEqual({ queued: 1 });
+  expect((await tasks()).map(task => task.payload.itemId)).toEqual([outdated]);
+  expect((await state(l.id)).backfill_completed_at).not.toBeNull();
+  const rows = await new QueueRefillService({ db, logger }).selectRefillCandidates();
+  expect(rows.filter(item => item.library_id === l.id).map(item => item.id)).toEqual([damaged]);
+});
+
 test('an empty complete library can acknowledge its pass without inventing work', async () => {
   const l = await library({ count: 0 });
   expect(await relay()).toEqual({ queued: 0 });

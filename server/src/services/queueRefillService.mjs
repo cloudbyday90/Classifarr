@@ -10,7 +10,7 @@ import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
 import { captureOrganizationMetadata } from '../utils/metadataOrganizations.mjs';
 import { carryGenreIds } from '../utils/tmdbGenres.mjs';
 import { canonicalMediaType } from './mediaIdentityValues.mjs';
-import { readInventoryTmdbObservation } from './inventoryTmdbObservation.mjs';
+import { INVENTORY_TMDB_RETRY_HOURS, readInventoryTmdbObservation } from './inventoryTmdbObservation.mjs';
 import { readRefillCandidatePage } from './queueRefillCandidates.mjs';
 
 export { REFILL_QUEUE_BATCH_LIMIT } from './queueRefillCandidates.mjs';
@@ -23,7 +23,12 @@ export class QueueRefillService {
         this.performanceReceiptRecorder = deps.performanceReceiptRecorder || null;
         this.wakeInventoryRecovery = deps.wakeInventoryRecovery || (async () => {});
         this.materializeHandoff = deps.materializeHandoff || (async () => null);
+        this.now = deps.now || Date.now;
         this.refillCursor = null;
+        // Most rounds skip titles whose saved TMDB record looks current. Only a full round finds damage inside a record
+        // and records that an update no longer accepts. It runs after a start, then as often as a title may be retried.
+        this.fullRound = true;
+        this.nextFullRoundAt = 0;
         this.refillInFlight = null;
     }
 
@@ -37,8 +42,11 @@ export class QueueRefillService {
     }
 
     async selectRefillCandidates() {
-        const page = await readRefillCandidatePage(this.db, this.refillCursor, this.performanceReceiptRecorder);
+        if (this.refillCursor === null) this.fullRound = this.now() >= this.nextFullRoundAt;
+        const page = await readRefillCandidatePage(this.db, this.refillCursor, this.performanceReceiptRecorder,
+            { skipCurrent: !this.fullRound });
         this.refillCursor = page.cursor;
+        if (this.fullRound && page.cursor === null) this.nextFullRoundAt = this.now() + INVENTORY_TMDB_RETRY_HOURS * 3600000;
         return page.rows;
     }
 
@@ -77,7 +85,7 @@ export class QueueRefillService {
 
     async refillQueue() {
         if (this.refillInFlight) return this.refillInFlight;
-        const checkpoint = this.refillCursor;
+        const checkpoint = [this.refillCursor, this.nextFullRoundAt];
         this.refillInFlight = this._withCatch('Error refilling queue', async () => {
             await this.wakeInventoryRecovery();
             const handoff = await this.materializeHandoff(item => this.buildMetadataEnrichmentPayload(item));
@@ -107,7 +115,7 @@ export class QueueRefillService {
         try {
             return await this.refillInFlight;
         } catch (error) {
-            this.refillCursor = checkpoint;
+            [this.refillCursor, this.nextFullRoundAt] = checkpoint;
             throw error;
         } finally {
             this.refillInFlight = null;

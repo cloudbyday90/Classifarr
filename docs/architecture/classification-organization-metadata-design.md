@@ -78,3 +78,11 @@ unchanged freshness/identity/policy/routing guards. Verify arrival/retry parity,
 malformed inputs, conflict behavior, SQL-backed enrichment and client PR tooling.
 Record measured outcomes separately; do not claim a production deployment or
 accuracy improvement from unit tests.
+
+## Follow-up of 2026-12-30
+
+One TMDB answer can list the same company twice, under two numbers. That is no
+conflict between sources, so the company is kept once, with the lower number.
+Two sources that name different numbers for one company still make the company
+set neutral. See
+[background work that repeats without a result](repeated-background-work-design.md).

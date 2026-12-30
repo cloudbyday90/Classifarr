@@ -64,7 +64,7 @@
         class="mt-4 p-3 bg-gray-900/50 rounded-lg border border-gray-700 text-sm text-gray-400"
       >
         Graph retrieval is disabled. Enable it to add franchise/collection, director, studio, and
-        cast signal to classification lookups. Run the backfill script first for best results.
+        cast signal to classification lookups. Look at Data Readiness below first: with low rates it finds little.
       </div>
     </div>
 
@@ -186,7 +186,8 @@
               </div>
               <p class="text-xs text-gray-400 mt-1">
                 Matches items with the same director (movies) or showrunner/creator (TV).
-                Requires the enrichment fix from Issue 286 and backfill for existing rows.
+                Known for titles that Classifarr classified from a request, rarely for titles that it only read
+                from a library.
               </p>
             </div>
             <label class="relative inline-flex items-center cursor-pointer ml-6 mt-1 shrink-0">
@@ -289,15 +290,15 @@
         </div>
       </div>
 
-      <!-- Backfill reminder -->
+      <!-- Where the details come from -->
       <div class="bg-blue-900/20 border border-blue-700/50 rounded-lg p-4 text-sm text-blue-300">
         <div class="font-semibold mb-1">
-          ✅ Backfill runs automatically at startup
+          Where these details come from
         </div>
         <p>
-          Each time Classifarr starts, it fills the relationship columns of older history rows in the background from
-          the details that it has saved, so there is nothing for you to run. Rows without these details stay
-          empty. The Data Readiness panel below shows the current fill rates.
+          Classifarr saves the director, studio and cast of a title when it classifies a request, so there is nothing
+          for you to run. Titles that it only read from a library usually have genres, but no director, studio or
+          cast. The Data Readiness panel below shows the current fill rates.
           Collection signal is available immediately from the existing
           <code class="text-blue-200">collection_id</code> column.
         </p>
@@ -313,7 +314,7 @@
           </h3>
           <p class="text-sm text-gray-400 mt-1">
             Fill-rate for graph relationship columns in <code class="text-gray-300">classification_history</code>.
-            Classifarr backfills these automatically at startup. Aim for ≥80% before enabling graph retrieval.
+            The rates rise as Classifarr classifies requests. Aim for ≥80% before enabling graph retrieval.
           </p>
         </div>
         <button

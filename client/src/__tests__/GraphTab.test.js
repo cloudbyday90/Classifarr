@@ -76,13 +76,14 @@ describe('GraphTab.vue', () => {
     expect(wrapper.text()).toContain('Graph Retrieval')
   })
 
-  it('explains that older rows are filled without anything to run', async () => {
-    mockApiSuccess({ rag_graph_enabled: true })
+  it.each([true, false])('explains where the details come from and asks for nothing to run (enabled: %s)', async (enabled) => {
+    mockApiSuccess({ rag_graph_enabled: enabled })
     const wrapper = mount(GraphTab)
     await flushPromises()
     const text = wrapper.text().replace(/\s+/g, ' ')
-    expect(text).toContain('there is nothing for you to run')
-    expect(text).not.toMatch(/docker|manually/i)
+    expect(text).toContain(enabled ? 'there is nothing for you to run' : 'Look at Data Readiness below first')
+    expect(text).toContain('The rates rise as Classifarr classifies requests')
+    expect(text).not.toMatch(/docker|manually|backfill|script|startup|issue \d/i)
   })
 
   it('shows Disabled status when rag_graph_enabled is false', async () => {
