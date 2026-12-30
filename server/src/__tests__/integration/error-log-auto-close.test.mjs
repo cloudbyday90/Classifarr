@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { createIntegrationDatabaseModuleMock, getPool } from './setup.mjs';
 import { createErrorLogCloser, createErrorLogRecovery } from '../../services/errorLogAutoClose.mjs';
-import { createSchedulerTaskRecovery } from '../../services/schedulerTaskRecovery.mjs';
+import { closeRetiredTaskEntries, createSchedulerTaskRecovery } from '../../services/schedulerTaskRecovery.mjs';
 import { createSchedulerTaskExecutionRunner } from '../../services/schedulerTaskExecutionRunner.mjs';
+import { createSizeLimitNotice, SIZE_LIMIT_PARTS } from '../../services/sizeLimitNotice.mjs';
 import { createMediaSyncSkipReporter } from '../../services/mediaSyncSkipReporter.mjs';
 import { runScheduledPreflight } from '../../services/ollamaScheduledPreflight.mjs';
-import { createComparisonIncidentRepository, COMPARISON_WARNING } from '../../services/comparisonIncidentRepository.mjs';
+import { COMPARISON_WARNING } from '../../services/comparisonIncidentRepository.mjs';
 import { createComparisonIncidentSession } from '../../services/comparisonIncidentSession.mjs';
 import { createComparisonRecoveryScope } from '../../services/comparisonRecoveryScope.mjs';
 import { registerLiveMultiScaleSchedule } from '../../services/liveMultiScaleScheduler.mjs';
@@ -246,6 +247,53 @@ describe('scheduled tasks', () => {
   });
 });
 
+describe('the two removed background checks', () => {
+  test('their entries close at the start after an update, a second start changes nothing, and other entries stay open', async () => {
+    const retired = [], others = [];
+    for (const task of ['inventory-representative-profile-refresh', 'inventory-multi-scale-context']) {
+      retired.push(await entry({ message: `Failed scheduled task: ${task}` }), await entry({ message: `Failed scheduled task: ${task}`, minutesAgo: 5000 }));
+    }
+    for (const [module, message] of [['InventoryRepresentativeProfile', 'Inventory refresh readiness check failed; heavy work remains deferred'],
+      ['RepresentativeValidation', 'Library comparison data failed validation'], ['LibraryComparisonContext', COMPARISON_WARNING],
+      ['LibraryComparisonContext', 'Library comparison incident persistence deferred']]) retired.push(await entry({ level: 'WARN', module, message }));
+    others.push(await entry(), await entry({ level: 'WARN', module: 'InventoryDescriptionRefresh', message: 'Inventory refresh readiness check failed; heavy work remains deferred' }));
+    const operator = await entry({ message: 'Failed scheduled task: inventory-multi-scale-context', resolved: true, notes: 'Checked by an operator' });
+
+    await closeRetiredTaskEntries({ closer });
+    expect((await open()).toSorted()).toEqual(ids(...others).toSorted());
+    expect(await read(operator)).toEqual(operator);
+    expect(await read(retired[0])).toMatchObject({ resolved: true, stack_trace: 'fixture stack',
+      resolution_notes: expect.stringMatching(/^Closed automatically\. This background check was removed from Classifarr/),
+      metadata: { failureCauseId: 'fixture', automaticRecovery: { kind: 'background_check_removed', proof: 'task_removed' } } });
+    const closed = await readAll();
+    await closeRetiredTaskEntries({ closer });
+    expect(await readAll()).toEqual(closed);
+  });
+});
+
+test('one entry replaces the hourly failures of a size limit, survives a restart, and closes when the size is back', async () => {
+  setDb({ query: (...args) => getPool().query(...args) });
+  const failed = taskFailureCode => entry({ message: 'Failed scheduled task: automatic-source-pair-evaluation', metadata: { taskFailureCode } });
+  const limited = [await failed('automatic_source_pair_evaluation_unavailable:evidence_budget'), await failed('automatic_source_pair_evaluation_unavailable:evidence_budget')];
+  const other = await failed('automatic_source_pair_evaluation_unavailable:deadline');
+  const started = () => { resetDedupeState(); return createSizeLimitNotice({ database: getPool(), closer, log: loggerFor('SizeLimit') }); };
+  const first = started();
+  await Promise.all([first.reached('policy_comparison'), first.reached('policy_comparison')]);
+  const notices = async () => (await readAll()).filter(row => row.module === 'SizeLimit');
+  const [written] = await notices();
+  expect(written).toMatchObject({ level: 'WARN', resolved: false, message: SIZE_LIMIT_PARTS.policy_comparison.message,
+    metadata: { limit: expect.stringContaining('10,000'), stillWorks: expect.any(String) } });
+  expect((await open()).toSorted()).toEqual(ids(other, written).toSorted());
+  expect(await read(limited[0])).toMatchObject({ resolved: true, metadata: { automaticRecovery: { kind: 'size_limit_reported' } } });
+
+  const second = started();
+  await second.reached('policy_comparison');
+  expect(await notices()).toEqual([written]);
+  await second.cleared('policy_comparison');
+  expect(await open()).toEqual(ids(other));
+  expect(await read(written)).toMatchObject({ resolved: true, resolution_notes: expect.stringMatching(/does not apply any more/) });
+});
+
 describe('library comparison', () => {
   const identity = { provider: 'ollama', model: 'fixture', digest: 'a'.repeat(64), dimensions: 4 };
   const unavailable = { status: 'unavailable', failure: { stage: 'snapshot_read', code: 'cached_vectors_incomplete',
@@ -261,35 +309,6 @@ describe('library comparison', () => {
     const [[name, , handler]] = scheduler.schedule.mock.calls, tasks = scheduledTasks();
     return { run(report) { state.report = report; return tasks.run(name, handler); }, stop: () => scheduler.liveMultiScaleWorker.stop() };
   }
-
-  test.each(['ready', 'revalidated'])('%s closes every earlier retry warning, whoever wrote it', async status => {
-    setDb({ query: (...args) => getPool().query(...args) });
-    const first = comparison('first configuration');
-    try { await first.run(unavailable); } finally { first.stop(); }
-    const [owned] = await readAll();
-    expect(owned).toMatchObject({ message: COMPARISON_WARNING, resolved: false, metadata: { comparisonIncident: { version: 2 } } });
-    const comparisonWarning = { level: 'WARN', module: 'LibraryComparisonContext', message: COMPARISON_WARNING };
-    const unowned = await entry({ ...comparisonWarning, metadata: { status: 'deferred' } });
-    await entry({ ...comparisonWarning, metadata: { status: 'deferred' } }); await entry({ ...comparisonWarning, metadata: null });
-    const notice = await entry({ level: 'WARN', module: 'LibraryComparisonContext', message: 'Library comparison incident persistence deferred' });
-
-    const second = comparison('second configuration');
-    try {
-      for (const report of [{ status: 'deferred', reason: 'busy' }, { status: 'invalidated' }, { status: 'degraded' }, { status: 'not_due' }]) await second.run(report);
-      const before = await readAll();
-      expect(before.filter(row => row.resolved)).toEqual([]);
-      await second.run({ status });
-      expect(await open()).toEqual(ids(notice));
-      expect((await read(unowned)).metadata).toEqual({ status: 'deferred', automaticRecovery: { version: 1, kind: 'comparison_verified',
-        proof: status, failuresInPriorDay: expect.any(Number), observedAt: expect.any(String) } });
-    } finally { second.stop(); }
-
-    // The owner still resolves its exact entries afterwards. There is nothing left to change.
-    const closed = await read(owned), { episodeId, scopeId } = owned.metadata.comparisonIncident;
-    await expect(createComparisonIncidentRepository(createIntegrationDatabaseModuleMock())
-      .resolve({ episodeId, scopeId, errorIds: ids(owned), version: 2, status })).resolves.toEqual([]);
-    expect(await read(owned)).toEqual(closed);
-  });
 
   test('the owner of a warning still closes it first, with its own reference', async () => {
     const own = comparison('one configuration');

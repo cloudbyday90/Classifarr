@@ -38,7 +38,7 @@ beforeEach(async () => {
 });
 afterEach(() => { client?.release(true); client = null; });
 
-test('outlier-aware movie and TV references prioritize supported gaps while ordinary backfill repairs outliers', async () => {
+test('outlier-aware movie and TV references name the supported gaps, and the ordinary backfill repairs every gap', async () => {
   await client.query(`
     CREATE TEMP TABLE libraries (id int, media_type text, is_active boolean);
     CREATE TEMP TABLE media_server_items (id int, media_server_id int, external_id text,
@@ -94,7 +94,7 @@ test('outlier-aware movie and TV references prioritize supported gaps while ordi
     const priority = neighborhoodRecovery.prioritize({ corpus: partial.corpus, identity, configKey, present: new Set(partial.vectors.keys()) });
     expect(priority.summary).toMatchObject({ referencedLibraries: 2, unknownLibraries: 0, prioritizedDescriptions: 4 });
     expect(new Set(priority.priority)).toEqual(new Set(supported));
-    backfill = createInventoryDescriptionRefreshWorker({ repository, cache, neighborhoodRecovery,
+    backfill = createInventoryDescriptionRefreshWorker({ repository, cache,
       isolation: createInventoryDescriptionIsolationRepository(repository),
       withSessionAdvisoryLock: async (_key, callback) => { await callback(); return true; },
       createEmbedder: () => ({ provider: identity.provider, model: identity.model, inspect: async () => identity,
@@ -324,13 +324,12 @@ test('partial movie and TV profiles publish, backfill and withdraw expired cover
     expect(reduced.libraries.get(2).coverage.status).toBe('complete');
     const isolation = createInventoryDescriptionIsolationRepository(repository);
     await isolation.defer(identity, [movieRows[0].hash], { code: 'zero', attempts: 1, delayMs: 60000 });
-    const backfill = createInventoryDescriptionRefreshWorker({ repository, cache, isolation, neighborhoodRecovery,
+    const backfill = createInventoryDescriptionRefreshWorker({ repository, cache, isolation,
       now: () => time, withSessionAdvisoryLock: async (key, callback) => { await callback(); return true; },
       createEmbedder: () => ({ provider: identity.provider, model: identity.model, inspect: async () => identity,
         embedBatch: async batch => batch.map(() => [1, 0, 0]) }),
     });
-    expect(await backfill.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions: 1, remainingDescriptions: 1,
-      neighborhoodRecovery: { referencedLibraries: 2, unknownLibraries: 0, prioritizedDescriptions: 2 } });
+    expect(await backfill.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions: 1, remainingDescriptions: 1 });
     expect(await backfill.run()).toMatchObject({ status: 'waiting_for_retry', embeddedDescriptions: 0 });
     await client.query("UPDATE inventory_description_retry_journal SET next_retry_at=now()-interval '1 second'");
     expect(await backfill.run()).toMatchObject({ status: 'up_to_date', embeddedDescriptions: 1, remainingDescriptions: 0 });

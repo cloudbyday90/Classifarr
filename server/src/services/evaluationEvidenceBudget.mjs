@@ -1,6 +1,7 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 
 export const INVENTORY_PROFILE_FEATURE_BUDGET = 'inventory_profile_feature_budget';
+export const INVENTORY_PROFILE_SIZE_BUDGET = 'inventory_profile_budget';
 
 const exceededLimits = new WeakMap();
 

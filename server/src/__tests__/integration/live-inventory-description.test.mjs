@@ -89,7 +89,7 @@ test.each(['movie', 'tv'])('source %s studio survives arrival and retry into SQL
     embedding_model: 'test', ollama_host: 'localhost' };
   const embedder = { provider: 'ollama', model: identity.model, inspect: async () => identity, embedBatch: jest.fn() };
   const retriever = createLiveInventoryDescriptionRetriever({ repository: { ...repository, readConfig: async () => configuration },
-    createEmbedder: () => embedder, rememberQuery: jest.fn() });
+    createEmbedder: () => embedder });
   const contract = { valid: true, candidates: [10, 20].map(libraryId => ({ libraryId, mediaType })) };
   const read = metadata => retriever.retrieve({ contract, metadata: { ...metadata, media_type: mediaType, tmdb_id: 90 } });
   const payload = { overview: 'Query', genres: ['Shared genre'], studio: 'Producer One',
@@ -118,7 +118,7 @@ test.each(['movie', 'tv'])('canonical %s ratings reach fresh SQL-backed learned 
     embedding_model: 'test', ollama_host: 'localhost' };
   const embedder = { provider: 'ollama', model: identity.model, inspect: async () => identity, embedBatch: jest.fn() };
   const retriever = createLiveInventoryDescriptionRetriever({ repository: { ...repository, readConfig: async () => configuration },
-    createEmbedder: () => embedder, rememberQuery: jest.fn() });
+    createEmbedder: () => embedder });
   const contract = { valid: true, candidates: [10, 20].map(libraryId => ({ libraryId, mediaType })) };
   const read = aliases => retriever.retrieve({ contract,
     metadata: { media_type: mediaType, tmdb_id: 90, overview: 'Query', genres: ['Shared genre'], ...aliases } });
@@ -162,7 +162,7 @@ test('SQL-scoped TV evidence equals global-corpus evidence and retains exclusion
   expect(scoped.some(row => row.library_id === 60)).toBe(true);
   expect(scoped.some(row => row.library_id === 40 && row.tmdb_id === 3)).toBe(false);
   const corpus = prepareInventoryDescriptionCorpus(all, { includeSourceItems: true });
-  const globalProfiles = buildLiveInventoryLearnedProfiles({ rows: all, corpus, request: input });
+  const globalProfiles = await buildLiveInventoryLearnedProfiles({ rows: all, corpus, request: input });
   const result = await repository.retrieve({ request: input, identity, vector: queryVector });
   expect(result[0].learnedProfile).toEqual(globalProfiles.get(40));
   expect(result[0].items.every(item => !['Shared across media 2', 'Shared across media 3', 'Shared across media 20'].includes(item.description))).toBe(true);
@@ -173,12 +173,15 @@ test('unrelated-media corpus overflow no longer blocks a bounded live movie requ
   await add(1, 10, 'Movie evidence');
   await add(2, 20, 'Other movie evidence', [0, 1, 0]);
   await client.query(`INSERT INTO media_server_items (tmdb_id,library_id,media_type,external_id,metadata)
-    SELECT id,40,'tv',id::text,jsonb_build_object('overview','TV synopsis ' || id) FROM generate_series(1,10001) id`);
+    SELECT id,40,'tv',id::text,jsonb_build_object('overview','TV synopsis ' || id) FROM generate_series(1,10002) id`);
   const global = (await client.query(buildInventoryDescriptionCorpusSql(), [SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS])).rows;
   expect(() => prepareInventoryDescriptionCorpus(global)).toThrow('document_limit_exceeded');
   expect((await retrieve()).map(candidate => candidate.eligible)).toEqual([1, 1]);
-  await expect(repository.readLearnedProfiles({ request: { ...request, key: 'tv:90', mediaType: 'tv', libraryIds: [40] } }))
-    .rejects.toThrow('document_limit_exceeded');
+  const tv = { ...request, key: 'tv:90', mediaType: 'tv', libraryIds: [40] };
+  expect((await repository.readLearnedProfiles({ request: tv })).get(40).trainingDescriptions).toBe(0);
+  await client.query(`UPDATE media_server_items SET genres='["Documentary"]'::jsonb WHERE library_id=40`);
+  // Every title except the requested one.
+  expect((await repository.readLearnedProfiles({ request: tv })).get(40).trainingDescriptions).toBe(10001);
 });
 
 test('current PostgreSQL description/metadata evidence restores a weak score and loses support after edits', async () => {

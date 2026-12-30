@@ -1,11 +1,11 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { createHash } from 'node:crypto';
-import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { createInventorySemanticSampler } from './inventorySemanticSampler.mjs';
 import { projectInventoryDescription } from './inventoryDescriptionProjection.mjs';
 import { inventorySourceDescriptionKey } from './inventorySourceDescriptionIdentity.mjs';
 import { inventoryCatalogScopeKey } from './inventoryCatalogScope.mjs';
 import { createEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
+import { finishAtOnce, finishInTurns } from '../utils/pausingWork.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, sourceConflictAuthorityExclusionForMediaServerItem } from './sourceConflictAuthorityGuard.mjs';
 
 /** Similar-title data is kept for up to this many different descriptions, of films and series together. */
@@ -170,23 +170,13 @@ function* prepareCorpus(rows, { includeSourceItems, maximumRows, maximumDescript
 }
 
 export function prepareInventoryDescriptionCorpus(rows, { includeSourceItems = false } = {}) {
-  const preparation = prepareCorpus(rows, { includeSourceItems, maximumRows: 50000, maximumDescriptions: 10000 });
-  let step = preparation.next();
-  while (!step.done) step = preparation.next();
-  return step.value;
+  return finishAtOnce(prepareCorpus(rows, { includeSourceItems, maximumRows: 50000, maximumDescriptions: 10000 }));
 }
 
 /** The same for the whole supported size. Other work gets its turn in between, because this many take about a second. */
 export async function prepareWholeInventoryDescriptionCorpus(rows, { includeSourceItems = false, signal = null } = {}) {
-  const preparation = prepareCorpus(rows, { includeSourceItems,
-    maximumRows: MAXIMUM_INVENTORY_DESCRIPTION_ROWS, maximumDescriptions: MAXIMUM_INVENTORY_DESCRIPTIONS });
-  let step = preparation.next();
-  while (!step.done) {
-    await yieldTurn();
-    signal?.throwIfAborted();
-    step = preparation.next();
-  }
-  return step.value;
+  return finishInTurns(prepareCorpus(rows, { includeSourceItems,
+    maximumRows: MAXIMUM_INVENTORY_DESCRIPTION_ROWS, maximumDescriptions: MAXIMUM_INVENTORY_DESCRIPTIONS }), signal);
 }
 
 export function createInventoryDescriptionSnapshot({ withTransaction }) {

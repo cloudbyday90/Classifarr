@@ -58,21 +58,21 @@ test('SQL source opt-in retains active movie/TV and source conflict guards witho
   expect(buildInventoryDescriptionCorpusSql()).not.toContain('msi.tmdb_id IS NULL');
 });
 
-test.each(['movie', 'tv'])('source-only %s metadata trains arbitrary libraries without copied-description votes', mediaType => {
+test.each(['movie', 'tv'])('source-only %s metadata trains arbitrary libraries without copied-description votes', async mediaType => {
   const rows = Array.from({ length: 60 }, (_, index) => row({ media_type: mediaType,
     external_id: String(index), library_id: index < 30 ? 1 : 2,
     overview: `Source description ${index}`, genres: [index < 30 ? 'pattern a' : 'pattern b'] }));
   const input = { ...request, key: `${mediaType}:99`, mediaType };
   const build = values => buildLiveInventoryLearnedProfiles({ rows: values, corpus: prepare(values), request: input });
-  const result = build(rows);
+  const result = await build(rows);
   expect(result.get(1).trainingDescriptions).toBe(60);
   expect(result.get(1).relativeFit).toBeGreaterThan(0);
   expect(result.get(2).relativeFit).toBeLessThan(0);
-  expect(build([...rows, { ...rows[0], external_id: 'copy' }]).get(1).relativeFit).toBe(result.get(1).relativeFit);
-  expect(build([...rows].reverse())).toEqual(result);
+  expect((await build([...rows, { ...rows[0], external_id: 'copy' }])).get(1).relativeFit).toBe(result.get(1).relativeFit);
+  expect(await build([...rows].reverse())).toEqual(result);
 });
 
-test('query aliases exclude direct possible self evidence and every synopsis copy, never unrelated media', () => {
+test('query aliases exclude direct possible self evidence and every synopsis copy, never unrelated media', async () => {
   const rows = [row({ tmdb_id: 99, imdb_id: 'tt123', tvdb_id: 50, overview: 'Stored query' }),
     row({ external_id: 'alias', imdb_id: 'tt123', overview: 'Old query' }),
     row({ external_id: 'other-alias', tvdb_id: 50, overview: 'TVDB query' }),
@@ -80,7 +80,7 @@ test('query aliases exclude direct possible self evidence and every synopsis cop
     row({ external_id: 'tv', media_type: 'tv', imdb_id: 'tt123', overview: 'Other media' })];
   const held = inventoryDescriptionQueryExcludedHashes(rows, request);
   expect(held).toEqual(new Set(['Query', 'Stored query', 'Old query', 'TVDB query'].map(hash)));
-  const profiles = buildLiveInventoryLearnedProfiles({ rows, corpus: prepare(rows), request });
+  const profiles = await buildLiveInventoryLearnedProfiles({ rows, corpus: prepare(rows), request });
   expect(profiles.get(1).trainingDescriptions).toBe(1);
   const aliasRequest = { ...request, identityAliases: inventoryDescriptionQueryAliases({ imdb_id: ' TT123 ', tvdb_id: '50' }) };
   expect(inventoryDescriptionQueryExcludedHashes(rows.slice(1), aliasRequest))

@@ -25,7 +25,6 @@ function eligibleConfig(state) {
 export function createInventoryDescriptionRefreshWorker({
   repository, cache, createEmbedder, withSessionAdvisoryLock, getRevision = () => 0, now = Date.now,
   recovery = createInventoryDescriptionRecovery({ now }),
-  neighborhoodRecovery = null,
   recordVerifiedRepresentation = async () => {},
   isolation = createInventoryDescriptionIsolationRepository(repository), random = Math.random,
   reportProgress = reportInventoryDescriptionProgress,
@@ -36,15 +35,6 @@ export function createInventoryDescriptionRefreshWorker({
   let nextRunAt = 0;
   let completedRevision = -1;
   const result = (status, counts = {}) => ({ version: 'inventory_description_refresh.v1', mode: 'cache_only', status, ...counts });
-
-  async function readCorpus(signal) {
-    try { return await repository.readCorpus({ signal }); }
-    catch (error) {
-      // More descriptions than Classifarr supports. An earlier count would look like work that still goes on.
-      if (isEvidenceBudgetError(error)) reportProgress(null);
-      throw error;
-    }
-  }
 
   /** `counts` belongs to the caller, so that they are not lost when the run is cut off. */
   async function refresh({ signal, revision, counts, hasTime }) {
@@ -59,7 +49,7 @@ export function createInventoryDescriptionRefreshWorker({
       return result(state?.rag_enabled === true ? 'unsupported_provider' : 'disabled', { expiredRowsPruned });
     }
     if (state.busy !== false) return result('yielded', { expiredRowsPruned });
-    const corpus = await observe('corpus_read', () => readCorpus(signal));
+    const corpus = await observe('corpus_read', () => repository.readCorpus({ signal }));
     Object.assign(counts, { expiredRowsPruned, eligibleDescriptions: corpus.texts.size, cacheHits: 0,
       embeddedDescriptions: 0, remainingDescriptions: corpus.texts.size });
     const admit = async () => {
@@ -78,8 +68,7 @@ export function createInventoryDescriptionRefreshWorker({
     if (!await admit()) return result('yielded', counts);
     await observe('representation_checkpoint', () => recordVerifiedRepresentation(identity, configKey));
     const status = await observe('backfill', () => backfillInventoryDescriptions({ embedder, identity, cache, isolation, signal, admit,
-      hashes: [...corpus.texts.keys()], texts: corpus.texts, counts, recovery, random, neighborhoodRecovery, corpus, configKey,
-      hasTime, reportProgress }));
+      hashes: [...corpus.texts.keys()], texts: corpus.texts, counts, recovery, random, hasTime, reportProgress }));
     return result(status, counts);
   }
 
@@ -119,6 +108,12 @@ export function createInventoryDescriptionRefreshWorker({
         if (timeLimit.aborted && counts.embeddedDescriptions > 0) {
           readDescriptionRefreshObservation(error, { consume: true });
           return result('warming_cache', counts);
+        }
+        if (isEvidenceBudgetError(error)) {
+          // More descriptions than Classifarr supports. An earlier count would look like work that still goes on.
+          reportProgress(null);
+          readDescriptionRefreshObservation(error, { consume: true });
+          return result('failed', { reason: 'evidence_budget' });
         }
         return result('failed', recovery.failed(error));
       } finally {

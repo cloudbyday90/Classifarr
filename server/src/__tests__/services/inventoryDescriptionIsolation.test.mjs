@@ -20,22 +20,6 @@ test('unused fresh slots serve due retries; no due work produces an empty plan',
   expect(planDescriptionBackfill(['one'], new Map())).toEqual([['one']]);
 });
 
-test('neighborhood priorities share fresh capacity without bypassing isolated retries', () => {
-  const ordinary = Array.from({ length: 100 }, (_, index) => `ordinary-${index}`);
-  const preferred = Array.from({ length: 100 }, (_, index) => `preferred-${index}`);
-  const journal = new Map([['oldest', { due: true }], ['second', { due: true }], ['waiting', { due: false }]]);
-  const pending = [...ordinary, ...preferred, ...journal.keys()];
-  const plan = planDescriptionBackfill(pending, journal, ['waiting', 'absent', ...preferred, preferred[0], 'second']);
-  expect(plan[1]).toEqual(['oldest']); expect(plan[5]).toEqual(['second']);
-  expect(plan[0]).toEqual([...preferred.slice(0, 4), ...ordinary.slice(0, 4)]);
-  for (const batch of plan.filter(entries => entries.length > 1)) {
-    expect(batch.filter(hash => hash.startsWith('ordinary-'))).toHaveLength(4);
-    expect(batch.filter(hash => hash.startsWith('preferred-'))).toHaveLength(4);
-  }
-  expect(plan.flat().toSorted()).toEqual([...ordinary, ...preferred, 'oldest', 'second'].toSorted());
-  expect(planDescriptionBackfill(preferred, new Map(), preferred).flat()).toEqual(preferred);
-});
-
 test.each(['transport', 'timeout', 'json', 'encoding', 'body_limit', 'http_auth', 'http_missing', 'http_busy', 'model'])('%s never identifies a bad individual description', code => {
   const error = providerResponseError(code, 'embedding');
   expect(markDescriptionInputFailure(error)).toBe(error);

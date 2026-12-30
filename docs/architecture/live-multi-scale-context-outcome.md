@@ -1,5 +1,8 @@
 # Background comparison context outcome
 
+Updated 2026-12-29: the application no longer prepares or uses this context. Its modules stay only for the
+developer studies. See [library size limits](library-size-limits-design.md).
+
 ## Delivered behavior
 
 September 19, 2026. Implements the

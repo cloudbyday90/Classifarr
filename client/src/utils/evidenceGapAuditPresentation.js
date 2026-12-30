@@ -12,7 +12,7 @@ export const auditObservationLabels = Object.freeze({ missingSnapshotRows: 'Miss
 const messages = Object.freeze({ never_run: 'The evidence audit has not completed its first pass.', unavailable: 'The saved evidence audit is unavailable on this server.',
   invalid: 'The saved evidence audit could not be verified. Counts are withheld.', stale: 'The evidence audit is stale. Counts are withheld until a new pass completes.',
   busy: 'The evidence audit is waiting for foreground work to finish.', memory_pressure: 'The evidence audit is waiting for memory safeguards.',
-  memory_unknown: 'The evidence audit could not verify available memory.', evidence_budget: 'The evidence audit exceeded its inspection capacity. Counts are withheld.',
+  memory_unknown: 'The evidence audit could not verify available memory.', evidence_budget: 'Paused: there are more saved decisions than this audit can read at once. Counts are withheld. Classification is not affected.',
   invalid_evidence: 'The evidence audit found evidence it could not validate. Counts are withheld.',
   deadline: 'The evidence audit reached its time limit. It will retry automatically.',
   evaluation_unavailable: 'The evidence audit could not complete. It will retry automatically.' })

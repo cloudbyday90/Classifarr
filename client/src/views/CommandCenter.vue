@@ -155,13 +155,11 @@
             :loading="purposeHealthLoading"
             :error-message="purposeHealthError"
           />
-          <LibraryEvaluationSummary :evaluation="libraryEvaluation">
-            <SemanticEvaluationReadinessSummary
-              :readiness="semanticEvaluationReadiness"
-              :loading="semanticEvaluationReadinessLoading"
-              :error-message="semanticEvaluationReadinessError"
-            />
-          </LibraryEvaluationSummary>
+          <SemanticEvaluationReadinessSummary
+            :readiness="semanticEvaluationReadiness"
+            :loading="semanticEvaluationReadinessLoading"
+            :error-message="semanticEvaluationReadinessError"
+          />
         </details>
 
         <div class="primary-panels">
@@ -335,7 +333,6 @@ import ProcessingPanel from '@/components/command-center/ProcessingPanel.vue'
 import ProcessingDetailsSheet from '@/components/command-center/ProcessingDetailsSheet.vue'
 import QuickAddPanel from '@/components/command-center/QuickAddPanel.vue'
 import SemanticEvaluationReadinessSummary from '@/components/command-center/SemanticEvaluationReadinessSummary.vue'
-import LibraryEvaluationSummary from '@/components/command-center/LibraryEvaluationSummary.vue'
 import LibraryUnderstandingSummary from '@/components/command-center/LibraryUnderstandingSummary.vue'
 import { useCommandCenterData } from '@/composables/useCommandCenterData'
 import { useCommandCenterOperations } from '@/composables/useCommandCenterOperations'
@@ -380,7 +377,6 @@ const {
 
 const {
   activeLibraries,
-  libraryEvaluation,
   activeLibrariesSummary,
   activeProcessingTasks,
   aiOnline,

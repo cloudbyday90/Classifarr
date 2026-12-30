@@ -9,7 +9,6 @@ import { inspectDescriptionRepresentation, verifyDescriptionRepresentation } fro
 import { createLiveInventoryDescriptionRepository } from './liveInventoryDescriptionRepository.mjs';
 import { validateEmbedding } from '../utils/embeddingValidation.mjs';
 import { projectLiveInventoryQueryMetadata } from './liveInventoryLearnedProfile.mjs';
-import { rememberRepresentativeQuery } from './inventoryRepresentativeShadowRuntime.mjs';
 import { descriptionVectorMemory } from './libraryContentsVectorMemory.mjs';
 
 function buildRequest(contract, metadata, maxCandidates) {
@@ -31,23 +30,21 @@ function buildRequest(contract, metadata, maxCandidates) {
 export function createLiveInventoryDescriptionRetriever({
   repository = createLiveInventoryDescriptionRepository({ withTransaction: callback => db.withTransaction(callback) }),
   createEmbedder = createLocalStudyEmbeddingClient,
-  rememberQuery = rememberRepresentativeQuery,
   vectorMemory = descriptionVectorMemory,
   timeoutMs = 15_000,
   maxCandidates = 3,
 } = {}) {
   if (!Number.isInteger(maxCandidates) || maxCandidates < 2 || maxCandidates > 64) throw new RangeError('invalid_candidate_limit');
   return {
-    async retrieve({ contract, metadata, multiScaleContext = false, signal: parentSignal } = {}) {
+    async retrieve({ contract, metadata, signal: parentSignal } = {}) {
       let request;
       try { request = buildRequest(contract, metadata, maxCandidates); } catch { request = null; }
-      if (!request || typeof multiScaleContext !== 'boolean') return { statusId: 'not_applicable', candidates: [] };
+      if (!request) return { statusId: 'not_applicable', candidates: [] };
       const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(parentSignal ? [parentSignal] : [])]);
       try {
         signal.throwIfAborted();
         const config = await repository.readConfig();
         const resolved = resolveLocalStudyEmbeddingConfig(config);
-        if (multiScaleContext) request.contextConfigKey = JSON.stringify(resolved);
         const embedder = createEmbedder(config);
         const identity = await inspectDescriptionRepresentation(embedder, signal);
         let vector = await repository.readQueryVector(identity, request.hash);
@@ -64,10 +61,6 @@ export function createLiveInventoryDescriptionRetriever({
         signal.throwIfAborted();
         const complete = candidates.every(candidate => candidate.indexed === candidate.eligible);
         const any = candidates.some(candidate => candidate.items.length > 0);
-        if (complete && any) {
-          try { rememberQuery(metadata, { request, identity, vector, configKey: JSON.stringify(resolved) }); }
-          catch { /* Shadow capture cannot change the verified retrieval result. */ }
-        }
         return { statusId: any ? (complete ? 'available' : 'partial') : 'unavailable', candidates };
       } catch {
         // Provider/database errors can contain private text or endpoint details.

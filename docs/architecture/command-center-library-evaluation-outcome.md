@@ -1,5 +1,8 @@
 # Command Center library evaluation outcome
 
+Updated 2026-12-29: the card, its background comparison and `libraryEvaluation` in
+`GET /api/queue/live-stats` were removed. See [library size limits](library-size-limits-design.md).
+
 Updated 2026-12-24: the evidence and confirmation-hold counters were removed together
 with the automatic route they described. The card now shows only the background
 comparison of library profiles and the study readiness status, and

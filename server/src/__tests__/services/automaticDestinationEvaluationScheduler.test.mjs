@@ -8,7 +8,7 @@ import { runOperatorCorrectionPolicyEvaluation } from '../../scripts/runOperator
 test('registers one shared startup/periodic handler and stops replaced work', async () => {
   const previous = { stop: jest.fn() }, worker = { stop: jest.fn(), run: jest.fn(async () => ({ status: 'unchanged' })) };
   const scheduler = { automaticDestinationEvaluationWorker: previous, schedule: jest.fn(), scheduleInitial: jest.fn() };
-  registerAutomaticDestinationEvaluationSchedule(scheduler, { worker });
+  registerAutomaticDestinationEvaluationSchedule(scheduler, { worker, notice: { reached: jest.fn(async () => {}), cleared: jest.fn(async () => {}) } });
   expect(previous.stop).toHaveBeenCalledTimes(1);
   const handler = scheduler.schedule.mock.calls[0][2];
   expect(scheduler.schedule).toHaveBeenCalledWith(AUTOMATIC_DESTINATION_EVALUATION_TASK, '* * * * *', handler, null, { noOverlap: true });

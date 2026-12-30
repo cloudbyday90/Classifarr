@@ -1,9 +1,14 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { fuseInventoryCandidateRanks } from './inventoryCandidateRankFusion.mjs';
 import { meanInventoryProfileFields, scoreInventoryProfileFields } from './inventoryProfileScoring.mjs';
-import { createEvidenceBudgetError, INVENTORY_PROFILE_FEATURE_BUDGET } from './evaluationEvidenceBudget.mjs';
+import { createEvidenceBudgetError, INVENTORY_PROFILE_FEATURE_BUDGET, INVENTORY_PROFILE_SIZE_BUDGET } from './evaluationEvidenceBudget.mjs';
+import { finishAtOnce } from '../utils/pausingWork.mjs';
 
 export const INVENTORY_LEARNED_PROFILE_VERSION = 'contrastive_profile_v1';
+/** The supported size of everything that learns from the titles of one media type. */
+export const INVENTORY_PROFILE_TITLE_LIMIT = 50_000;
+export const INVENTORY_PROFILE_LIBRARY_LIMIT = 64;
+const TITLES_PER_TURN = 2000;
 const defaultFields = ['genres', 'studio', 'rating'];
 const empty = fields => Object.fromEntries(fields.map(field => [field, { total: 0, counts: new Map() }]));
 const terms = (metadata, field) => [...new Set(Array.isArray(metadata?.[field]) ? metadata[field] : metadata?.[field] ? [metadata[field]] : [])];
@@ -23,14 +28,23 @@ function observe(profile, metadata, weight, budget) {
 }
 
 /** Caller supplies normalized private metadata; all held-out copies are excluded before fitting. */
-export function learnInventoryProfiles(documents, metadata, libraries, heldHashes = new Set(),
+export function learnInventoryProfiles(...input) {
+  return finishAtOnce(learnInventoryProfileSteps(...input));
+}
+
+/** The same work with pauses, for libraries so large that a request must not wait for all of it at once. */
+export function* learnInventoryProfileSteps(documents, metadata, libraries, heldHashes = new Set(),
   { fields = defaultFields, version = INVENTORY_LEARNED_PROFILE_VERSION } = {}) {
-  if (documents.length > 50000 || libraries.length > 64) throw new Error('inventory_profile_budget');
+  if (documents.length > INVENTORY_PROFILE_TITLE_LIMIT || libraries.length > INVENTORY_PROFILE_LIBRARY_LIMIT) {
+    throw createEvidenceBudgetError(INVENTORY_PROFILE_SIZE_BUDGET);
+  }
+  let handled = 0;
   const profiles = new Map(libraries.map(library => [library.id, { mediaType: library.media_type, fields: empty(fields) }]));
   const background = new Map(['movie', 'tv'].map(type => [type, empty(fields)]));
   const budget = { entries: 0 };
   const groups = new Map();
   for (const doc of documents) {
+    if (++handled % TITLES_PER_TURN === 0) yield;
     if (heldHashes.has(doc.hash)) continue;
     const key = `${doc.type}:${doc.hash}`, value = metadata?.get(doc.key) ?? null;
     if (!groups.has(key)) groups.set(key, { type: doc.type, metadata: value, libraries: new Set() });
@@ -40,6 +54,7 @@ export function learnInventoryProfiles(documents, metadata, libraries, heldHashe
   }
   let trainingDescriptions = 0, sharedDescriptions = 0, missingOrConflictingMetadata = 0;
   for (const [, group] of [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    if (++handled % TITLES_PER_TURN === 0) yield;
     if (!group.libraries.size) continue;
     if (!group.metadata || fields.every(field => !terms(group.metadata, field).length)) { missingOrConflictingMetadata++; continue; }
     trainingDescriptions++;

@@ -9,31 +9,13 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 const identity = { provider: 'ollama', model: 'test:latest', digest: 'a'.repeat(64), dimensions: 2 };
 const request = { key: 'movie:90', mediaType: 'movie', libraryIds: [1, 2], hash: hash('Query') };
 const row = (id, library, overview, media = 'movie') => ({ tmdb_id: id, library_id: library, overview, media_type: media });
-function setup(rows = [], ranked = [], retrieveContext) {
+function setup(rows = [], ranked = []) {
   const query = jest.fn(async (sql, parameters) => ({ rows: sql === INVENTORY_DESCRIPTION_CORPUS_SQL ? rows.filter(row => row.media_type === parameters[1])
     : sql === LIVE_INVENTORY_DESCRIPTION_RANK_SQL ? ranked : sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? [{ last: 100, items: 100 }] : [] }));
-  const repository = createLiveInventoryDescriptionRepository({ withTransaction: async callback => callback({ query }), retrieveContext });
-  return { query, repository, retrieve: (signal, input = request) => repository.retrieve({ request: input, identity, vector: [1, 0], signal }) };
+  const notice = { reached: jest.fn(), cleared: jest.fn() };
+  const repository = createLiveInventoryDescriptionRepository({ withTransaction: async callback => callback({ query }), notice });
+  return { query, repository, notice, retrieve: (signal, input = request) => repository.retrieve({ request: input, identity, vector: [1, 0], signal }) };
 }
-
-test('only comparison requests append distinct bounded examples, preserving raw evidence on failure', async () => {
-  const raw = { library_id: 1, hash: hash('A'), similarity: 0.8, indexed: 1 };
-  const example = description => ({ description, similarity: 0.7, sharedAcrossCandidates: false });
-  const retrieveContext = jest.fn(async () => new Map([[1, [example('A'), example('B'), example('B'), example('C'), example('D'), example('E')]]]));
-  const { retrieve } = setup([row(1, 1, 'A')], [raw], retrieveContext);
-  const baseline = await retrieve(); expect(retrieveContext).not.toHaveBeenCalled();
-  const input = { ...request, contextConfigKey: 'config' };
-  const result = await retrieve(undefined, input);
-  expect(result[0].items).toEqual(baseline[0].items);
-  expect(result[0].contextExamples.map(item => item.description)).toEqual(['B', 'C', 'D']);
-  expect(result[1]).toEqual(baseline[1]);
-  retrieveContext.mockRejectedValueOnce(new Error('PRIVATE'));
-  expect(await retrieve(undefined, input)).toEqual(baseline);
-  for (const invalid of [{ get: 7 }, new Map([[1, null]]), new Map([[1, [null, example('A'), { ...example('bad'), similarity: NaN }]]])]) {
-    retrieveContext.mockResolvedValueOnce(invalid);
-    expect(await retrieve(undefined, input)).toEqual(baseline);
-  }
-});
 
 test('snapshot joins only current scoped distinct descriptions, holds out self, and returns rival snippets', async () => {
   const rows = [row(90, 1, 'Query'), row(90, 2, 'Query'), row(99, 2, 'Query'), row(1, 1, 'A'), row(2, 1, 'A'),
@@ -86,26 +68,35 @@ test('configuration and query cache reads use bounded transactions without writi
 
 test('learned profile budget failure preserves usable descriptions and does not expose partial profiles', async () => {
   const rows = Array.from({ length: 65 }, (_, i) => ({ ...row(i + 1, i + 1, `Example ${i}`), genres: ['test'] }));
-  const { retrieve } = setup(rows, [{ library_id: 1, hash: hash('Example 0'), similarity: 0.8, indexed: 1 }]);
-  const result = await retrieve(undefined, { ...request, queryMetadata: { genres: ['test'] } });
+  const { retrieve, repository, notice } = setup(rows, [{ library_id: 1, hash: hash('Example 0'), similarity: 0.8, indexed: 1 }]);
+  const input = { ...request, queryMetadata: { genres: ['test'] } }, result = await retrieve(undefined, input);
   expect(result[0].items).toHaveLength(1);
   expect(result.some(candidate => candidate.learnedProfile)).toBe(false);
+  await expect(repository.readLearnedProfiles({ request: input })).rejects.toThrow('inventory_profile_budget');
+  expect(notice.reached.mock.calls).toEqual(Array(2).fill(['learned_fit_movie', { titles: 65 }]));
+  expect(notice.cleared).not.toHaveBeenCalled();
 });
 
-test('above 10,000 descriptions the nearest ones are still compared, without the profiles and context made for fewer', async () => {
+test('above 10,000 descriptions the nearest ones are compared, and the fit is still learned from all of them', async () => {
   const rows = Array.from({ length: 10001 }, (_, i) => ({ ...row(i + 100, 1 + i % 2, `Example ${i}`), genres: [i % 2 ? 'comedy' : 'documentary'] }));
-  const ranked = [{ library_id: 1, hash: hash('Example 0'), similarity: 0.8, indexed: 5001 }];
-  const input = { ...request, queryMetadata: { genres: ['documentary'] }, contextConfigKey: 'config' };
-  const retrieveContext = jest.fn(async () => new Map());
-  const above = setup(rows, ranked, retrieveContext);
-  const [first] = await above.retrieve(undefined, input);
-  expect(first).toEqual({ libraryId: 1, eligible: 5001, indexed: 5001,
+  const { retrieve, repository, notice } = setup(rows, [{ library_id: 1, hash: hash('Example 0'), similarity: 0.8, indexed: 5001 }]);
+  const input = { ...request, queryMetadata: { genres: ['documentary'] } };
+  const [first, second] = await retrieve(undefined, input);
+  expect(first).toMatchObject({ libraryId: 1, eligible: 5001, indexed: 5001,
+    items: [{ description: 'Example 0', similarity: 0.8, sharedAcrossCandidates: false }],
+    learnedProfile: { statusId: 'available', trainingDescriptions: 10001 } });
+  expect(first.learnedProfile.relativeFit).toBeGreaterThan(0); expect(second.learnedProfile.relativeFit).toBeLessThan(0);
+  expect((await repository.readLearnedProfiles({ request: input })).get(1)).toEqual(first.learnedProfile);
+  expect(notice.cleared).toHaveBeenCalledWith('learned_fit_movie'); expect(notice.reached).not.toHaveBeenCalled();
+});
+
+test('above the supported size the evidence is the same without the fit, and the limit is reported', async () => {
+  const rows = Array.from({ length: 50001 }, (_, i) => ({ ...row(i + 100, 1 + i % 2, `Example ${i}`), genres: ['test'] }));
+  const { retrieve, notice } = setup(rows, [{ library_id: 1, hash: hash('Example 0'), similarity: 0.8, indexed: 25001 }]);
+  const [first] = await retrieve(undefined, { ...request, queryMetadata: { genres: ['test'] } });
+  expect(first).toEqual({ libraryId: 1, eligible: 25001, indexed: 25001,
     items: [{ description: 'Example 0', similarity: 0.8, sharedAcrossCandidates: false }] });
-  expect(retrieveContext).not.toHaveBeenCalled();
-  await expect(above.repository.readLearnedProfiles({ request: input })).rejects.toThrow('document_limit_exceeded');
-  const atLimit = setup(rows.slice(0, 10000), ranked, retrieveContext);
-  expect((await atLimit.retrieve(undefined, input))[0].learnedProfile).toMatchObject({ statusId: 'available' });
-  expect(retrieveContext).toHaveBeenCalledTimes(1);
+  expect(notice.reached.mock.calls).toEqual([['learned_fit_movie', { titles: 50001 }]]);
 });
 
 test('changed incoming synopsis holds out old and conflicting stored copies from retrieval too', async () => {
@@ -128,7 +119,7 @@ test('profile-only reads reuse fitting but refresh from a new read-only snapshot
   expect(first.get(1).relativeFit).toBeGreaterThan(0);
 });
 
-test('single SQL snapshot closes before learned profiles and optional context', async () => {
+test('single SQL snapshot closes before the learned profiles', async () => {
   let open = false, commits = 0;
   const rows = [1, 2].flatMap(library => Array.from({ length: 80 }, (_, i) => ({
     ...row(library * 100 + i, library, `Sample ${library}:${i}`), genres: ['test'],
@@ -140,38 +131,12 @@ test('single SQL snapshot closes before learned profiles and optional context', 
     if (sql === INVENTORY_DESCRIPTION_CORPUS_SQL) return { rows };
     return { rows: sql === INVENTORY_DESCRIPTION_PAGE_END_SQL ? [{ last: 200, items: 160 }] : [] };
   });
-  const retrieveContext = jest.fn(async () => { expect(open).toBe(false); return null; });
   const repository = createLiveInventoryDescriptionRepository({
     withTransaction: async callback => { open = true; try { return await callback({ query }); } finally { open = false; commits++; } },
-    profileCache: modelCache, retrieveContext,
+    profileCache: modelCache, notice: { reached: jest.fn(), cleared: jest.fn() },
   });
   const input = { ...request, queryMetadata: { genres: ['test'] } };
   await repository.retrieve({ request: input, identity, vector: [1, 0] });
   expect(commits).toBe(1); expect(modelCache.get).toHaveBeenCalledTimes(1);
-  await repository.retrieve({ request: { ...input, contextConfigKey: 'config' }, identity, vector: [1, 0] });
-  expect(commits).toBe(2); expect(retrieveContext).toHaveBeenCalledTimes(1);
-  await repository.readLearnedProfiles({ request: input }); expect(commits).toBe(3);
-});
-
-test('failed commit cannot start optional post-snapshot context', async () => {
-  const retrieveContext = jest.fn(), repository = createLiveInventoryDescriptionRepository({
-    withTransaction: async callback => { await callback({ query: async () => ({ rows: [{ last: null, items: 0 }] }) }); throw new Error('commit failed'); }, retrieveContext,
-  });
-  await expect(repository.retrieve({ request: { ...request, contextConfigKey: 'config' }, identity, vector: [1, 0] })).rejects.toThrow('commit failed');
-  expect(retrieveContext).not.toHaveBeenCalled();
-});
-
-test('optional multi-scale context retains its existing population and cannot bypass stored alias holdouts', async () => {
-  const source = { ...row(null, 1, 'Source'), media_server_id: 1, external_id: 'source-only' };
-  const retrieveContext = jest.fn(async () => null);
-  const { retrieve } = setup([source, row(1, 1, 'Known')], [], retrieveContext);
-  await retrieve(undefined, { ...request, contextConfigKey: 'config' });
-  const captured = retrieveContext.mock.calls[0][0];
-  expect(captured.rows).toHaveLength(1);
-  expect(captured.corpus.documents.map(doc => doc.key)).toEqual(['movie:1']);
-  retrieveContext.mockClear();
-  const aliasSource = { ...source, imdb_id: 'tt90' };
-  const alias = setup([aliasSource, row(1, 1, 'Known')], [], retrieveContext);
-  await alias.retrieve(undefined, { ...request, contextConfigKey: 'config', identityAliases: { imdbId: 'tt90' } });
-  expect(retrieveContext).not.toHaveBeenCalled();
+  await repository.readLearnedProfiles({ request: input }); expect(commits).toBe(2);
 });

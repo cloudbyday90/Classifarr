@@ -53,7 +53,7 @@ export const evaluationPolicyStatus = Object.freeze({
   disabled: 'The last attempt found RAG disabled. Check RAG settings.',
   unsupported_provider: 'The last attempt found an unsupported description provider. Check description-provider settings.',
   representation_unavailable: 'The last attempt could not find ready current-model description vectors. Check library evidence coverage.',
-  evidence_budget: 'The last attempt exceeded this evaluation’s evidence capacity. Review evaluation diagnostics; do not reset imports.',
+  evidence_budget: 'Paused: there is more data than this comparison can read at once, for example more than 10,000 title descriptions. Classification is not affected.',
   deadline: 'The last attempt reached its time limit. Review competing work if retries do not recover.',
   evaluation_unavailable: 'Policy evaluation could not complete. Review evaluation diagnostics if automatic retries do not recover.',
 })

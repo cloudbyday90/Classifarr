@@ -226,7 +226,6 @@ describe('SchedulerService', () => {
 
             scheduler.init();
             const stopDescriptionRefresh = jest.spyOn(scheduler.inventoryDescriptionRefreshWorker, 'stop');
-            const stopRepresentativeRefresh = jest.spyOn(scheduler.inventoryRepresentativeProfileWorker, 'stop');
             const stopAutomaticEvaluation = jest.spyOn(scheduler.automaticDestinationEvaluationWorker, 'stop');
             const stopSourcePairEvaluation = jest.spyOn(scheduler.automaticSourcePairWorker, 'stop');
             const stopReadinessBackfill = jest.spyOn(scheduler.ollamaReadinessBackfillWorker, 'stop');
@@ -248,13 +247,13 @@ describe('SchedulerService', () => {
                 'library-sync',
                 'retry-queue',
                 'inventory-description-refresh',
-                'inventory-representative-profile-refresh',
             ]));
+            expect([...scheduler.tasks.keys()]).not.toContain('inventory-representative-profile-refresh');
+            expect([...scheduler.tasks.keys()]).not.toContain('inventory-multi-scale-context');
 
             scheduler.resetState();
 
             expect(stopDescriptionRefresh).toHaveBeenCalledTimes(1);
-            expect(stopRepresentativeRefresh).toHaveBeenCalledTimes(1);
             expect(stopAutomaticEvaluation).toHaveBeenCalledTimes(1);
             expect(stopSourcePairEvaluation).toHaveBeenCalledTimes(1);
             expect(stopReadinessBackfill).toHaveBeenCalledTimes(1);

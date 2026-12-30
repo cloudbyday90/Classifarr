@@ -1,6 +1,6 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { createHash } from 'node:crypto';
-import { inventoryCatalogScopeKey, inventoryCatalogScopeMatches, isWholeWorkInventoryDescription } from '../services/inventoryCatalogScope.mjs';
+import { inventoryCatalogScopeKey, inventoryCatalogScopeMatches } from '../services/inventoryCatalogScope.mjs';
 import { prepareInventoryDescriptionCorpus } from '../services/inventoryDescriptionCorpus.mjs';
 import { inventoryDescriptionQueryExcludedHashes } from '../services/inventoryDescriptionQueryExclusions.mjs';
 
@@ -11,8 +11,6 @@ test('season identity remains distinct from a whole work and from other seasons'
   const rows = [season(), season(10, 2), { media_type: 'tv', tmdb_id: 10, library_id: 1, overview: 'Parent description' }];
   expect(prepareInventoryDescriptionCorpus(rows, { includeSourceItems: true }).documents.map(doc => doc.key))
     .toEqual(['tv:10:season:1', 'tv:10:season:2', 'tv:10']);
-  expect(isWholeWorkInventoryDescription(rows[0])).toBe(false);
-  expect(isWholeWorkInventoryDescription(rows[2])).toBe(true);
   expect(() => prepareInventoryDescriptionCorpus([rows[0]])).toThrow('whole_work_required');
 });
 test.each([

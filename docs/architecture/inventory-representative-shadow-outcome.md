@@ -1,5 +1,8 @@
 # Automatic cached-profile comparison: outcome
 
+Updated 2026-12-29: the application no longer runs this comparison. See
+[library size limits](library-size-limits-design.md).
+
 Date: 2026-09-13. Unreleased; no version bump, release or tag.
 
 ## What changed

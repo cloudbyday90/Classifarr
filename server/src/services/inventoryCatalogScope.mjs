@@ -20,8 +20,3 @@ export function inventoryCatalogScopeMatches(row, key) {
   return scoped ? scoped === key || `tv:${row.catalog_scope.tmdbSeriesId}` === key
     : `${row?.media_type}:${row?.tmdb_id}` === key;
 }
-
-/** Whole-work-only models may not silently reinterpret a season as its parent. */
-export function isWholeWorkInventoryDescription(row) {
-  return row?.catalog_scope == null && ['movie', 'tv'].includes(row?.media_type) && id(row?.tmdb_id);
-}

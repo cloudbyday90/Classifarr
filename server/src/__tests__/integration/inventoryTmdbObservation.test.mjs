@@ -123,8 +123,7 @@ test('real corpus readiness prioritizes only due gaps and heals through existing
     const references = new Map([[libraryId, { groups: [before.corpus.documents.filter(doc => doc.id !== 7).map(doc => doc.hash)] }]]);
     const plan = buildInventoryGroupReadiness(before, references);
     expect(plan.summary.groupsWithObservationGaps).toBe(1);
-    refill.prioritizeCandidates = rows => orderInventoryReadinessRefill(rows, plan.targets);
-    const candidates = await pending();
+    const candidates = orderInventoryReadinessRefill(await pending(), plan.targets);
     expect(candidates.map(row => row.tmdb_id)).toEqual([8, 7, 9, 10]);
     provider.getMovieDetails.mockImplementation(async id => ({ ...response('movie'), id }));
     for (const candidate of candidates) await run(candidate);

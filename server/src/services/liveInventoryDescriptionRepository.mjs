@@ -1,20 +1,18 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { readLiveInventoryDescriptionCorpus } from './liveInventoryDescriptionCorpus.mjs';
-import { prepareInventoryDescriptionCorpus } from './inventoryDescriptionCorpus.mjs';
-import { createEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
+import { isEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
 import { buildLiveInventoryLearnedProfiles } from './liveInventoryLearnedProfile.mjs';
 import { inventoryDescriptionQueryExcludedHashes } from './inventoryDescriptionQueryExclusions.mjs';
 import { INVENTORY_DESCRIPTION_REFRESH_STATE_SQL } from './inventoryDescriptionRefreshRepository.mjs';
 import { validateDescriptionRepresentation, createInventoryDescriptionVectorCache } from './inventoryDescriptionVectorCache.mjs';
 import { validateEmbedding } from '../utils/embeddingValidation.mjs';
 import { createLiveInventoryModelCache } from './liveInventoryModelCache.mjs';
-import { retrieveLiveMultiScaleExamples } from './liveMultiScaleRuntime.mjs';
-import { isWholeWorkInventoryDescription } from './inventoryCatalogScope.mjs';
+import { sizeLimitNotice } from './sizeLimitNotice.mjs';
 
 export { LIVE_INVENTORY_DESCRIPTION_CORPUS_SQL } from './liveInventoryDescriptionCorpus.mjs';
 
-/** The learned profiles and the added context keep this limit: whoever reads them discards anything learned from more. */
-const MAXIMUM_PROFILE_DESCRIPTIONS = 10_000;
+/** For all readers together. At the supported size a model weighs about 8 MB, and movies and TV shows have one each. */
+const learnedModels = createLiveInventoryModelCache({ maxWeight: 32 * 1024 * 1024 });
 
 export const LIVE_INVENTORY_DESCRIPTION_RANK_SQL = `
   WITH membership AS (
@@ -34,10 +32,7 @@ export const LIVE_INVENTORY_DESCRIPTION_RANK_SQL = `
     WHERE position <= 3 ORDER BY library_id, position
 `;
 
-export function createLiveInventoryDescriptionRepository({ withTransaction,
-  profileCache = createLiveInventoryModelCache({ maxWeight: 4 * 1024 * 1024 }),
-  retrieveContext = retrieveLiveMultiScaleExamples,
-}) {
+export function createLiveInventoryDescriptionRepository({ withTransaction, profileCache = learnedModels, notice = sizeLimitNotice }) {
   const snapshot = callback => withTransaction(async client => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await client.query("SET LOCAL statement_timeout = '5s'");
@@ -47,6 +42,17 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
   });
   const query = (sql, parameters) => snapshot(client => client.query(sql, parameters));
   const cache = createInventoryDescriptionVectorCache({ query });
+  async function learnProfiles({ rows, corpus }, request, signal) {
+    const part = `learned_fit_${request.mediaType}`;
+    try {
+      const profiles = await buildLiveInventoryLearnedProfiles({ rows, corpus, request, modelCache: profileCache, signal });
+      notice.cleared(part);
+      return profiles;
+    } catch (error) {
+      if (isEvidenceBudgetError(error)) notice.reached(part, { titles: corpus.documents.length });
+      throw error;
+    }
+  }
   return {
     async readConfig() {
       const { rows } = await query(INVENTORY_DESCRIPTION_REFRESH_STATE_SQL);
@@ -58,12 +64,7 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
     async readLearnedProfiles({ request, signal }) {
       const source = await snapshot(client => readLiveInventoryDescriptionCorpus(client, request, signal));
       signal?.throwIfAborted();
-      if (source.corpus.texts.size > MAXIMUM_PROFILE_DESCRIPTIONS) {
-        throw createEvidenceBudgetError('inventory_description_document_limit_exceeded');
-      }
-      const profiles = buildLiveInventoryLearnedProfiles({ ...source, request, modelCache: profileCache });
-      signal?.throwIfAborted();
-      return profiles;
+      return learnProfiles(source, request, signal);
     },
     async retrieve({ request, identity, vector, signal }) {
       const representation = validateDescriptionRepresentation(identity);
@@ -81,27 +82,16 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
         const ranked = scope.length ? (await client.query(LIVE_INVENTORY_DESCRIPTION_RANK_SQL,
           [...representation, JSON.stringify(scope), encodedVector])).rows : [];
         signal?.throwIfAborted();
-        return { rows, corpus, memberships, ranked, held };
+        return { rows, corpus, memberships, ranked };
       });
-      // Snapshot ownership ended. CPU fitting and optional context cannot hold this transaction idle.
+      // Snapshot ownership ended. CPU fitting cannot hold this transaction idle.
       signal?.throwIfAborted();
-      const { rows, corpus, memberships, ranked, held } = captured;
+      const { rows, corpus, memberships, ranked } = captured;
       let learnedProfiles = new Map();
-      const profilesFit = corpus.texts.size <= MAXIMUM_PROFILE_DESCRIPTIONS;
       try {
-        if (request.queryMetadata && profilesFit) learnedProfiles = buildLiveInventoryLearnedProfiles({ rows, corpus, request, modelCache: profileCache });
+        if (request.queryMetadata) learnedProfiles = await learnProfiles({ rows, corpus }, request, signal);
       } catch {
         // A bounded profile failure must not discard otherwise usable description evidence.
-      }
-      let context = null;
-      if (request.contextConfigKey && held.size === 1 && profilesFit) {
-        try {
-          // The optional multi-scale model still fits the established TMDB population.
-          const contextRows = rows.filter(isWholeWorkInventoryDescription);
-          context = await retrieveContext({ request, identity, vector, rows: contextRows,
-            corpus: contextRows.length === rows.length ? corpus : prepareInventoryDescriptionCorpus(contextRows), signal });
-        }
-        catch { /* Optional context never discards the ordinary self-excluding evidence. */ }
       }
       signal?.throwIfAborted();
       return request.libraryIds.map(libraryId => {
@@ -113,15 +103,7 @@ export function createLiveInventoryDescriptionRepository({ withTransaction,
           return { description: corpus.texts.get(row.hash), similarity: Math.max(-1, Math.min(1, row.similarity)),
             sharedAcrossCandidates: [...memberships.values()].filter(hashes => hashes.has(row.hash)).length > 1 };
         });
-        const extra = context instanceof Map ? context.get(libraryId) : null;
-        const seen = new Set(items.map(item => item.description));
-        const contextExamples = (Array.isArray(extra) ? extra.slice(0, 9) : []).filter(item => {
-          if (typeof item?.description !== 'string' || !Number.isFinite(item.similarity) ||
-              item.similarity < -1 || item.similarity > 1 || item.sharedAcrossCandidates !== false || seen.has(item.description)) return false;
-          seen.add(item.description); return true;
-        }).slice(0, 3);
         return { libraryId, eligible: memberships.get(libraryId).size, indexed: matches[0]?.indexed ?? 0, items,
-          ...(contextExamples.length ? { contextExamples } : {}),
           ...(learnedProfiles.has(libraryId) ? { learnedProfile: learnedProfiles.get(libraryId) } : {}) };
       });
     },

@@ -7,7 +7,7 @@ import { runOperatorCorrectionPolicyEvaluation } from '../../scripts/runOperator
 test('registers shared startup/periodic work and replaces stopped workers; deferrals are not errors', async () => {
   const previous = { stop: jest.fn() }, worker = { run: jest.fn(async () => ({ status: 'deferred', reason: 'busy' })) };
   const scheduler = { automaticSourcePairWorker: previous, schedule: jest.fn(), scheduleInitial: jest.fn() };
-  registerAutomaticSourcePairSchedule(scheduler, { worker });
+  registerAutomaticSourcePairSchedule(scheduler, { worker, notice: { reached: jest.fn(async () => {}), cleared: jest.fn(async () => {}) } });
   expect(previous.stop).toHaveBeenCalledTimes(1);
   const handler = scheduler.schedule.mock.calls[0][2];
   expect(scheduler.schedule).toHaveBeenCalledWith(AUTOMATIC_SOURCE_PAIR_TASK, '* * * * *', handler, null, { noOverlap: true });
@@ -15,8 +15,8 @@ test('registers shared startup/periodic work and replaces stopped workers; defer
   expect(await handler()).toMatchObject({ status: 'deferred' });
   worker.run.mockResolvedValue({ status: 'failed', reason: 'PRIVATE' });
   await expect(handler()).rejects.toThrow('automatic_source_pair_evaluation_unavailable:evaluation_unavailable');
-  worker.run.mockResolvedValue({ status: 'failed', reason: 'evidence_budget' });
-  await expect(handler()).rejects.toThrow('automatic_source_pair_evaluation_unavailable:evidence_budget');
+  worker.run.mockResolvedValue({ status: 'failed', reason: 'deadline' });
+  await expect(handler()).rejects.toThrow('automatic_source_pair_evaluation_unavailable:deadline');
 });
 
 test.each([undefined, { status: 'complete', report: { secret: 'PRIVATE' } }, { status: 'stale', report: null }])(

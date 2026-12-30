@@ -62,17 +62,6 @@ const policyScoringContextBuilder = { buildSignalContext };
 const classificationRoutingService = { ensureDecisionQuestion };
 const { execute, ClassificationPolicyPathService } = await import('../services/classificationPolicyPathService.mjs');
 
-it('observes the proposed destination without changing the score or the need for review', () => {
-  const proposal = Object.freeze({ confidence: 45, needs_clarification: true, library: Object.freeze({ id: 2 }) });
-  const observe = jest.fn(() => { throw new Error('optional observer unavailable'); });
-  const owner = new ClassificationPolicyPathService({
-    finalizePolicyCandidateAdjudication: jest.fn(() => proposal), observeRepresentativeDecision: observe,
-  });
-  const contract = { valid: true }, metadata = { tmdb_id: 1 };
-  expect(owner.finalizeCandidateOutcome({ metadata, contract })).toBe(proposal);
-  expect(observe).toHaveBeenCalledWith({ metadata, contract, result: proposal });
-});
-
 const libraries = [
   { id: 1, name: 'Movies' },
   { id: 2, name: 'Shows' },

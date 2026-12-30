@@ -134,12 +134,15 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - **Similar titles in larger collections** — With a local embedding model, the AI now also gets similar titles
   from your libraries when they hold more than 10,000 different descriptions of movies or of TV titles. The new
   limit is 100,000.
+- **What a library has in common counts in larger collections** — Scoring also uses which genres, studios, companies
+  and age ratings are typical of each library. This stopped without a word above 10,000 movies or 10,000 TV shows.
+  It now works up to 50,000 of each, in up to 64 libraries.
 - **Discord says "Automatically routed" only for titles that were placed** — High confidence alone now asks
   you to confirm. "Looks right" also works for titles that were already sent to Radarr or Sonarr, and does
   not send them again.
 - **Recovered problems close in the logs** — An entry in Settings → Logs now closes by itself when a later run
-  proves that its problem is over. This covers the background tasks that analyse your libraries, library
-  comparison, items skipped by a library sync, and scheduled Ollama checks. A note in the entry says why it
+  proves that its problem is over. This covers the background tasks that analyse your libraries, items skipped
+  by a library sync, and scheduled Ollama checks. A note in the entry says why it
   closed, and its details stay. All other entries stay open until you resolve them.
   - Entries that were open before the update close after the next successful run.
   - Of the repeated warnings about items that a library sync skipped, only the newest stays open for each library.
@@ -176,8 +179,12 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   `GET /api/libraries/:id/rules/debug-insert`, `POST /api/libraries/:id/rules/auto-generate` and
   `POST /api/libraries/auto-generate-all`. The automatic rule learning, which was already switched off, is gone too.
 - **Two automatic routes that needed a local Ollama model** — They were unfinished and could never save
-  a result. Close calls come to you as a question. The Library learning card shows only the background
-  comparison.
+  a result. Close calls come to you as a question.
+- **The Library learning card and its background check** — The check compared two ways to match a title and never
+  changed where a title goes. It could not handle more than about 7,800 titles with common embedding models, and
+  then failed again and again. The three additional examples that a local AI got from similar data are gone as
+  well, because they showed no benefit. The AI still gets the most similar titles of each library. Open log entries
+  of these checks close by themselves at the first start.
 - **Unused code and one server dependency** — Screens, maintenance scripts and internal policy records that
   nothing in the app used are gone, along with the Socket.IO package. This changes nothing that you can open
   or call, and no stored data is removed.
@@ -201,6 +208,9 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   - For Unraid, the guide explains [how to start again after an error](unraid/README.md#start-again-after-an-error).
 - A library sync no longer replaces categories that were found with TMDB data.
 - If a category check fails, Classifarr keeps the earlier result and shows the failure.
+- **A size limit no longer fills the logs** — A background check that finds more data than it can read used to fail
+  again every hour. Settings → Logs now has one entry that says what the limit is, what is paused and what still
+  works. The check looks again once a day, and the entry closes by itself when the size is back under the limit.
 - Titles that are already in a library are recorded in History as **Already in a Library** instead of
   **Threshold Not Met**.
 - A request whose confidence is below 70, although the policy of a library accepts it, no longer fails and

@@ -13,7 +13,6 @@ import { sendData, sendError } from '../utils/responseHelpers.mjs';
 import { ValidationError, NotFoundError, ConflictError } from '../utils/appError.mjs';
 import { requireValidPositiveInt, requireValidLimit } from './routeHelpers.mjs';
 import { registerQueueDecisionWitnessRoute } from './queueRouteDecisionWitness.mjs';
-import { readLibraryEvaluationSummary } from '../services/libraryEvaluationSummary.mjs';
 import { requireQueueTaskId } from '../services/queueTaskId.mjs';
 
 const VALID_RETRY_ENRICHMENT_TYPES = new Set(['tavily', 'web_search', 'omdb']);
@@ -74,7 +73,6 @@ export function createQueueRouter({
   authenticateTokenOrApiKey,
   requireReadWrite,
   decisionWitnessReadService = null,
-  readRepresentativeShadow = null,
 }) {
   const router = express.Router();
 
@@ -98,16 +96,10 @@ export function createQueueRouter({
     return sendData(res, stats);
   }));
 
-  router.get('/live-stats', asyncHandler(async (req, res) => {
+  router.get('/live-stats', asyncHandler(async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     res.vary('Authorization');
-    const stats = await queueService.getLiveStats();
-    const { libraryEvaluation: _discarded, ...publicStats } = stats;
-    if (req.user?.role === 'admin') {
-      // The projection allowlists aggregate counts; no titles or library names leave the server here.
-      publicStats.libraryEvaluation = readLibraryEvaluationSummary(readRepresentativeShadow);
-    }
-    return sendData(res, publicStats);
+    return sendData(res, await queueService.getLiveStats());
   }));
 
   router.get('/pending', asyncHandler(async (req, res) => {

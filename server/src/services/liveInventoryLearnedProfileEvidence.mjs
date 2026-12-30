@@ -1,5 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { INVENTORY_LEARNED_PROFILE_VERSION } from './inventoryLearnedProfiles.mjs';
+import { INVENTORY_LEARNED_PROFILE_VERSION, INVENTORY_PROFILE_TITLE_LIMIT } from './inventoryLearnedProfiles.mjs';
 
 /** Numeric aggregates only, even for local providers; never expose learned terms or fingerprints. */
 export function projectLiveInventoryLearnedProfile(evidence) {
@@ -7,7 +7,7 @@ export function projectLiveInventoryLearnedProfile(evidence) {
       !['available', 'neutral'].includes(evidence.statusId) ||
       !Number.isFinite(evidence.relativeFit) || Math.abs(evidence.relativeFit) > 20 ||
       !Number.isInteger(evidence.trainingDescriptions) || evidence.trainingDescriptions < 0 ||
-      evidence.trainingDescriptions > 10000) return null;
+      evidence.trainingDescriptions > INVENTORY_PROFILE_TITLE_LIMIT) return null;
   return { version: INVENTORY_LEARNED_PROFILE_VERSION, statusId: evidence.statusId,
     relativeFit: evidence.relativeFit, trainingDescriptions: evidence.trainingDescriptions };
 }

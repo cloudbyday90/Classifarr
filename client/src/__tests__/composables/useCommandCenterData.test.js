@@ -12,7 +12,7 @@ vi.mock('@/composables/useSWR', () => ({
     return state
   },
 }))
-vi.mock('@/api', () => ({ default: { getLibraries: vi.fn(), getSystemStatus: vi.fn(), getUpgradeWork: vi.fn(), getSchemaUpgradeReadiness: vi.fn(), getLiveStats: vi.fn().mockResolvedValue({ libraryEvaluation: { status: 'available' } }) } }))
+vi.mock('@/api', () => ({ default: { getLibraries: vi.fn(), getSystemStatus: vi.fn(), getUpgradeWork: vi.fn(), getSchemaUpgradeReadiness: vi.fn(), getLiveStats: vi.fn().mockResolvedValue({ queue: {} }) } }))
 
 describe('Command Center evaluation SWR wiring', () => {
   it('reuses memory-only library polling and clears stale diagnoses on failure, offline and role loss', async () => {
@@ -55,10 +55,8 @@ describe('Command Center evaluation SWR wiring', () => {
     expect(live.options).toMatchObject({ persist: false, pollOnlyWhenVisible: true })
     expect(live.options.pollInterval()).toBeGreaterThan(0)
     live.state.data.value = await live.fetcher()
-    expect(result.libraryEvaluation.value.status).toBe('available')
     live.state.error.value = { message: 'Offline' }
     expect(result.resourceStatusUnavailable.value).toBe(true)
-    expect(result.libraryEvaluation.value).toBeNull()
     live.state.error.value = null
     expect(result.resourceStatusUnavailable.value).toBe(false)
     live.state.isStale.value = true
@@ -67,8 +65,7 @@ describe('Command Center evaluation SWR wiring', () => {
     live.state.isOffline.value = true
     expect(result.resourceStatusUnavailable.value).toBe(true)
     live.state.isOffline.value = false
-    live.state.data.value = { queue: {} }
-    expect(result.libraryEvaluation.value).toBeUndefined()
+    expect(result).not.toHaveProperty('libraryEvaluation')
   })
   it('adds one alerts row linking to System only while the server reports an unsupported PostgreSQL version', async () => {
     swr.calls.length = 0

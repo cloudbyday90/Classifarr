@@ -14,7 +14,8 @@ import { createLogger } from '../utils/logger.mjs';
 import { createSchedulerCronOptions } from './schedulerCronOptions.mjs';
 import { schedulerExecutionReceiptService } from './schedulerExecutionReceiptService.mjs';
 import { createSchedulerTaskExecutionRunner } from './schedulerTaskExecutionRunner.mjs';
-import { schedulerTaskRecovery } from './schedulerTaskRecovery.mjs';
+import { closeRetiredTaskEntries, schedulerTaskRecovery } from './schedulerTaskRecovery.mjs';
+import { classifyDatabaseFailureCause } from './databaseFailureCause.mjs';
 import {
     createSchedulerTaskAdmission,
     resolveSchedulerTaskAdmissionSlots,
@@ -76,10 +77,6 @@ import {
 } from './eventLoopDelayObservationScheduler.mjs';
 import { registerSchedulerStartupTasks } from './schedulerStartupTasks.mjs';
 import { registerInventoryDescriptionRefreshSchedule } from './inventoryDescriptionRefreshScheduler.mjs';
-import { registerInventoryRepresentativeProfileSchedule } from './inventoryRepresentativeProfileScheduler.mjs';
-import { registerLiveMultiScaleSchedule } from './liveMultiScaleScheduler.mjs';
-import { createInventoryNeighborhoodRecovery } from './inventoryNeighborhoodRecovery.mjs';
-import { getInventoryDescriptionRefreshRevision } from './inventoryDescriptionRefreshSignal.mjs';
 import { registerReclassificationMoveSchedule } from './reclassificationMoveScheduler.mjs';
 import { registerReclassificationBatchSchedule } from './reclassificationBatchScheduler.mjs';
 import { registerAutomaticDestinationEvaluationSchedule } from './automaticDestinationEvaluationScheduler.mjs';
@@ -130,9 +127,6 @@ class SchedulerService {
         this.libraryContentsScoring?.stopReading();
         this.automaticSourcePairWorker?.stop();
         this.inventoryDescriptionRefreshWorker?.stop();
-        this.inventoryRepresentativeProfileWorker?.stop();
-        this.liveMultiScaleWorker?.stop();
-        this.inventoryNeighborhoodRecovery?.clear();
         for (const task of this.tasks.values()) {
             if (typeof task?.stop === 'function') {
                 task.stop();
@@ -159,12 +153,10 @@ class SchedulerService {
             slots: this.taskExecutionRunner.getAdmissionSnapshot().slots,
             maxWaitMs: SCHEDULER_TASK_ADMISSION_MAX_WAIT_MS,
         });
-        this.inventoryNeighborhoodRecovery?.clear();
-        this.inventoryNeighborhoodRecovery = createInventoryNeighborhoodRecovery({ getRevision: getInventoryDescriptionRefreshRevision });
-        const neighborhoodRecovery = this.inventoryNeighborhoodRecovery;
-        registerInventoryDescriptionRefreshSchedule(this, { neighborhoodRecovery });
-        registerInventoryRepresentativeProfileSchedule(this, { neighborhoodRecovery });
-        registerLiveMultiScaleSchedule(this);
+        closeRetiredTaskEntries().catch(error => logger.debug('Log entries of removed background checks stay open until the next start', {
+            failureCauseId: classifyDatabaseFailureCause(error),
+        }));
+        registerInventoryDescriptionRefreshSchedule(this);
         registerReclassificationMoveSchedule(this);
         registerReclassificationBatchSchedule(this);
         registerAutomaticDestinationEvaluationSchedule(this);

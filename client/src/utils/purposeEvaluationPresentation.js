@@ -12,7 +12,7 @@ export function purposeEvaluationMessage(summary) {
 }
 export const purposeChoiceCount = count => `${count} comparable ${count === 1 ? 'choice' : 'choices'}`
 export const purposeFailureLabels = { busy: 'Other background work is active.', memory_pressure: 'Waiting for available memory.',
-  memory_unknown: 'Available memory could not be verified.', evidence_budget: 'The retained evidence exceeds the summary budget.',
+  memory_unknown: 'Available memory could not be verified.', evidence_budget: 'Paused: there are more saved decisions than this summary can read at once. Classification is not affected.',
   invalid_evidence: 'Retained evidence did not pass validation.', deadline: 'Evaluation reached its time budget.',
   sources_unavailable: 'Required review evidence sources are unavailable.', evaluation_unavailable: 'Evaluation could not complete.' }
 export const purposeComparisonLabels = { policyVersusChoice: 'Policy recommendation and operator choice',

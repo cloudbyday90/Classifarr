@@ -3,8 +3,7 @@ import { fuseInventoryCandidateRanks } from './inventoryCandidateRankFusion.mjs'
 import { projectInventoryCandidateMetadata } from './inventoryMetadataProjection.mjs';
 
 /** Local inventory observations, never declared policy or model instructions. */
-export function collectInventoryCandidateMetadata(rows, keyForRow = row => `${row.media_type}:${row.tmdb_id}`) {
-  const result = new Map();
+export function collectInventoryCandidateMetadata(rows, keyForRow = row => `${row.media_type}:${row.tmdb_id}`, result = new Map()) {
   for (const row of rows) {
     const key = keyForRow(row);
     const value = projectInventoryCandidateMetadata(row);

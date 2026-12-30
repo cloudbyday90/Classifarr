@@ -35,7 +35,6 @@ async function decide(firstScoring) {
     policyCandidateShortlistService: { build: async options => buildPolicyCandidateAdjudicationContract({ ...options, mediaType: 'movie' }) },
     policyCandidateAdjudicationEvidenceService: { build: async () => null },
     policyCandidateContrastiveRetriever: { retrieve: async () => null },
-    observeRepresentativeDecision: () => {},
     classificationRoutingService: { ensureDecisionQuestion: async ({ result }) => result },
     classificationAiService: { aiClassify: async (_metadata, _libraries, _context, { mode }) => {
       modes.push(mode);

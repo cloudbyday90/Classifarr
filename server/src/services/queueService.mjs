@@ -246,7 +246,6 @@ export class QueueService {
       logger: this.logger,
       enqueueTask: (...args) => this.enqueue(...args),
       performanceReceiptRecorder: queueStartupPerformanceReceiptService,
-      prioritizeCandidates: rows => this.scheduler?.inventoryNeighborhoodRecovery?.prioritizeMetadata(rows) ?? rows,
       wakeInventoryRecovery: () => this.inventoryCredentialWakeup.run(),
       materializeHandoff: buildPayload => drainInventoryBackfillHandoffs({ db: this.db, buildPayload, logger: this.logger }),
     });

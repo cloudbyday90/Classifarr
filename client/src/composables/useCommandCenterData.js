@@ -161,7 +161,6 @@ export function useCommandCenterData({ router }) {
   ))
 
   const liveStats = computed(() => liveStatsData.value || {})
-  const libraryEvaluation = computed(() => liveStatsError?.value ? null : liveStats.value.libraryEvaluation)
   const queueStats = computed(() => liveStats.value.queue || {})
   // Keep the last status during ordinary revalidation; do not announce each poll.
   const resourceStatusUnavailable = computed(() => Boolean(liveStatsError?.value || liveStatsOffline?.value))
@@ -387,7 +386,6 @@ export function useCommandCenterData({ router }) {
   }
 
   return {
-    libraryEvaluation,
     libraryRecovery,
     libraryStatusRefreshing,
     refreshLibraryRecovery,

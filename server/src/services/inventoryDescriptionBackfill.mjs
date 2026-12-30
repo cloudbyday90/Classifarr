@@ -5,18 +5,13 @@ import { descriptionIsolationCode, descriptionIsolationDelay, planDescriptionBac
 /** Works through what is missing for as long as `hasTime` says so. A run always takes one batch, so every run gets further. */
 export async function backfillInventoryDescriptions({
   embedder, identity, cache, isolation, signal, admit, hashes, texts, counts, recovery, random = Math.random,
-  neighborhoodRecovery = null, corpus, configKey, hasTime, reportProgress,
+  hasTime, reportProgress,
 }) {
   const present = await cache.findPresent(identity, hashes);
   await isolation.clear(identity, [...present]);
   const pending = hashes.filter(hash => !present.has(hash));
   const journal = await isolation.read(identity, pending);
-  let priority = [];
-  try {
-    const repair = neighborhoodRecovery?.prioritize({ corpus, identity, configKey, present });
-    if (repair) { priority = repair.priority; counts.neighborhoodRecovery = repair.summary; }
-  } catch { /* Unknown references must not stop ordinary checkpointed recovery. */ }
-  const plan = planDescriptionBackfill(pending, journal, priority);
+  const plan = planDescriptionBackfill(pending, journal);
   counts.cacheHits = present.size; counts.remainingDescriptions = pending.length;
   counts.deferredDescriptions = journal.size; counts.isolatedDescriptions = 0;
   reportProgress(counts);

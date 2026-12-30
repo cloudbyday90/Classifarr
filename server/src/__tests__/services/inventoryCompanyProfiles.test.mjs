@@ -56,22 +56,22 @@ test('learns independent multi-company patterns, ignores universal/unseen compan
   expect(scoreInventoryCompanyProfile(reordered, 1, query)).toBe(scoreInventoryCompanyProfile(model, 1, query));
 });
 
-test('live cache learns companies separately, refreshes on expiry, and cannot change routing/prompt evidence', () => {
+test('live cache learns companies separately, refreshes on expiry, and cannot change routing/prompt evidence', async () => {
   const { rows } = inventoryCompanyFixture(), corpus = prepareInventoryDescriptionCorpus(rows);
   const cache = createLiveInventoryModelCache(), modelCache = { get: cache.get, set: jest.fn(cache.set) };
   const request = { mediaType: 'movie', key: 'movie:99999', hash: 'new query', libraryIds: [1, 2, 3],
     queryMetadata: projectLiveInventoryQueryMetadata({ production_companies: [{ id: 1, name: 'Producer' }] }) };
   const read = source => buildLiveInventoryLearnedProfiles({ rows: source, corpus, request, modelCache });
-  const evidence = read(rows).get(1);
+  const evidence = (await read(rows)).get(1);
   expect(evidence.relativeFit).toBe(0);
   expect(evidence.companyProfile.relativeFit).toBeGreaterThan(0);
   expect(projectLiveInventoryLearnedProfile(evidence)).not.toHaveProperty('companyProfile');
   expect(formatLiveInventoryLearnedProfile(evidence).join(' ')).not.toContain('production_company');
-  expect(read(rows).get(1)).toEqual(evidence);
+  expect((await read(rows)).get(1)).toEqual(evidence);
   expect(modelCache.set).toHaveBeenCalledTimes(1);
   const expired = rows.map(row => ({ ...row, company_checked_at: '2026-10-22T12:00:00Z' }));
-  expect(read(expired).get(1)).not.toHaveProperty('companyProfile');
+  expect((await read(expired)).get(1)).not.toHaveProperty('companyProfile');
   expect(modelCache.set).toHaveBeenCalledTimes(2);
-  expect(read(rows).get(1).companyProfile).toEqual(evidence.companyProfile);
+  expect((await read(rows)).get(1).companyProfile).toEqual(evidence.companyProfile);
   expect(companyFixtureTime).toBe(rows[0].company_checked_at);
 });

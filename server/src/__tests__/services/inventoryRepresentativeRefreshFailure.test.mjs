@@ -8,7 +8,6 @@ import { resolveLocalStudyEmbeddingConfig } from '../../services/localStudyEmbed
 import { representativeProfileFixture } from '../helpers/inventoryRepresentativeProfileFixture.mjs';
 import { providerResponseError } from '../../services/providerResponseDiagnosis.mjs';
 import { observeDescriptionDatabaseOperation } from '../../services/inventoryDescriptionRefreshObservation.mjs';
-import { createSchedulerTaskExecutionRunner } from '../../services/schedulerTaskExecutionRunner.mjs';
 import { registerInventoryRepresentativeProfileSchedule } from '../../services/inventoryRepresentativeProfileScheduler.mjs';
 import { discoveryAdmissionFixture } from '../helpers/discoveryAdmissionFixture.mjs';
 
@@ -117,19 +116,15 @@ test.each([
   ['representation_checkpoint', v => v.embedder.inspect.mockResolvedValueOnce(v.identity).mockImplementationOnce(fail)],
   ['final_state_read', v => v.dependencies.readState.mockResolvedValueOnce(v.state).mockImplementationOnce(fail)],
   ['publication', v => { v.dependencies.withAdmission = (callback, { signal }) => callback(signal, fail); }],
-])('failure at %s survives worker/scheduler/runner boundaries without raw data', async (stage, inject) => {
+])('failure at %s survives worker and scheduler boundaries without raw data', async (stage, inject) => {
   const v = setup(); inject(v);
   const worker = createInventoryRepresentativeProfileRefresh(v.dependencies);
   const scheduler = { schedule: jest.fn(), scheduleInitial: jest.fn() };
   registerInventoryRepresentativeProfileSchedule(scheduler, { worker, log: { info: jest.fn() } });
-  const logger = { info: jest.fn(), error: jest.fn(), debug: jest.fn() };
-  const runner = createSchedulerTaskExecutionRunner({ withSessionAdvisoryLock: jest.fn(), logger });
-  expect(await runner.run({ name: 'inventory-representative-profile-refresh', handler: scheduler.schedule.mock.calls[0][2] })).toBe(false);
-  const data = logger.error.mock.calls[0][1];
-  expect(data).not.toHaveProperty('error');
-  expect(data).toMatchObject({ taskFailureCode: 'inventory_representative_refresh_unavailable', failure: {
-    stage, category: 'unknown', incidentId: expect.any(String), operationDurationMs: expect.any(Number),
-  } });
+  const error = await scheduler.schedule.mock.calls[0][2]().catch(reason => reason);
+  expect(error.message).toBe('inventory_representative_refresh_unavailable');
+  const data = readRepresentativeRefreshTaskFailure(error);
+  expect(data).toMatchObject({ failure: { stage, category: 'unknown', incidentId: expect.any(String), operationDurationMs: expect.any(Number) } });
   expect(data.failure).toEqual(worker.getStatus().failure);
   expect(worker.read(v.key())).toBeUndefined();
   expect(JSON.stringify(data)).not.toMatch(/PRIVATE|password|localhost|description|vectors|cause/);

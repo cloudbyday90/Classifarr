@@ -103,21 +103,11 @@ describe('queueOperationsApi', () => {
     expect(result).toEqual(status)
   })
 
-  it('preserves the administrator-only library evaluation aggregate in live stats', async () => {
-    const stats = { queue: {}, libraryEvaluation: { version: 'library_evaluation_summary_v2', status: 'unavailable', routingAffected: false } }
-    mockGetDataRequest.mockResolvedValueOnce(stats)
-    expect(await getLiveStats()).toEqual(stats)
-    expect(mockGetDataRequest).toHaveBeenCalledWith('/queue/live-stats')
-  })
-
-  it('preserves optional background comparison counters through the same named GET endpoint', async () => {
-    const representative = { version: 'inventory_representative_shadow_v3', routingAffected: false,
-      status: 'available', pending: 2, counts: { agrees: 4, disagrees: 1, incomplete_profiles: 2, partial_agrees: 3, partial_disagrees: 1 } }
-    const stats = { queue: {}, libraryEvaluation: { representative } }
+  it('getLiveStats calls getDataRequest with /queue/live-stats', async () => {
+    const stats = { queue: { pending: 1 } }
     mockGetDataRequest.mockResolvedValueOnce(stats)
     expect(await getLiveStats()).toBe(stats)
     expect(mockGetDataRequest).toHaveBeenCalledWith('/queue/live-stats')
-    expect(mockPost).not.toHaveBeenCalled()
   })
 
   it('processEnrichmentRetries calls POST with empty default options', async () => {

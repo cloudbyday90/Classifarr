@@ -77,7 +77,7 @@ test('startup guard covers cron as well as delayed start, and replacing schedule
   let now = 0;
   const old = { stop: jest.fn() }, worker = { run: jest.fn(async () => ({ status: 'deferred', reason: 'busy' })), stop: jest.fn() };
   const scheduler = { evidenceGapAuditWorker: old, schedule: jest.fn(), scheduleInitial: jest.fn() };
-  registerEvidenceGapAuditSchedule(scheduler, { worker, steadyNow: () => now });
+  registerEvidenceGapAuditSchedule(scheduler, { worker, steadyNow: () => now, notice: { reached: jest.fn(async () => {}), cleared: jest.fn(async () => {}) } });
   const handler = scheduler.schedule.mock.calls[0][2];
   expect(await handler()).toMatchObject({ reason: 'startup' }); expect(worker.run).not.toHaveBeenCalled();
   now = EVIDENCE_GAP_AUDIT_STARTUP_MS;

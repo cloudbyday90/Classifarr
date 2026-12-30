@@ -2,6 +2,7 @@
 import { compareInventoryDescriptionEvidence } from './inventoryDescriptionEvidenceComparison.mjs';
 import { createHash } from 'node:crypto';
 import { projectInventoryDescription } from './inventoryDescriptionProjection.mjs';
+import { INVENTORY_PROFILE_TITLE_LIMIT } from './inventoryLearnedProfiles.mjs';
 import { INVENTORY_RANKING_SHADOW_VERSION, LEGACY_INVENTORY_RANKING_SHADOW_VERSION,
   inventoryRankingItemIdentity as identity, readInventoryRankingIdentity } from './inventoryRankingShadowIdentity.mjs';
 
@@ -71,7 +72,7 @@ export function rememberInventoryRankingShadow(evaluations, item, evidence) {
       const company = candidate.learnedProfile.companyProfile;
       return company?.version === 'production_company_set_v1' && fit(company.relativeFit) &&
         Number.isInteger(company.trainingDescriptions) && company.trainingDescriptions > 0 &&
-        company.trainingDescriptions <= 10000 &&
+        company.trainingDescriptions <= INVENTORY_PROFILE_TITLE_LIMIT &&
         company.trainingDescriptions === first.companyProfile?.trainingDescriptions;
     });
     const candidates = compared.map(({ candidate, mean, profile }) => Object.freeze({

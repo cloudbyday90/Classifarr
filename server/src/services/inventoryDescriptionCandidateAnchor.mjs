@@ -1,4 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
+import { MAXIMUM_INVENTORY_DESCRIPTIONS } from './inventoryDescriptionCorpus.mjs';
 
 export const INVENTORY_DESCRIPTION_ANCHOR_VERSION = 'description_candidate_anchor_v1';
 const validId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
@@ -11,7 +12,7 @@ export function findInventoryDescriptionAnchor(order, evidence) {
   const ranked = [];
   for (const candidate of evidence) {
     if (!order.includes(candidate?.libraryId) || !Number.isInteger(candidate.eligible) ||
-        candidate.eligible < 0 || candidate.eligible > 10000 || candidate.indexed !== candidate.eligible ||
+        candidate.eligible < 0 || candidate.eligible > MAXIMUM_INVENTORY_DESCRIPTIONS || candidate.indexed !== candidate.eligible ||
         !Array.isArray(candidate.items) || candidate.items.length !== Math.min(3, candidate.eligible) ||
         candidate.items.some(item => typeof item?.description !== 'string' || !item.description.trim() ||
           item.description.length > 2000 || !Number.isFinite(item.similarity) || Math.abs(item.similarity) > 1 ||

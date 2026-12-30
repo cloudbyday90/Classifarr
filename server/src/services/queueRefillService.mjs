@@ -21,7 +21,6 @@ export class QueueRefillService {
         this.logger = deps.logger;
         this.enqueueTask = deps.enqueueTask || (async () => {});
         this.performanceReceiptRecorder = deps.performanceReceiptRecorder || null;
-        this.prioritizeCandidates = deps.prioritizeCandidates || (rows => rows);
         this.wakeInventoryRecovery = deps.wakeInventoryRecovery || (async () => {});
         this.materializeHandoff = deps.materializeHandoff || (async () => null);
         this.refillCursor = null;
@@ -40,9 +39,7 @@ export class QueueRefillService {
     async selectRefillCandidates() {
         const page = await readRefillCandidatePage(this.db, this.refillCursor, this.performanceReceiptRecorder);
         this.refillCursor = page.cursor;
-        // An optional expiring hint changes ordering, never admission or scan progress.
-        try { return this.prioritizeCandidates(page.rows); }
-        catch { return page.rows; }
+        return page.rows;
     }
 
     buildMetadataEnrichmentPayload(item) {

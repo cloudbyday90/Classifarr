@@ -126,7 +126,7 @@ test('live incoming provider IDs exclude source-only aliases and their copied de
   await worker().run();
   await cache.write(identity, [{ hash: hash('Query'), vector: [1, 0, 0] }]);
   const retriever = createLiveInventoryDescriptionRetriever({ repository: live,
-    createEmbedder: () => embedder, rememberQuery: jest.fn() });
+    createEmbedder: () => embedder });
   const evidence = await retriever.retrieve({
     contract: { valid: true, candidates: [1, 2].map(libraryId => ({ libraryId, mediaType: 'movie' })) },
     metadata: { media_type: 'movie', tmdb_id: 99, imdb_id: 'tt99', overview: 'Query', genres: ['pattern a'] } });

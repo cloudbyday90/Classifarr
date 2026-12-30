@@ -57,7 +57,7 @@ test('saved status withholds stale/future/failed data and distinguishes missing 
 test('startup gate, no-overlap and worker replacement use the existing schedule pattern', async () => {
   let steady = 0; const old = { stop: jest.fn() }, worker = { run: jest.fn(async () => ({ status: 'deferred' })) };
   const scheduler = { purposeEvaluationWorker: old, schedule: jest.fn(), scheduleInitial: jest.fn() };
-  registerPurposeEvaluationSchedule(scheduler, { worker, steadyNow: () => steady });
+  registerPurposeEvaluationSchedule(scheduler, { worker, steadyNow: () => steady, notice: { reached: jest.fn(async () => {}), cleared: jest.fn(async () => {}) } });
   const handler = scheduler.schedule.mock.calls[0][2];
   expect(scheduler.schedule.mock.calls[0][4]).toEqual({ noOverlap: true });
   await handler(); expect(worker.run).not.toHaveBeenCalled();

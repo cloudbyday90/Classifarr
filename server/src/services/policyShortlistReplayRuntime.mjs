@@ -67,7 +67,8 @@ export async function loadPolicyShortlistReplayRuntime() {
     finally { client.release(); }
   };
   const query = (sql, parameters) => pool.query(sql, parameters);
-  const repository = createLiveInventoryDescriptionRepository({ withTransaction });
+  const notice = { reached() {}, cleared() {} }; // This study must not write to the log of the application.
+  const repository = createLiveInventoryDescriptionRepository({ withTransaction, notice });
   const current = createCurrentLibraryCandidateRetriever({ query,
     logger: Object.fromEntries(['info', 'warn', 'error', 'debug'].map(level => [level, () => {}])) });
   return { repository: createPolicyShortlistReplayRepository({ withTransaction }),

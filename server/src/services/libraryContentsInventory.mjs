@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { CLASSIFIER_CAPTURE_METHODS } from './classificationCandidateCapture.mjs';
 import { INVENTORY_ITEM_OVERVIEW_SQL } from './inventoryDescriptionCorpus.mjs';
 import { projectInventoryDescription } from './inventoryDescriptionProjection.mjs';
+import { INVENTORY_PROFILE_TITLE_LIMIT } from './inventoryLearnedProfiles.mjs';
 import { inventoryDescriptionQueryAliases, inventorySourceDescriptionKey } from './inventorySourceDescriptionIdentity.mjs';
 import { projectLibraryContents } from './libraryContentsProjection.mjs';
 import { readRatingCountry } from './ratingCountrySetting.mjs';
@@ -10,8 +11,6 @@ import { REMEMBERED_PLACEMENT_METHODS } from './rememberedPlacementReceipt.mjs';
 import { SOURCE_CONFLICT_AUTHORITY_RETENTION_DAYS, sourceConflictPageExclusionForMediaServerItem } from './sourceConflictAuthorityGuard.mjs';
 
 const PAGE_ROWS = 500;
-/** The learner reports more titles than this as over its limit, so reading one more is enough to tell. */
-const LEARNER_TITLE_LIMIT = 50_000;
 /** An automatic placement counts as an example once somebody marks it right, or when nobody corrects it for this long. */
 export const UNREVIEWED_PLACEMENT_DAYS = 14;
 
@@ -180,7 +179,8 @@ export async function readLibraryContentsInventory(client, { mediaType, signal, 
       revision.update(JSON.stringify(entry));
       onItem?.(row, entry);
     }
-    if (keys.size > LEARNER_TITLE_LIMIT) break;
+    // The learner reports more titles than this as over its limit, so reading one more is enough to tell.
+    if (keys.size > INVENTORY_PROFILE_TITLE_LIMIT) break;
   }
   return { libraryIds, ratingCountry, entries, revision: revision.digest('hex') };
 }

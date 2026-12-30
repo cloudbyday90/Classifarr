@@ -21,8 +21,7 @@ export function projectInventoryCompanyMetadata(row) {
 }
 
 /** Disagreement between copies excludes company evidence, not unrelated metadata. */
-export function collectInventoryCompanyMetadata(rows) {
-  const result = new Map();
+export function collectInventoryCompanyMetadata(rows, result = new Map()) {
   for (const row of rows) {
     const key = `${row.media_type}:${row.tmdb_id}`, value = projectInventoryCompanyMetadata(row);
     if (!result.has(key)) result.set(key, value);

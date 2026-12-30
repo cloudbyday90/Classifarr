@@ -9,7 +9,7 @@ test('schedule registration coalesces work, cancels the replaced worker, and sha
   const report = { status: 'up_to_date', embeddedDescriptions: 0 };
   const worker = { run: jest.fn(async () => report), stop: jest.fn() };
   const log = { info: jest.fn(), warn: jest.fn() };
-  registerInventoryDescriptionRefreshSchedule(scheduler, { worker, log });
+  registerInventoryDescriptionRefreshSchedule(scheduler, { worker, log, notice: { reached: jest.fn(async () => {}), cleared: jest.fn(async () => {}) } });
   expect(previous.stop).toHaveBeenCalledTimes(1);
   const handler = scheduler.schedule.mock.calls[0][2];
   expect(scheduler.schedule).toHaveBeenCalledWith(INVENTORY_DESCRIPTION_REFRESH_TASK, '* * * * *', handler, null, { noOverlap: true });

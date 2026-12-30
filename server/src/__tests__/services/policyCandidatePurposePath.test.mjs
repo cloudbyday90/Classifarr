@@ -47,7 +47,6 @@ test.each(['adjudicate', 'verify'])('policy path forwards opaque evidence only t
     finalizePolicyCandidateAdjudication: ({ aiMatch }) => aiMatch,
     policyCandidateContrastiveRetriever: { retrieve: async () => null },
     classificationRoutingService: { ensureDecisionQuestion: async ({ result }) => result },
-    observeRepresentativeDecision() {},
     logger: { info() {}, warn() {}, error() {} },
   });
   const result = await service.execute({ metadata: fixture.item, libraries: fixture.libraries });

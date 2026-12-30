@@ -1,6 +1,5 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import { readDescriptionRefreshTaskFailure } from './inventoryDescriptionRefreshFailure.mjs';
-import { readRepresentativeRefreshTaskFailure } from './inventoryRepresentativeRefreshFailure.mjs';
 import { readSourcePairTaskFailure } from './automaticSourcePairTaskFailure.mjs';
 import { classifyDatabaseFailureCause } from './databaseFailureCause.mjs';
 import { SCHEDULER_TASK_ADMISSION_REASON_IDS } from './schedulerTaskAdmission.mjs';
@@ -136,8 +135,7 @@ export function createSchedulerTaskExecutionRunner({
             logger.error(scheduledTaskFailureMessage(name), {
                 failureCauseId: classifyDatabaseFailureCause(error),
                 ...readTaskFailureCode(error),
-                ...readDescriptionRefreshTaskFailure(error), ...readRepresentativeRefreshTaskFailure(error),
-                ...readSourcePairTaskFailure(error),
+                ...readDescriptionRefreshTaskFailure(error), ...readSourcePairTaskFailure(error),
             }, { persistStack: false });
             record(name, SCHEDULER_EXECUTION_OUTCOME_IDS.FAILED,
                 elapsedSchedulerMilliseconds(startedAt));

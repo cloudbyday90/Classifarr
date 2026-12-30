@@ -61,7 +61,6 @@ function createPolicyPath({ installation, state, requestOf }) {
       buildPolicyCandidateAdjudicationContract({ policyResult, libraries, mediaType: metadata.media_type }) },
     policyCandidateAdjudicationEvidenceService: { build: async () => null },
     policyCandidateContrastiveRetriever: { retrieve: async () => null },
-    observeRepresentativeDecision: () => {},
   });
 }
 

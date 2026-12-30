@@ -1,10 +1,9 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
-import { INVENTORY_PROFILE_FEATURE_BUDGET, isEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
+import { INVENTORY_PROFILE_FEATURE_BUDGET, INVENTORY_PROFILE_SIZE_BUDGET, isEvidenceBudgetError } from './evaluationEvidenceBudget.mjs';
 import { learnInventoryProfiles } from './inventoryLearnedProfiles.mjs';
 import { scoreInventoryProfileFields } from './inventoryProfileScoring.mjs';
 import { GENRE_SOURCES } from './libraryContentsProjection.mjs';
 
-const PROFILE_SIZE_BUDGET = 'inventory_profile_budget';
 const LIST_FIELDS = Object.freeze(['studio', 'keywords', 'category']);
 const SINGLE_FIELDS = Object.freeze(['rating', 'language', 'decade']);
 const PLAIN_FIELDS = Object.freeze(['studio', 'keywords', 'language', 'decade', 'category']);
@@ -92,9 +91,9 @@ function describeTitle({ libraryIds, contents }, genres, namedGenres) {
 
 /** Too much content for the learner is a state to report. Any other error is a defect and is thrown. */
 function reachedLimit(error) {
-  if (isEvidenceBudgetError(error, INVENTORY_PROFILE_FEATURE_BUDGET)) return INVENTORY_PROFILE_FEATURE_BUDGET;
-  if (error.message === PROFILE_SIZE_BUDGET) return PROFILE_SIZE_BUDGET;
-  throw error;
+  const limit = [INVENTORY_PROFILE_FEATURE_BUDGET, INVENTORY_PROFILE_SIZE_BUDGET].find(budget => isEvidenceBudgetError(error, budget));
+  if (!limit) throw error;
+  return limit;
 }
 
 /**

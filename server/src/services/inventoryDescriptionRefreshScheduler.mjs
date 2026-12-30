@@ -12,13 +12,14 @@ import { withInventoryRefreshReadiness } from './inventoryRefreshReadinessGuard.
 import { READINESS_SCOPES } from '../utils/databaseReadinessAdmission.mjs';
 import { createDescriptionRefreshTaskError } from './inventoryDescriptionRefreshFailure.mjs';
 import { createInventoryRefreshReadinessDiagnostics } from './inventoryRefreshReadinessDiagnostics.mjs';
+import { withSizeLimit } from './sizeLimitNotice.mjs';
 
 export const INVENTORY_DESCRIPTION_REFRESH_TASK = 'inventory-description-refresh';
 
-export function createInventoryDescriptionRefreshRuntime(database = db, { neighborhoodRecovery = null } = {}) {
+export function createInventoryDescriptionRefreshRuntime(database = db) {
   const repository = createInventoryDescriptionRefreshRepository(database);
   return withInventoryRefreshReadiness(createInventoryDescriptionRefreshWorker({
-    repository, cache: createInventoryDescriptionVectorCache(repository), neighborhoodRecovery,
+    repository, cache: createInventoryDescriptionVectorCache(repository),
     createEmbedder: createLocalStudyEmbeddingClient,
     withSessionAdvisoryLock: database.withSessionAdvisoryLock,
     getRevision: getInventoryDescriptionRefreshRevision,
@@ -28,14 +29,14 @@ export function createInventoryDescriptionRefreshRuntime(database = db, { neighb
 }
 
 export function registerInventoryDescriptionRefreshSchedule(scheduler, {
-  neighborhoodRecovery = null,
-  worker = createInventoryDescriptionRefreshRuntime(db, { neighborhoodRecovery }), log = createLogger('InventoryDescriptionRefresh'),
+  worker = createInventoryDescriptionRefreshRuntime(db), log = createLogger('InventoryDescriptionRefresh'), notice,
 } = {}) {
   scheduler.inventoryDescriptionRefreshWorker?.stop();
   scheduler.inventoryDescriptionRefreshWorker = worker;
   const readinessDiagnostics = createInventoryRefreshReadinessDiagnostics({ log });
+  const refresh = withSizeLimit('description_refresh', () => worker.run(), { notice });
   const run = async () => {
-    const report = await worker.run();
+    const report = await refresh();
     readinessDiagnostics.report(report);
     if (report.status === 'failed') {
       // Preserve only the recovery service's bounded diagnostic fields.

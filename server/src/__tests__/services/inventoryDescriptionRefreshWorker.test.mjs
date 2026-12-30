@@ -6,8 +6,6 @@ import { INVENTORY_DESCRIPTION_CACHE_LOCK } from '../../services/inventoryDescri
 import { createInventoryDescriptionRecovery } from '../../services/inventoryDescriptionRecovery.mjs';
 import { createMemoryDescriptionIsolation } from '../fixtures/descriptionIsolation.mjs';
 import { providerResponseError } from '../../services/providerResponseDiagnosis.mjs';
-import { createInventoryNeighborhoodRecovery } from '../../services/inventoryNeighborhoodRecovery.mjs';
-import { buildInventoryRepresentativeProfile } from '../../services/inventoryRepresentativeProfile.mjs';
 import { resolveLocalStudyEmbeddingConfig } from '../../services/localStudyEmbeddingClient.mjs';
 import { observeDescriptionDatabaseOperation } from '../../services/inventoryDescriptionRefreshObservation.mjs';
 import { withInventoryBackgroundReadiness } from '../../services/inventoryBackgroundReadiness.mjs';
@@ -171,9 +169,11 @@ test('there is no progress to show above the supported number of descriptions, o
   expect(dependencies.reportProgress).toHaveBeenLastCalledWith(expect.objectContaining({ eligibleDescriptions: 2, remainingDescriptions: 0 }));
   repository.readCorpus.mockRejectedValueOnce(createEvidenceBudgetError('inventory_description_document_limit_exceeded'));
   advance();
-  expect(await worker.run()).toMatchObject({ status: 'failed' });
+  const overLimit = await worker.run();
+  expect(overLimit).toMatchObject({ status: 'failed', reason: 'evidence_budget' });
+  expect(overLimit).not.toHaveProperty('retryAfterSeconds');
   expect(dependencies.reportProgress).toHaveBeenLastCalledWith(null);
-  advance(); await worker.run();
+  expect(await worker.run()).toMatchObject({ status: 'up_to_date' });
   repository.readCorpus.mockRejectedValueOnce(new Error('PRIVATE connection'));
   advance();
   expect(await worker.run()).toMatchObject({ status: 'failed' });
@@ -190,37 +190,6 @@ test('records only an inspected, still-admitted local representation', async () 
   expect(dependencies.recordVerifiedRepresentation).toHaveBeenCalledWith(
     expect.objectContaining({ model: 'test:latest', digest: 'a'.repeat(64) }),
     JSON.stringify(resolveLocalStudyEmbeddingConfig(state)));
-});
-
-test('backfill repairs a lost group first while ordinary new-library work shares the existing budget', async () => {
-  const fixture = setup(70), { identity, state, repository, rows, saved, cache, dependencies } = fixture;
-  const corpus = await repository.readCorpus(), hashes = [...corpus.texts.keys()];
-  const snapshot = { corpus, libraries: [{ id: 1, media_type: 'movie' }],
-    vectors: new Map(hashes.map((hash, i) => [hash, i < 67 ? [1, 0] : [0, 1]])) };
-  const model = await buildInventoryRepresentativeProfile({ snapshot, dimensions: identity.dimensions });
-  const neighborhoodRecovery = createInventoryNeighborhoodRecovery();
-  (await neighborhoodRecovery.prepare({ model, snapshot, identity,
-    configKey: JSON.stringify(resolveLocalStudyEmbeddingConfig(state)) })).commit(snapshot);
-  hashes.slice(0, 67).forEach(hash => saved.add(`${identity.digest}:${hash}`));
-  rows.push(...Array.from({ length: 100 }, (_, i) => ({ media_type: 'tv', tmdb_id: i + 100,
-    library_id: 2, overview: `PRIVATE newly discovered TV description ${i}` })));
-  const worker = createInventoryDescriptionRefreshWorker({ ...dependencies, neighborhoodRecovery });
-  embedSlowly(fixture, 5700);
-  expect(await worker.run()).toMatchObject({ status: 'warming_cache', embeddedDescriptions: 64, remainingDescriptions: 39,
-    neighborhoodRecovery: { referencedLibraries: 1, unknownLibraries: 1, underrepresentedGroups: 1, prioritizedDescriptions: 3 } });
-  expect(new Set(cache.write.mock.calls[0][1].slice(0, 3).map(row => row.hash))).toEqual(new Set(hashes.slice(-3)));
-  expect(cache.write.mock.calls).toHaveLength(8);
-  expect(await worker.run()).toMatchObject({ status: 'up_to_date', embeddedDescriptions: 39,
-    neighborhoodRecovery: { underrepresentedGroups: 0, prioritizedDescriptions: 0 } });
-});
-
-test('unusable recovery references fall back without leaking source errors or stopping ordinary backfill', async () => {
-  const { dependencies } = setup(2);
-  const worker = createInventoryDescriptionRefreshWorker({ ...dependencies,
-    neighborhoodRecovery: { prioritize() { throw new Error('PRIVATE malformed source'); } } });
-  const report = await worker.run();
-  expect(report).toMatchObject({ status: 'up_to_date', embeddedDescriptions: 2 });
-  expect(JSON.stringify(report)).not.toContain('PRIVATE');
 });
 
 test('sync hints refresh changed text; periodic catch-up observes other writers and deletion', async () => {

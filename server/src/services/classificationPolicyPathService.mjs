@@ -58,7 +58,6 @@ import {
 import { createLogger } from '../utils/logger.mjs';
 import { isAiProviderAbsent } from './aiProviderAbsence.mjs';
 import { createPolicyCandidateShortlistService } from './policyCandidateShortlistService.mjs';
-import { observeRepresentativeDecision } from './inventoryRepresentativeShadowRuntime.mjs';
 import { holdLivePolicyCandidatePurpose } from './policyCandidatePurposeLiveCapture.mjs';
 import { holdPolicyRecoverySuggestion, readPolicyRecoverySuggestion } from './policyRecoverySuggestionReader.mjs';
 import { holdPolicyVerificationAdvice } from './policyVerificationAdvice.mjs';
@@ -86,7 +85,6 @@ export class ClassificationPolicyPathService {
 			deps.resolveCandidateAdjudicationFallback || resolveCandidateAdjudicationFallback;
 		this.policyCandidateAdjudicationEvidenceService = deps.policyCandidateAdjudicationEvidenceService || policyCandidateAdjudicationEvidenceService;
 		this.finalizePolicyCandidateAdjudication = deps.finalizePolicyCandidateAdjudication || finalizePolicyCandidateAdjudication;
-		this.observeRepresentativeDecision = deps.observeRepresentativeDecision || observeRepresentativeDecision;
 		this.buildPolicyCandidateContrastiveRetrievalContract =
 			deps.buildPolicyCandidateContrastiveRetrievalContract || buildPolicyCandidateContrastiveRetrievalContract;
 		this.policyCandidateContrastiveRetriever =
@@ -98,13 +96,6 @@ export class ClassificationPolicyPathService {
 
 	async aiClassify(metadata, libraries, signalContext = null, options = {}) {
 		return this.classificationAiService.aiClassify(metadata, libraries, signalContext, options);
-	}
-
-	finalizeCandidateOutcome({ metadata, ...options }) {
-		const result = this.finalizePolicyCandidateAdjudication(options);
-		try { this.observeRepresentativeDecision({ metadata, contract: options.contract, result }); }
-		catch { /* Optional observation never changes the proposed destination. */ }
-		return result;
 	}
 
 	async execute({ metadata, libraries, taskId, relatedEvidence }) {
@@ -373,10 +364,9 @@ export class ClassificationPolicyPathService {
 
 			if (aiModeDecision.mode === 'adjudicate') {
 				const result = {
-					...this.finalizeCandidateOutcome({
+					...this.finalizePolicyCandidateAdjudication({
 						contract: candidateAdjudication,
 						aiMatch: providerMatch,
-						metadata,
 						policyResult,
 						libraries,
 						semanticRetrievalStatusId: currentLibraryCandidateSemanticRetrievalStatusId,
@@ -434,10 +424,9 @@ export class ClassificationPolicyPathService {
 							},
 						);
 						const result = {
-							...this.finalizeCandidateOutcome({
+							...this.finalizePolicyCandidateAdjudication({
 								contract: candidateAdjudication,
 								aiMatch: fallbackMatch,
-								metadata,
 								policyResult,
 								libraries,
 								semanticRetrievalStatusId: currentLibraryCandidateSemanticRetrievalStatusId,
