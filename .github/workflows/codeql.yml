@@ -40,6 +40,9 @@ jobs:
           languages: ${{ matrix.language }}
           # security-extended covers OWASP Top 10 and additional CWEs beyond the default suite
           queries: security-extended
+          # TRAP caches only speed up extraction, by about 30 seconds and only in pull requests. Every commit
+          # on main stored a new one of about 440 MiB, which displaced the caches of other workflows.
+          trap-caching: false
           # Exclude generated/test artifacts from analysis for cleaner SARIF results
           config: |
             paths-ignore:

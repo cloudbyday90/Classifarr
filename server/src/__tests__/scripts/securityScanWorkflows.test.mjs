@@ -152,3 +152,18 @@ test('CodeQL and SARIF upload use one immutable action revision and unchanged le
   }
   expect(trivy.jobs['trivy-fs'].steps.find(step => step.name === 'Run Trivy (PR gate)').with['exit-code']).toBe('1');
 });
+
+test('CodeQL stores no TRAP cache and keeps its scan schedule and scope', () => {
+  const codeql = workflow('codeql');
+  const { config, ...inputs } = codeql.jobs.analyze.steps.find(step => step.uses?.includes('/init@')).with;
+  // Without this input, every commit on main uploads about 440 MiB that no run on main ever reads.
+  expect(inputs).toEqual({ languages: '${{ matrix.language }}', queries: 'security-extended', 'trap-caching': false });
+  expect(load(config)).toEqual({ 'paths-ignore': [
+    '**/node_modules/**', '**/*.test.js', '**/*.spec.js', 'client/coverage/**', 'server/coverage/**', 'client/dist/**', '.tmp/**',
+  ] });
+  expect(codeql.on).toEqual({
+    pull_request: { branches: ['main'], 'paths-ignore': ['**/*.md', '**/*.txt', 'docs/**', 'logo/**'] },
+    push: { branches: ['main'] },
+    schedule: [{ cron: '0 2 * * 1' }],
+  });
+});
