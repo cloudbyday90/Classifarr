@@ -176,6 +176,9 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   OSV-Scanner 2.8.1.
 - **Database test tooling** — Updated `@grpc/grpc-js` to 1.14.7. GHSA-f596-whhp-79r4 now also covers 1.14.5, which
   could still send the text of some errors to a caller. Only database tests use the package; the application does not.
+- **Code check tooling** — Updated `minimatch` to 11.0.25 and `brace-expansion` to 5.1.6. With older versions a
+  crafted file pattern could keep a process busy for seconds (GHSA-p9q2-3w37-w9wr). Only linting and tests use
+  these packages; the application does not.
 
 ### Removed
 

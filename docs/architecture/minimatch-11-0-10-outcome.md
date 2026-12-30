@@ -28,6 +28,26 @@ control need `openssl` on `PATH`, which this host lacked. The full suite passed
 with the pinned npm and OpenSSL 4.1.0 available. The local Node runtime was
 24.18.1, below the pinned 24.22.3; npm reported the engine warning only.
 
+## Follow-up of 2026-12-30
+
+GitHub published [GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)
+(CVE-2026-162207, medium) on 2026-12-30. It affects 11.0.0 through 11.0.24.
+While rows of a pattern are merged, the matcher compared the whole table again
+after every merge step, so a pattern of a few kilobytes could block a process
+for seconds. The dependency scan of `main` failed on it.
+
+Both workspaces now pin 11.0.25, the first patched version. It needs
+`brace-expansion` ^5.1.6, so that override moved from 5.0.12 to 5.1.6. The
+locks also move `@isaacs/nonrecursive-glob-match` from 1.1.0 to 1.1.14. These
+three development records are the only changes in each lock. None of them is in
+the production image.
+
+A new control counts how often the merge step reads the table. With 11.0.10
+the reads per cell grew from 10.5 to 19.4 when the number of merges doubled,
+and all four cases failed. With 11.0.25 they stay at about 2. The package now
+offers one minified build for `import` and, in current Node versions, for
+`require` as well.
+
 ## Next recommended item
 
 Qualify the open Dependabot pull requests now that the shared OSV failure is

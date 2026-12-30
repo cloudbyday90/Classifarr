@@ -80,7 +80,7 @@ for (const tree of ['server', 'client']) {
   const lock = await json('package-lock.json');
 
   test(`${tree}: coherent exact overrides, locks and installed artifacts`, () => {
-    for (const [name, version] of [['glob', '14.0.7'], ['minimatch', '11.0.10']]) {
+    for (const [name, version] of [['glob', '14.0.7'], ['minimatch', '11.0.25'], ['brace-expansion', '5.1.6']]) {
       assert.equal(manifest.overrides[name], version);
       assert.equal(lock.packages[`node_modules/${name}`].version, version);
       assert.equal(lock.packages[`node_modules/${name}`].dev, true);
@@ -147,6 +147,38 @@ for (const tree of ['server', 'client']) {
       assert.equal(minimatch(file, pattern), false, 'option-less callers stay case-sensitive');
       assert.equal(minimatch(file, pattern, {}), false);
       assert.equal(minimatch(file, pattern, { nocase: true }), true);
+    });
+
+    test(`${tree}/${format}: merging pattern rows does not reread the whole table at every merge`, () => {
+      // GHSA-p9q2-3w37-w9wr: every merge step compared the whole table again.
+      // Reads are counted instead of timed, so a slow machine cannot fail this.
+      const readsPerCell = pairs => {
+        const rows = [];
+        for (let at = 0; at < pairs; at++) {
+          for (const wild of ['a*', 'b*']) rows.push(Array.from({ length: pairs }, (_, i) => (i === at ? wild : '0')).join('/'));
+        }
+        let reads = 0, cells = 0;
+        class Counted extends Minimatch {
+          mergeRows() {
+            this.globParts = this.globParts.map(row => {
+              cells += row.length;
+              return new Proxy(row, { get(target, key, receiver) {
+                if (/^\d+$/.test(String(key))) reads++;
+                return Reflect.get(target, key, receiver);
+              } });
+            });
+            super.mergeRows();
+          }
+        }
+        const matcher = new Counted(`{${rows.join(',')}}/{0,1}`);
+        const path = wild => [...Array(pairs - 1).fill('0'), wild, '1'].join('/');
+        assert.equal(matcher.match(path('bx')), true);
+        assert.equal(matcher.match(path('0')), false);
+        assert.ok(cells > 0, 'the rows reached the merge step');
+        return reads / cells;
+      };
+      const few = readsPerCell(12), many = readsPerCell(24);
+      assert.ok(many < few * 1.5, `reads per cell grew from ${few} to ${many}`);
     });
 
     test(`${tree}/${format}: async, sync and stream glob return the same exact files`, async () => {
