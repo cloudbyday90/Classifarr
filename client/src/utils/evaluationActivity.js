@@ -33,10 +33,12 @@ export function normalizeEvaluationActivity(value) {
     !count(capture.callsReserved, 200) || !count(capture.tokensReserved, 1689600) || capture.tokensReserved !== capture.callsReserved * 8448 ||
     !/^\d{4}-\d{2}-\d{2}$/.test(capture.quotaDay ?? '') || !validTime(capture.quotaDay) ||
     new Date(capture.quotaDay).toISOString().slice(0, 10) !== capture.quotaDay ||
+    !(capture.nextCheckAt == null || validTime(capture.nextCheckAt)) ||
     !(capture.enabled ? capture.dailyCalls > 0 && capture.dailyTokens >= 8448 : capture.dailyCalls === 0 && capture.dailyTokens === 0)) return null
   return { checkedAt: value.checkedAt, inventory: normalizeEvaluationInventoryReadiness(value.inventory, value.checkedAt),
     policy: { status: policy.status, observedAt: policy.observedAt, counts },
-    capture: Object.fromEntries(['enabled', 'dailyCalls', 'dailyTokens', 'quotaDay', 'callsReserved', 'tokensReserved', 'lastOutcome'].map(key => [key, capture[key]])) }
+    capture: { ...Object.fromEntries(['enabled', 'dailyCalls', 'dailyTokens', 'quotaDay', 'callsReserved', 'tokensReserved', 'lastOutcome'].map(key => [key, capture[key]])),
+      nextCheckAt: capture.enabled ? capture.nextCheckAt ?? null : null } }
 }
 
 export const evaluationPolicyStatus = Object.freeze({

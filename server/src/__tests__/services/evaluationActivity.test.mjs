@@ -25,7 +25,7 @@ test('projects completed deterministic work independently of AI capture and stri
   expect(result.policy).toMatchObject({ status: 'complete', counts: { cases: 4, paired: 4,
     baseline: { automatic: 1, review: 1, manual: 2, unavailable: 0 } } });
   expect(result.capture).toEqual({ enabled: false, dailyCalls: 0, dailyTokens: 0, quotaDay: '2026-10-09',
-    callsReserved: 0, tokensReserved: 0, lastOutcome: 'disabled' });
+    callsReserved: 0, tokensReserved: 0, lastOutcome: 'disabled', nextCheckAt: null });
   expect(JSON.stringify(result)).not.toMatch(/PRIVATE|byMedia|policy_report|destination/);
 });
 
@@ -70,5 +70,12 @@ test.each([{ daily_calls: -1 }, { daily_calls: '0' }, { daily_calls: 201 }, { da
   { tokens_reserved: 1 }, { quota_day: '2026-02-30' }, { quota_day: 'bad' }, { status: 'PRIVATE' }])('fails closed for invalid quota %j', change => {
   expect(projectEvaluationActivity(policy(), { ...budget(), ...change }, now).capture)
     .toEqual({ enabled: null, dailyCalls: null, dailyTokens: null, quotaDay: null,
-      callsReserved: null, tokensReserved: null, lastOutcome: 'unknown' });
+      callsReserved: null, tokensReserved: null, lastOutcome: 'unknown', nextCheckAt: null });
+});
+
+test('tells the earliest next check only while capture is on, and never an unreadable time', () => {
+  const next = '2026-10-09 12:05:00+00', on = { ...budget(), status: 'deferred', daily_calls: 5, daily_tokens: 42240 };
+  expect(projectEvaluationActivity(policy(), { ...on, next_check_at: next }, now).capture.nextCheckAt).toBe('2026-10-09T12:05:00.000Z');
+  expect(projectEvaluationActivity(policy(), { ...budget(), next_check_at: next }, now).capture.nextCheckAt).toBeNull();
+  expect(projectEvaluationActivity(policy(), { ...on, next_check_at: 'PRIVATE' }, now).capture).toMatchObject({ enabled: true, nextCheckAt: null });
 });

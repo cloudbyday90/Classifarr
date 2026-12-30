@@ -28,7 +28,7 @@ function policyActivity(row, checkedAt) {
 
 function captureActivity(row) {
   const unknown = { enabled: null, dailyCalls: null, dailyTokens: null, quotaDay: null,
-    callsReserved: null, tokensReserved: null, lastOutcome: 'unknown' };
+    callsReserved: null, tokensReserved: null, lastOutcome: 'unknown', nextCheckAt: null };
   if (!row || !count(row.daily_calls, 200) || !count(row.daily_tokens, 1689600) ||
       !count(row.calls_reserved, 200) || !count(row.tokens_reserved, 1689600) ||
       row.tokens_reserved !== row.calls_reserved * ADJUDICATION_RESERVED_TOKENS || !captureStates.has(row.status) ||
@@ -36,7 +36,9 @@ function captureActivity(row) {
       timestamp(row.quota_day)?.slice(0, 10) !== row.quota_day ||
       !(row.daily_calls === 0 && row.daily_tokens === 0 || row.daily_calls > 0 && row.daily_tokens >= ADJUDICATION_RESERVED_TOKENS)) return unknown;
   return { enabled: row.daily_calls > 0, dailyCalls: row.daily_calls, dailyTokens: row.daily_tokens,
-    quotaDay: row.quota_day, callsReserved: row.calls_reserved, tokensReserved: row.tokens_reserved, lastOutcome: row.status };
+    quotaDay: row.quota_day, callsReserved: row.calls_reserved, tokensReserved: row.tokens_reserved, lastOutcome: row.status,
+    // The earliest time for another check, not a promised start.
+    nextCheckAt: row.daily_calls > 0 ? timestamp(row.next_check_at) : null };
 }
 
 /** Counts from the latest pass are not cumulative history or a worker heartbeat. */
@@ -51,7 +53,7 @@ export async function readEvaluationActivity(client) {
     report->'policyReplay' AS policy_report, report->'sampled' AS sampled
     FROM automatic_source_pair_evaluation WHERE singleton=true`);
   const { rows: [budget] } = await client.query(`SELECT daily_calls,daily_tokens,quota_day::text,
-    calls_reserved,tokens_reserved,status FROM adjudication_capture_budget WHERE singleton=true`);
+    calls_reserved,tokens_reserved,status,next_check_at::text FROM adjudication_capture_budget WHERE singleton=true`);
   const { rows: [clock] } = await client.query('SELECT statement_timestamp()::text AS checked_at');
   const activity = projectEvaluationActivity(policy, budget, clock?.checked_at);
   return { ...activity, inventory: await readEvaluationInventoryReadiness(client, activity.checkedAt) };

@@ -9,7 +9,7 @@
       :aria-disabled="loading"
       @click="load"
     >
-      {{ loading ? 'Reading diagnostics…' : 'View migration diagnostics' }}
+      {{ loading ? 'Reading diagnostics…' : result?.status === 'unavailable' ? 'Try again' : 'View migration diagnostics' }}
     </button>
     <p
       role="status"
@@ -17,13 +17,20 @@
     >
       {{ statusText }}
     </p>
+    <a
+      v-if="result?.status === 'unavailable'"
+      :href="ISSUES_URL"
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerpolicy="no-referrer"
+    >Open a GitHub issue (new tab)</a>
     <template v-if="result?.status === 'available'">
       <p>This is the last saved migration failure, not proof of the cause of this library issue.</p>
       <p>Attempt {{ result.report.attemptId }} · {{ result.report.finishedAt }}</p>
       <p>{{ result.guidance }}</p>
       <a
         v-if="result.needsIssue === true"
-        href="https://github.com/cloudbyday90/Classifarr/issues"
+        :href="ISSUES_URL"
         target="_blank"
         rel="noopener noreferrer"
         referrerpolicy="no-referrer"
@@ -51,13 +58,14 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getMigrationDiagnostics } from '@/api/migrationDiagnosticsApi'
 
+const ISSUES_URL = 'https://github.com/cloudbyday90/Classifarr/issues'
 const loading = ref(false)
 const result = ref(null)
 const downloadUrl = ref('')
 const serialized = computed(() => result.value ? JSON.stringify(result.value, null, 2) : '')
 const messages = {
   none: 'No failure report is saved. This does not prove that migrations succeeded; older versions and interrupted attempts may have no report.',
-  unavailable: 'The report could not be read. Use the maintenance identity to run node src/scripts/readMigrationDiagnostics.mjs with the existing app-data mount.',
+  unavailable: 'The report could not be read. Try again. If it still cannot be read, restart Classifarr and look at Settings → Logs, or open a GitHub issue without passwords or keys.',
   target_mismatch: 'The saved report belongs to a different configured database target. It was not displayed.',
 }
 const statusText = computed(() => {

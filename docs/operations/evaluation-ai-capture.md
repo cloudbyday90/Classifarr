@@ -1,233 +1,118 @@
 # Check and configure evaluation AI-response capture
 
-Reviewed 2026-10-14. This applies to the current development image; an older image
-may not include these commands. It does not require a new Compose service, Unraid
-template variable or data mount. Run commands against the installation you mean
-to change: local testing and Unraid can have independent databases.
+Reviewed 2026-12-29. Everything here is done in the app, on the Command Center. It does not
+depend on how you installed Classifarr, and it needs no new service, template variable or data
+folder. If you run more than one installation, each has its own settings and results.
 
 ## What is missing?
 
-Policy replay evaluates existing rules without calling AI. Some saved comparisons
-also need AI responses cached for the current model, configuration and evidence.
-`cache_missing` means those responses were not available for that saved window;
-it does not by itself mean ingestion, embeddings or the provider failed.
+Policy replay tests your existing rules without calling AI. Some saved comparisons also need AI
+responses that are stored for the current model, settings and evidence. "Cached AI response
+missing" means that those responses were not available for that saved window. By itself it does not
+mean that an import, the description vectors or the AI server failed.
 
-Recurring capture is disabled by default. A ready inventory and completed policy
-replay do not authorize it. Unsupported comparison paths cannot be repaired by
-enabling capture or raising limits. Saved coverage is not an accuracy score, and
-evaluation does not move media or promote policy changes.
+Capture is off by default. A finished import and a completed policy replay do not turn it on.
+Comparison paths that are not supported cannot be repaired by turning capture on or by raising the
+limit. Saved coverage is not an accuracy score, and evaluation does not move media or change
+policies.
 
-## Inspect first — no AI generation
+## See the current state
 
-In Unraid, open **Docker → Classifarr icon → Console**, using the
-[container context menu](https://docs.unraid.net/unraid-os/using-unraid-to/run-docker-containers/managing-and-customizing-containers/).
-In Compose, open the service's
-console with `docker compose exec classifarr sh` from your Compose project. If
-you renamed the service, use that service name. The following commands run
-**inside** the container; do not install Node on the NAS or use privileged exec.
+Open the Command Center and find **Evaluation progress**. Under **AI-response capture** it shows:
 
-```sh
-node /app/src/scripts/runOperatorCorrectionPolicyEvaluation.mjs --source-pair-ai-budget-status
-```
+- whether capture is on, and the daily limit;
+- how many requests are already reserved for the current UTC day;
+- the last saved result;
+- the next check. "Not before" is the earliest time, not a promised start.
 
-This reads the budget without enabling capture, reserving tokens or resetting
-quota counters. Inspect `dailyCalls`, `dailyTokens`, `captureStatus`, `quotaDay`,
-`callsReserved`, `tokensReserved` and `nextCheckAt`. The report's top-level
-`status: complete` means the status query completed, not that capture finished.
+Reading this never starts AI work, reserves a request or resets a counter. If it says that the
+configuration is unknown, do not treat capture as ready. Look at **Settings → Logs**, and do not
+change database rows by hand.
 
-Both daily limits at zero mean disabled. If the command is missing or fails,
-verify the running image/version and inspect sanitized logs; do not edit budget
-rows or migration records manually. Unknown status must not be treated as ready.
+## Check the AI model
 
-## Optional activation — administrator decision
+An administrator can open **Background AI settings** and choose **Check AI model**. Classifarr then
+asks the configured Ollama server for its list of models and the details of the configured model.
+It does not generate text, load or download a model, contact a cloud provider or change a setting.
+The check ends by itself after 15 seconds, or when you leave the page.
 
-In Command Center, expand **Background AI settings**. Choose:
+"Suitable" is about the model only. It does not mean that imports are finished or that capture may
+run. For every other result, the page says what to do.
 
-- **Off:** no new recurring generation requests.
-- **When idle:** automatically resume missing eligible responses when this
-  installation has no foreground/import/backfill work and memory admission allows.
-- **Scheduled:** the same idle rules, restricted to a daily UTC start/end window.
-  The start is included, the end excluded; overnight windows are supported.
+### Known cause: the model is listed more than once
 
-Set a **daily request safety limit** from 1 to 200, then save. This is not a
-currency budget. A comparison can need two responses; failed, cancelled or
-uncertain attempts still consume a reservation. Saving settings never makes a
-provider request, resets same-day counts, or clears a cooldown. Restart preserves
-the choice. No browser needs to remain open. A fresh install remains Off, and
-existing positive legacy allowances retain their tighter effective ceiling.
+Ollama 0.40.1 can list both the original model and its converted copy under the same name.
+[Ollama 0.40.2](https://github.com/ollama/ollama/releases/tag/v0.40.2) includes the
+[fix](https://github.com/ollama/ollama/pull/18874/files).
 
-The window uses UTC, not the browser or Unraid timezone. It does not shift for
-daylight saving. Settings are administrator-only and reject stale concurrent
-edits; refresh after an uncertain save rather than automatically submitting it
-again. Status reads do not change counters, including after UTC rollover.
+1. Check the version of the **Ollama server that Classifarr uses**. Find out which other
+   applications share it, and choose a good time for its update.
+2. Update that server the way you installed it, and keep its models and settings. An update of
+   Classifarr does not update Ollama. Do not delete models as a workaround. For the Ollama app on
+   Windows, see [its update guidance](https://github.com/ollama/ollama/blob/main/docs/faq.mdx).
+3. Choose **Check AI model** again before you turn capture on.
 
-During a capture, local readiness and configuration are rechecked before every
-generation and about every two seconds while waiting. Disable, changed settings,
-window closure or new foreground work aborts the client wait and fences further
-work. Database checks have timeouts, so cancellation is not instantaneous. Ollama
-may finish work already dispatched; it is not refunded. Memory checks continue
-at their existing cadence. Saved exact responses retain their original expiry.
+With another version, or when the model is still listed twice, look at the Ollama server or at a
+proxy in front of it. Let it offer one model with that name, or choose another local model in the
+AI settings. Two entries with the same name can be different models, so Classifarr does not pick one.
 
-**Shared Ollama:** these controls coordinate only this Classifarr database.
-They cannot detect every request from another installation or enforce GPU-wide
-priority. Until shared admission is available, enable optional evaluation on one
-installation or choose non-overlapping windows deliberately. No shared-server
-configuration change is required or performed automatically.
+## Turn it on — an administrator's decision
 
-Only continue if you deliberately want this installation to perform additional
-local AI generation. Check the configured Ollama provider and model, inventory
-readiness, policy replay and current-model description-vector coverage first.
-This worker does not fall back to a cloud provider or download a missing model.
+In **Background AI settings**, choose:
 
-Inspect the configured model without generating, downloading or loading it:
+- **Off:** no new recurring requests.
+- **When idle:** fills missing responses when this installation has no imports, no waiting work and
+  enough memory.
+- **Scheduled:** the same rules, but only between a daily start and end time in UTC. The start is
+  included and the end is not. Windows that pass midnight work.
 
-```sh
-node /app/src/scripts/runOperatorCorrectionPolicyEvaluation.mjs --source-pair-ai-provider-status
-```
+Set a **daily request safety limit** from 1 to 200, then save. Five is a small start. The limit is
+not a currency budget. One comparison can need two responses, and failed or cancelled attempts
+count too. Saving never sends a request, resets the counter of the day or ends a waiting time. The
+choice survives a restart, and no page has to stay open. If somebody else changed the settings
+meanwhile, refresh them before you save again.
 
-This explicit diagnostic reads saved configuration and requests only provider
-metadata (`/api/tags` and, for a unique local identity, `/api/show`). It does not
-change the budget or contact a cloud fallback. `providerStatus: ready` confirms
-metadata only, not inventory readiness or permission to run. A blocked check exits
-nonzero and includes a fixed explanation and action, never a raw provider error.
+The times are in UTC, not in the time zone of your browser or server, and they do not move with
+daylight saving time.
 
-If it reports `model_ambiguous`, the endpoint lists the configured model more than
-once. Check the Ollama server/proxy model listing. Have the provider expose one
-unambiguous local identity for that model, or deliberately configure a unique local
-model/endpoint. Do not remove digest validation or arbitrarily use the first entry.
-Two entries can share a name while referring to different model bytes. Repeat this
-check after correcting the provider configuration, before enabling capture.
+While capture runs, Classifarr checks the settings and the other work again before every request
+and about every two seconds while it waits. Turning capture off, changed settings, the end of the
+window or new work of your own ends the wait. Ollama may finish a request that was already sent.
 
-### Known cause: Ollama 0.40.1 model conversion
+**Shared Ollama:** these settings coordinate only this installation. They cannot see requests from
+another installation or application. If several share one server, turn capture on in one of them or
+choose windows that do not overlap.
 
-Ollama 0.40.1 can list both the original GGML model and its converted llama.cpp
-copy under the same name. [Ollama 0.40.2](https://github.com/ollama/ollama/releases/tag/v0.40.2)
-includes the [upstream listing fix](https://github.com/ollama/ollama/pull/18874/files):
-the API returns the locally selected model instead. This is provider metadata,
-not a Classifarr import-ownership or database migration failure.
+## Check the result and turn it off
 
-1. Check the version of the **configured Ollama server**, not just a local CLI.
-   Confirm which applications share it and schedule its update/restart accordingly.
-2. For a server on 0.40.1, update to 0.40.2 using that server's existing deployment
-   method, retaining its model storage and configuration. Rebuilding Classifarr
-   does not update Ollama on another host. Do not delete backup models or select
-   internal `llamacpp:<digest>` downgrade guard aliases as a workaround.
-3. Repeat `--source-pair-ai-provider-status`. It must pass before activation;
-   an updated version number alone does not prove the model listing is correct.
-4. Verify current inventory, vectors and policy readiness before the bounded
-   trial below. Disable the recurring budget afterward and check saved replay.
+Look at the last saved result and the time of the newest saved comparison on the Command Center.
+Saving responses and using them in a comparison are separate steps, so a saved response does not
+appear as a new comparison at once. Five requests do not promise five compared titles.
 
-For other versions or persistent duplicates, inspect the provider/proxy mapping;
-do not assume this specific upstream bug. Preserve the sanitized report and
-related log IDs for a GitHub issue if the failure remains unexplained.
-
-For the native Windows Ollama app, its
-[official upgrade guidance](https://github.com/ollama/ollama/blob/main/docs/faq.mdx)
-uses the tray/taskbar menu's **Restart to update** action when an update has
-downloaded. Confirm the server version afterward. Coordinate with other clients
-first: separate Classifarr databases can still share one inference server.
-
-### Enable a bounded allowance
-
-The UI is preferred. The following legacy console command remains supported;
-it changes both safety ceilings, keeps any saved schedule, and now preserves
-cooldowns as well as reservations. Inspect `workload` in its status output for
-the current mode, UTC window and installation scope. To remove or change a saved
-window, use Background AI settings. Do not treat a positive allowance as proof
-that the current window is open.
-
-Missing/remote models, invalid identity metadata and unsupported capabilities have
-separate actions. Unknown inspection failures request a sanitized GitHub issue.
-Do not post provider URLs, secrets, raw responses or database dumps. For a one-time
-trial, explicitly disable the recurring budget afterward; daily limits are not an
-automatic expiry.
-
-For a small starting allowance of five calls per UTC day:
-
-```sh
-node /app/src/scripts/runOperatorCorrectionPolicyEvaluation.mjs --configure-source-pair-ai-budget --daily-calls 5 --daily-tokens 42240
-```
-
-This changes durable configuration and allows later scheduled capture; it is
-not a one-off run. It uses the existing database configuration in the container.
-No credentials belong in the command or a shared screenshot.
-
-- Allowed daily limits: 1–200 calls and 8,448–1,689,600 reserved tokens, or zero
-  for **both** limits to disable. The tighter remaining limit controls admission.
-- Each attempted call reserves 8,448 tokens before generation. Reservations are
-  conservative admission accounting, not measured token usage or billing.
-- The worker admits at most five calls per tick. Quota rolls over by UTC day.
-  Reconfiguration and container restart do not erase same-day reservations;
-  disabling and re-enabling is not a quota reset.
-- Resource admission, cooldowns, provider/configuration checks and cancellation
-  still apply. Do not bypass memory safeguards or use one-off capture commands
-  to work around recurring limits.
-
-## Verify and disable
-
-Repeat the status command, then check Command Center's latest capture outcome
-and saved comparison timestamp. Capture publication and replay are separate
-steps: a cached batch is not immediately a new saved comparison or an accuracy
-measurement. Counts can change as different windows are surveyed.
-
-For a supervised trial, record the image revision, UTC start time and starting
-reservation counts. Stop after publication, an unavailable outcome or the agreed
-observation deadline; disable and verify the limits even if replay is still
-waiting. Do not leave a daily allowance enabled overnight by accident. Cleanup
-in a terminal script is not a durable expiry if that terminal or host crashes.
-
-Five reserved calls do not promise five compared items. An item can require two
-different responses, and responses must still pass replay validation. Record
-these checkpoints separately:
-
-1. **Calls reserved:** admission accounting, including uncertain/failed calls.
-2. **Responses published:** reusable output for the exact model/configuration and
-   evidence, not permission to perform more inference.
-3. **Saved pairs:** both comparison sides are usable in a newer saved revision.
-
-After disabling, `captureStatus: disabled` replaces the last capture outcome;
-this does not erase published responses or same-day reservations. Keep the
-publication timestamp so it can be compared with the next saved revision.
-
-If policy replay reports `memory_pressure`, preserve that timestamp and image
-reference and allow the normal cooldown. Do not regenerate already published
-responses, reset imports, force garbage collection or relax admission limits.
-Host free memory and a later Docker sample do not reconstruct the refused
-admission check. Persistent pressure needs per-attempt memory evidence, including
-container headroom and concurrent reservations, before selecting a fix.
-
-| Capture outcome | What to do |
+| Last result | What to do |
 | --- | --- |
-| `disabled` | No recurring calls are scheduled; opt in only if wanted. |
-| `ready` | Budget configured; wait for normal worker admission. |
-| `captured` | Responses were published; allow normal replay to consume them. |
-| `waiting_for_replay` | Wait for replay of the published window; inspect policy status if it persists. |
-| `budget_exhausted` | Wait for the next UTC day or deliberately revise limits; do not clear reservations. |
-| `deferred` | Check inventory/backfill, competing work, current provider/model and resource diagnostics. |
-| `unavailable` or an unknown result | Preserve timestamp, image version, sanitized status and relevant log IDs; investigate before retrying. |
+| disabled | No requests are planned. Turn capture on only if you want it. |
+| ready for an admission check | Capture is on. Wait until this installation is idle. |
+| responses saved | Wait until the next replay uses them. |
+| waiting for replay | Wait for the replay. Look at the policy status if this stays. |
+| quota exhausted | Wait for the next UTC day, or raise the limit on purpose. |
+| deferred | Other work, an import, the model or the memory safeguard came first. |
+| unavailable or unknown | Check the AI model and look at Settings → Logs before you try again. |
 
-`nextCheckAt` is an earliest retry time, not a promised start time. If an unknown
-failure persists, open a GitHub issue from the project's issue page with this
-sanitized context; exclude prompts, raw responses, secrets and database dumps.
+To stop, choose **Off** and save. The page then shows "disabled" instead of the last result.
+Saved responses and the requests already reserved for the day stay. Imports and normal
+classification do not depend on this setting.
 
-To stop admitting new recurring calls:
+If the policy status names the memory safeguard, let the normal waiting time pass. Do not reset
+imports or turn off the safeguard to fill missing responses.
 
-```sh
-node /app/src/scripts/runOperatorCorrectionPolicyEvaluation.mjs --configure-source-pair-ai-budget --daily-calls 0 --daily-tokens 0
-```
-
-An already admitted provider call may still finish; disabling is not rollback of
-a remote request. Existing reservations remain accounted for. Run the read-only
-status command again to verify both limits are zero. Import/metadata recovery
-and ordinary classification remain independent of this optional evaluation work.
+If a failure stays unexplained, open a GitHub issue from the project's issue page. Name the version,
+the time, the result shown and the log IDs. Leave out passwords, keys, server addresses, prompts, raw
+responses and database copies.
 
 ## Sources and scope
 
-Commands and limits were checked against the repository's budget CLI, contract
-and worker. Official sources were discovered and opened through MCP search on
-2026-10-09: [Docker exec](https://docs.docker.com/reference/cli/docker/container/exec)
-for execution inside a running container, and
-[Ollama usage metrics](https://github.com/ollama/ollama/blob/main/docs/api/usage.mdx)
-for the distinction between actual token counts and our reservation accounting.
-See the separate [design](../architecture/evaluation-capture-guidance-design.md)
-and [verification outcome](../architecture/evaluation-capture-guidance-outcome.md).
+The limits and results were checked against the settings, the budget contract and the worker in the
+repository. See the [first design](../architecture/evaluation-capture-guidance-design.md) and
+[why the screens show no commands](../architecture/screens-without-terminal-commands-design.md),
+which also names the command line options that remain for development.

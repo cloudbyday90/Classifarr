@@ -42,6 +42,12 @@
         Last saved capture outcome: {{ evaluationCaptureOutcome[activity.capture.lastOutcome] }}.
         Reservations for {{ activity.capture.quotaDay }} (UTC): {{ activity.capture.callsReserved }} requests,
         including failed or cancelled attempts. This is a work limit, not a charge.
+        <template v-if="nextCheckLater">
+          Next check: not before <time :datetime="activity.capture.nextCheckAt">{{ new Date(activity.capture.nextCheckAt).toLocaleString() }}</time>.
+        </template>
+        <template v-else>
+          Next check: as soon as this installation is idle and your settings and the safeguards allow it.
+        </template>
       </p>
       <p v-else>
         Capture configuration is unknown. No disabled or ready state is assumed.
@@ -57,13 +63,17 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { evaluationPolicyStatus, evaluationCaptureOutcome } from '@/utils/evaluationActivity'
 import EvaluationInventoryReadiness from './EvaluationInventoryReadiness.vue'
 import EvaluationCaptureHelp from './EvaluationCaptureHelp.vue'
 import EvaluationWorkloadControls from './EvaluationWorkloadControls.vue'
 const props = defineProps({ activity: { type: Object, default: null } })
 const settingsChanged = ref(false)
+const nextCheckLater = computed(() => {
+  const next = props.activity?.capture.nextCheckAt
+  return Boolean(next) && Date.parse(next) > Date.parse(props.activity.checkedAt)
+})
 watch(() => props.activity, () => { settingsChanged.value = false })
 </script>
 

@@ -79,6 +79,7 @@
       </p>
       <p>Memory safeguards, cooldowns and normal classification priority remain in effect.</p>
     </form>
+    <EvaluationModelCheck v-if="state" />
   </details>
 </template>
 
@@ -86,6 +87,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { getEvaluationWorkload, updateEvaluationWorkload } from '@/api/evaluationHistoryApi'
 import { readEvaluationWorkload, workloadModes, workloadMinute, workloadTime } from '@/utils/evaluationWorkload'
+import EvaluationModelCheck from './EvaluationModelCheck.vue'
 
 const emit = defineEmits(['saved'])
 const state = ref(null), loading = ref(false), saving = ref(false), conflict = ref(false), message = ref('')

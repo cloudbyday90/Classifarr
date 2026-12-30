@@ -165,6 +165,12 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   progress and can pause it. A remote embedding provider receives one request per stored title.
 - **Server dependencies** — Updated `node-cron` to 4.6.2 to handle daylight saving time changes and
   cancel delayed runs when a task stops. Updated `discord.js` to 14.29.0 and `js-yaml` to 5.6.1.
+- **No terminal commands on the screens** — What three screens asked you to run in the container is now in the app.
+  - The Command Center shows when the next AI-response capture check can run.
+  - Under **Background AI settings**, administrators can choose **Check AI model** to see whether the configured model
+    is suitable. The check reads only the details of the model. It starts no AI work and changes no setting.
+  - When the report about a failed database update cannot be read, you can try again or open a GitHub issue.
+  - The Graph page no longer shows a command, which never worked. Classifarr fills the columns by itself at every start.
 - **Development tooling** — Updated `globals` to 17.15.1 for ESLint and Knip to 6.58.0 for dependency checks.
   Database tests use Testcontainers and its PostgreSQL module at 12.2.4. CI scans dependencies with
   OSV-Scanner 2.8.1.

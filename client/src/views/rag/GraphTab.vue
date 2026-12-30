@@ -295,14 +295,11 @@
           ✅ Backfill runs automatically at startup
         </div>
         <p>
-          Classifarr populates relationship columns for existing history rows in the background each time it starts,
-          so no manual step is required. Check the Data Readiness panel below to see current fill rates.
+          Each time Classifarr starts, it fills the relationship columns of older history rows in the background from
+          the details that it has saved, so there is nothing for you to run. Rows without these details stay
+          empty. The Data Readiness panel below shows the current fill rates.
           Collection signal is available immediately from the existing
           <code class="text-blue-200">collection_id</code> column.
-        </p>
-        <p class="mt-2 text-blue-400/70 text-xs">
-          Advanced: to run the backfill manually (e.g. after a large import), use
-          <code class="text-blue-300">docker exec classifarr node server/src/scripts/backfillGraphRelationships.js</code>.
         </p>
       </div>
     </template>

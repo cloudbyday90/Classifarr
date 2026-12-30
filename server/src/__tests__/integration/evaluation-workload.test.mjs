@@ -10,6 +10,7 @@ import { requireAdmin } from '../../middleware/apiKeyAuth.mjs';
 import { registerEvaluationWorkloadRoutes } from '../../routes/statsRouteEvaluationWorkload.mjs';
 import { createEvaluationWorkloadRepository } from '../../services/evaluationWorkloadRepository.mjs';
 import { createFinalizationFixtureBudget as createAdjudicationBudgetRepository, seedFixtureReservationAuthority } from '../helpers/adjudicationFinalizationFixture.mjs';
+import { readAdjudicationProviderStatus } from '../../services/adjudicationProviderStatus.mjs';
 import { createEvaluationWorkloadGuard } from '../../services/evaluationWorkloadGuard.mjs';
 import { createLocalDescriptionBenchmarkClient } from '../../services/localDescriptionBenchmarkClient.mjs';
 import { EVALUATION_WINDOW_OPEN_SQL } from '../../services/evaluationWorkloadSql.mjs';
@@ -81,12 +82,12 @@ test('migration preserves legacy opt-in and tighter ceilings, is repeatable, and
   }
 });
 
-function app(principal) {
+function app(principal, overrides = {}) {
   const server = express(), router = express.Router();
   server.use(express.json({ limit: '2kb' }));
   // Fixture principal injection; production router authenticates before these handlers.
   server.use((req,_res,next) => { Object.assign(req,principal); next(); });
-  registerEvaluationWorkloadRoutes(router,{ db,requireAdmin,rateLimit });
+  registerEvaluationWorkloadRoutes(router,{ db,requireAdmin,rateLimit,...overrides });
   server.use('/api/stats',router); return server;
 }
 test('real HTTP admin authorization, input rejection, no-store reads and stale-write conflict', async () => {
@@ -101,6 +102,56 @@ test('real HTTP admin authorization, input rejection, no-store reads and stale-w
   await request(admin).put(url).send(input()).expect(200);
   await request(admin).put(url).send(input()).expect(409);
   expect((await controls.read()).requestsReserved).toBe(0);
+});
+
+test('the model check is for administrators, reads model details only and changes nothing', async () => {
+  const url = '/api/stats/evaluation-workload/model-check', model = 'synthetic:latest', seen = [];
+  const server = createServer((req,res) => {
+    seen.push(req.url); res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: model,digest: 'a'.repeat(64) }] }
+      : { capabilities: ['completion'],model_info: { 'general.architecture': 'synthetic','synthetic.context_length': 8192 } }));
+  });
+  await new Promise(resolve => { server.listen(0,'127.0.0.1',resolve); });
+  await controls.configure(input());
+  const before = (await db.query('SELECT * FROM adjudication_capture_budget')).rows;
+  const readModelStatus = (database,options) => readAdjudicationProviderStatus(database,{ ...options,createClient: () =>
+    createLocalDescriptionBenchmarkClient({ primary_provider: 'ollama',ollama_host: '127.0.0.1',ollama_port: server.address().port,ollama_model: model }) });
+  try {
+    for (const principal of [{},{ user: { role: 'viewer' } },{ apiKey: { permissions: 'read_write' } }]) {
+      await request(app(principal,{ readModelStatus })).post(url).expect(principal.user || principal.apiKey ? 403 : 401);
+    }
+    const admin = app({ user: { role: 'admin' } },{ readModelStatus });
+    await request(admin).post(`${url}?run=true`).expect(400);
+    await request(admin).post(url).send({ enable: true }).expect(400);
+    expect(seen).toEqual([]);
+    const response = await request(admin).post(url).expect(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).toEqual({ checkedAt: expect.any(String),status: 'ready' });
+    expect(seen).toEqual(['/api/tags','/api/show']);
+    expect((await db.query('SELECT * FROM adjudication_capture_budget')).rows).toEqual(before);
+  } finally { await new Promise(resolve => { server.close(resolve); }); }
+});
+
+test('the model check ends when the browser goes away, answers only a status, and has its own small limit', async () => {
+  const url = '/api/stats/evaluation-workload/model-check', user = { role: 'admin' };
+  let aborted; const left = new Promise(resolve => { aborted = resolve; });
+  let entered; const started = new Promise(resolve => { entered = resolve; });
+  const waiting = app({ user },{ readModelStatus: (_database,{ signal }) => new Promise(resolve => {
+    signal.addEventListener('abort',() => { aborted(); resolve({ checkedAt: '2026-10-14T00:00:00Z',providerStatus: 'cancelled' }); },{ once: true });
+    entered();
+  }) }).listen(0,'127.0.0.1');
+  await new Promise(resolve => { waiting.once('listening',resolve); });
+  try {
+    const browser = new AbortController();
+    const call = fetch(`http://127.0.0.1:${waiting.address().port}${url}`,{ method: 'POST',signal: browser.signal });
+    await started; browser.abort();
+    await expect(call).rejects.toThrow(); await left;
+  } finally { await new Promise(resolve => { waiting.close(resolve); }); }
+  const admin = app({ user },{ readModelStatus: async () => ({ checkedAt: '2026-10-14T00:00:00Z',providerStatus: 'model_missing',recovery: 'PRIVATE' }) });
+  for (let count = 0; count < 6; count++) expect((await request(admin).post(url).expect(200)).body).toEqual({ checkedAt: '2026-10-14T00:00:00Z',status: 'model_missing' });
+  await request(admin).post(url).expect(429);
+  await request(app({ user },{ readModelStatus: async () => { throw new Error('PRIVATE'); } })).post(url)
+    .expect(503,{ error: 'evaluation_model_check_unavailable' });
 });
 
 test.each(['disable','edit','window','foreground','unknown'])('real HTTP cancellation on %s retains the charged attempt and fences later work', async reason => {

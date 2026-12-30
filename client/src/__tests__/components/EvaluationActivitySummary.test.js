@@ -51,6 +51,22 @@ it('distinguishes configured capture, old reservations and unknown or legacy con
   expect(legacy.findComponent({ name: 'EvaluationCaptureHelp' }).exists()).toBe(false)
 })
 
+it('tells when the next check can run, only while capture is on', () => {
+  const text = nextCheckAt => {
+    const value = fixture()
+    value.capture = { enabled: true, dailyCalls: 5, dailyTokens: 42240, quotaDay: '2026-10-09', callsReserved: 0, tokensReserved: 0, lastOutcome: 'deferred', nextCheckAt }
+    const wrapper = mount(EvaluationActivitySummary, { props: { activity: normalizeEvaluationActivity(value) } })
+    return { text: wrapper.text().replace(/\s+/g, ' '), time: wrapper.find('time[datetime="2026-10-09T12:05:00Z"]').exists() }
+  }
+  expect(text('2026-10-09T12:05:00Z')).toMatchObject({ time: true, text: expect.stringContaining('Next check: not before') })
+  for (const passed of ['2026-10-09T11:55:00Z', null, undefined]) {
+    expect(text(passed)).toMatchObject({ time: false, text: expect.stringContaining('Next check: as soon as this installation is idle') })
+  }
+  const off = fixture(); off.capture.nextCheckAt = '2026-10-09T12:05:00Z'
+  expect(normalizeEvaluationActivity(off).capture.nextCheckAt).toBeNull()
+  expect(mount(EvaluationActivitySummary, { props: { activity: normalizeEvaluationActivity(off) } }).text()).not.toContain('Next check')
+})
+
 it('rejects malformed or contradictory aggregates and strips unrelated fields', () => {
   for (const mutate of [v => { v.checkedAt = 'bad' }, v => { v.policy = null },
     v => { v.policy.observedAt = null }, v => { v.policy.observedAt = '2026-10-09T11:45:00Z' },
@@ -59,7 +75,7 @@ it('rejects malformed or contradictory aggregates and strips unrelated fields', 
     v => { v.policy.status = 'failed' }, v => { v.capture = null }, v => { v.capture.lastOutcome = 'PRIVATE' },
     v => { v.capture.enabled = null }, v => { v.capture.enabled = true }, v => { v.capture.dailyCalls = '0' },
     v => { v.capture.dailyCalls = 201 }, v => { v.capture.callsReserved = 1 },
-    v => { v.capture.quotaDay = '2026-02-30' }, v => { v.capture.quotaDay = 'bad' }]) {
+    v => { v.capture.quotaDay = '2026-02-30' }, v => { v.capture.quotaDay = 'bad' }, v => { v.capture.nextCheckAt = 'PRIVATE' }]) {
     const value = fixture(); mutate(value); expect(normalizeEvaluationActivity(value)).toBeNull()
   }
   expect(normalizeEvaluationActivity(null)).toBeNull()

@@ -27,4 +27,9 @@ export function updateEvaluationWorkload(configuration) {
   return apiClient.put('/stats/evaluation-workload', configuration)
 }
 
-export default { getEvaluationHistory, getEvidenceGapAudit, getPurposeEvaluation, getLibraryContentsCheck, getEvaluationWorkload, updateEvaluationWorkload }
+/** Reads the details of the configured model; the server never generates text or writes data for this. */
+export function checkEvaluationModel(signal) {
+  return apiClient.post('/stats/evaluation-workload/model-check', {}, { skipAutomaticRetry: true, timeout: 30_000, signal })
+}
+
+export default { getEvaluationHistory, getEvidenceGapAudit, getPurposeEvaluation, getLibraryContentsCheck, getEvaluationWorkload, updateEvaluationWorkload, checkEvaluationModel }

@@ -76,6 +76,15 @@ describe('GraphTab.vue', () => {
     expect(wrapper.text()).toContain('Graph Retrieval')
   })
 
+  it('explains that older rows are filled without anything to run', async () => {
+    mockApiSuccess({ rag_graph_enabled: true })
+    const wrapper = mount(GraphTab)
+    await flushPromises()
+    const text = wrapper.text().replace(/\s+/g, ' ')
+    expect(text).toContain('there is nothing for you to run')
+    expect(text).not.toMatch(/docker|manually/i)
+  })
+
   it('shows Disabled status when rag_graph_enabled is false', async () => {
     mockApiSuccess({ rag_graph_enabled: false })
     const wrapper = mount(GraphTab)

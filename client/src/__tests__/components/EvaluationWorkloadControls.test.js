@@ -3,8 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import EvaluationWorkloadControls from '@/components/command-center/EvaluationWorkloadControls.vue'
 import { readEvaluationWorkload, workloadMinute, workloadTime } from '@/utils/evaluationWorkload'
-const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
-vi.mock('@/api/evaluationHistoryApi', () => ({ getEvaluationWorkload: get, updateEvaluationWorkload: put }))
+const { get, put, check } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), check: vi.fn() }))
+vi.mock('@/api/evaluationHistoryApi', () => ({ getEvaluationWorkload: get, updateEvaluationWorkload: put, checkEvaluationModel: check }))
 const fixture = () => ({ version: 'evaluation_workload.v1', revision: 0, mode: 'off', dailyRequests: 0,
   startMinute: null, endMinute: null, quotaDay: '2026-10-14', requestsReserved: 2, scope: 'installation', timezone: 'UTC' })
 beforeEach(() => { vi.clearAllMocks(); get.mockResolvedValue(fixture()) })
@@ -17,10 +17,19 @@ it('opening status never enables inference or saves defaults', async () => {
   expect(get).not.toHaveBeenCalled(); expect(put).not.toHaveBeenCalled()
   wrapper.find('details').element.open = true
   await wrapper.find('details').trigger('toggle'); await flushPromises()
-  expect(get).toHaveBeenCalledTimes(1); expect(put).not.toHaveBeenCalled()
+  expect(get).toHaveBeenCalledTimes(1); expect(put).not.toHaveBeenCalled(); expect(check).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('Saved mode: Off')
   expect(wrapper.text()).toContain('this installation only')
   expect(wrapper.find('[role="status"]').attributes('aria-live')).toBe('polite')
+})
+it('offers the model check only to someone who may read these settings', async () => {
+  const wrapper = await opened()
+  expect(wrapper.findComponent({ name: 'EvaluationModelCheck' }).exists()).toBe(true)
+  get.mockRejectedValue({ response: { status: 403 } })
+  const denied = await opened()
+  expect(denied.text()).toContain('Settings are unavailable')
+  expect(denied.findComponent({ name: 'EvaluationModelCheck' }).exists()).toBe(false)
+  expect(check).not.toHaveBeenCalled()
 })
 it('saves explicit idle and overnight UTC modes using the loaded revision', async () => {
   const wrapper = await opened()
