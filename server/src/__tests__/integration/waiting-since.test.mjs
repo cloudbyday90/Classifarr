@@ -67,7 +67,8 @@ async function expectWaitFrom(firstId, waitingId, days) {
   await query("DELETE FROM app_notifications WHERE data->>'reminder' = 'waiting_questions'");
   await query("DELETE FROM app_settings WHERE key LIKE 'waiting_reminder_%'");
   const now = new Date();
-  now.setUTCHours(23, 0, 0, 0);
+  // The end of the day, or the test would fail between this hour and midnight.
+  now.setUTCHours(23, 59, 59, 999);
   const age = Math.floor((now - row.waiting_since) / 86_400_000);
   expect([days, days + 1]).toContain(age);
   await runWaitingReminder({ database: db, now, timeZone: 'UTC', discord: { sendWaitingReminder: jest.fn() } });
