@@ -224,6 +224,9 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   - After a crash of the database, the next start could fail with "lock file postmaster.pid already exists". That
     no longer happens when the old process number belongs to a part of Classifarr's own start.
   - For Unraid, the guide explains [how to start again after an error](unraid/README.md#start-again-after-an-error).
+- **Age ratings disappeared after a library sync** — When your media server has no age rating for a title, Classifarr
+  uses the one from OMDb or TMDB. The next library sync removed it again, and it came back only at night or after a
+  restart. In between, Classifarr compared requests with this title as if it had no rating. The rating now stays.
 - **Some titles were looked up at TMDB every six hours** — TMDB lists some companies twice for one title, under two
   numbers. Classifarr then discarded all companies of that title and asked again, without end. It now keeps them. When
   a list really cannot be used, Classifarr asks again after 30 days, as for every other title.

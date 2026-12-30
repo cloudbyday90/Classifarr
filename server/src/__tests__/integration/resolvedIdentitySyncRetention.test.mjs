@@ -6,6 +6,7 @@ import { persistSyncedMediaItem } from '../../services/mediaSyncItemPersistence.
 import { prepareQueueEnrichmentPayload } from '../../services/queueEnrichmentPayload.mjs';
 import { QueueTmdbResolutionService } from '../../services/queueTmdbResolutionService.mjs';
 import { createMediaIdentityReviewService } from '../../services/mediaIdentityReviewService.mjs';
+import { RatingNormalizationQueueService } from '../../services/ratingNormalizationQueueService.mjs';
 
 let pool, serverId, libraryIds, incoming, query, analyze, resolver, provider;
 beforeEach(async () => {
@@ -77,6 +78,49 @@ test.each([{ title: 'Reused key' }, { title: 'Reused key', tmdb_id: 42 }, { year
       content_rating: 'TV-14', original_rating: null, metadata: incoming.metadata,
       inventory_tmdb_attempted_at: null, inventory_tmdb_fetched_at: null });
   });
+
+describe('a source without an age rating', () => {
+  const unrated = patch => ({ ...incoming, content_rating: undefined, ...patch });
+  const revision = async () => (await query('SELECT revision::text FROM library_profile_inventory_state WHERE library_id = $1',
+    [libraryIds[0]])).rows[0].revision;
+  const needsCorrection = async id => (await query(`SELECT COUNT(*)::int AS count FROM media_server_items WHERE id = $1
+    AND ${new RatingNormalizationQueueService({ db: {} }).getRatingNormalizationFilterSQL()}`, [id])).rows[0].count;
+
+  test.each([
+    ['movie', { omdb: { data: { rated: 'TV-MA' } } }, 'R'],
+    ['tv', { omdb: { data: { rated: 'TV-MA' } } }, 'TV-MA'],
+    ['movie', { omdb: { data: { rated: 'Not Rated' } } }, 'NR'],
+    ['movie', { omdb: { data: { rated: 'N/A' } }, tmdb: { certification: 'PG' } }, 'PG'],
+  ])('keeps the %s rating that a provider gave: %j', async (type, metadata, rating) => {
+    incoming.media_type = type;
+    await sync(unrated()); const { id } = await resolve();
+    await query('UPDATE media_server_items SET metadata = metadata || $2::jsonb, content_rating = $3 WHERE id = $1',
+      [id, JSON.stringify(metadata), rating]);
+    const before = await revision();
+    for (let i = 0; i < 2; i++) expect(await sync(unrated())).toBe('synced');
+    expect(await stored()).toMatchObject({ content_rating: rating, original_rating: null, metadata });
+    expect(analyze).toHaveBeenLastCalledWith(expect.objectContaining({ content_rating: rating }));
+    expect(await revision()).toBe(before);
+    expect(await needsCorrection(id)).toBe(0);
+  });
+
+  test('uses the provider rating once the source stops giving one', async () => {
+    await sync(); const { id } = await enrich();
+    await sync(unrated());
+    expect(await stored()).toMatchObject({ content_rating: 'PG-13', original_rating: null });
+    expect(await needsCorrection(id)).toBe(0);
+  });
+
+  test('keeps no rating that only the source gave', async () => {
+    await sync(); await sync(unrated());
+    expect(await stored()).toMatchObject({ content_rating: null, original_rating: null });
+  });
+
+  test('does not pass the rating of an earlier title to a new one', async () => {
+    await sync(); await enrich(); await sync(unrated({ title: 'Reused key' }));
+    expect(await stored()).toMatchObject({ content_rating: null, original_rating: null, metadata: incoming.metadata });
+  });
+});
 
 test('keeps the typed identity through a library move and dirties both library observations', async () => {
   await sync(); await enrich();

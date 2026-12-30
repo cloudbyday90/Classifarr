@@ -235,8 +235,22 @@ describe('RatingNormalizer', () => {
     });
   });
 
-  describe('getNeedsNormalizationSQL', () => {
-    test('treats TV-Y7-FV as a standard rating in the SQL filter', () => {
+  describe('getProviderRating', () => {
+    test.each([
+      ['the OMDb rating first', { omdb: { data: { rated: 'TV-MA' } }, tmdb: { certification: 'PG' } }, 'R'],
+      ['the TMDB rating when OMDb has none', { omdb: { data: { rated: 'N/A' } }, tmdb: { certification: 'PG' } }, 'PG'],
+      ['"Not Rated" as an answer', { omdb: { data: { rated: 'Not Rated' } } }, 'NR'],
+    ])('uses %s', (_name, metadata, expected) => {
+      expect(ratingNormalizer.getProviderRating({ media_type: 'movie', content_rating: 'G', metadata })).toBe(expected);
+    });
+
+    test.each([undefined, null, {}, { omdb: { data: { rated: '' } } }, { omdb: { data: { rated: 'N/A' } } },
+      { omdb: { data: { rated: 16 } }, tmdb: { certification: {} } }])('returns null for %j, whatever the source says', metadata => {
+      expect(ratingNormalizer.getProviderRating({ media_type: 'movie', content_rating: 'G', metadata })).toBeNull();
+    });
+  });
+
+  describe('getNeedsNormalizationSQL', () => {    test('treats TV-Y7-FV as a standard rating in the SQL filter', () => {
       expect(ratingNormalizer.getNeedsNormalizationSQL()).toContain("'TV-Y7-FV'");
     });
   });

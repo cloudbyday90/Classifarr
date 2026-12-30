@@ -2,6 +2,7 @@
 import { canonicalMediaType, positiveDatabaseInteger } from './mediaIdentityValues.mjs';
 import { decideSyncedIdentity, normalizeSourceProviderIds, sourceMetadata } from './mediaSourceIdentity.mjs';
 import { normalizeMetadataList } from '../utils/metadataNormalization.mjs';
+import { ratingNormalizer } from '../utils/ratingNormalizer.mjs';
 import { evaluateInventoryCategories, keepsCatalogueCategories } from './contentCategoryRecord.mjs';
 import { READ_SYNC_ITEM, UPSERT_SYNC_ITEM } from './mediaSyncItemQueries.mjs';
 
@@ -45,11 +46,15 @@ export async function persistPreparedSyncItem(mediaServerId, libraryId, prepared
     const { rows } = await query(READ_SYNC_ITEM, [mediaServerId, incoming.external_id]);
     const current = rows[0];
     const decision = decideSyncedIdentity(current, incoming);
-    await updateContentCategories(decision.metadata, { ...incoming, genres, tmdb_id: decision.tmdbId }, analyze);
+    // A source without an age rating must not erase the one that a provider gave for this same title.
+    const contentRating = incoming.content_rating ||
+      ratingNormalizer.getProviderRating({ media_type: mediaType, metadata: decision.metadata });
+    await updateContentCategories(decision.metadata, { ...incoming, genres, content_rating: contentRating,
+      tmdb_id: decision.tmdbId }, analyze);
     const updated = await query(UPSERT_SYNC_ITEM, [mediaServerId, libraryId, incoming.external_id,
       decision.tmdbId, ids.imdb_id, ids.tvdb_id, incoming.title, incoming.original_title || null,
       incoming.year || null, mediaType, genres, tags, collections, incoming.studio || null,
-      incoming.content_rating || null, incoming.added_at || null, JSON.stringify(decision.metadata),
+      contentRating, incoming.added_at || null, JSON.stringify(decision.metadata),
       current?.source_revision ?? null, decision.preserveRating]);
     if (updated.rowCount === 1) return 'synced';
   }

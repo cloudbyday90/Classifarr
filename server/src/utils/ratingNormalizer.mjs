@@ -82,19 +82,15 @@ class RatingNormalizer {
     return age === null ? 'NR' : ratingForAge(mediaType === 'tv' ? TV_RATING_UP_TO_AGE : MOVIE_RATING_UP_TO_AGE, age);
   }
 
-  getPriorityRating(item) {    if (item.metadata?.omdb?.data?.rated && item.metadata.omdb.data.rated !== 'N/A') {
-      return this.normalizeRating(item.metadata.omdb.data.rated, item.media_type);
-    }
+  /** The rating that OMDb, or else TMDB, gave for this title; null when neither gave one. */
+  getProviderRating(item) {
+    const rating = [item.metadata?.omdb?.data?.rated, item.metadata?.tmdb?.certification]
+      .find(value => typeof value === 'string' && value !== '' && value !== 'N/A');
+    return rating === undefined ? null : this.normalizeRating(rating, item.media_type);
+  }
 
-    if (item.metadata?.tmdb?.certification) {
-      return this.normalizeRating(item.metadata.tmdb.certification, item.media_type);
-    }
-
-    if (item.content_rating) {
-      return this.normalizeRating(item.content_rating, item.media_type);
-    }
-
-    return 'NR';
+  getPriorityRating(item) {
+    return this.getProviderRating(item) ?? this.normalizeRating(item.content_rating, item.media_type);
   }
 
   getNeedsNormalizationSQL() {
