@@ -259,6 +259,8 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
 - Changes to a policy that Classifarr created for a new library are saved again. They were refused with
   "Weights must sum to 1.0", although no weight was changed.
 - Pressing **Resolve** twice no longer sends the answer twice.
+- Connecting to the same Emby or Jellyfin server again works, so you can replace its key. It failed with
+  "Failed to save server configuration".
 - Without an AI provider, a title that needs a decision comes to you as a question right away instead of
   waiting for retries.
 - If the setting "Ask me before every placement" cannot be read, Classifarr asks instead of placing the title.
@@ -268,6 +270,23 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   incorrect working directories and incompatible Jest options.
 - **Database tests** — Migration tests now let the last connection close before removing the test database.
   Forcing it to close could make a successful rollback look like a test failure.
+
+### Security
+
+- **Media server access key** — Classifarr saved the access key of your Plex, Emby or Jellyfin server as part of the
+  artwork address of every title, also in History, in the queue and with corrections. It no longer does, and the
+  first start after the update removes the key from everything saved so far. With very large libraries this start
+  takes longer. If a key was found, a notice in the app tells you what to do.
+  - Every signed-in user and every API key of this Classifarr, also a read-only one, could read the key. If you used
+    Voyage for image embeddings, Voyage received it too.
+  - **If other people have an account or an API key, or if you used Voyage for image embeddings, replace the key.**
+    Remove the old one at your media server, by deleting the API key or the sign-in that Classifarr uses there. Then
+    connect Classifarr again, with the same address, under Settings → Media Server. A new key alone is not enough,
+    because the old one stays valid until you remove it. Otherwise you do not have to do anything.
+  - Backups made before the update still contain the key. If you restore a full copy of an older database, the next
+    start cleans it again.
+  - Image embeddings now leave out titles whose only picture is on a Plex server, because Plex gives it out only with
+    the key. Titles with a TMDB picture are not affected.
 
 ## [v0.50.0-beta] - 2026-12-24
 

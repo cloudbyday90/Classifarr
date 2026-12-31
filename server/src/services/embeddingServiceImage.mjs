@@ -28,9 +28,12 @@ export function hashValue(value) {
     return createHash('sha256').update(value).digest('hex');
 }
 
+/** Plex gives out artwork only with its access key, and saved addresses do not contain it. */
+const PLEX_ARTWORK = /^https?:\/\/.*\/library\/metadata\//i;
+
 export function resolvePosterUrl(metadata) {
     const raw = classificationPosterPath(metadata);
-    if (!raw) return null;
+    if (!raw || PLEX_ARTWORK.test(raw)) return null;
     if (/^https?:\/\//i.test(raw)) return raw;
     return `https://image.tmdb.org/t/p/w500${raw}`;
 }

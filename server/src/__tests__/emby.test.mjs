@@ -28,19 +28,26 @@ describe('EmbyService', () => {
     });
 
     describe('buildPosterUrl', () => {
-        it('should build poster URL with API key', () => {
-            const url = service.buildPosterUrl('http://emby:8096', 'test-key', 'item123');
-            expect(url).toBe('http://emby:8096/Items/item123/Images/Primary?api_key=test-key');
+        it('should build the address from the server address and the item', () => {
+            expect(service.buildPosterUrl('http://emby:8096', 'item123')).toBe('http://emby:8096/Items/item123/Images/Primary');
         });
 
-        it('should handle base URL with trailing slash', () => {
-            const url = service.buildPosterUrl('http://emby:8096/', 'key', 'item1');
-            expect(url).toBe('http://emby:8096/Items/item1/Images/Primary?api_key=key');
+        it('should keep a server path and handle a trailing slash', () => {
+            expect(service.buildPosterUrl('https://example.com/emby/', 'item1')).toBe('https://example.com/emby/Items/item1/Images/Primary');
         });
 
         it('should return null for null itemId', () => {
-            expect(service.buildPosterUrl('http://emby:8096', 'key', null)).toBeNull();
+            expect(service.buildPosterUrl('http://emby:8096', null)).toBeNull();
         });
+    });
+
+    it('returns no access key with the titles of a library', async () => {
+        mockHttpGet.mockResolvedValue({ data: { TotalRecordCount: 1, Items: [{ Id: '7', Name: 'Example', Type: 'Movie' }] } });
+
+        const page = await service.getLibraryPage('http://emby:8096', 'synthetic-key-0000000', '1');
+
+        expect(page.items[0].metadata.posterPath).toBe('http://emby:8096/Items/7/Images/Primary');
+        expect(JSON.stringify(page)).not.toContain('synthetic-key-0000000');
     });
 
     describe('testConnection', () => {

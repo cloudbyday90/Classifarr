@@ -9,7 +9,7 @@
  */
 import { httpGet } from '../../../utils/httpClient.mjs';
 import { sourceContentPageError } from '../../sourceContentFailure.mjs';
-import { appendQueryParam, normalizeBaseUrl } from './url.mjs';
+import { normalizeBaseUrl } from './url.mjs';
 import { collectProviderIdCandidates, parseProviderIds } from './providerIds.mjs';
 import { readEmbySourcePage, sourcePageRequest } from './sourcePage.mjs';
 import { SourceEnumerationError } from '../../sourceEnumerationError.mjs';
@@ -34,13 +34,13 @@ class EmbyLikeService {
     this.readCatalog = readCatalog;
   }
 
-  buildPosterUrl(baseUrl, apiKey, itemId) {
+  /** The address is saved and returned with every title, so it never carries the access key. */
+  buildPosterUrl(baseUrl, itemId) {
     if (!itemId) {
       return null;
     }
 
-    const itemUrl = `${normalizeBaseUrl(baseUrl)}/Items/${itemId}/Images/Primary`;
-    return appendQueryParam(itemUrl, 'api_key', apiKey);
+    return `${normalizeBaseUrl(baseUrl)}/Items/${itemId}/Images/Primary`;
   }
 
   async testConnection(url, apiKey) {
@@ -114,7 +114,7 @@ class EmbyLikeService {
           metadata: {
             rating: item.CommunityRating,
             summary: item.Overview,
-            posterPath: this.buildPosterUrl(url, apiKey, item.Id),
+            posterPath: this.buildPosterUrl(url, item.Id),
           },
           total: page.total,
         };

@@ -33,29 +33,28 @@ describe('PlexService', () => {
     });
 
     describe('buildPosterUrl', () => {
-        it('should build URL with token', () => {
-            const url = service.buildPosterUrl('http://plex:32400', 'test-token', '/library/metadata/123/thumb');
-            expect(url).toBe('http://plex:32400/library/metadata/123/thumb?X-Plex-Token=test-token');
+        it('should build the address from the server address and the path', () => {
+            expect(service.buildPosterUrl('http://plex:32400', '/library/metadata/123/thumb/1'))
+                .toBe('http://plex:32400/library/metadata/123/thumb/1');
         });
 
-        it('should handle base URL with trailing slash', () => {
-            const url = service.buildPosterUrl('http://plex:32400/', 'test-token', '/thumb');
-            expect(url).toBe('http://plex:32400/thumb?X-Plex-Token=test-token');
-        });
-
-        it('should handle path without leading slash', () => {
-            const url = service.buildPosterUrl('http://plex:32400', 'test-token', 'thumb');
-            expect(url).toContain('/thumb?X-Plex-Token=');
+        it('should keep a server path and handle slashes', () => {
+            expect(service.buildPosterUrl('https://example.com/plex/', 'thumb')).toBe('https://example.com/plex/thumb');
         });
 
         it('should return null for null path', () => {
-            expect(service.buildPosterUrl('http://plex:32400', 'token', null)).toBeNull();
+            expect(service.buildPosterUrl('http://plex:32400', null)).toBeNull();
         });
+    });
 
-        it('should use & for URLs with existing query params', () => {
-            const url = service.buildPosterUrl('http://plex:32400/thumb?size=100', 'token', '/other');
-            expect(url).toContain('&X-Plex-Token=');
-        });
+    it('returns no access key with the titles of a library', async () => {
+        mockHttpGet.mockResolvedValue({ data: { MediaContainer: { totalSize: 1, Metadata: [
+            { ratingKey: '7', title: 'Example', type: 'movie', thumb: '/library/metadata/7/thumb/1700000000' }] } } });
+
+        const page = await service.getLibraryPage('http://plex:32400', 'synthetic-key-0000000', '1');
+
+        expect(page.items[0].metadata.posterPath).toBe('http://plex:32400/library/metadata/7/thumb/1700000000');
+        expect(JSON.stringify(page)).not.toContain('synthetic-key-0000000');
     });
 
     describe('testConnection', () => {

@@ -12,7 +12,7 @@ import { sourceContentPageError } from '../sourceContentFailure.mjs';
 import { createLogger } from '../../utils/logger.mjs';
 import { collectPlexGuidCandidates, parsePlexGuids } from './shared/providerIds.mjs';
 import { sourceIdentityRecoveryEvidence } from '../sourceIdentityRecoveryEvidence.mjs';
-import { appendQueryParam, buildPathUrl } from './shared/url.mjs';
+import { buildPathUrl } from './shared/url.mjs';
 import { readPlexSourcePage, sourcePageRequest } from './shared/sourcePage.mjs';
 import { SourceEnumerationError } from '../sourceEnumerationError.mjs';
 import { LIBRARY_CATALOG_REQUEST, readPlexLibraryCatalog } from './shared/libraryCatalog.mjs';
@@ -43,13 +43,9 @@ class PlexService {
     return readMediaSourceLayout('plex', url, apiKey, libraryKey, externalId, options);
   }
 
-  buildPosterUrl(baseUrl, apiKey, path) {
-    const resourceUrl = buildPathUrl(baseUrl, path);
-    if (!resourceUrl) {
-      return null;
-    }
-
-    return appendQueryParam(resourceUrl, 'X-Plex-Token', apiKey);
+  /** The address is saved and returned with every title, so it never carries the access key. */
+  buildPosterUrl(baseUrl, path) {
+    return buildPathUrl(baseUrl, path);
   }
 
   async testConnection(url, apiKey) {
@@ -138,7 +134,6 @@ class PlexService {
             thumb: item.thumb,
             posterPath: this.buildPosterUrl(
               url,
-              apiKey,
               item.thumb || item.parentThumb || item.grandparentThumb,
             ),
           },

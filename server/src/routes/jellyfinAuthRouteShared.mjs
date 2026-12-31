@@ -106,6 +106,8 @@ export function createJellyfinAuthRouter({
       return client.query(
         `INSERT INTO media_server (type, name, url, api_key, is_active)
        VALUES ($1, $2, $3, $4, true)
+       ON CONFLICT (type, url) WHERE client_identifier IS NULL DO UPDATE
+       SET name = EXCLUDED.name, api_key = EXCLUDED.api_key, is_active = true, updated_at = NOW()
        RETURNING id, type, name, url, is_active, created_at`,
         ['jellyfin', name, serverUrl, token],
       );

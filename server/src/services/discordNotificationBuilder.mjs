@@ -195,7 +195,7 @@ export function buildSimpleNotificationEmbed(metadata, result, config) {
     const metadataStr = Object.entries(metadata)
       .filter(
         ([key]) =>
-          !['title', 'year', 'media_type', 'poster_path'].includes(key),
+          !['title', 'year', 'media_type', 'poster_path', 'posterPath'].includes(key),
       )
       .map(([key, value]) => `${key}: ${value}`)
       .join('\n');

@@ -12,6 +12,7 @@ import { persistRagAuditLog } from './ragAuditLogService.mjs';
 import { buildPostUpgradeTaskPlan } from './postUpgradeTaskPlan.mjs';
 import { queueLibraryProfileUpgrade } from './libraryProfileUpgradeQueue.mjs';
 import { repairEnrichmentMarkers } from './enrichmentMarkerRepair.mjs';
+import { removeKeysFromArtworkAddresses } from './artworkAddressKeyCleanup.mjs';
 import { runPolicyPostUpgradeApplyGate as runPolicyPostUpgradeApplyGateService } from './policyPostUpgradeApplyGate.mjs';
 import { runPolicyPostUpgradeDryRun } from './policyPostUpgradeDryRun.mjs';
 import { createLogger } from '../utils/logger.mjs';
@@ -119,6 +120,11 @@ const POST_UPGRADE_TASKS = {
             id: 'repair_enrichment_markers_v1',
             action: 'repair_enrichment_markers',
             description: 'Restore enrichment markers that library sync replaced with a detected category'
+        },
+        {
+            id: 'remove_keys_from_artwork_addresses_v1',
+            action: 'remove_keys_from_artwork_addresses',
+            description: 'Remove the media server access key from saved artwork addresses'
         }
     ]
 };
@@ -294,6 +300,12 @@ class PostUpgradeService {
             case 'repair_enrichment_markers': {
                 const counts = await repairEnrichmentMarkers(task);
                 logger.info('Enrichment markers checked', counts);
+                return { ...counts, ledgerRecorded: true };
+            }
+
+            case 'remove_keys_from_artwork_addresses': {
+                const counts = await removeKeysFromArtworkAddresses(task);
+                logger.info('Artwork addresses checked for the media server access key', counts);
                 return { ...counts, ledgerRecorded: true };
             }
 

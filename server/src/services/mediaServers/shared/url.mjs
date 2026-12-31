@@ -28,8 +28,3 @@ export function buildPathUrl(baseUrl, path) {
 
   return `${normalizeBaseUrl(baseUrl)}${normalizedPath}`;
 }
-
-export function appendQueryParam(url, key, value) {
-  const separator = url.includes('?') ? '&' : '?';
-  return `${url}${separator}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
-}

@@ -19,6 +19,7 @@ const mockDb = {
 
 const mockQueueLibraryProfileUpgrade = jest.fn();
 const mockRepairEnrichmentMarkers = jest.fn();
+const mockRemoveKeysFromArtworkAddresses = jest.fn();
 
 const legacyRatingProfileRows = [
     { library_id: 20, media_type: 'tv', rating_distribution: { '16': 11, 'TV-MA': 4 } }
@@ -38,6 +39,10 @@ await jest.unstable_mockModule('../services/enrichmentMarkerRepair.mjs', () => (
     repairEnrichmentMarkers: mockRepairEnrichmentMarkers
 }));
 
+await jest.unstable_mockModule('../services/artworkAddressKeyCleanup.mjs', () => ({
+    removeKeysFromArtworkAddresses: mockRemoveKeysFromArtworkAddresses
+}));
+
 const { postUpgradeService } = await import('../services/postUpgradeService.mjs');
 
 describe('PostUpgradeService', () => {
@@ -50,6 +55,8 @@ describe('PostUpgradeService', () => {
         mockQueueLibraryProfileUpgrade.mockResolvedValue({ queued: 2, alreadyRecorded: false });
         mockRepairEnrichmentMarkers.mockReset();
         mockRepairEnrichmentMarkers.mockResolvedValue({ examined: 5, marked: 1, cleared: 1 });
+        mockRemoveKeysFromArtworkAddresses.mockReset();
+        mockRemoveKeysFromArtworkAddresses.mockResolvedValue({ titles: 3, history: 0, queue: 0, corrections: 0, pictures: 0 });
     });
 
     describe('runPendingTasks', () => {
@@ -89,8 +96,9 @@ describe('PostUpgradeService', () => {
             });
             const result = await postUpgradeService.runPendingTasks();
 
-            expect(result).toMatchObject({ executed: 4, skipped: 10, failed: 0, profilesRefreshAttempted: true });
+            expect(result).toMatchObject({ executed: 5, skipped: 10, failed: 0, profilesRefreshAttempted: true });
             expect(mockRepairEnrichmentMarkers).toHaveBeenCalledTimes(1);
+            expect(mockRemoveKeysFromArtworkAddresses).toHaveBeenCalledTimes(1);
             expect(mockQueueLibraryProfileUpgrade).toHaveBeenCalledTimes(1);
             expect(mockDb.query).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM app_log'));
         });
@@ -143,14 +151,15 @@ describe('PostUpgradeService', () => {
                         { task_id: 'regenerate_library_profile_observations_v1' },
                         { task_id: 'queue_library_profile_observations_v2' },
                         { task_id: 'queue_library_profile_revision_verification_v1' },
-                        { task_id: 'repair_enrichment_markers_v1' }
+                        { task_id: 'repair_enrichment_markers_v1' },
+                        { task_id: 'remove_keys_from_artwork_addresses_v1' }
                     ]
                 });
 
             const result = await postUpgradeService.runPendingTasks();
 
             expect(result.executed).toBe(0);
-            expect(result.skipped).toBe(14);
+            expect(result.skipped).toBe(15);
             expect(mockQueueLibraryProfileUpgrade).not.toHaveBeenCalled();
         });
 
@@ -183,7 +192,8 @@ describe('PostUpgradeService', () => {
                         { task_id: 'regenerate_library_profile_observations_v1' },
                         { task_id: 'queue_library_profile_observations_v2' },
                         { task_id: 'queue_library_profile_revision_verification_v1' },
-                        { task_id: 'repair_enrichment_markers_v1' }
+                        { task_id: 'repair_enrichment_markers_v1' },
+                        { task_id: 'remove_keys_from_artwork_addresses_v1' }
                     ]
                 })
                 .mockResolvedValueOnce({ rows: [{ count: '1' }] })
@@ -195,7 +205,7 @@ describe('PostUpgradeService', () => {
             const result = await postUpgradeService.runPendingTasks();
 
             expect(result.executed).toBe(1);
-            expect(result.skipped).toBe(13);
+            expect(result.skipped).toBe(14);
             expect(result.profilesRefreshAttempted).toBe(false);
             expect(mockQueueLibraryProfileUpgrade).not.toHaveBeenCalled();
             expect(mockDb.query).toHaveBeenCalledWith(
@@ -342,6 +352,15 @@ describe('PostUpgradeService', () => {
                 examined: 5, marked: 1, cleared: 1, ledgerRecorded: true
             });
             expect(mockRepairEnrichmentMarkers).toHaveBeenCalledWith(task);
+            expect(mockDb.query).not.toHaveBeenCalled();
+        });
+
+        it('lets the artwork address clean-up record its own completion', async () => {
+            const task = { id: 'artwork', action: 'remove_keys_from_artwork_addresses', version: 'test', description: 'Test' };
+
+            const outcome = await postUpgradeService.executeTask(task);
+            expect(outcome).toMatchObject({ titles: expect.any(Number), ledgerRecorded: true });
+            expect(mockRemoveKeysFromArtworkAddresses).toHaveBeenCalledWith(task);
             expect(mockDb.query).not.toHaveBeenCalled();
         });
 

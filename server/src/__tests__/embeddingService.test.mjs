@@ -221,6 +221,14 @@ describe('EmbeddingService', () => {
             expect(url).toBe('https://example.com/poster.jpg');
         });
 
+        it('leaves out artwork that a Plex server only gives out with its access key', () => {
+            const saved = 'https://example.com/plex/library/metadata/12/thumb/34';
+            expect(embeddingService.resolvePosterUrl({ posterPath: saved })).toBeNull();
+            expect(embeddingService.resolvePosterUrl({ poster_path: '/abc.jpg', posterPath: saved })).toBe('https://image.tmdb.org/t/p/w500/abc.jpg');
+            const emby = 'http://media.example:8096/Items/a/Images/Primary';
+            expect(embeddingService.resolvePosterUrl({ posterPath: emby })).toBe(emby);
+        });
+
         it('should return null when no poster path', () => {
             const url = embeddingService.resolvePosterUrl({ title: 'No Poster' });
             expect(url).toBeNull();
