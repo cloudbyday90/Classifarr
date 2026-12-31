@@ -80,7 +80,7 @@ for (const tree of ['server', 'client']) {
   const lock = await json('package-lock.json');
 
   test(`${tree}: coherent exact overrides, locks and installed artifacts`, () => {
-    for (const [name, version] of [['glob', '14.0.7'], ['minimatch', '11.0.25'], ['brace-expansion', '5.1.6']]) {
+    for (const [name, version] of [['glob', '15.0.20'], ['minimatch', '11.0.31'], ['brace-expansion', '5.1.6']]) {
       assert.equal(manifest.overrides[name], version);
       assert.equal(lock.packages[`node_modules/${name}`].version, version);
       assert.equal(lock.packages[`node_modules/${name}`].dev, true);
@@ -97,7 +97,7 @@ for (const tree of ['server', 'client']) {
     };
     const glob = await load('glob'), { Minimatch, minimatch } = await load('minimatch');
 
-    for (const kind of ['glob', 'globStream']) {
+    for (const kind of ['glob', 'globIterate']) {
       test(`${tree}/${format}: ${kind} stops admitting reads after abort`, { timeout: 10000 }, async () => {
         await fixture(cwd => cancelledWalk(glob, kind, cwd));
       });
@@ -181,14 +181,15 @@ for (const tree of ['server', 'client']) {
       assert.ok(many < few * 1.5, `reads per cell grew from ${few} to ${many}`);
     });
 
-    test(`${tree}/${format}: async, sync and stream glob return the same exact files`, async () => {
+    test(`${tree}/${format}: async, sync and iterated glob return the same exact files`, async () => {
       await fixture(async cwd => {
         const expected = ['a/one/deep/file.txt', 'a/two/deep/file.txt', 'b/one/deep/file.txt', 'b/two/deep/file.txt'];
         assert.deepEqual(sorted(await glob.glob('**/*.txt', { cwd })), expected);
         assert.deepEqual(sorted(glob.globSync('**/*.txt', { cwd })), expected);
-        const stream = [];
-        for await (const entry of glob.globStream('**/*.txt', { cwd })) stream.push(entry);
-        assert.deepEqual(sorted(stream), expected);
+        const iterated = [];
+        for await (const entry of glob.globIterate('**/*.txt', { cwd })) iterated.push(entry);
+        assert.deepEqual(sorted(iterated), expected);
+        assert.deepEqual(sorted([...glob.globIterateSync('**/*.txt', { cwd })]), expected);
       });
     });
 
@@ -198,9 +199,36 @@ for (const tree of ['server', 'client']) {
         const expected = ['src/keep.js'];
         assert.deepEqual(sorted(await glob.glob('**/*.js', options)), expected);
         assert.deepEqual(sorted(glob.globSync('**/*.js', options)), expected);
-        const stream = [];
-        for await (const entry of glob.globStream('**/*.js', options)) stream.push(entry);
-        assert.deepEqual(sorted(stream), expected);
+        const iterated = [];
+        for await (const entry of glob.globIterate('**/*.js', options)) iterated.push(entry);
+        assert.deepEqual(sorted(iterated), expected);
+        assert.deepEqual(sorted([...glob.globIterateSync('**/*.js', options)]), expected);
+      });
+    });
+
+    test(`${tree}/${format}: a directory name with pattern characters hides only its own files`, async () => {
+      // GHSA-ph72-6qx5-m2gq: "x[y]" was read as a pattern, so its files leaked and "xy" vanished.
+      await fixture(async cwd => {
+        for (const name of ['x[y]/child.txt', 'xy/child.txt']) {
+          await mkdir(path.dirname(path.join(cwd, name)), { recursive: true });
+          await writeFile(path.join(cwd, name), 'child');
+        }
+        const options = { cwd, includeChildMatches: false };
+        const expected = ['a', 'b', 'other.js', 'src', 'x[y]', 'xy'];
+        assert.deepEqual(sorted(await glob.glob('**/*', options)), expected);
+        assert.deepEqual(sorted(glob.globSync('**/*', options)), expected);
+      });
+    });
+
+    test(`${tree}/${format}: a custom subtree exclusion also covers a pattern that starts inside it`, async () => {
+      // GHSA-w4g8-mp59-hhc3: patterns with a literal directory prefix skipped the exclusion.
+      await fixture(async cwd => {
+        const options = { cwd, ignore: { childrenIgnored: entry => entry.isNamed('a') } };
+        for (const pattern of ['**/*.txt', 'a/**/*.txt', 'a/one/deep/file.txt']) {
+          const expected = pattern.startsWith('**') ? ['b/one/deep/file.txt', 'b/two/deep/file.txt'] : [];
+          assert.deepEqual(sorted(await glob.glob(pattern, options)), expected, pattern);
+          assert.deepEqual(sorted(glob.globSync(pattern, options)), expected, pattern);
+        }
       });
     });
   }
