@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
+import { stopHeavyRun } from '../../scripts/local-heavy-work.mjs'
 
 const scriptDir = import.meta.dirname
 
 const vitestPath = resolve(scriptDir, '../node_modules/vitest/vitest.mjs')
 const args = process.argv.slice(2)
+stopHeavyRun('vitest', args)
 
 const nodeOptions = (process.env.NODE_OPTIONS || '')
   .split(' ')

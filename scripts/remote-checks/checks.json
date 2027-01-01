@@ -1,0 +1,83 @@
+{
+  "install": ["npm", "ci", "--no-audit", "--no-fund"],
+  "installMinutes": 10,
+  "minimumFreeGb": 5,
+  "checks": [
+    {
+      "name": "static",
+      "timeoutMinutes": 10,
+      "packages": [".", "server", "client"],
+      "parallel": true,
+      "steps": [
+        { "name": "server lint, tests", "folder": "server", "command": ["npm", "run", "lint:tests"] },
+        { "name": "server lint, security", "folder": "server", "command": ["npm", "run", "lint:security"] },
+        { "name": "client lint", "folder": "client", "command": ["npm", "run", "lint"] },
+        { "name": "client types", "folder": "client", "command": ["npm", "run", "typecheck"] },
+        { "name": "server types", "folder": "server", "command": ["npm", "run", "typecheck"] },
+        { "name": "unused code", "folder": "server", "command": ["npm", "run", "lint:knip"] },
+        { "name": "unused code in production", "folder": "server", "command": ["npm", "run", "lint:knip:production"] },
+        { "name": "gateway tools", "folder": ".", "command": ["npm", "run", "test:tooling:gateway"] },
+        { "name": "dependency tools", "folder": ".", "command": ["npm", "run", "test:tooling:dependencies"] },
+        { "name": "migration tools", "folder": ".", "command": ["npm", "run", "test:tooling:migrations"] },
+        { "name": "error contract tools", "folder": ".", "command": ["npm", "run", "test:tooling:vm-errors"] },
+        { "name": "removal simulation tools", "folder": ".", "command": ["npm", "run", "test:tooling:vm-simulation"] },
+        { "name": "creation journal tools", "folder": ".", "command": ["npm", "run", "test:tooling:creation-journal"] },
+        { "name": "client test settings", "folder": "client", "command": ["npm", "run", "test:config"] },
+        { "name": "documentation", "folder": ".", "command": ["npm", "run", "lint:docs"] },
+        { "name": "documentation tools", "folder": ".", "command": ["node", "--test", "scripts/__tests__/markdownlint-runner.test.mjs", "scripts/__tests__/npm-command-rule.test.mjs"] },
+        { "name": "migration names and order", "folder": ".", "command": ["npm", "run", "migration:check"] },
+        { "name": "inventory ownership", "folder": ".", "command": ["npm", "run", "inventory:ownership:check"] },
+        { "name": "copyright notices", "folder": ".", "command": ["npm", "run", "check-copyright"] },
+        { "name": "production names", "folder": ".", "command": ["npm", "run", "policy:production-naming-gate"] },
+        { "name": "product language", "folder": ".", "command": ["npm", "run", "policy:product-language-audit"] },
+        { "name": "delivery terms", "folder": ".", "command": ["npm", "run", "policy:delivery-term-removal-gate"] },
+        { "name": "static imports", "folder": ".", "command": ["npm", "run", "esm:check-static-imports"] },
+        { "name": "shapes of test mocks", "folder": ".", "command": ["npm", "run", "esm:check-test-mock-shapes"] },
+        { "name": "console use in tests", "folder": ".", "command": ["node", "scripts/check-test-console-spies.mjs"] },
+        { "name": "workflow: installation", "folder": ".", "command": ["node", "server/src/scripts/checkRuntimeInstallationWorkflow.mjs"] },
+        { "name": "workflow: provenance", "folder": "server", "command": ["npm", "run", "check:release-provenance"] },
+        { "name": "workflow: published image", "folder": "server", "command": ["npm", "run", "check:release-consumer-smoke"] },
+        { "name": "workflow: provider faults", "folder": "server", "command": ["npm", "run", "check:ai-provider-fault-receipt"] },
+        { "name": "workflow: release candidate", "folder": "server", "command": ["npm", "run", "check:release-candidate-publication"] },
+        { "name": "workflow: installation evidence", "folder": "server", "command": ["npm", "run", "check:release-installation-evidence"] }
+      ]
+    },
+    {
+      "name": "server-unit",
+      "timeoutMinutes": 25,
+      "packages": ["server"],
+      "steps": [
+        {
+          "name": "server unit tests", "folder": "server", "report": true, "filesOption": ["--runTestsByPath"],
+          "filesPattern": "^server/src/(?!__tests__/integration/)(.+/)?__tests__/.+\\.test\\.m?js$",
+          "command": ["node", "./scripts/run-jest.mjs", "--no-coverage", "--maxWorkers={cores}", "--workerIdleMemoryLimit=512MB", "--json", "--outputFile={report}"]
+        }
+      ]
+    },
+    {
+      "name": "client-unit",
+      "timeoutMinutes": 15,
+      "packages": ["client"],
+      "steps": [
+        {
+          "name": "client tests", "folder": "client", "report": true, "filesOption": [],
+          "filesPattern": "^client/src/__tests__/.+\\.test\\.js$",
+          "command": ["node", "./scripts/run-vitest.mjs", "run", "--reporter=default", "--reporter=json", "--outputFile.json={report}"]
+        }
+      ]
+    },
+    {
+      "name": "integration",
+      "timeoutMinutes": 45,
+      "packages": ["server"],
+      "docker": true,
+      "steps": [
+        {
+          "name": "integration tests", "folder": "server", "report": true, "shards": 4, "filesOption": ["--runTestsByPath"],
+          "filesPattern": "^server/src/__tests__/integration/.+\\.test\\.m?js$",
+          "command": ["node", "./scripts/run-jest.mjs", "-c", "jest.integration.config.mjs", "--runInBand", "--no-coverage", "--json", "--outputFile={report}"]
+        }
+      ]
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { stopHeavyRun } from '../../scripts/local-heavy-work.mjs'
 
 const scriptFile = import.meta.filename
 const scriptDir = import.meta.dirname
@@ -133,6 +134,7 @@ if (isDirectExecution()) {
     console.error(`[run-jest] ${error.message}`)
     process.exit(1)
   }
+  stopHeavyRun('jest', args)
 }
 
 const nodeOptions = (process.env.NODE_OPTIONS || '')

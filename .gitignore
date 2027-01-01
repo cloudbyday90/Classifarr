@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .env
+credentials.json
+token.json
 *.log
 .DS_Store
 coverage/

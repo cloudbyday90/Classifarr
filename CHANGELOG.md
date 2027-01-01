@@ -186,6 +186,9 @@ request, so Classifarr may ask about more titles. Without an AI provider, waitin
   older versions a crafted file pattern could keep a process busy for seconds (GHSA-p9q2-3w37-w9wr), and some
   exclusions were ignored (GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3).
   Only linting and tests use these packages; the application does not.
+- **Heavy tests can run on another machine** — For developers: `npm run check:remote` runs the tests and code checks on
+  a private Linux machine, also for changes that are not committed. Nobody has to use it, and the application is
+  unchanged.
 
 ### Removed
 

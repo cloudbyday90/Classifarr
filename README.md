@@ -481,6 +481,8 @@ Pricing note:
 - Client lint: `npm --prefix client run lint`
 - Root tests: `npm test`
 - Root coverage: `npm run test:coverage`
+- Optional, on a private Linux machine instead of this computer: `npm run check:remote -- <check>`, see
+  [remote checks](docs/architecture/remote-checks-design.md)
 
 ### Ollama Local Recommendations (AI + RAG Text)
 
