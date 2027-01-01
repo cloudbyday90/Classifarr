@@ -84,7 +84,7 @@ const filepath = join(import.meta.dirname, '../database/migrations', filename);
 // Migration template. Line 2 is the class header that npm run migration:check
 // requires on every new file; choose the class before committing
 // (docs/architecture/uuidv7-migration-runner-rules-design.md).
-const template = `-- Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0
+const template = `-- Classifarr - Copyright (C) 2024-${now.getUTCFullYear()} Classifarr Contributors - GPL-3.0
 -- classifarr-migration: class=additive
 
 -- Migration: ${description}

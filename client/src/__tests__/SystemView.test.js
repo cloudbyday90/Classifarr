@@ -129,6 +129,13 @@ describe('System.vue', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull()
   })
 
+  it.each([['2027-06-01T12:00:00Z', '2024-2027'], ['2031-06-01T12:00:00Z', '2024-2031']])('shows the current year in the copyright line at %s', async (now, years) => {
+    vi.setSystemTime(new Date(now))
+    const wrapper = await mountSystem()
+    expect(wrapper.text()).toContain(`Copyright (C) ${years} Classifarr Contributors`)
+    wrapper.unmount()
+  })
+
   it('separates a reported CPU match from operational service counts', async () => {
     const wrapper = await mountSystem({ pgvector: currentPgvector })
     expect(wrapper.find('[data-testid="service-card-pgvector"]').exists()).toBe(false)

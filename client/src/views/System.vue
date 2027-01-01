@@ -485,7 +485,7 @@
         <div class="text-sm text-gray-400">
           <p>Licensed under GPL-3.0</p>
           <p class="mt-1">
-            Copyright (C) 2024-2026 Classifarr Contributors
+            Copyright (C) 2024-{{ new Date().getFullYear() }} Classifarr Contributors
           </p>
         </div>
       </div>

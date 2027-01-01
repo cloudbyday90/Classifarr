@@ -1,8 +1,10 @@
 /* Classifarr - Copyright (C) 2024-2026 Classifarr Contributors - GPL-3.0 */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import {
   compareReleaseTags,
@@ -305,11 +307,22 @@ CREATE TEMP TABLE scratch (id bigint) ON COMMIT DROP;
 DO $$ BEGIN DELETE FROM rag_logs WHERE id = 1; END $$;`)), []);
 });
 
-test('the generated migration template passes the program rules', () => {
-  const source = readFileSync(new URL('../create-migration.mjs', import.meta.url), 'utf8');
-  const template = /const template = `([\s\S]*?)`;/.exec(source)[1]
-    .replaceAll('${description}', 'probe').replaceAll('${now.toISOString()}', '2026-12-11T00:00:00.000Z');
-  assert.deepEqual(lint(template), []);
+test('a generated migration passes the program rules and carries the current year', () => {
+  const copy = mkdtempSync(path.join(tmpdir(), 'classifarr-create-migration-'));
+  try {
+    for (const folder of ['scripts', 'database/migrations']) mkdirSync(path.join(copy, folder), { recursive: true });
+    const script = path.join(copy, 'scripts/create-migration.mjs');
+    copyFileSync(new URL('../create-migration.mjs', import.meta.url), script);
+    const clock = path.join(copy, 'clock.mjs');
+    writeFileSync(clock, "const Real = Date; globalThis.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super('2031-01-01T00:30:00Z'); } };");
+    const run = spawnSync(process.execPath, ['--import', pathToFileURL(clock).href, script, 'probe'], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    const migration = readFileSync(path.join(copy, 'database/migrations/20310101_003000_probe.sql'), 'utf8');
+    assert.match(migration, /^-- Classifarr - Copyright \(C\) 2024-2031 Classifarr Contributors - GPL-3\.0\n/);
+    assert.deepEqual(lint(migration), []);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });
 
 test('release tags sort by semantic version, letter suffixes and prereleases included', () => {
