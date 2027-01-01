@@ -53,6 +53,8 @@ npm run check-copyright
 ```
 **Pass:** exit 0
 
+A notice may end in any year up to the current one, so it stays valid when a new year begins. In January, `npm run update-copyright` puts the new year into `COPYRIGHT.md`. The same command repairs files that the check reports.
+
 ### A7. ESLint security scan / SAST (Post-review 2026-02-25)
 ```bash
 npm --prefix server run lint
