@@ -134,8 +134,16 @@ test('a report that an earlier version wrote in another form is replaced at once
 });
 
 test('goes on where it stopped, after a pause and after a restart', async () => {
-  const inSteps = done => (input, options) => replayInThread({ ...input, stepTitles: 100 },
-    { ...options, async onProgress(step) { done.push(step.next); await options.onProgress(step); } });
+  // Without the thread, which goes on while a step is being saved and can finish before the pause ends it.
+  const inSteps = done => async (input, { onProgress }) => {
+    const replay = replayLibraryContents({ ...input, stepTitles: 100 });
+    for (;;) {
+      const { done: finished, value } = await replay.next();
+      if (finished) return value;
+      done.push(value.next);
+      await onProgress(value);
+    }
+  };
   const steps = [];
   const paused = setUp({ runMs: 0, runReplay: inSteps(steps) });
   expect(await paused.run()).toEqual({ status: 'deferred', reason: 'paused' });

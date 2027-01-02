@@ -57,6 +57,6 @@ spent 4 seconds of processor time and 5 MB of writing on it. Switching the machi
 
 - With 8 cores, the integration test "goes on where it stopped, after a pause and after a restart" failed once. It
   expects a pause, but a thread that calculates fast enough finishes while the pause is still being saved. A longer
-  delay at that point gives the same failure on 4 cores. The application is not affected; the test needs a repair.
+  delay at that point gives the same failure on 4 cores. The application is not affected. The test now waits for each save.
 - The count of machine time is an estimate. It is a little too high, because GitHub starts its machines ahead of time.
 - GitHub changes the size of a Codespace in 5 to 10 minutes. It cannot be used meanwhile.
